@@ -99,9 +99,40 @@ function confirm() {
         class="attachment-insert__preview"
         :aria-label="t('attachment.preview')"
       >
-        <Paperclip v-if="asIcon" :size="32" aria-hidden="true" />
-        <FileText v-else :size="48" aria-hidden="true" />
-        <span>{{ fileName || t(asIcon ? "attachment.title" : "attachment.document") }}</span>
+        <div
+          v-if="asIcon"
+          class="attachment-insert__mockup attachment-insert__mockup--icon"
+          data-attachment-preview-mode="icon"
+        >
+          <span class="attachment-insert__badge attachment-insert__badge--icon" aria-hidden="true">
+            <Paperclip :size="18" />
+          </span>
+          <span class="attachment-insert__preview-name">{{
+            fileName || t("attachment.title")
+          }}</span>
+        </div>
+        <div
+          v-else
+          class="attachment-insert__mockup attachment-insert__mockup--document"
+          data-attachment-preview-mode="document"
+        >
+          <div class="attachment-insert__doc-header">
+            <span
+              class="attachment-insert__badge attachment-insert__badge--document"
+              aria-hidden="true"
+            >
+              <FileText :size="13" />
+            </span>
+            <span class="attachment-insert__preview-name">{{
+              fileName || t("attachment.document")
+            }}</span>
+          </div>
+          <div class="attachment-insert__doc-lines" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+        </div>
       </div>
       <p class="attachment-insert__hint">
         {{ t(method === "cloud" ? "attachment.shareLinkHint" : "attachment.insertHint") }}
@@ -145,13 +176,92 @@ function confirm() {
   }
   &__preview {
     display: grid;
-    justify-items: center;
-    gap: 8px;
-    padding: 20px;
+    place-items: center;
+    height: 116px;
+    padding: 14px;
+    box-sizing: border-box;
     border-radius: var(--sheetcraft-radius-dialog-card);
     background: var(--sheetcraft-surface-dialog-card);
-    color: var(--sheetcraft-text-secondary);
-    overflow-wrap: anywhere;
+  }
+  &__mockup {
+    box-sizing: border-box;
+    border: 1px solid var(--sheetcraft-border-subtle);
+    border-radius: var(--sheetcraft-radius-medium);
+    background: var(--sheetcraft-surface-panel);
+    box-shadow: 0 1px 2px rgb(15 23 42 / 5%);
+    color: var(--sheetcraft-text-primary);
+
+    &--icon {
+      display: grid;
+      justify-items: center;
+      gap: 6px;
+      width: 116px;
+      padding: 10px 10px 8px;
+    }
+
+    &--document {
+      display: grid;
+      gap: 8px;
+      width: 224px;
+      max-width: 100%;
+      padding: 10px 12px;
+    }
+  }
+  &__badge {
+    display: grid;
+    place-items: center;
+    flex: none;
+    border-radius: var(--sheetcraft-radius-default);
+    background: var(--sheetcraft-action-primary-subtle);
+    color: var(--sheetcraft-action-primary);
+
+    &--icon {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--sheetcraft-radius-medium);
+    }
+
+    &--document {
+      width: 22px;
+      height: 22px;
+    }
+  }
+  &__doc-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  &__preview-name {
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--sheetcraft-font-size-body-small);
+    line-height: var(--sheetcraft-line-height-body-small);
+    font-weight: var(--sheetcraft-font-weight-medium);
+  }
+  &__doc-lines {
+    display: grid;
+    gap: 5px;
+
+    > span {
+      display: block;
+      height: 5px;
+      border-radius: 3px;
+      background: var(--sheetcraft-surface-secondary);
+
+      &:nth-child(1) {
+        width: 100%;
+      }
+      &:nth-child(2) {
+        width: 82%;
+      }
+      &:nth-child(3) {
+        width: 58%;
+      }
+    }
   }
   &__hint {
     margin: 0;
