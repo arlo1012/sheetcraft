@@ -415,7 +415,7 @@ describe("atomic live connector yellow route adjustment", () => {
       );
       expect(session.history.undoStack).toHaveLength(1);
       const after = serializeWorkbook(session.workbook);
-      expect(after.version).toBe(63);
+      expect(after.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
       undoWorkbookCommand(session);
       expect(serializeWorkbook(session.workbook)).toEqual(before);

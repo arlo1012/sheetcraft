@@ -23,7 +23,10 @@ import {
   type PointerSession,
 } from "../../../shared/sheet-input/pointer-session";
 import { createCanvasImageCache } from "../../sheet-grid/canvas/image-painter";
-import { assertImagePixelBudget, MAX_IMAGE_PIXELS } from "../../image-assets/imageAssetValidation";
+import {
+  assertImagePixelBudget,
+  MAX_IMAGE_PIXELS,
+} from "../../../shared/image-assets/imageAssetValidation";
 import {
   createPictureSourcePresentationCanvas,
   planPictureSourcePresentation,
@@ -46,7 +49,7 @@ const props = defineProps<{
   confirmHandler?: (image: PictureAssetSource) => boolean;
 }>();
 const emit = defineEmits<{ confirm: [image: PictureAssetSource]; close: [] }>();
-const { t, locale } = useAppI18n();
+const { t } = useAppI18n();
 const canvas = ref<HTMLCanvasElement>();
 const previewCanvas = ref<HTMLCanvasElement>();
 const framed = computed(() => isGroupedPicture(props.image) || isFramedPictureObject(props.image));
@@ -514,8 +517,7 @@ onBeforeUnmount(() => {
       </RadioGroup>
       <Form
         class="picture-annotation__options sheetcraft-form-grid"
-        label-align="left"
-        :label-width="locale === 'zh-CN' ? 76 : 104"
+        label-align="top"
         :prevent-submit-default="true"
       >
         <FormItem :label="t('picture.annotationColor')"

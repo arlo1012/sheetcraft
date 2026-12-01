@@ -64,7 +64,7 @@ describe("explicit family marker flags with proven series overrides", () => {
         [70, 80, 90],
       ]);
       const snapshot = serializeWorkbook(result.workbook);
-      expect(snapshot.version).toBeLessThan(92);
+      expect(snapshot.version).toBe(116);
       const again = await decodeXlsx((await encodeXlsx(deserializeWorkbook(snapshot))).bytes);
       expect(imported(again).chart).toEqual(chart);
     },
@@ -87,7 +87,7 @@ describe("explicit family marker flags with proven series overrides", () => {
       expect(styles[0]).toMatchObject({ markers: true, markerSizePt: 5 });
       expect(styles[0]?.markerSymbol).toBe(symbol === "square" ? "square" : undefined);
       expect(styles[1]).toMatchObject({ markers: false });
-      expect(serializeWorkbook(result.workbook).version).toBe(symbol === "square" ? 93 : 92);
+      expect(serializeWorkbook(result.workbook).version).toBe(116);
       expect(imported(await decodeXlsx((await encodeXlsx(result.workbook)).bytes)).chart).toEqual(
         chart,
       );

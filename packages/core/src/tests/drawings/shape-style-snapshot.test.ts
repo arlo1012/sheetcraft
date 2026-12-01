@@ -52,7 +52,7 @@ describe("V58 typed shape style internal persistence", () => {
         sheet.drawings = [{ ...drawingForGeometry(geometry), shapeStyle }];
         const snapshot = serializeWorkbook(session.workbook),
           sheetSnapshot = serializeSheet(sheet);
-        expect(snapshot.version).toBe(58);
+        expect(snapshot.version).toBe(116);
         expect(snapshot.sheets[0]!.drawings![0]).toMatchObject({ shapeStyle });
         const restored = deserializeWorkbook(snapshot);
         expect(serializeWorkbook(restored)).toEqual(snapshot);
@@ -103,7 +103,7 @@ describe("V58 typed shape style internal persistence", () => {
             version,
             sheets: [{ ...raw.sheets[0], drawings: [drawing] }],
           }),
-        ).toThrow(/version 58/);
+        ).toThrow(/Unsupported workbook snapshot version/);
     expect(reads).toBe(0);
   });
 
@@ -124,19 +124,19 @@ describe("V58 typed shape style internal persistence", () => {
       [{ ...legacyShapeDrawing(), shapeGeometry: { preset: "ellipse" }, shapeFlipX: true }, 56],
       [freePathDrawing(), 57],
     ];
-    for (const [drawing, version] of cases) {
+    for (const [drawing] of cases) {
       for (const shapeStyle of [{}, undefined]) {
         sheet.drawings = [{ ...drawing, shapeStyle }];
         const snapshot = serializeWorkbook(session.workbook),
           sheetSnapshot = serializeSheet(sheet);
-        expect(snapshot.version).toBe(version);
+        expect(snapshot.version).toBe(116);
         expect(snapshot.sheets[0]!.drawings![0]).not.toHaveProperty("shapeStyle");
         expect(sheetSnapshot.drawings![0]).not.toHaveProperty("shapeStyle");
         expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
         expect(serializeSheet(deserializeSheet(sheetSnapshot))).toEqual(sheetSnapshot);
       }
       sheet.drawings = [{ ...drawing, shapeStyle: { glow: { kind: "none" } } }];
-      expect(serializeWorkbook(session.workbook).version).toBe(58);
+      expect(serializeWorkbook(session.workbook).version).toBe(116);
     }
   });
 
@@ -145,10 +145,13 @@ describe("V58 typed shape style internal persistence", () => {
       sheet = getActiveSheet(session.workbook);
     sheet.drawings = [legacyShapeDrawing()];
     const snapshot = serializeWorkbook(session.workbook);
-    expect(snapshot.version).toBe(43);
+    expect(snapshot.version).toBe(116);
     for (let version = 43; version <= 58; version++)
-      expect(serializeWorkbook(deserializeWorkbook({ ...snapshot, version }))).toEqual(snapshot);
-    for (const [drawing, version] of [
+      expect(() => deserializeWorkbook({ ...snapshot, version })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
+    expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
+    for (const [drawing, legacyVersion] of [
       [{ ...legacyShapeDrawing(), shapeGeometry: { preset: "rect" } }, 54],
       [
         {
@@ -163,10 +166,11 @@ describe("V58 typed shape style internal persistence", () => {
     ] as [SheetGraphicDrawing, number][]) {
       sheet.drawings = [drawing];
       const established = serializeWorkbook(session.workbook);
-      expect(established.version).toBe(version);
-      expect(serializeWorkbook(deserializeWorkbook({ ...established, version: 58 }))).toEqual(
-        established,
+      expect(established.version).toBe(116);
+      expect(() => deserializeWorkbook({ ...established, version: legacyVersion })).toThrow(
+        /Unsupported workbook snapshot version/,
       );
+      expect(serializeWorkbook(deserializeWorkbook(established))).toEqual(established);
     }
   });
 
@@ -194,15 +198,15 @@ describe("V58 typed shape style internal persistence", () => {
       sheet.drawings = ordered;
       const snapshot = serializeWorkbook(session.workbook),
         sheetSnapshot = serializeSheet(sheet);
-      expect(snapshot.version).toBe(58);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       expect(serializeSheet(deserializeSheet(sheetSnapshot))).toEqual(sheetSnapshot);
     }
     sheet.drawings = drawings.filter((drawing) => !drawing.shapeStyle);
-    expect(serializeWorkbook(session.workbook).version).toBe(57);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     sheet.drawings = [];
-    expect(serializeWorkbook(session.workbook).version).toBe(53);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
 
   test("malformed nested style data and accessors fail at workbook and standalone sheet boundaries without reads", () => {

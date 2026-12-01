@@ -1,5 +1,5 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { getCellValue } from "@sheetcraft/core/workbook";
 import { Dialog as TDialog } from "tdesign-vue-next/es/dialog";
 import SheetProtectionDialog from "../../../modules/review-tools/components/SheetProtectionDialog.vue";
@@ -63,21 +63,27 @@ describe("ribbon structure tools", () => {
     await workspace.get('[data-ribbon-action="undo"]').trigger("click");
     expect(workspace.getComponent(SheetGrid).props("sheet").id).toBe(sheetId);
     await worksheetAction("protect");
+    await vi.waitFor(
+      () => expect(workspace.findComponent(SheetProtectionDialog).exists()).toBe(true),
+      { timeout: 10000 },
+    );
     expect(workspace.getComponent(SheetGrid).props("readOnly")).toBe(false);
     workspace.getComponent(SheetProtectionDialog).getComponent(TDialog).vm.$emit("close");
     await flushPromises();
     expect(workspace.getComponent(SheetGrid).props("readOnly")).toBe(false);
     await worksheetAction("protect");
+    await flushPromises();
     workspace.getComponent(SheetProtectionDialog).getComponent(TDialog).vm.$emit("confirm");
     await flushPromises();
     expect(workspace.getComponent(SheetGrid).props("readOnly")).toBe(true);
     expect(
-      workspace.get('[data-ribbon-action="row-column-operations"]').attributes("disabled"),
-    ).toBe("");
+      workspace.get('[data-ribbon-action="row-column-operations"]').attributes("aria-disabled"),
+    ).toBe("true");
     expect(
-      workspace.get('[data-ribbon-action="worksheet-operations"]').attributes("disabled"),
-    ).toBeUndefined();
+      workspace.get('[data-ribbon-action="worksheet-operations"]').attributes("aria-disabled"),
+    ).toBe("false");
     await worksheetAction("protect");
+    await flushPromises();
     workspace.getComponent(SheetProtectionDialog).getComponent(TDialog).vm.$emit("confirm");
     await flushPromises();
     expect(workspace.getComponent(SheetGrid).props("readOnly")).toBe(false);

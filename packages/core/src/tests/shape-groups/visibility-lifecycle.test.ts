@@ -107,7 +107,7 @@ describe("visibility when shape ownership is released", () => {
         true,
       );
       const after = serializeWorkbook(session.workbook);
-      expect(after.version).toBe(64);
+      expect(after.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
       expect(visibleIds(sheet.drawings!)).toEqual([]);
       let id = 0;

@@ -189,7 +189,7 @@ function requestClear(mode: "contents" | "formats" | "all"): void {
           :label="insertBeforeLabel"
           :initial-count="selectionCount"
           :maximum="maxBeforeCount"
-          :disabled="Boolean(readOnly)"
+          :disabled="Boolean(insertReadOnly ?? readOnly)"
           @insert="requestInsert('before', $event)"
           ><template #default
             ><PanelTopDashed v-if="axis === 'row'" :size="16" /><PanelLeftDashed
@@ -203,7 +203,7 @@ function requestClear(mode: "contents" | "formats" | "all"): void {
           :label="insertAfterLabel"
           :initial-count="selectionCount"
           :maximum="maxAfterCount"
-          :disabled="Boolean(readOnly)"
+          :disabled="Boolean(insertReadOnly ?? readOnly)"
           @insert="requestInsert('after', $event)"
           ><template #default
             ><PanelBottomDashed v-if="axis === 'row'" :size="16" /><PanelRightDashed
@@ -261,8 +261,8 @@ function requestClear(mode: "contents" | "formats" | "all"): void {
           data-axis-action="clear-contents"
           :disabled="readOnly"
           @select="requestClear('contents')"
-          ><template #icon><Delete :size="16" /></template
-          >{{ t("contextMenu.clearContents") }}</MenuItem
+          ><template #icon><Delete :size="16" /></template>{{ t("contextMenu.clearContents")
+          }}<template #shortcut>Del</template></MenuItem
         >
         <MenuItem
           data-axis-action="clear-formats"
@@ -286,8 +286,8 @@ function requestClear(mode: "contents" | "formats" | "all"): void {
           data-axis-action="format-cells"
           :disabled="formatActionDisabled"
           @select="dispatch({ type: 'formatCells' })"
-          ><template #icon><Settings2 :size="16" /></template
-          >{{ t("contextMenu.formatCells") }}</MenuItem
+          ><template #icon><Settings2 :size="16" /></template>{{ t("contextMenu.formatCells")
+          }}<template #shortcut>Ctrl+1</template></MenuItem
         >
       </MenuSurface>
     </div>

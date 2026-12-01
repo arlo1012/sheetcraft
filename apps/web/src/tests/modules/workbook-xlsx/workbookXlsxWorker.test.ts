@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import {
+  createXlsxWorkerRunner,
   runXlsxWorker,
   XlsxWorkerFailure,
   type XlsxWorkerPort,
@@ -128,5 +129,42 @@ describe("runXlsxWorker", () => {
       ),
     ).rejects.toBeInstanceOf(XlsxWorkerFailure);
     expect(wrongType.terminate).toHaveBeenCalledOnce();
+  });
+
+  test("reuses a persistent worker across requests and terminates after idle timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      let created = 0;
+      const port = worker((request) => {
+        queueMicrotask(() => {
+          port.onmessage?.({
+            data: {
+              id: request.id,
+              ok: true,
+              type: "encode",
+              bytes: new ArrayBuffer(0),
+              report: { issues: [] },
+            },
+          } as MessageEvent);
+        });
+      });
+      const runner = createXlsxWorkerRunner(
+        () => {
+          created += 1;
+          return port;
+        },
+        { idleTimeoutMs: 100 },
+      );
+
+      await runner.run({ id: "1", type: "encode", snapshot: {} as never }, { timeoutMs: 1000 });
+      await runner.run({ id: "2", type: "encode", snapshot: {} as never }, { timeoutMs: 1000 });
+      expect(created).toBe(1);
+      expect(port.terminate).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(100);
+      expect(port.terminate).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

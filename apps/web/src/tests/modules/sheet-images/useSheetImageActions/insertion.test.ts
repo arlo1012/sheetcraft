@@ -4,10 +4,10 @@ import { isPictureGroup } from "@sheetcraft/core/picture-group";
 import type { PictureObject, StandalonePictureObject } from "@sheetcraft/core/picture-object";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { useSheetImageActions } from "../../../../modules/sheet-images/useSheetImageActions";
-import { prepareImageAsset } from "../../../../modules/image-assets/prepareImageAsset";
-import { createMemoryImageAssetStore } from "../../../../modules/image-assets/imageAssetStore";
+import { prepareImageAsset } from "../../../../shared/image-assets/prepareImageAsset";
+import { createMemoryImageAssetStore } from "../../../../shared/image-assets/imageAssetStore";
 
-vi.mock("../../../../modules/image-assets/prepareImageAsset", async (original) => ({
+vi.mock("../../../../shared/image-assets/prepareImageAsset", async (original) => ({
   ...(await original<object>()),
   prepareImageAsset: vi.fn(),
 }));

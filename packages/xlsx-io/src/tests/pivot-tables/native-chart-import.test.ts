@@ -176,7 +176,7 @@ describe("bounded native linked clustered-column PivotChart import", () => {
         ),
       ).toEqual(["north", "apple", north]);
       const snapshot = serializeWorkbook(workbook);
-      expect(snapshot.version).toBe(44);
+      expect(snapshot.version).toBe(116);
       expect(importedChart(deserializeWorkbook(snapshot), "Sheet2").data).toEqual(data);
       const roundtrip = await decodeXlsx(
         (await encodeXlsx(workbook, { filename: "renamed.xlsx" })).bytes,
@@ -280,7 +280,7 @@ describe("bounded native linked clustered-column PivotChart import", () => {
     const decoded = await decodeXlsx((await encodeXlsx(f.workbook)).bytes);
     const { sheet } = importedChart(decoded.workbook, "Report");
     expect(sheet.pivotTables![0]!.sortFields).toBeUndefined();
-    expect(serializeWorkbook(decoded.workbook).version).toBe(43);
+    expect(serializeWorkbook(decoded.workbook).version).toBe(116);
     const source = [...decoded.workbook.sheets.values()].find((sheet) => sheet.name === "Source")!;
     for (const [row, value] of [
       [1, "east"],

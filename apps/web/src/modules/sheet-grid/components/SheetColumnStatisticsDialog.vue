@@ -93,7 +93,7 @@ function columnLabel(column: number): string {
             :label="`${t('contextMenu.column')} ${columnLabel(item.column)}`"
           />
         </Select>
-        <Tabs v-model="frequency">
+        <Tabs v-model="frequency" class="sheetcraft-tabs--fixed-height">
           <TabPanel value="most" :label="t('contextMenu.statisticsMost')" />
           <TabPanel value="least" :label="t('contextMenu.statisticsLeast')" />
         </Tabs>

@@ -48,7 +48,8 @@ export const vIconAction: ObjectDirective<IconActionElement, boolean | undefined
     sync(element, state);
   },
   updated(element, { value, oldValue }) {
-    const state = states.get(element)!;
+    const state = states.get(element);
+    if (!state) return;
     if (!oldValue) state.tabIndex = element.getAttribute("tabindex") ?? "0";
     state.disabled = Boolean(value);
     sync(element, state);

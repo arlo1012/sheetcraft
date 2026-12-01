@@ -1,6 +1,5 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import PlanningSolverDialog from "../../../../../modules/data-tools/components/PlanningSolverDialog.vue";
 import type { PlanningDraft } from "../../../../../modules/data-tools/simulation-types";
@@ -101,7 +100,7 @@ describe("PlanningSolverDialog", () => {
       constraints: [{ left: "=Sheet1!$B$1:$B$3", relation: "lte", right: "=10" }],
     });
 
-    dialog.findComponent(Dialog).vm.$emit("confirm");
+    await dialog.get(".sheetcraft-dialog-footer button.t-button--theme-primary").trigger("click");
     expect(dialog.emitted("solve")?.at(-1)?.[0]).toMatchObject(latestDraft);
   });
 });

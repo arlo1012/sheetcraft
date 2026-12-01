@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
-import { Button } from "tdesign-vue-next";
+import { Button } from "tdesign-vue-next/es/button";
 import CellTextContent from "../../../shared/cell-text/CellTextContent.vue";
 import { getAttributedDomCells } from "../canvas/attributed-dom-overlay";
 import {
@@ -143,7 +143,8 @@ function retryVisibleFonts(): void {
 let borderPlan: SheetBorderPaintPlan | undefined;
 let context: CanvasRenderingContext2D | null = null;
 let foregroundContext: CanvasRenderingContext2D | null = null;
-let foregroundDirty = false;
+let contentDirty = true;
+let overlayDirty = true;
 let scheduler: ReturnType<typeof createSheetRenderScheduler> | undefined;
 const images = createCanvasImageCache(() => invalidate());
 const backgroundImages = createCanvasImageCache(() => invalidate());
@@ -189,6 +190,16 @@ const activeEditor = computed(() => {
   };
 });
 function invalidate(): void {
+  contentDirty = true;
+  overlayDirty = true;
+  scheduler?.invalidate();
+}
+function invalidateOverlay(): void {
+  if (!foregroundContext) {
+    invalidate();
+    return;
+  }
+  overlayDirty = true;
   scheduler?.invalidate();
 }
 function rebuildScene(): void {
@@ -245,99 +256,129 @@ function paint(): void {
   if (!context || !scene || !borderPlan) return;
   const frame = props.frame;
   const splitTextLayer = renderedAttributedDomCells.value.length > 0;
-  resize(surfaceCanvas.value!, context);
-  if (foregroundContext && foregroundCanvas.value && (splitTextLayer || foregroundDirty)) {
-    resize(foregroundCanvas.value, foregroundContext);
-    // Clear the entire backing store, including fractional-density edge pixels.
-    // This layer must remain transparent between changed selections and objects.
-    foregroundContext.save();
-    foregroundContext.setTransform(1, 0, 0, 1, 0, 0);
-    foregroundContext.clearRect(0, 0, foregroundCanvas.value.width, foregroundCanvas.value.height);
-    foregroundContext.restore();
-    foregroundDirty = splitTextLayer;
-  }
-  const overlayContext = splitTextLayer ? foregroundContext! : context;
-  context.fillStyle = props.environment.cells.background;
-  context.fillRect(0, 0, frame.size.width, frame.size.height);
-  context.save();
-  context.translate(frame.body.x, frame.body.y);
-  const backgroundUrl = props.pageDecoration?.backgroundAssetId
-    ? props.imageAssetUrls?.get(props.pageDecoration.backgroundAssetId)
-    : undefined;
-  const watermarkUrl = props.pageDecoration?.watermark?.image?.assetId
-    ? props.imageAssetUrls?.get(props.pageDecoration.watermark.image.assetId)
-    : undefined;
-  const watermarkImage = watermarkUrl ? watermarkImages.get(watermarkUrl) : undefined;
-  const paintBackground = () =>
-    paintSheetBackground(
-      context!,
-      backgroundUrl,
-      backgroundUrl ? backgroundImages.get(backgroundUrl) : undefined,
-      frame,
-    );
+  const hasOverlayLayer = Boolean(foregroundContext && foregroundCanvas.value);
+  const paintContent = contentDirty || !hasOverlayLayer;
+  const paintOverlay = overlayDirty || contentDirty || !hasOverlayLayer;
   const pageBreakPreview =
     props.pageView?.mode === "page-break-preview" ? props.pageView : undefined;
   let printed: Rect | undefined;
-  const paintScene = (showGridLines: boolean) =>
-    paintSheetScene(context!, scene!, frame.layout, {
-      palette: {
-        ...props.environment.cells,
-        errorIndicator: props.errorIndicatorColor ?? props.environment.cells.errorIndicator,
-      },
-      showGridLines,
-      screenScale: frame.scale,
-      skipBackground: Boolean(props.pageView) || Boolean(backgroundUrl),
-      editingCell: props.editing ? props.activeCell : undefined,
-      errorCells: props.errorCells,
-      imageUrls: props.imageAssetUrls,
-      imageTheme: props.imageTheme,
-      images,
-      imagePlaceholder: (id) =>
-        t(props.loadingImageAssetIds?.has(id) ? "image.loading" : "image.assetUnavailable"),
-      attributedBidiMode: splitTextLayer ? "dom" : "plain",
-      skipCellIndicators: splitTextLayer,
-    });
-  if (props.pageView?.mode === "page-layout") {
-    paintPageLayoutBackground(
-      context,
-      props.pageView,
-      frame.layout.bodyScrollPosition,
-      frame.layout.viewportSize,
-      props.environment.cells.background,
-      frame.scale,
-    );
-    // Cells stay inside the printable content. Restore this clip before painting
-    // the watermark so its page-paper overlay remains visible in the margins.
+
+  if (paintContent) {
+    resize(surfaceCanvas.value!, context);
+    context.fillStyle = props.environment.cells.background;
+    context.fillRect(0, 0, frame.size.width, frame.size.height);
     context.save();
-    clipPageContents(context, props.pageView, frame.layout.bodyScrollPosition);
-    // Background images tile on-screen only; a page-layout view still represents the sheet surface.
-    paintBackground();
-    paintScene(props.showGridLines);
+    context.translate(frame.body.x, frame.body.y);
+    const backgroundUrl = props.pageDecoration?.backgroundAssetId
+      ? props.imageAssetUrls?.get(props.pageDecoration.backgroundAssetId)
+      : undefined;
+    const watermarkUrl = props.pageDecoration?.watermark?.image?.assetId
+      ? props.imageAssetUrls?.get(props.pageDecoration.watermark.image.assetId)
+      : undefined;
+    const watermarkImage = watermarkUrl ? watermarkImages.get(watermarkUrl) : undefined;
+    const paintBackground = () =>
+      paintSheetBackground(
+        context!,
+        backgroundUrl,
+        backgroundUrl ? backgroundImages.get(backgroundUrl) : undefined,
+        frame,
+      );
+    const paintScene = (showGridLines: boolean) =>
+      paintSheetScene(context!, scene!, frame.layout, {
+        palette: {
+          ...props.environment.cells,
+          errorIndicator: props.errorIndicatorColor ?? props.environment.cells.errorIndicator,
+        },
+        showGridLines,
+        screenScale: frame.scale,
+        skipBackground: Boolean(props.pageView) || Boolean(backgroundUrl),
+        editingCell: props.editing ? props.activeCell : undefined,
+        errorCells: props.errorCells,
+        imageUrls: props.imageAssetUrls,
+        imageTheme: props.imageTheme,
+        images,
+        imagePlaceholder: (id) =>
+          t(props.loadingImageAssetIds?.has(id) ? "image.loading" : "image.assetUnavailable"),
+        attributedBidiMode: splitTextLayer ? "dom" : "plain",
+        skipCellIndicators: splitTextLayer,
+      });
+    if (props.pageView?.mode === "page-layout") {
+      paintPageLayoutBackground(
+        context,
+        props.pageView,
+        frame.layout.bodyScrollPosition,
+        frame.layout.viewportSize,
+        props.environment.cells.background,
+        frame.scale,
+      );
+      // Cells stay inside the printable content. Restore this clip before painting
+      // the watermark so its page-paper overlay remains visible in the margins.
+      context.save();
+      clipPageContents(context, props.pageView, frame.layout.bodyScrollPosition);
+      // Background images tile on-screen only; a page-layout view still represents the sheet surface.
+      paintBackground();
+      paintScene(props.showGridLines);
+      context.restore();
+    } else if (pageBreakPreview) {
+      printed = paintPageBreakPreviewBackground(
+        context,
+        pageBreakPreview,
+        frame.layout.bodyScrollPosition,
+        frame.layout.viewportSize,
+        props.environment.cells.background,
+      );
+      paintBackground();
+      context.save();
+      if (clipPageBreakPreviewPrintArea(context, printed)) paintScene(props.showGridLines);
+      context.restore();
+      context.save();
+      clipPageBreakPreviewOutside(context, printed, frame.layout.viewportSize);
+      paintScene(false);
+      context.restore();
+    } else {
+      paintBackground();
+      paintScene(props.showGridLines);
+    }
+    if (!splitTextLayer) {
+      paintSheetWatermark(context, props.pageDecoration, frame, props.pageView, watermarkImage);
+      if (props.pageView?.mode === "page-layout")
+        clipPageContents(context, props.pageView, frame.layout.bodyScrollPosition);
+      paintSheetBorders(context, borderPlan, frame.layout);
+      if (props.pageBreakGuides) paintPageBreakGuides(context, frame, props.pageBreakGuides);
+      if (props.pageView?.mode === "page-break-preview")
+        paintPageBreakPreview(
+          context,
+          props.pageView,
+          frame.layout.bodyScrollPosition,
+          frame.layout.viewportSize,
+          frame.scale,
+        );
+      props.paintImages?.(context);
+    }
     context.restore();
-  } else if (pageBreakPreview) {
-    printed = paintPageBreakPreviewBackground(
-      context,
-      pageBreakPreview,
-      frame.layout.bodyScrollPosition,
-      frame.layout.viewportSize,
-      props.environment.cells.background,
-    );
-    paintBackground();
-    context.save();
-    if (clipPageBreakPreviewPrintArea(context, printed)) paintScene(props.showGridLines);
-    context.restore();
-    context.save();
-    clipPageBreakPreviewOutside(context, printed, frame.layout.viewportSize);
-    paintScene(false);
-    context.restore();
-  } else {
-    paintBackground();
-    paintScene(props.showGridLines);
+    contentDirty = false;
   }
-  context.restore();
-  overlayContext.save();
-  overlayContext.translate(frame.body.x, frame.body.y);
+
+  if (!paintOverlay) return;
+
+  const overlayContext = hasOverlayLayer ? foregroundContext! : context;
+  if (hasOverlayLayer && foregroundCanvas.value) {
+    resize(foregroundCanvas.value, overlayContext);
+    // Clear the entire backing store, including fractional-density edge pixels.
+    // This layer must remain transparent between changed selections and objects.
+    overlayContext.save();
+    overlayContext.setTransform(1, 0, 0, 1, 0, 0);
+    overlayContext.clearRect(0, 0, foregroundCanvas.value.width, foregroundCanvas.value.height);
+    overlayContext.restore();
+  }
+
   if (splitTextLayer) {
+    const watermarkUrl = props.pageDecoration?.watermark?.image?.assetId
+      ? props.imageAssetUrls?.get(props.pageDecoration.watermark.image.assetId)
+      : undefined;
+    const watermarkImage = watermarkUrl ? watermarkImages.get(watermarkUrl) : undefined;
+    overlayContext.save();
+    overlayContext.translate(frame.body.x, frame.body.y);
     const paintIndicators = () =>
       paintSheetCellIndicators(overlayContext, scene!, frame.layout, {
         errorIndicator: props.errorIndicatorColor ?? props.environment.cells.errorIndicator,
@@ -350,40 +391,64 @@ function paint(): void {
       paintIndicators();
       overlayContext.restore();
     } else if (pageBreakPreview) {
+      const bounds =
+        printed ??
+        paintPageBreakPreviewBackground(
+          overlayContext,
+          pageBreakPreview,
+          frame.layout.bodyScrollPosition,
+          frame.layout.viewportSize,
+          props.environment.cells.background,
+        );
       overlayContext.save();
-      if (clipPageBreakPreviewPrintArea(overlayContext, printed)) paintIndicators();
+      if (clipPageBreakPreviewPrintArea(overlayContext, bounds)) paintIndicators();
       overlayContext.restore();
       overlayContext.save();
-      clipPageBreakPreviewOutside(overlayContext, printed, frame.layout.viewportSize);
+      clipPageBreakPreviewOutside(overlayContext, bounds, frame.layout.viewportSize);
       paintIndicators();
       overlayContext.restore();
     } else paintIndicators();
-  }
-  paintSheetWatermark(overlayContext, props.pageDecoration, frame, props.pageView, watermarkImage);
-  overlayContext.restore();
-  paintSheetUnderlay(overlayContext, frame, props.overlays, props.environment.overlays);
-  overlayContext.save();
-  overlayContext.translate(frame.body.x, frame.body.y);
-  if (props.pageView?.mode === "page-layout")
-    clipPageContents(overlayContext, props.pageView, frame.layout.bodyScrollPosition);
-  paintSheetBorders(overlayContext, borderPlan, frame.layout);
-  if (props.pageBreakGuides) paintPageBreakGuides(overlayContext, frame, props.pageBreakGuides);
-  if (props.pageView?.mode === "page-break-preview")
-    paintPageBreakPreview(
+    paintSheetWatermark(
       overlayContext,
+      props.pageDecoration,
+      frame,
       props.pageView,
-      frame.layout.bodyScrollPosition,
-      frame.layout.viewportSize,
-      frame.scale,
+      watermarkImage,
     );
-  overlayContext.restore();
+    overlayContext.restore();
+  }
+
+  paintSheetUnderlay(overlayContext, frame, props.overlays, props.environment.overlays);
+
+  if (splitTextLayer) {
+    overlayContext.save();
+    overlayContext.translate(frame.body.x, frame.body.y);
+    if (props.pageView?.mode === "page-layout")
+      clipPageContents(overlayContext, props.pageView, frame.layout.bodyScrollPosition);
+    paintSheetBorders(overlayContext, borderPlan, frame.layout);
+    if (props.pageBreakGuides) paintPageBreakGuides(overlayContext, frame, props.pageBreakGuides);
+    if (props.pageView?.mode === "page-break-preview")
+      paintPageBreakPreview(
+        overlayContext,
+        props.pageView,
+        frame.layout.bodyScrollPosition,
+        frame.layout.viewportSize,
+        frame.scale,
+      );
+    overlayContext.restore();
+  }
+
   paintSheetForeground(overlayContext, frame, props.overlays, props.environment.overlays, 0);
-  overlayContext.save();
-  overlayContext.translate(frame.body.x, frame.body.y);
-  if (props.pageView?.mode === "page-layout")
-    clipPageContents(overlayContext, props.pageView, frame.layout.bodyScrollPosition);
-  props.paintImages?.(overlayContext);
-  overlayContext.restore();
+
+  if (splitTextLayer) {
+    overlayContext.save();
+    overlayContext.translate(frame.body.x, frame.body.y);
+    if (props.pageView?.mode === "page-layout")
+      clipPageContents(overlayContext, props.pageView, frame.layout.bodyScrollPosition);
+    props.paintImages?.(overlayContext);
+    overlayContext.restore();
+  }
+
   if (frame.headerSize.width || frame.headerSize.height)
     paintSheetHeaders(overlayContext, {
       ...props.headers,
@@ -392,6 +457,7 @@ function paint(): void {
       palette: headerPalette.value,
     });
   paintSheetChrome(overlayContext, frame, props.overlays, props.environment.overlays);
+  overlayDirty = false;
 }
 watch(
   [
@@ -419,13 +485,14 @@ watch(
     () => props.imageAssetUrls,
     () => props.pageDecoration,
     () => props.loadingImageAssetIds,
+    () => props.paintImages,
     () => props.editing,
     () => (props.editing ? `${props.activeCell.row}:${props.activeCell.column}` : ""),
   ],
   () => invalidate(),
   { flush: "post" },
 );
-watch([() => props.headers, () => props.overlays, () => props.paintImages], () => invalidate(), {
+watch([() => props.headers, () => props.overlays], () => invalidateOverlay(), {
   flush: "post",
 });
 watch(cellTextFontRevision, clearCanvasTextMetrics, { flush: "sync" });
@@ -505,10 +572,10 @@ defineExpose({ invalidate });
       </div>
     </div>
     <canvas
-      v-if="attributedDomCells.length"
       ref="foregroundCanvas"
       class="sheet-surface__canvas sheet-surface__canvas--foreground"
-      data-sheet-foreground-canvas
+      data-sheet-overlay-canvas
+      :data-sheet-foreground-canvas="attributedDomCells.length ? '' : undefined"
       aria-hidden="true"
     />
     <div

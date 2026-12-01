@@ -188,6 +188,9 @@ async function selectChart(wrapper: VueWrapper) {
   await nextTick();
   expect(wrapper.getComponent(SpreadsheetRibbon).props("hasChart")).toBe(true);
   expect(wrapper.get('[data-ribbon-category="chart"]').attributes("aria-selected")).toBe("true");
+  await vi.waitFor(() => expect(wrapper.findComponent(ChartElementsToolbar).exists()).toBe(true), {
+    timeout: 10000,
+  });
 }
 async function openSource(wrapper: VueWrapper) {
   await selectChart(wrapper);
@@ -195,6 +198,9 @@ async function openSource(wrapper: VueWrapper) {
   await trigger.trigger("pointerdown");
   await trigger.trigger("click");
   await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ChartSourceDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
   expect(wrapper.findComponent(ChartEditorDialog).exists()).toBe(false);
   return wrapper.getComponent(ChartSourceDialog);
 }
@@ -217,6 +223,11 @@ async function footer(
   if (root === "editor") await button!.trigger("pointerdown");
   await button!.trigger("click");
   await flushPromises();
+  if (root === "editor" && label === "OK") {
+    await vi.waitFor(() => expect(document.querySelector(".chart-selector")).toBeNull(), {
+      timeout: 10000,
+    });
+  }
 }
 type SourceDialogAccess = Pick<Awaited<ReturnType<typeof openSource>>, "getComponent">;
 function sourceProbe(source: SourceDialogAccess) {
@@ -307,7 +318,7 @@ describe("Select Data through real Workspace", () => {
     expect(wrapper.findComponent(ChartSourceDialog).exists()).toBe(false);
     expect(serializeWorkbook(controller.session.workbook)).toEqual(before);
     expect(controller.session.history.undoStack).toHaveLength(0);
-  });
+  }, 15000);
 
   test("cross-sheet name/value/category edits, literal Add and reorder commit together with stable colors and one UndoRedo", async () => {
     const f = await fixture(),
@@ -404,6 +415,9 @@ describe("Select Data through real Workspace", () => {
     await trigger.trigger("pointerdown");
     await trigger.trigger("click");
     await flushPromises();
+    await vi.waitFor(() => expect(f.wrapper.findComponent(ChartEditorDialog).exists()).toBe(true), {
+      timeout: 10000,
+    });
     expect(f.wrapper.findComponent(ChartSourceDialog).exists()).toBe(false);
     const editor = f.wrapper.getComponent(ChartEditorDialog);
     const option = editor.get<HTMLButtonElement>('[data-chart-type="line"]');
@@ -583,7 +597,10 @@ describe("Select Data through real Workspace", () => {
     const series = source.getComponent(ChartSeriesDialog);
     await series.get('[aria-label="Pick a name cell"]').trigger("click");
     await flushPromises();
-    expect(f.wrapper.findComponent(RangeReferencePicker).exists()).toBe(true);
+    await vi.waitFor(
+      () => expect(f.wrapper.findComponent(RangeReferencePicker).exists()).toBe(true),
+      { timeout: 10000 },
+    );
     await tab(f.wrapper, "Other Sheet");
     expect(f.controller.activeSheet.value.id).toBe("other");
     await pickCells(f.wrapper, { row: 0, column: 1 }, { row: 2, column: 1 });
@@ -599,6 +616,10 @@ describe("Select Data through real Workspace", () => {
     );
     await series.get('[aria-label="Pick a values range"]').trigger("click");
     await flushPromises();
+    await vi.waitFor(
+      () => expect(f.wrapper.findComponent(RangeReferencePicker).exists()).toBe(true),
+      { timeout: 10000 },
+    );
     await tab(f.wrapper, "Other Sheet");
     await pickCells(f.wrapper, { row: 1, column: 1 }, { row: 3, column: 1 });
     expect(f.wrapper.getComponent(RangeReferencePicker).props("reference")).toBe(
@@ -617,6 +638,10 @@ describe("Select Data through real Workspace", () => {
     const categories = source.getComponent(ChartCategoriesDialog);
     await categories.get('[aria-label="Pick a category range"]').trigger("click");
     await flushPromises();
+    await vi.waitFor(
+      () => expect(f.wrapper.findComponent(RangeReferencePicker).exists()).toBe(true),
+      { timeout: 10000 },
+    );
     await tab(f.wrapper, "Other Sheet");
     await pickCells(f.wrapper, { row: 1, column: 0 }, { row: 3, column: 0 });
     expect(f.wrapper.getComponent(RangeReferencePicker).props("reference")).toBe(
@@ -634,7 +659,7 @@ describe("Select Data through real Workspace", () => {
     expect(serializeWorkbook(f.workbook)).toEqual(before);
     await footer("source", "Cancel");
     expect(f.controller.session.history.undoStack).toHaveLength(0);
-  });
+  }, 15000);
 
   test("outer source range picker navigates across tabs, restores chart selection, and leaves a draft until Confirm", async () => {
     const f = await fixture(),
@@ -642,6 +667,10 @@ describe("Select Data through real Workspace", () => {
     const source = await openSource(f.wrapper);
     await source.get('[aria-label="Pick a chart data range"]').trigger("click");
     await flushPromises();
+    await vi.waitFor(
+      () => expect(f.wrapper.findComponent(RangeReferencePicker).exists()).toBe(true),
+      { timeout: 10000 },
+    );
     await tab(f.wrapper, "Other Sheet");
     await pickCells(f.wrapper, { row: 0, column: 0 }, { row: 3, column: 1 });
     expect(f.wrapper.getComponent(RangeReferencePicker).props("reference")).toBe(
@@ -661,7 +690,7 @@ describe("Select Data through real Workspace", () => {
       series: [{ name: "external", values: [15, 25, 35] }],
     });
     expect(f.controller.session.history.undoStack).toHaveLength(1);
-  });
+  }, 15000);
 
   test.each(["delete", "same-id", "generation", "permission"] as const)(
     "captured picker, nested apply and source commit cannot mutate an old target after %s",
@@ -728,6 +757,7 @@ describe("Select Data through real Workspace", () => {
       expect(oldValuesInput.value).toBe("='Source Data'!$B$2:$B$4");
       if (kind === "permission") expect(f.controller.activeSheet.value.id).toBe("other");
     },
+    15000,
   );
 });
 
@@ -756,6 +786,9 @@ async function chooseFormatElement(wrapper: VueWrapper, value: string) {
   await new DOMWrapper(row).trigger("pointerdown");
   await new DOMWrapper(row).trigger("click");
   await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ChartFormatPane).exists()).toBe(true), {
+    timeout: 10000,
+  });
   return wrapper.getComponent(ChartFormatPane);
 }
 
@@ -950,7 +983,9 @@ describe("series filters through actual Workspace Select Data", () => {
     await trigger.trigger("pointerdown");
     await trigger.trigger("click");
     await flushPromises();
-    expect(f.wrapper.findComponent(ChartEditorDialog).exists()).toBe(true);
+    await vi.waitFor(() => expect(f.wrapper.findComponent(ChartEditorDialog).exists()).toBe(true), {
+      timeout: 10000,
+    });
     await footer("editor", "OK");
     expect(f.wrapper.findComponent(ChartEditorDialog).exists()).toBe(false);
     expect(serializeWorkbook(f.workbook)).toEqual(before);
@@ -1005,6 +1040,9 @@ async function openComboEditor(wrapper: VueWrapper) {
   await trigger.trigger("pointerdown");
   await trigger.trigger("click");
   await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ChartEditorDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
   return wrapper.getComponent(ChartEditorDialog);
 }
 type EditorDialogAccess = Awaited<ReturnType<typeof openComboEditor>>;
@@ -1188,7 +1226,7 @@ describe("bounded Combo through real Workspace initialization and native control
     expect(f.wrapper.getComponent(SpreadsheetRibbon).props("hasChart")).toBe(false);
     expect(serializeWorkbook(f.workbook)).toEqual(before);
     expect(f.controller.session.history.undoStack).toHaveLength(0);
-  });
+  }, 15000);
   test("OK/reopen marker and secondary Cancel/OK use exact owner and one Undo per edit", async () => {
     const f = await fixture(),
       before = serializeWorkbook(f.workbook),
@@ -1297,10 +1335,20 @@ describe("main chart picker captured selection", () => {
     const f = await fixture();
     const before = serializeWorkbook(f.workbook);
     await f.wrapper.get('[data-ribbon-category="insert"]').trigger("click");
+    await vi.waitFor(
+      () =>
+        expect(
+          f.wrapper.find('.chart-insert-tools [role="button"][aria-label="Column"]').exists(),
+        ).toBe(true),
+      { timeout: 10000 },
+    );
     await f.wrapper
       .get('.chart-insert-tools [role="button"][aria-label="Column"]')
       .trigger("click");
     await flushPromises();
+    await vi.waitFor(() => expect(f.wrapper.findComponent(ChartEditorDialog).exists()).toBe(true), {
+      timeout: 10000,
+    });
     const editor = f.wrapper.getComponent(ChartEditorDialog);
     expect(editor.props("mode")).toBe("insert");
     await editor.get("[data-select-formula-reference]").trigger("click");

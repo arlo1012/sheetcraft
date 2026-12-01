@@ -1,11 +1,15 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { defineComponent, reactive } from "vue";
 import { mount } from "@vue/test-utils";
 import type { WorkbookCommand } from "@sheetcraft/core/commands";
 import { createWorkbookSession, executeWorkbookCommand } from "@sheetcraft/core/history";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { createSheetEvaluator, getActiveSheet, setCellContent } from "@sheetcraft/core/workbook";
-import { createAppI18n } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 import { useDataToolsController } from "../../../../modules/data-tools/useDataToolsController";
 
 const wrappers: Array<{ unmount: () => void }> = [];

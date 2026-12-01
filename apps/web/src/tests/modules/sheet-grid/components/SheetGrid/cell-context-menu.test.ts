@@ -1,5 +1,5 @@
-import { DOMWrapper } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { DOMWrapper, flushPromises } from "@vue/test-utils";
+import { describe, expect, test, vi } from "vitest";
 import { getCellValue, setCellNote, setCellValue } from "@sheetcraft/core/workbook";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
 import {
@@ -18,6 +18,17 @@ function rangeWidth(wrapper: ReturnType<typeof mountSheetGrid>["wrapper"]): numb
   ).rangeRects?.[0]?.rect.width;
 }
 
+async function waitForFloatingMenu() {
+  return vi.waitFor(
+    async () => {
+      await flushPromises();
+      expect(hasFloatingMenu()).toBe(true);
+      return getFloatingMenu();
+    },
+    { timeout: 8000 },
+  );
+}
+
 describe("SheetGrid cell context menu", () => {
   test("offers note actions for the context cell and forwards its merged-cell anchor", async () => {
     const { sheet, wrapper } = mountSheetGrid();
@@ -28,7 +39,7 @@ describe("SheetGrid cell context menu", () => {
       clientX: 200,
       clientY: 48,
     });
-    const menu = getFloatingMenu();
+    const menu = await waitForFloatingMenu();
     expect(menu.get('[data-cell-action="edit-note"]').text()).toContain("Edit Note");
     expect(menu.get('[data-cell-action="delete-note"]').text()).toContain("Delete Notes");
     await menu.get('[data-cell-action="edit-note"]').trigger("click");
@@ -56,7 +67,7 @@ describe("SheetGrid cell context menu", () => {
       clientX: 160,
       clientY: 48,
     });
-    const menu = getFloatingMenu();
+    const menu = await waitForFloatingMenu();
     expect(menu.attributes("aria-label")).toBe("Cell actions");
     expect(activeCell(wrapper)).toBe("A1");
     expect(rangeWidth(wrapper)).toBe(192);
@@ -83,9 +94,10 @@ describe("SheetGrid cell context menu", () => {
       clientX: 256,
       clientY: 72,
     });
+    const menu = await waitForFloatingMenu();
     expect(activeCell(wrapper)).toBe("C3");
     expect(rangeWidth(wrapper)).toBe(96);
-    await getFloatingMenu().get('[data-cell-action="clear"]').trigger("click");
+    await menu.get('[data-cell-action="clear"]').trigger("click");
     await wrapper.vm.$nextTick();
     await new DOMWrapper(document.body)
       .get('ul[aria-label="Clear"]')
@@ -104,7 +116,7 @@ describe("SheetGrid cell context menu", () => {
       const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
       editor.element.focus();
       await editor.trigger("keydown", { key: "ContextMenu" });
-      let menu = getFloatingMenu();
+      let menu = await waitForFloatingMenu();
       expect(document.activeElement).toBe(menu.get('[data-cell-action="insert"]').element);
       await menu.trigger("keydown", { key: "Escape" });
       await wrapper.vm.$nextTick();
@@ -112,7 +124,7 @@ describe("SheetGrid cell context menu", () => {
       expect(document.activeElement).toBe(editor.element);
 
       await editor.trigger("keydown", { key: "F10", shiftKey: true });
-      menu = getFloatingMenu();
+      menu = await waitForFloatingMenu();
       expect(menu.attributes("aria-label")).toBe("Cell actions");
     } finally {
       wrapper.unmount();

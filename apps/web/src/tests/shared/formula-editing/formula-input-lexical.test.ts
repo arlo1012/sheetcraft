@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  applyFormulaCompletionCandidate,
   applyFunctionCompletion,
   cycleFormulaReferenceAbsoluteMarkers,
   getFormulaArgumentContext,
@@ -7,6 +8,7 @@ import {
   getFormulaReferenceEditContext,
   getSupportedFormulaCandidates,
   replaceFormulaReference,
+  splitFormulaSignature,
 } from "../../../shared/formula-editing/formula-input-lexical";
 import { getFormulaFunctionMetadata } from "@sheetcraft/core/formula";
 
@@ -180,5 +182,43 @@ describe("formula input lexical assistance", () => {
         { start: { row: 1, column: 0 }, end: { row: 3, column: 16383 } },
       ).value,
     ).toBe("=SUM(2:4");
+  });
+
+  test("supports dotted function names for completion and argument context", () => {
+    for (const fnName of ["STDEV.S", "RANK.EQ", "CEILING.MATH", "WORKDAY.INTL"]) {
+      const prefix = fnName.slice(0, fnName.indexOf(".") + 2);
+      const context = completion(`=${prefix}`);
+      expect(getSupportedFormulaCandidates(context).some((item) => item.name === fnName)).toBe(
+        true,
+      );
+      expect(getFormulaArgumentContext(`=${fnName}(A1,`, fnName.length + 5)).toEqual({
+        functionName: fnName,
+        index: 1,
+      });
+    }
+  });
+
+  test("offers defined names and table names without trailing parenthesis", () => {
+    const context = completion("=SUM(Sal");
+    const candidates = getSupportedFormulaCandidates(context, {
+      definedNames: ["SalesTax"],
+      tableNames: ["SalesTable"],
+    });
+    expect(candidates.map((item) => ({ name: item.name, kind: item.kind }))).toEqual([
+      { name: "SalesTax", kind: "defined-name" },
+      { name: "SalesTable", kind: "table" },
+    ]);
+    expect(applyFormulaCompletionCandidate("=SUM(Sal", context, candidates[0]!)).toEqual({
+      value: "=SUM(SalesTax",
+      caret: 13,
+    });
+  });
+
+  test("splits formula signatures into prefix, params, and suffix", () => {
+    expect(splitFormulaSignature("IF(logical_test, value_if_true, [value_if_false])")).toEqual({
+      prefix: "IF(",
+      params: ["logical_test", "value_if_true", "[value_if_false]"],
+      suffix: ")",
+    });
   });
 });

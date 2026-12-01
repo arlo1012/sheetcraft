@@ -1,3 +1,4 @@
+import { flushPromises } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import SheetNotePreview from "../../../../../modules/sheet-grid/components/SheetNotePreview.vue";
@@ -5,6 +6,16 @@ import { mountSheetGrid, triggerCell } from "./fixture";
 
 function noteText(): string | undefined {
   return document.body.querySelector(".sheet-cell-note__view")?.textContent?.trim();
+}
+
+async function waitForSelector(selector: string, count = 1): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      await flushPromises();
+      expect(document.body.querySelectorAll(selector).length).toBeGreaterThanOrEqual(count);
+    },
+    { timeout: 8000 },
+  );
 }
 
 describe("SheetGrid note preview", () => {
@@ -20,10 +31,11 @@ describe("SheetGrid note preview", () => {
       },
     });
 
-    await nextTick();
+    await waitForSelector(".sheet-note-preview");
     expect(noteText()).toContain("A1 note");
 
     await triggerCell(wrapper, { row: 1, column: 1 }, "mousedown", { button: 0 });
+    await flushPromises();
     expect(noteText()).toContain("B2 note");
 
     await triggerCell(wrapper, { row: 2, column: 2 }, "mousedown", { button: 0 });
@@ -45,6 +57,7 @@ describe("SheetGrid note preview", () => {
     expect(document.body.querySelector(".sheet-note-preview")).toBeNull();
 
     await triggerCell(wrapper, { row: 1, column: 1 }, "pointermove");
+    await waitForSelector(".sheet-note-preview");
     expect(noteText()).toContain("B2 note");
 
     wrapper.unmount();
@@ -58,11 +71,12 @@ describe("SheetGrid note preview", () => {
       },
     });
 
-    await nextTick();
+    await waitForSelector(".sheet-note-preview");
     expect(noteText()).toContain("Initial note");
 
     sheet.cells.set("0:0", { note: { text: "Edited note" } });
     await wrapper.setProps({ workbookRevision: 1 });
+    await flushPromises();
     expect(noteText()).toContain("Edited note");
 
     wrapper.unmount();
@@ -78,6 +92,7 @@ describe("SheetGrid note preview", () => {
       },
     });
     await wrapper.setProps({ showAllNotes: true });
+    await waitForSelector(".sheet-note-preview", 2);
     expect(document.body.querySelectorAll(".sheet-note-preview")).toHaveLength(2);
     await triggerCell(wrapper, { row: 1, column: 1 }, "pointermove");
     expect(document.body.querySelectorAll(".sheet-note-preview")).toHaveLength(2);
@@ -103,6 +118,7 @@ describe("SheetGrid note preview", () => {
       },
     });
     await wrapper.setProps({ showAllNotes: true });
+    await waitForSelector('[data-note-address="B2"] .sheet-cell-note__view');
     document.body
       .querySelector<HTMLButtonElement>('[data-note-address="B2"] .sheet-cell-note__view')!
       .click();
@@ -125,6 +141,7 @@ describe("SheetGrid note preview", () => {
       },
     });
     await wrapper.setProps({ showAllNotes: true });
+    await waitForSelector(".sheet-note-preview", 2);
     const frozenOrigin = wrapper
       .findAllComponents(SheetNotePreview)
       .find((note) => note.props("address").row === 0)!
@@ -152,6 +169,7 @@ describe("SheetGrid note preview", () => {
       },
     });
     await wrapper.setProps({ showAllNotes: true });
+    await waitForSelector('[data-note-address="B2"]');
     const preview = document.body.querySelector<HTMLElement>('[data-note-address="B2"]')!;
     preview.setPointerCapture = vi.fn();
     preview.dispatchEvent(
@@ -208,7 +226,7 @@ describe("SheetGrid note preview", () => {
       },
       noteError: "Save failed",
     });
-    await nextTick();
+    await waitForSelector(".sheet-cell-note__text-input");
 
     const author = document.body.querySelector<HTMLInputElement>(".sheet-cell-note__author-input")!;
     const text = document.body.querySelector<HTMLTextAreaElement>(".sheet-cell-note__text-input")!;
@@ -232,7 +250,7 @@ describe("SheetGrid note preview", () => {
     const { wrapper } = mountSheetGrid({ attachTo: document.body });
     const draft = { address: { row: 0, column: 0 }, author: "Ada", text: "" };
     await wrapper.setProps({ noteDraft: draft });
-    await nextTick();
+    await waitForSelector(".sheet-cell-note__text-input");
     const text = document.body.querySelector<HTMLTextAreaElement>(".sheet-cell-note__text-input")!;
     expect(text).not.toBeNull();
     text.value = "First line\nSecond line";

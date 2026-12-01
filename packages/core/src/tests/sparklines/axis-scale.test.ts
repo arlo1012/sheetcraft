@@ -135,12 +135,14 @@ describe("sparkline axis snapshot version 97", () => {
       const sheet = getActiveSheet(session.workbook);
       const address = { row: 4, column: 4 };
       setCellSparkline(sheet, address, definition());
-      expect(serializeWorkbook(session.workbook).version).toBeLessThan(97);
+      expect(serializeWorkbook(session.workbook).version).toBe(116);
       setCellSparkline(sheet, address, definition(patch));
       const snapshot = serializeWorkbook(session.workbook);
-      expect(snapshot.version).toBe(97);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
-      expect(() => deserializeWorkbook({ ...snapshot, version: 96 })).toThrow(/version 97/);
+      expect(() => deserializeWorkbook({ ...snapshot, version: 96 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
       const standalone = serializeSheet(sheet);
       expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
     },
@@ -158,7 +160,7 @@ describe("sparkline axis snapshot version 97", () => {
       }),
     );
     const snapshot = serializeWorkbook(session.workbook);
-    expect(snapshot.version).toBe(97);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     const standalone = serializeSheet(sheet);
     expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
@@ -302,12 +304,14 @@ describe("sparkline source direction", () => {
       const sheet = getActiveSheet(session.workbook);
       const address = { row: 4, column: 4 };
       setCellSparkline(sheet, address, definition());
-      expect(serializeWorkbook(session.workbook).version).toBeLessThan(98);
+      expect(serializeWorkbook(session.workbook).version).toBe(116);
       setCellSparkline(sheet, address, definition({ rightToLeft }));
       const snapshot = serializeWorkbook(session.workbook);
-      expect(snapshot.version).toBe(98);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
-      expect(() => deserializeWorkbook({ ...snapshot, version: 97 })).toThrow(/version 98/);
+      expect(() => deserializeWorkbook({ ...snapshot, version: 97 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
       const standalone = serializeSheet(sheet);
       expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
     },

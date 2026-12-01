@@ -1,5 +1,5 @@
 import { computed, getCurrentScope, onScopeDispose, shallowRef, ref, watch } from "vue";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
 import {
   applyWorkbookCommand,
   createSetSheetDrawingsCommand,
@@ -30,11 +30,10 @@ import {
   type ChartComboSeriesChange,
 } from "@sheetcraft/core/chart-combo";
 import { inferChartInsertHeaders } from "./chart-insert-headers";
-import { createChartOption } from "./chart-option";
-import { preflightChartDataTable } from "./chart-data-table-preflight";
 import { reconcileChartRangeSeriesForRange } from "@sheetcraft/core/chart-range-series";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import { resolveRangeReference } from "../../shared/range-reference/formatRangeReference";
+import { preflightChartDataTable } from "./chart-data-table-preflight";
 import {
   applyChartDesignIntent,
   normalizeChartInsertIntent,
@@ -62,7 +61,7 @@ type ChartDialog = ChartTarget & {
     drawing: SheetChartDrawing,
     source: string,
     comboChanges?: readonly ChartComboSeriesChange[],
-  ) => void;
+  ) => Promise<void>;
   close: () => void;
   editPivot: (id: string) => void;
 };
@@ -204,7 +203,10 @@ export function useChartActions(options: {
       drawingId: initial.id,
       initial,
       comboRecipe,
-      sourceFingerprint: JSON.stringify(normalizeSheetChart(initial.chart).source ?? null),
+      sourceFingerprint:
+        initial.chart.source !== undefined
+          ? JSON.stringify(normalizeSheetChart(initial.chart).source ?? null)
+          : "null",
       isCurrent: () => isCurrent(next),
       confirm: (drawing, source, comboChanges) => confirm(drawing, source, comboChanges, next),
       close: () => close(next),
@@ -335,12 +337,12 @@ export function useChartActions(options: {
     sheets.set(target.sheet.id, { ...target.sheet });
     return applyWorkbookCommand({ ...target.workbook, sheets }, command) === null;
   }
-  function confirm(
+  async function confirm(
     drawing: SheetChartDrawing,
     source: string,
     comboChanges?: readonly ChartComboSeriesChange[],
     target = dialog.value,
-  ) {
+  ): Promise<void> {
     if (!target || dialog.value !== target || confirming || disposed) return;
     if (!hasTargetIdentity(target)) {
       close(target);
@@ -375,7 +377,7 @@ export function useChartActions(options: {
         ...drawing,
         chart: normalizeSheetChart({
           ...reconcileChartRangeSeriesForRange(
-            drawing.chart,
+            target.report ? { ...drawing.chart, range: target.report.outputRange } : drawing.chart,
             drawing.chart.source
               ? null
               : target.report
@@ -385,6 +387,7 @@ export function useChartActions(options: {
           ...(target.report
             ? {
                 pivotTableId: target.report.id,
+                range: target.report.outputRange,
                 headerRow: true,
                 headerColumn: true,
                 seriesBy: "columns",
@@ -443,6 +446,11 @@ export function useChartActions(options: {
         error.value = true;
         return;
       }
+      const [{ createChartOption }] = await Promise.all([
+        import("./chart-option"),
+        import("./chart-runtime"),
+      ]);
+      if (!isCurrent(target) || !allowed(target.sheet)) return;
       createChartOption(next.chart, data, { ...next, theme: target.workbook.theme });
       preflightChartDataTable(next.chart, data, { ...next, theme: target.workbook.theme }, rawData);
       if (!isCurrent(target) || !allowed(target.sheet)) return;

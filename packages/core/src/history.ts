@@ -33,22 +33,56 @@ export type WorkbookSession = {
 };
 
 // WorkbookSession is intentionally mutable so hosts can load another document into
-// it. Keep this runtime association out of persisted history, and do not rely on
-// object identity in replacement tokens (Vue may proxy the session and its fields).
-const historyWorkbooks = new WeakMap<WorkbookHistory, Workbook>();
+// it. Keep this runtime association out of persisted history, and use non-enumerable
+// symbol tokens rather than WeakMap object identity (Vue may proxy the session,
+// workbook, and history objects; symbol reads/writes pass through Proxy traps to the
+// underlying target).
+const WORKBOOK_INSTANCE_TOKEN = Symbol("sheetcraft.history.workbookToken");
+const HISTORY_WORKBOOK_TOKEN = Symbol("sheetcraft.history.boundWorkbookToken");
+let nextWorkbookInstanceToken = 1;
+
+type TokenTaggedObject = object & Record<symbol, number | undefined>;
+
+function getWorkbookInstanceToken(workbook: Workbook): number {
+  const tagged = workbook as TokenTaggedObject;
+  const existing = tagged[WORKBOOK_INSTANCE_TOKEN];
+  if (typeof existing === "number") return existing;
+  const assigned = nextWorkbookInstanceToken++;
+  Object.defineProperty(workbook, WORKBOOK_INSTANCE_TOKEN, {
+    value: assigned,
+    enumerable: false,
+    writable: true,
+    configurable: true,
+  });
+  return assigned;
+}
+
+function getBoundWorkbookToken(history: WorkbookHistory): number | undefined {
+  return (history as TokenTaggedObject)[HISTORY_WORKBOOK_TOKEN];
+}
+
+function setBoundWorkbookToken(history: WorkbookHistory, token: number): void {
+  Object.defineProperty(history, HISTORY_WORKBOOK_TOKEN, {
+    value: token,
+    enumerable: false,
+    writable: true,
+    configurable: true,
+  });
+}
 
 function syncHistoryWorkbook(session: WorkbookSession): void {
-  const tracked = historyWorkbooks.get(session.history);
-  if (!tracked) {
-    historyWorkbooks.set(session.history, session.workbook);
+  const currentToken = getWorkbookInstanceToken(session.workbook);
+  const trackedToken = getBoundWorkbookToken(session.history);
+  if (trackedToken === undefined) {
+    setBoundWorkbookToken(session.history, currentToken);
     return;
   }
-  if (tracked === session.workbook) return;
+  if (trackedToken === currentToken) return;
   session.history.undoStack.splice(0);
   session.history.redoStack.splice(0);
   session.history.revision += 1;
   session.history.activeReplacementToken = undefined;
-  historyWorkbooks.set(session.history, session.workbook);
+  setBoundWorkbookToken(session.history, currentToken);
 }
 
 function trimEntries(entries: HistoryEntry[], maxEntries: number): void {
@@ -220,37 +254,49 @@ function transferHistoryEntry(
   session: WorkbookSession,
   source: HistoryEntry[],
   target: HistoryEntry[],
-): boolean {
-  const entry = source[source.length - 1];
-  if (!entry) return false;
-  const inverse = applyWorkbookCommand(session.workbook, entry.command, { fromHistory: true });
-  if (!inverse) return false;
-  source.pop();
-  pushEntry(target, { command: inverse, operation: entry.operation }, session.history.maxEntries);
-  return true;
+): { changed: boolean; stackMutated: boolean } {
+  let stackMutated = false;
+  while (source.length > 0) {
+    const entry = source[source.length - 1];
+    if (!entry) break;
+    const inverse = applyWorkbookCommand(session.workbook, entry.command, { fromHistory: true });
+    source.pop();
+    stackMutated = true;
+    if (!inverse) {
+      // Discard stale or no-op history entries instead of leaving them jammed on top of the stack.
+      continue;
+    }
+    pushEntry(target, { command: inverse, operation: entry.operation }, session.history.maxEntries);
+    return { changed: true, stackMutated: true };
+  }
+  return { changed: false, stackMutated };
 }
 
 export function undoWorkbookCommand(session: WorkbookSession): boolean {
   syncHistoryWorkbook(session);
-  const changed = transferHistoryEntry(
+  const { changed, stackMutated } = transferHistoryEntry(
     session,
     session.history.undoStack,
     session.history.redoStack,
   );
-  if (changed) session.history.revision += 1;
-  if (changed) session.history.activeReplacementToken = undefined;
+  if (stackMutated) {
+    session.history.revision += 1;
+    session.history.activeReplacementToken = undefined;
+  }
   return changed;
 }
 
 export function redoWorkbookCommand(session: WorkbookSession): boolean {
   syncHistoryWorkbook(session);
-  const changed = transferHistoryEntry(
+  const { changed, stackMutated } = transferHistoryEntry(
     session,
     session.history.redoStack,
     session.history.undoStack,
   );
-  if (changed) session.history.revision += 1;
-  if (changed) session.history.activeReplacementToken = undefined;
+  if (stackMutated) {
+    session.history.revision += 1;
+    session.history.activeReplacementToken = undefined;
+  }
   return changed;
 }
 

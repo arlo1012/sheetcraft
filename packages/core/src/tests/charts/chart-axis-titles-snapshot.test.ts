@@ -7,7 +7,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV91,
 } from "../../serialization.js";
 import { normalizeSheetDrawings, type SheetChartDrawing } from "../../sheet-drawings.js";
 import { createWorkbook, getActiveSheet } from "../../workbook.js";
@@ -20,7 +19,7 @@ const titleText = {
   bold: true,
   scriptFonts: { latin: { kind: "theme", role: "minor", slot: "latin" } },
 } as const;
-function raw(format: unknown, version = 91) {
+function raw(format: unknown, version = 116) {
   const saved = serializeWorkbook(createWorkbook({ id: "book", sheetId: "owner" }));
   const drawing = formatDrawing();
   const result = {
@@ -38,7 +37,7 @@ describe("independent axis title snapshot91 and lifecycle", () => {
   test.each(axes)(
     "roundtrips %s empty, explicit and dormant state in workbook and sheet",
     (axis) => {
-      expectTypeOf<WorkbookSnapshotV91>().toExtend<WorkbookSnapshot>();
+      expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
       for (const settings of [
         { titleText: {} },
         { titleRotation: 0 },
@@ -52,7 +51,7 @@ describe("independent axis title snapshot91 and lifecycle", () => {
       ]) {
         const workbook = deserializeWorkbook(raw({ [axis]: settings }));
         const saved = serializeWorkbook(workbook);
-        expect(saved.version).toBe(91);
+        expect(saved.version).toBe(116);
         expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
         expect(
           (getActiveSheet(workbook).drawings![0]! as SheetChartDrawing).chart.format![axis],
@@ -83,7 +82,7 @@ describe("independent axis title snapshot91 and lifecycle", () => {
         ]) {
           for (let version = 1; version < 91; version++)
             expect(() => deserializeWorkbook(raw({ [axis]: settings }, version))).toThrow(
-              /version 91/,
+              /Unsupported workbook snapshot version/,
             );
         }
         for (const settings of [
@@ -102,8 +101,10 @@ describe("independent axis title snapshot91 and lifecycle", () => {
     const drawing = snapshot.sheets[0]!.drawings[0]!;
     const outer = { ...group(), members: [{ ...nested(), members: [drawing] }] };
     const sheets = [{ ...snapshot.sheets[0]!, drawings: [outer] }];
-    expect(() => deserializeWorkbook({ ...snapshot, sheets })).toThrow(/version 91/);
-    expect(() => deserializeWorkbook({ ...snapshot, sheets, version: 91 })).toThrow();
+    expect(() => deserializeWorkbook({ ...snapshot, sheets })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    expect(() => deserializeWorkbook({ ...snapshot, sheets, version: 116 })).toThrow();
   });
 
   test("old shared typography does not gain independent fields or upgrade its envelope", () => {
@@ -112,7 +113,7 @@ describe("independent axis title snapshot91 and lifecycle", () => {
       { valueAxis: { title: "Sales", text: titleText } },
     ]) {
       const saved = serializeWorkbook(deserializeWorkbook(raw(format)));
-      expect(saved.version).toBeLessThan(91);
+      expect(saved.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       expect(
         (getActiveSheet(deserializeWorkbook(saved)).drawings![0]! as SheetChartDrawing).chart
@@ -140,7 +141,7 @@ describe("independent axis title snapshot91 and lifecycle", () => {
       expect(executeWorkbookCommand(session, command)).toBe(true);
       expect(session.history.undoStack).toHaveLength(1);
       const after = serializeWorkbook(session.workbook);
-      expect(after.version).toBe(91);
+      expect(after.version).toBe(116);
       expect((sheet.drawings![0]! as SheetChartDrawing).chart.format![axis]!.titleText).toEqual(
         titleText,
       );
@@ -158,7 +159,7 @@ describe("independent axis title snapshot91 and lifecycle", () => {
         true,
       );
       expect((sheet.drawings![0]! as SheetChartDrawing).chart.format![axis]!.titleText).toEqual({});
-      expect(serializeWorkbook(session.workbook).version).toBe(91);
+      expect(serializeWorkbook(session.workbook).version).toBe(116);
       expect(undoWorkbookCommand(session)).toBe(true);
       expect(serializeWorkbook(session.workbook)).toEqual(after);
     },

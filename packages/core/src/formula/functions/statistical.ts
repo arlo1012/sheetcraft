@@ -1,13 +1,14 @@
+import { isFormulaArray } from "../runtime.js";
 import { isFormulaError, type FormulaValue } from "../types.js";
 import type { FormulaFunctionArgument, FormulaFunctionDefinition } from "./contracts.js";
 import {
   compareValues,
+  compileWildcardRegExp,
   defineFunction,
   finiteNumber,
   formulaError,
   scalar,
   values,
-  wildcardMatch,
 } from "./helpers.js";
 
 function aggregateNumbers(
@@ -44,116 +45,242 @@ function numericAggregate(
       mean += (values[index]! - mean) / (index + 1);
     return Number.isFinite(mean) ? mean : formulaError("NUM");
   }
-  return values.length ? (operation === "min" ? Math.min(...values) : Math.max(...values)) : 0;
+  if (!values.length) return 0;
+  let extremum = values[0]!;
+  if (operation === "min") {
+    for (let index = 1; index < values.length; index += 1) {
+      if (values[index]! < extremum) extremum = values[index]!;
+    }
+  } else {
+    for (let index = 1; index < values.length; index += 1) {
+      if (values[index]! > extremum) extremum = values[index]!;
+    }
+  }
+  return extremum;
 }
 function argumentValues(argument: FormulaFunctionArgument): FormulaValue[] {
   return [...values(argument)];
 }
-function criteriaMatch(value: FormulaValue, criteria: FormulaValue): boolean | FormulaValue {
-  if (isFormulaError(value)) return value;
-  if (isFormulaError(criteria)) return criteria;
+
+type CompiledCriterion =
+  | {
+      kind: "error";
+      error: ReturnType<typeof formulaError> | Extract<FormulaValue, { kind: "formula-error" }>;
+    }
+  | { kind: "literal"; value: FormulaValue }
+  | {
+      kind: "parsed";
+      operator: "=" | "<>" | "<" | "<=" | ">" | ">=";
+      right: FormulaValue;
+      wildcard: RegExp | null;
+    };
+
+function compileCriterion(criteria: FormulaValue): CompiledCriterion {
+  if (isFormulaError(criteria)) return { kind: "error", error: criteria };
   if (typeof criteria === "string") {
-    const found = criteria.match(/^(<=|>=|<>|=|<|>)(.*)$/);
-    const operator = found?.[1] ?? "=";
+    const found = /^(<=|>=|<>|=|<|>)(.*)$/s.exec(criteria);
+    const operator = (found?.[1] ?? "=") as "=" | "<>" | "<" | "<=" | ">" | ">=";
     const operand = found?.[2] ?? criteria;
     const numeric = Number(operand);
     const right: FormulaValue = operand !== "" && Number.isFinite(numeric) ? numeric : operand;
-    const comparison = compareValues(value, right);
-    if (isFormulaError(comparison)) return comparison;
-    const matches = /[*?~]/.test(operand)
-      ? wildcardMatch(String(value ?? ""), operand)
-      : comparison === 0;
-    if (operator === "=") return matches;
-    if (operator === "<>") return !matches;
-    if (operator === ">") return comparison > 0;
-    if (operator === ">=") return comparison >= 0;
-    if (operator === "<") return comparison < 0;
-    return comparison <= 0;
+    const wildcard = /[*?~]/.test(operand) ? compileWildcardRegExp(operand) : null;
+    return { kind: "parsed", operator, right, wildcard };
   }
-  const comparison = compareValues(value, criteria);
-  return isFormulaError(comparison) ? comparison : comparison === 0;
+  return { kind: "literal", value: criteria };
 }
-function sameShape(left: FormulaFunctionArgument, right: FormulaFunctionArgument): boolean {
-  if (left.kind !== "range" || right.kind !== "range")
-    return argumentValues(left).length === argumentValues(right).length;
-  if (!left.bounds || !right.bounds)
-    return argumentValues(left).length === argumentValues(right).length;
-  return (
-    left.bounds.end.row - left.bounds.start.row === right.bounds.end.row - right.bounds.start.row &&
-    left.bounds.end.column - left.bounds.start.column ===
-      right.bounds.end.column - right.bounds.start.column
-  );
+
+function matchCompiledCriterion(
+  value: FormulaValue,
+  compiled: CompiledCriterion,
+): boolean | FormulaValue {
+  if (isFormulaError(value)) return value;
+  if (compiled.kind === "error") return compiled.error;
+  if (compiled.kind === "literal") {
+    const comparison = compareValues(value, compiled.value);
+    return isFormulaError(comparison) ? comparison : comparison === 0;
+  }
+  const comparison = compareValues(value, compiled.right);
+  if (isFormulaError(comparison)) return comparison;
+  if (compiled.operator === "=" || compiled.operator === "<>") {
+    const matches = compiled.wildcard
+      ? compiled.wildcard.test(String(value ?? ""))
+      : comparison === 0;
+    return compiled.operator === "=" ? matches : !matches;
+  }
+  if (compiled.operator === ">") return comparison > 0;
+  if (compiled.operator === ">=") return comparison >= 0;
+  if (compiled.operator === "<") return comparison < 0;
+  return comparison <= 0;
 }
-function anchoredValue(
-  target: FormulaFunctionArgument,
-  anchor: FormulaFunctionArgument,
-  index: number,
-): FormulaValue {
-  if (anchor.kind !== "range" || !anchor.bounds) return argumentValues(target)[index] ?? null;
-  const origin = target.kind === "range" ? target.bounds?.start : target.address;
-  const read = target.getValue;
-  if (!origin) return argumentValues(target)[index] ?? null;
-  const width = anchor.bounds.end.column - anchor.bounds.start.column + 1;
-  const row = origin.row + Math.floor(index / width);
-  const column = origin.column + (index % width);
-  if (read) return read(row, column);
-  if (target.kind === "scalar") return index === 0 ? scalar(target) : null;
-  if (!target.bounds) return argumentValues(target)[index] ?? null;
-  const targetWidth = target.bounds.end.column - target.bounds.start.column + 1;
-  return row <= target.bounds.end.row && column <= target.bounds.end.column
-    ? (argumentValues(target)[
-        (row - target.bounds.start.row) * targetWidth + column - target.bounds.start.column
-      ] ?? null)
-    : null;
+
+type ConditionalMatrixReader = {
+  rows: number;
+  cols: number;
+  usedRows: number;
+  usedCols: number;
+  getAt: (row: number, column: number) => FormulaValue;
+};
+
+function toConditionalReader(argument: FormulaFunctionArgument): ConditionalMatrixReader {
+  if (argument.kind === "range" && argument.bounds && argument.getValue) {
+    const startRow = argument.bounds.start.row;
+    const startCol = argument.bounds.start.column;
+    const rows = argument.bounds.end.row - startRow + 1;
+    const cols = argument.bounds.end.column - startCol + 1;
+    const usedRows = argument.usedBounds
+      ? Math.min(rows, Math.max(0, argument.usedBounds.end.row - startRow + 1))
+      : rows;
+    const usedCols = argument.usedBounds
+      ? Math.min(cols, Math.max(0, argument.usedBounds.end.column - startCol + 1))
+      : cols;
+    const getValue = argument.getValue;
+    return {
+      rows,
+      cols,
+      usedRows,
+      usedCols,
+      getAt: (row, column) => getValue(startRow + row, startCol + column),
+    };
+  }
+  if (argument.kind === "scalar" && isFormulaArray(argument.value)) {
+    const array = argument.value;
+    const rows = array.rows.length;
+    const cols = array.rows[0]?.length ?? 0;
+    return {
+      rows,
+      cols,
+      usedRows: rows,
+      usedCols: cols,
+      getAt: (row, column) => array.rows[row]?.[column] ?? null,
+    };
+  }
+  if (argument.kind === "scalar") {
+    const value = scalar(argument);
+    return { rows: 1, cols: 1, usedRows: 1, usedCols: 1, getAt: () => value };
+  }
+  const items = [...values(argument)];
+  return {
+    rows: items.length,
+    cols: 1,
+    usedRows: items.length,
+    usedCols: 1,
+    getAt: (row) => items[row] ?? null,
+  };
 }
+
 function conditional(
   context: Parameters<FormulaFunctionDefinition["evaluate"]>[0],
   mode: "count" | "sum" | "average",
   anchorValueRange = false,
 ): FormulaValue {
-  const anchor = context.evaluateArgument(0);
-  const criteriaRange = argumentValues(anchor);
+  const anchorArg = context.evaluateArgument(0);
+  const anchor = toConditionalReader(anchorArg);
   const criteriaPairs = mode === "count" ? context.argumentCount - 1 : context.argumentCount - 2;
-  const valueArgument =
+  const valueArg =
     mode === "count" ? undefined : context.evaluateArgument(context.argumentCount - 1);
-  if (valueArgument && !anchorValueRange && !sameShape(valueArgument, anchor))
-    return formulaError("VALUE");
-  let count = 0;
-  let total = 0;
-  let mean = 0;
-  for (let row = 0; row < criteriaRange.length; row += 1) {
-    let matches = true;
-    for (let pair = 0; pair < criteriaPairs; pair += 2) {
-      const rangeArgument = context.evaluateArgument(pair);
-      if (!sameShape(rangeArgument, anchor)) return formulaError("VALUE");
-      const range = argumentValues(rangeArgument);
-      const match = criteriaMatch(range[row]!, scalar(context.evaluateArgument(pair + 1)));
-      if (isFormulaError(match)) return match;
-      if (!match) {
-        matches = false;
-        break;
-      }
-    }
-    if (!matches) continue;
-    if (mode === "count") {
-      count += 1;
-      continue;
-    }
-    const value = anchorValueRange
-      ? anchoredValue(valueArgument!, anchor, row)
-      : argumentValues(valueArgument!)[row]!;
-    if (isFormulaError(value)) return value;
-    if (typeof value === "number") {
-      count += 1;
-      if (mode === "sum") {
-        total += value;
-        if (!Number.isFinite(total)) return formulaError("NUM");
+
+  const pairs: Array<{ reader: ConditionalMatrixReader; compiled: CompiledCriterion }> = [];
+  let scanRows = 0;
+  let scanCols = 0;
+  for (let pair = 0; pair < criteriaPairs; pair += 2) {
+    const rangeArg = context.evaluateArgument(pair);
+    const reader = pair === 0 ? anchor : toConditionalReader(rangeArg);
+    if (reader.rows !== anchor.rows || reader.cols !== anchor.cols) return formulaError("VALUE");
+    const compiled = compileCriterion(scalar(context.evaluateArgument(pair + 1)));
+    pairs.push({ reader, compiled });
+    if (reader.usedRows > scanRows) scanRows = reader.usedRows;
+    if (reader.usedCols > scanCols) scanCols = reader.usedCols;
+  }
+
+  let valueGetAt: ((row: number, column: number) => FormulaValue) | undefined;
+  if (valueArg) {
+    if (!anchorValueRange) {
+      const valueReader = toConditionalReader(valueArg);
+      if (valueReader.rows !== anchor.rows || valueReader.cols !== anchor.cols)
+        return formulaError("VALUE");
+      valueGetAt = valueReader.getAt;
+      if (valueReader.usedRows > scanRows) scanRows = valueReader.usedRows;
+      if (valueReader.usedCols > scanCols) scanCols = valueReader.usedCols;
+    } else {
+      const origin = valueArg.kind === "range" ? valueArg.bounds?.start : valueArg.address;
+      if (origin && valueArg.getValue) {
+        const read = valueArg.getValue;
+        valueGetAt = (row, column) => read(origin.row + row, origin.column + column);
+        if (valueArg.kind === "range" && valueArg.usedBounds) {
+          const valUsedRows = Math.min(
+            anchor.rows,
+            Math.max(0, valueArg.usedBounds.end.row - origin.row + 1),
+          );
+          const valUsedCols = Math.min(
+            anchor.cols,
+            Math.max(0, valueArg.usedBounds.end.column - origin.column + 1),
+          );
+          if (valUsedRows > scanRows) scanRows = valUsedRows;
+          if (valUsedCols > scanCols) scanCols = valUsedCols;
+        } else {
+          scanRows = anchor.rows;
+          scanCols = anchor.cols;
+        }
       } else {
-        mean += (value - mean) / count;
-        if (!Number.isFinite(mean)) return formulaError("NUM");
+        const valueReader = toConditionalReader(valueArg);
+        valueGetAt = (row, column) =>
+          row < valueReader.rows && column < valueReader.cols
+            ? valueReader.getAt(row, column)
+            : null;
+        scanRows = Math.max(scanRows, Math.min(anchor.rows, valueReader.usedRows));
+        scanCols = Math.max(scanCols, Math.min(anchor.cols, valueReader.usedCols));
       }
     }
   }
+
+  let count = 0;
+  let total = 0;
+  let mean = 0;
+  for (let row = 0; row < scanRows; row += 1) {
+    for (let column = 0; column < scanCols; column += 1) {
+      let matches = true;
+      for (const pair of pairs) {
+        const match = matchCompiledCriterion(pair.reader.getAt(row, column), pair.compiled);
+        if (isFormulaError(match)) return match;
+        if (!match) {
+          matches = false;
+          break;
+        }
+      }
+      if (!matches) continue;
+      if (mode === "count") {
+        count += 1;
+        continue;
+      }
+      const value = valueGetAt!(row, column);
+      if (isFormulaError(value)) return value;
+      if (typeof value === "number") {
+        count += 1;
+        if (mode === "sum") {
+          total += value;
+          if (!Number.isFinite(total)) return formulaError("NUM");
+        } else {
+          mean += (value - mean) / count;
+          if (!Number.isFinite(mean)) return formulaError("NUM");
+        }
+      }
+    }
+  }
+
+  const tailCount = anchor.rows * anchor.cols - scanRows * scanCols;
+  if (tailCount > 0 && pairs.length > 0) {
+    let tailMatches = true;
+    for (const pair of pairs) {
+      const match = matchCompiledCriterion(null, pair.compiled);
+      if (isFormulaError(match)) return match;
+      if (!match) {
+        tailMatches = false;
+        break;
+      }
+    }
+    if (tailMatches && mode === "count") count += tailCount;
+  }
+
   return mode === "count" ? count : mode === "sum" ? total : count ? mean : formulaError("DIV0");
 }
 
@@ -206,9 +333,24 @@ export const STATISTICAL_FUNCTIONS = [
       arguments: [{ name: "range" }],
       lazy: false,
     },
-    (context) =>
-      argumentValues(context.evaluateArgument(0)).filter((value) => value === null || value === "")
-        .length,
+    (context) => {
+      const argument = context.evaluateArgument(0);
+      if (argument.kind === "range" && argument.bounds) {
+        const total =
+          (argument.bounds.end.row - argument.bounds.start.row + 1) *
+          (argument.bounds.end.column - argument.bounds.start.column + 1);
+        let nonBlank = 0;
+        for (const value of values(argument)) {
+          if (value !== null && value !== "") nonBlank += 1;
+        }
+        return total - nonBlank;
+      }
+      let blank = 0;
+      for (const value of values(argument)) {
+        if (value === null || value === "") blank += 1;
+      }
+      return blank;
+    },
   ),
   defineFunction(
     {

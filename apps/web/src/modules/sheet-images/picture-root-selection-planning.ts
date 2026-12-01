@@ -70,6 +70,7 @@ export function resizePictureRootSelectionBy(
   layout: SheetViewportLayout,
   context?: PictureFrameLayoutContext,
   minActiveSize = 24,
+  preserveAspectRatio?: boolean,
 ): FloatingImage[] | null {
   if (!["n", "s", "e", "w", "nw", "ne", "sw", "se"].includes(direction))
     throw new TypeError("Invalid picture selection resize handle.");
@@ -94,7 +95,8 @@ export function resizePictureRootSelectionBy(
     {
       minSize: minActiveSize,
       maxSize: MAX_FLOATING_IMAGE_SIZE,
-      preserveCornerRatio: active.image.lockAspectRatio ?? !isPictureGroup(active.image),
+      preserveCornerRatio:
+        preserveAspectRatio ?? active.image.lockAspectRatio ?? !isPictureGroup(active.image),
     },
   );
   const requested = requestedLayout?.rect;
@@ -106,7 +108,8 @@ export function resizePictureRootSelectionBy(
   const changesX = direction.length === 2 || direction === "e" || direction === "w";
   const changesY = direction.length === 2 || direction === "n" || direction === "s";
   const locked =
-    direction.length === 2 && (active.image.lockAspectRatio ?? !isPictureGroup(active.image));
+    direction.length === 2 &&
+    (preserveAspectRatio ?? active.image.lockAspectRatio ?? !isPictureGroup(active.image));
   const range = (axis: "width" | "height") => {
     const lower = Math.max(
       ...entries.map(({ image, rect }) => (image.id === activeId ? minActiveSize : 1) / rect[axis]),

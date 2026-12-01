@@ -429,7 +429,7 @@ describe("pivot field filters", () => {
       }),
     ).toMatchObject({ fillColor: "#ffffff" });
     const after = serializeWorkbook(f.workbook);
-    expect(after.version).toBe(43);
+    expect(after.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
     const sheet = serializeSheet(f.destination);
     expect(serializeSheet(deserializeSheet(sheet))).toEqual(sheet);
@@ -470,14 +470,14 @@ describe("pivot field filters", () => {
     },
   );
 
-  test("accepts a V35 pivot without V36-only payloads", () => {
+  test("rejects legacy V35 envelope and roundtrips stripped layout on current version", () => {
     const f = fixture();
     executeWorkbookCommand(f.session, createSetPivotTableCommand(f.destination.id, f.table));
     const snapshot = serializeWorkbook(f.workbook);
-    expect(
-      serializeWorkbook(deserializeWorkbook({ ...withoutV38Layout(snapshot), version: 35 }))
-        .version,
-    ).toBe(43);
+    expect(() => deserializeWorkbook({ ...withoutV38Layout(snapshot), version: 35 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    expect(serializeWorkbook(deserializeWorkbook(withoutV38Layout(snapshot))).version).toBe(116);
   });
 
   test("follows source field identities through structural insertion and undo", () => {
@@ -580,7 +580,7 @@ describe("pivot lexical label comparisons", () => {
         expect(result.sourceRows).toBe(expected.length);
         executeWorkbookCommand(f.session, createSetPivotTableCommand(f.destination.id, table));
         const snapshot = serializeWorkbook(f.workbook);
-        expect(snapshot.version).toBe(43);
+        expect(snapshot.version).toBe(116);
         expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
         expect(() => deserializeWorkbook({ ...withoutV38Layout(snapshot), version: 36 })).toThrow();
       }

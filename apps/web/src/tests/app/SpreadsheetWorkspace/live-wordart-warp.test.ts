@@ -283,10 +283,11 @@ async function workspace(workbook: ReturnType<typeof createWorkbook>) {
   return { wrapper, state, sheet: getActiveSheet(state.session.workbook), snapshot };
 }
 async function textEffects(wrapper: VueWrapper) {
+  await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const pane = wrapper.getComponent(ShapeFormatPane);
-  await pane.get(".shape-format-pane__modes button:nth-child(2)").trigger("click");
+  await pane.get(".shape-format-pane__modes .t-radio-button:nth-child(2)").trigger("click");
   await pane.get('[role="tab"][id$="text-effects-tab"]').trigger("click");
-  await pane.get("[data-text-transform-section] > button").trigger("click");
+  await pane.get("[data-text-transform-section] .format-section__heading").trigger("click");
   const gallery = pane.getComponent(WordArtTransformGallery);
   expect(gallery.findAll("[data-wordart-transform-choice]")).toHaveLength(41);
   expect(gallery.props("disabled")).toBe(false);
@@ -302,7 +303,7 @@ function rootArt(sheet: ReturnType<typeof getActiveSheet>) {
 test("real Workspace gallery warps a modern root, keeps history and straight F2 source editing, and removes warp sparsely", async () => {
   const { wrapper, state, sheet, snapshot } = await workspace(storedWordArt().workbook);
   const originalFrame = rootArt(sheet).shapeFrame;
-  expect(snapshot.version).toBe(70);
+  expect(snapshot.version).toBe(116);
   expect(state.sheetGridRef.selectShapeObjects([["art"]])).toBe(true);
   await flushPromises();
   await wrapper.getComponent(SheetDrawingLayer).get("[data-shape-format-trigger]").trigger("click");
@@ -324,7 +325,7 @@ test("real Workspace gallery warps a modern root, keeps history and straight F2 
     gallery.get('[data-wordart-transform-choice="textArchUp"]').attributes("aria-checked"),
   ).toBe("true");
   const warped = serializeWorkbook(state.session.workbook);
-  expect(warped.version).toBe(71);
+  expect(warped.version).toBe(116);
   expect(nativeCalls.some((call) => call.text === "W" && call.font.includes("24px"))).toBe(true);
   state.undo();
   await flushPromises();
@@ -342,9 +343,7 @@ test("real Workspace gallery warps a modern root, keeps history and straight F2 
     input = editor.get("[data-shape-rich-text-input]");
   expect(editor.props("rich")).toBe(true);
   expect(input.element.textContent).toBe("Warp source");
-  expect(document.querySelector("[data-shape-text-source-preview-note]")?.textContent).toContain(
-    "Edit the straight source text. Applying preserves the current WordArt transform.",
-  );
+  expect(document.querySelector("[data-shape-text-source-preview-note]")).toBeNull();
   expect(state.shapeTextEdit.snapshot.value?.draftView.shapeText?.warp).toEqual({
     preset: "textArchUp",
   });
@@ -352,9 +351,7 @@ test("real Workspace gallery warps a modern root, keeps history and straight F2 
     expect((element as HTMLElement).style.transform).toBe("");
     expect((element as HTMLElement).style.clipPath).toBe("");
   }
-  expect(wrapper.getComponent(ShapeFormatPane).props("capabilities")?.textWarp?.enabled).toBe(
-    false,
-  );
+  expect(wrapper.getComponent(ShapeFormatPane).props("capabilities")?.textWarp?.enabled).toBe(true);
   writeTextDomSelection(input.element as HTMLElement, { start: 0, end: 11, direction: "forward" });
   await input.trigger("beforeinput", { inputType: "insertText", data: "Edited art" });
   expect(state.shapeTextEdit.snapshot.value?.draftText).toBe("Edited art");
@@ -381,7 +378,7 @@ test("real Workspace gallery warps a modern root, keeps history and straight F2 
   await flushPromises();
   expect(Object.hasOwn(rootArt(sheet).shapeText!, "warp")).toBe(false);
   expect(rootArt(sheet).text).toBe("Edited art");
-  expect(serializeWorkbook(state.session.workbook).version).toBe(70);
+  expect(serializeWorkbook(state.session.workbook).version).toBe(116);
   expect(state.session.history.undoStack).toHaveLength(3);
   expect(
     removal.get('[data-wordart-transform-choice="textNoShape"]').attributes("aria-checked"),
@@ -406,7 +403,7 @@ test("real restored Workspace leaf gallery owns one group path and rejects its c
     fixture.metrics,
   );
   const { wrapper, state, sheet, snapshot } = await workspace(fixture.workbook);
-  expect(snapshot.version).toBe(71);
+  expect(snapshot.version).toBe(116);
   const group = sheet.drawings![0]!;
   if (!isShapeGroupDrawing(group)) throw Error("Expected restored actual group.");
   expect(group.members[1]).toHaveProperty("shapeText.warp", { preset: "textSlantUp" });
@@ -432,7 +429,7 @@ test("real restored Workspace leaf gallery owns one group path and rejects its c
   expect(changed.members[0]).toHaveProperty("text", "Warp source");
   expect(state.session.history.undoStack).toHaveLength(1);
   const warped = serializeWorkbook(state.session.workbook);
-  expect(warped.version).toBe(71);
+  expect(warped.version).toBe(116);
   state.undo();
   await flushPromises();
   expect(serializeWorkbook(state.session.workbook)).toEqual(snapshot);
@@ -460,8 +457,9 @@ test("real restored Workspace leaf gallery owns one group path and rejects its c
 });
 
 async function wordArtStyles(wrapper: VueWrapper) {
+  await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const pane = wrapper.getComponent(ShapeFormatPane);
-  await pane.get(".shape-format-pane__modes button:nth-child(2)").trigger("click");
+  await pane.get(".shape-format-pane__modes .t-radio-button:nth-child(2)").trigger("click");
   await pane.get('[role="tab"][id$="text-fill-line-tab"]').trigger("click");
   const gallery = pane.getComponent(WordArtStyleGallery);
   expect(gallery.findAll("[data-wordart-style-choice]")).toHaveLength(25);
@@ -613,13 +611,14 @@ test.each(["root", "owned"] as const)(
     document.dispatchEvent(new Event("selectionchange"));
     await flushPromises();
     expect(state.shapeTextEdit.snapshot.value!.selection).toMatchObject({ start: 0, end: 4 });
+    await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
     const pane = wrapper.getComponent(ShapeFormatPane);
     expect(pane.props("snapshot")!.wordArtStyleEditingScope).toBe("selection");
     expect(pane.attributes("data-shape-text-edit-session")).toBe(
       String(state.shapeTextEdit.snapshot.value!.sessionId),
     );
-    await pane.get(".shape-format-pane__modes button:nth-child(2)").trigger("pointerdown");
-    await pane.get(".shape-format-pane__modes button:nth-child(2)").trigger("click");
+    await pane.get(".shape-format-pane__modes .t-radio-button:nth-child(2)").trigger("pointerdown");
+    await pane.get(".shape-format-pane__modes .t-radio-button:nth-child(2)").trigger("click");
     await pane.get('[role="tab"][id$="text-fill-line-tab"]').trigger("click");
     await flushPromises();
     expect(pane.get('[role="tab"][id$="text-fill-line-tab"]').attributes("aria-selected")).toBe(
@@ -655,9 +654,7 @@ test.each(["root", "owned"] as const)(
     expect(target().shapeText!.characterRuns).toBeUndefined();
     expect(serializeWorkbook(state.session.workbook)).toEqual(snapshot);
     expect(state.session.history.undoStack).toHaveLength(0);
-    expect(document.querySelector("[data-shape-text-source-preview-note]")?.textContent).toContain(
-      "text effects use a source text preview",
-    );
+    expect(document.querySelector("[data-shape-text-source-preview-note]")).toBeNull();
     // Local source Undo restores both text and its effect choices together.
     await input.trigger("keydown", { key: "z", ctrlKey: true });
     await flushPromises();
@@ -673,7 +670,7 @@ test.each(["root", "owned"] as const)(
     expect(target().shapeText!.characterRuns).toEqual(draft.draftView.shapeText!.characterRuns);
     expect(target().shapeText!.style).toEqual(fixture.drawing.shapeText!.style);
     const saved = serializeWorkbook(state.session.workbook);
-    expect(saved.version).toBe(72);
+    expect(saved.version).toBe(116);
     expect(state.session.history.undoStack).toHaveLength(1);
     state.undo();
     await flushPromises();

@@ -67,6 +67,7 @@ export type ReviewMessageSchema = {
     groupProofreading: string;
     groupNotes: string;
     groupProtection: string;
+    groupChineseConversion: string;
     proofread: string;
     newNote: string;
     editNote: string;

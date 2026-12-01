@@ -206,7 +206,7 @@ const edges = computed(() => {
   display: block;
   width: 100%;
   height: 100%;
-  background: white;
+  background: var(--sheetcraft-surface-panel);
   user-select: none;
 }
 .flowchart-label {
@@ -216,7 +216,7 @@ const edges = computed(() => {
   align-content: center;
   text-align: center;
   font: 16px/1.2 sans-serif;
-  color: #203746;
+  color: var(--sheetcraft-text-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   pointer-events: none;

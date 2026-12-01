@@ -1,6 +1,6 @@
 import { defineComponent, reactive } from "vue";
 import { mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import {
   createSheetFilterHiddenRowIntervals,
   createSetCellContentCommand,
@@ -20,7 +20,11 @@ import {
 } from "@sheetcraft/core/workbook";
 import { useDataToolsController } from "../../../../modules/data-tools/useDataToolsController";
 import type { AdvancedFilterDraft } from "../../../../modules/data-tools/data-tools-types";
-import { createAppI18n } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const mounted: Array<{ unmount: () => void }> = [];
 afterEach(() => {

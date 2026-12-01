@@ -1,5 +1,6 @@
 import { computed, shallowRef, watch } from "vue";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
+import { createOwnedFormatSessionGuards } from "../../shared/format-pane/useOwnedFormatPaneBase";
 import type { PictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
 import { canEditShapeObject } from "@sheetcraft/core/shape-protection";
 import {
@@ -186,16 +187,19 @@ export function useOwnedShapeConnectorFormatPane(options: {
   };
   const selected = shallowRef<Selection>();
   const acknowledged = shallowRef<{ id: string; source: ConnectorSource; revision: number }>();
-  let sequence = 0,
-    applying = false;
+  const guards = createOwnedFormatSessionGuards(options);
+  let applying = false;
 
   function ownerCurrent(owner: Selection) {
     return (
       selected.value === owner &&
-      options.getWorkbook() === owner.workbook &&
-      options.getSheet() === owner.sheet &&
-      owner.workbook.sheets.get(owner.sheet.id) === owner.sheet &&
-      options.getGeneration() === owner.generation
+      guards.isHostCurrent({
+        workbook: owner.workbook,
+        sheet: owner.sheet,
+        generation: owner.generation,
+        id: owner.rootId,
+        sessionId: owner.sessionId,
+      })
     );
   }
   function close() {
@@ -250,7 +254,7 @@ export function useOwnedShapeConnectorFormatPane(options: {
           ...owner,
           pass,
           leaf,
-          sessionId: `shape-connector-owner-${++sequence}`,
+          sessionId: guards.nextSessionId("shape-connector-owner"),
           size: getShapeConnectorNumericSize(
             pass.sourceSnapshot,
             { connectorId: leaf.sourceNode.id, path: leaf.path },
@@ -430,7 +434,7 @@ export function useOwnedShapeConnectorFormatPane(options: {
         rootId: source.id,
         rootKind: source.kind,
         path: Object.freeze([...leaf.path]),
-        sessionId: `shape-connector-owner-${++sequence}`,
+        sessionId: guards.nextSessionId("shape-connector-owner"),
         baseline: { width: size.widthPx, height: size.heightPx },
         size,
         pass,

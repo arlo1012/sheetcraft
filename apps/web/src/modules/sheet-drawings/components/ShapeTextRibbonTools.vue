@@ -55,7 +55,8 @@ function change<K extends ShapeFormatField>(field: K, value: ShapeFormatValues[K
 function toggle(field: ShapeFormatBooleanField): void {
   change(field, props.snapshot?.values[field] !== true);
 }
-const styleFieldByKey: Record<TextStyleToggleKey, ShapeFormatBooleanField> = {
+type TextStyleBooleanField = "textBold" | "textItalic" | "textUnderline" | "textStrike";
+const styleFieldByKey: Record<TextStyleToggleKey, TextStyleBooleanField> = {
   bold: "textBold",
   italic: "textItalic",
   underline: "textUnderline",
@@ -214,6 +215,7 @@ const sourceNote = computed(() => {
         </div>
       </section>
       <section
+        v-if="mode === 'text'"
         class="shape-text-ribbon__compact shape-text-ribbon__grid-group"
         data-ribbon-group="shape-text-appearance"
         :aria-label="c.s.value('textAppearance')"
@@ -268,6 +270,7 @@ const sourceNote = computed(() => {
         </div>
       </section>
       <section
+        v-if="mode === 'drawing'"
         class="shape-text-ribbon__compact"
         data-ribbon-group="shape-appearance"
         :aria-label="c.s.value('shapeAppearance')"

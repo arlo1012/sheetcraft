@@ -24,6 +24,8 @@ const { open, floatingStyles, dismiss, toggleMenu, onTriggerKeydown } = useMenu(
   triggerRef,
   menuSurfaceRef,
   disabled: computed(() => props.disabled),
+  defaultFocus: "menu",
+  pointerFocus: "menu",
 });
 
 function insertImage(mode: "cell" | "floating"): void {
@@ -151,7 +153,7 @@ function insertImage(mode: "cell" | "floating"): void {
   &__diagram {
     overflow: hidden;
     border-radius: var(--sheetcraft-radius-menu-item);
-    background: var(--sheetcraft-surface-subtle);
+    background: var(--sheetcraft-surface-secondary);
 
     svg {
       display: block;

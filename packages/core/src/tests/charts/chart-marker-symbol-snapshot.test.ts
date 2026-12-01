@@ -5,14 +5,13 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV93,
 } from "../../serialization.js";
 import type { SheetChartDrawing } from "../../sheet-drawings.js";
 import { createWorkbook, getActiveSheet } from "../../workbook.js";
 import { group, nested } from "../shape-groups/fixtures.js";
 import { formatDrawing } from "./chart-format-fixture.js";
 
-function raw(format: unknown, version = 93) {
+function raw(format: unknown, version = 116) {
   const saved = serializeWorkbook(createWorkbook({ id: "book", sheetId: "owner" }));
   const drawing = formatDrawing();
   const result = {
@@ -28,7 +27,7 @@ function raw(format: unknown, version = 93) {
 
 describe("conditional chart marker symbol snapshot93", () => {
   test("roundtrips explicit, hidden and dormant shapes in workbook and standalone sheet", () => {
-    expectTypeOf<WorkbookSnapshotV93>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     for (const markerSymbol of ["circle", "square"]) {
       const format = {
         categoryAxis: { titleText: {} },
@@ -39,7 +38,7 @@ describe("conditional chart marker symbol snapshot93", () => {
       };
       const workbook = deserializeWorkbook(raw(format));
       const saved = serializeWorkbook(workbook);
-      expect(saved.version).toBe(93);
+      expect(saved.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       const sheet = getActiveSheet(workbook);
       expect((sheet.drawings![0]! as SheetChartDrawing).chart.format).toEqual(format);
@@ -47,7 +46,7 @@ describe("conditional chart marker symbol snapshot93", () => {
       expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
       const rebuilt = createWorkbook({ id: "rebuilt", sheetId: "owner" });
       getActiveSheet(rebuilt).drawings = deserializeSheet(standalone).drawings;
-      expect(serializeWorkbook(rebuilt).version).toBe(93);
+      expect(serializeWorkbook(rebuilt).version).toBe(116);
     }
   });
 
@@ -79,7 +78,9 @@ describe("conditional chart marker symbol snapshot93", () => {
     ];
     for (const entry of entries)
       for (let version = 1; version < 93; version++)
-        expect(() => deserializeWorkbook(raw({ series: [entry] }, version))).toThrow(/version 93/);
+        expect(() => deserializeWorkbook(raw({ series: [entry] }, version))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
     for (const entry of invalidEntries) {
       const snapshot = raw({ series: [entry] });
       expect(() => deserializeWorkbook(snapshot)).toThrow();
@@ -122,7 +123,9 @@ describe("conditional chart marker symbol snapshot93", () => {
         { ...drawing, chart: { ...drawing.chart, format: Object.create(format) } },
       ]) {
         const sheets = [{ ...snapshot.sheets[0]!, drawings: [candidate] }];
-        expect(() => deserializeWorkbook({ ...snapshot, sheets })).toThrow(/version 93/);
+        expect(() => deserializeWorkbook({ ...snapshot, sheets })).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
         expect(() => deserializeWorkbook({ ...snapshot, sheets, version: 93 })).toThrow();
         expect(() => deserializeSheet(sheets[0]!)).toThrow();
       }
@@ -136,10 +139,11 @@ describe("conditional chart marker symbol snapshot93", () => {
       [{ categoryAxis: { titleText: {} }, series: [{ id: "apple" }] }, 91],
       [{ series: [{ id: "apple", markerSizePt: 9, markers: false }] }, 92],
     ] as const) {
-      const previous = serializeWorkbook(deserializeWorkbook(raw(format, version)));
+      expect(() => deserializeWorkbook(raw(format, version))).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
       const saved = serializeWorkbook(deserializeWorkbook(raw(format)));
-      expect(saved.version).toBe(version);
-      expect(JSON.stringify(saved)).toBe(JSON.stringify(previous));
+      expect(saved.version).toBe(116);
       expect(
         (getActiveSheet(deserializeWorkbook(saved)).drawings![0]! as SheetChartDrawing).chart
           .format,

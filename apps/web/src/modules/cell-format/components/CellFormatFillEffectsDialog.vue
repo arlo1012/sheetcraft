@@ -5,7 +5,7 @@ import { Radio as TRadio, RadioGroup as TRadioGroup } from "tdesign-vue-next/es/
 import { cloneCellFillGradient, type CellFillGradient } from "@sheetcraft/core/style";
 import { getCellFillStyle } from "../../../shared/cell-fill/fill-presentation";
 import { useAppI18n } from "../../../shared/i18n";
-import CellFormatColorControl from "./CellFormatColorControl.vue";
+import ColorPaletteSelect from "../../../shared/color/ColorPaletteSelect.vue";
 import {
   buildGradientPreset,
   gradientVariantCount,
@@ -149,7 +149,7 @@ watch(() => props.gradient, resetDraft, { immediate: true });
         <div class="cell-format-fill-effects__color-row">
           <div class="cell-format-fill-effects__color" data-fill-effects-color="1">
             <span>{{ t("cellFormat.fillColor1") }}</span>
-            <CellFormatColorControl
+            <ColorPaletteSelect
               :model-value="color1"
               :default-color="defaultColor"
               :label="t('cellFormat.fillColor1')"
@@ -158,7 +158,7 @@ watch(() => props.gradient, resetDraft, { immediate: true });
           </div>
           <div class="cell-format-fill-effects__color" data-fill-effects-color="2">
             <span>{{ t("cellFormat.fillColor2") }}</span>
-            <CellFormatColorControl
+            <ColorPaletteSelect
               :model-value="color2"
               :default-color="DEFAULT_SECOND_COLOR"
               :label="t('cellFormat.fillColor2')"
@@ -231,6 +231,8 @@ watch(() => props.gradient, resetDraft, { immediate: true });
 </template>
 
 <style scoped lang="scss">
+@use "../../../shared/gallery/gallery-choice";
+
 .cell-format-fill-effects {
   &__body {
     display: grid;
@@ -296,12 +298,13 @@ watch(() => props.gradient, resetDraft, { immediate: true });
     min-height: 40px;
   }
   &__variant {
+    @include gallery-choice.choice(0);
+
     width: 100%;
     height: 40px;
     border: 1px solid rgb(0 0 0 / 12%);
     border-radius: var(--sheetcraft-radius-floating-item);
     background-color: var(--sheetcraft-surface-panel);
-    cursor: pointer;
     transition:
       border-color 0.12s ease,
       box-shadow 0.12s ease;

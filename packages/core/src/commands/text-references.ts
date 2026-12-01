@@ -9,7 +9,7 @@ import { normalizeDashboard, mapDashboardReferences } from "../dashboard.js";
 import { MAX_SHEET_ROWS, MAX_SHEET_COLUMNS } from "../sheet-limits.js";
 import { readPictureDataArray } from "../picture-data-array.js";
 import { normalizeSheetDrawings, type SheetDrawing } from "../sheet-drawings.js";
-import { assertShapeObjectsForSheet } from "../shape-object-sheet.js";
+import { assertShapeObjectsWithConnectorsForSheet } from "../shape-connector-layout.js";
 import {
   mapSheetDrawingTextReferences,
   MAX_TEXT_BOX_REFERENCE_SHEET_ID_LENGTH,
@@ -223,7 +223,7 @@ export function prepareExternalDrawingCollections(
       return { key, field, range: cloneSparklineRange(current) };
     });
     // Locked external objects admit only this proven reference maintenance, like formula rewrites.
-    assertShapeObjectsForSheet(entry.drawings, sheet);
+    assertShapeObjectsWithConnectorsForSheet(entry.drawings, sheet);
     if (
       !previousSparklineReferences?.length &&
       JSON.stringify(original) === JSON.stringify(entry.drawings) &&
@@ -389,7 +389,7 @@ export function preflightTextReferenceSparseState(sheet: Sheet, state: SheetSpar
     defaultRowHeight: normalized.defaultRowHeight,
     defaultColumnWidth: normalized.defaultColumnWidth,
   };
-  assertShapeObjectsForSheet(normalized.drawings, shadow);
+  assertShapeObjectsWithConnectorsForSheet(normalized.drawings, shadow);
 }
 
 /** Internal history association only; never persisted in workbook snapshots. */

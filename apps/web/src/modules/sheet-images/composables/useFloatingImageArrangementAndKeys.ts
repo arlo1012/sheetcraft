@@ -44,6 +44,7 @@ type FloatingImageArrangementAndKeysOptions<TCrop extends CropState> = {
   applyCrop: () => void;
   onSelect: (id: string | null) => void;
   onDelete: (id: string) => void;
+  onDuplicate?: (ids: string[]) => void;
   onReference: (reference: PictureAlignmentReference) => void;
   onGroup: (ids: string[]) => void;
   onFeedback: (key: "picture.operationFailed") => void;
@@ -233,6 +234,17 @@ export function useFloatingImageArrangementAndKeys<TCrop extends CropState>(
       if (options.hasActiveGesture()) options.finishGesture(false);
       else options.onSelect(null);
       event.preventDefault();
+      return;
+    }
+    if (
+      !interactionReadOnly.value &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      event.key.toLowerCase() === "d"
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      options.onDuplicate?.([...selectedIds.value]);
       return;
     }
     if (!interactionReadOnly.value && (event.key === "Delete" || event.key === "Backspace")) {

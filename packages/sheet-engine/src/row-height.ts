@@ -3,7 +3,8 @@ import {
   DEFAULT_CELL_FONT_SIZE,
   type CellStyle,
 } from "@sheetcraft/core/style";
-import { formatComputedValueForDisplay, type FormulaValue } from "@sheetcraft/core";
+import type { FormulaValue } from "@sheetcraft/core/formula";
+import { formatComputedValueForDisplay } from "@sheetcraft/core/input";
 import { type CellTextDocument } from "@sheetcraft/core/text-font-runs";
 import {
   DEFAULT_COLUMN_WIDTH,
@@ -387,24 +388,32 @@ function measureAttributedCellHeight(
   return getHeightForTextExtent(textHeight, defaultRowHeight);
 }
 
-function getMeasuredExtentsFingerprint(
-  textDocument: CellTextDocument,
+function buildCellHeightCacheKey(
+  text: string,
+  fontRuns: CellTextDocument["fontRuns"],
+  columnWidth: number | undefined,
   font: AutoRowHeightFont,
-  measurer: TextMeasurer,
-): unknown {
-  if (!measurer.measureMetrics) return undefined;
-  // Actual extents can change after font loading even when text and metadata are unchanged.
-  return splitAttributedTextLines(textDocument, Infinity, font, measurer, false).map((line) => [
-    line.width,
-    line.ascent,
-    line.descent,
-    line.segments.map((segment) => [
-      segment.font.family,
-      segment.width,
-      segment.ascent,
-      segment.descent,
-    ]),
-  ]);
+  style: Readonly<CellStyle> | undefined,
+  measurementVersion: number,
+  defaultRowHeight: number,
+): string {
+  const runsKey = fontRuns?.length ? JSON.stringify(fontRuns) : "";
+  return [
+    measurementVersion,
+    defaultRowHeight,
+    columnWidth ?? "",
+    `${font.family.length}:${font.family}`,
+    font.size,
+    font.weight,
+    font.italic ? 1 : 0,
+    style?.horizontalAlign ?? "",
+    style?.indent ?? "",
+    style?.shrinkToFit ? 1 : 0,
+    style?.textRotation ?? "",
+    style?.textDirection ?? "",
+    `${runsKey.length}:${runsKey}`,
+    text,
+  ].join("\0");
 }
 
 export function createAutoRowHeightCalculator(measurer: TextMeasurer): AutoRowHeightCalculator {
@@ -416,6 +425,7 @@ export function createAutoRowHeightCalculator(measurer: TextMeasurer): AutoRowHe
       const rowHeights = new Map<number, number>();
       const defaultFontFamily = input.defaultFontFamily ?? DEFAULT_CELL_FONT_FAMILY;
       const defaultRowHeight = input.defaultRowHeight ?? DEFAULT_ROW_HEIGHT;
+      const measurementVersion = input.measurementVersion ?? 0;
 
       for (const [key, cell] of input.cells) {
         const address = parseCellKey(key);
@@ -434,35 +444,47 @@ export function createAutoRowHeightCalculator(measurer: TextMeasurer): AutoRowHe
           text: input.formatValue?.(address, cell, value) ?? formatComputedValueForDisplay(value),
         };
         const { text } = textDocument;
+        if (!text) {
+          continue;
+        }
         const style = input.getCellStyle?.(address, cell) ?? cell.style;
         const wrapText = shouldWrapText(style, text);
         const hasLineBreak = hasExplicitLineBreak(text);
-        const hasHeightSensitiveTextLayout =
-          style?.textRotation !== undefined || Boolean(measurer.measureMetrics);
-        if (!text || (!wrapText && !hasLineBreak && !hasHeightSensitiveTextLayout)) {
+        const hasTextRotation = style?.textRotation !== undefined && style.textRotation !== 0;
+        const hasFontRuns = Boolean(textDocument.fontRuns?.length);
+        const fontSize = style?.fontSize ?? DEFAULT_CELL_FONT_SIZE;
+        const singleLineFitsDefault =
+          Math.ceil(
+            fontSize * WRAPPED_CELL_LINE_HEIGHT +
+              WRAPPED_CELL_VERTICAL_PADDING +
+              WRAPPED_CELL_GRIDLINE_WIDTH,
+          ) <= defaultRowHeight;
+        if (
+          !wrapText &&
+          !hasLineBreak &&
+          !hasTextRotation &&
+          !hasFontRuns &&
+          singleLineFitsDefault
+        ) {
           continue;
         }
 
         currentCellKeys.add(key);
+        const needsColumnWidth = wrapText || hasTextRotation || Boolean(style?.shrinkToFit);
         const columnWidth =
           input.columnWidths.get(address.column) ??
           input.defaultColumnWidth ??
           DEFAULT_COLUMN_WIDTH;
         const font = getCellFont(style, defaultFontFamily);
-        const fingerprint = JSON.stringify([
+        const fingerprint = buildCellHeightCacheKey(
           text,
           textDocument.fontRuns,
-          wrapText || hasLineBreak || hasHeightSensitiveTextLayout ? columnWidth : undefined,
+          needsColumnWidth ? columnWidth : undefined,
           font,
-          style?.horizontalAlign,
-          style?.indent,
-          style?.shrinkToFit,
-          style?.textRotation,
-          style?.textDirection,
-          input.measurementVersion ?? 0,
+          style,
+          measurementVersion,
           defaultRowHeight,
-          getMeasuredExtentsFingerprint(textDocument, font, measurer),
-        ]);
+        );
         const cached = cellHeights.get(key);
         const height =
           cached?.fingerprint === fingerprint

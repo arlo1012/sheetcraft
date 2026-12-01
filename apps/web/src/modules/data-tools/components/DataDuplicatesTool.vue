@@ -17,7 +17,10 @@ import { useMenu } from "../../../shared/menu/useMenu";
 import RibbonMenuButton from "../../../shared/ribbon/RibbonMenuButton.vue";
 import type { DuplicateToolMode } from "../duplicate-tools-types";
 
-const props = defineProps<{ disabled: boolean; removeDuplicates: boolean }>();
+const props = withDefaults(
+  defineProps<{ disabled: boolean; removeDuplicates: boolean; variant?: "compact" | "tall" }>(),
+  { variant: "tall" },
+);
 const emit = defineEmits<{
   open: [mode: DuplicateToolMode];
   clearHighlights: [];
@@ -60,7 +63,7 @@ function openErrorCheckOptions(): void {
   <div class="data-duplicates-tool">
     <RibbonMenuButton
       ref="trigger"
-      variant="tall"
+      :variant="variant"
       :disabled="disabled"
       :label="t('dataTools.duplicates.title')"
       :text="t('dataTools.duplicates.title')"

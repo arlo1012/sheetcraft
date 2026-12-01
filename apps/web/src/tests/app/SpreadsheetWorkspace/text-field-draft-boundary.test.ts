@@ -9,7 +9,10 @@ import {
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
 import { createGraphicDrawing } from "../../../modules/sheet-drawings/drawing-defaults";
-import type { createShapeTextFieldDrafts } from "../../../modules/sheet-drawings/shape-text-field-drafts";
+import {
+  shapeTextFieldDraftsKey,
+  type createShapeTextFieldDrafts,
+} from "../../../modules/sheet-drawings/shape-text-field-drafts";
 import type { useShapeTextEditSession } from "../../../modules/sheet-drawings/useShapeTextEditSession";
 import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
 import { createAppI18n } from "../../../shared/i18n";
@@ -24,10 +27,18 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 function state(wrapper: VueWrapper) {
-  return (wrapper.vm.$ as unknown as { setupState: unknown }).setupState as {
-    session: { workbook: ReturnType<typeof createWorkbook>; history: { undoStack: unknown[] } };
-    shapeTextEdit: ReturnType<typeof useShapeTextEditSession>;
-    shapeTextFieldDrafts: ReturnType<typeof createShapeTextFieldDrafts>;
+  const vmInternal = wrapper.vm.$ as unknown as {
+    setupState: {
+      session: { workbook: ReturnType<typeof createWorkbook>; history: { undoStack: unknown[] } };
+      shapeTextEdit: ReturnType<typeof useShapeTextEditSession>;
+    };
+    provides: Record<symbol, unknown>;
+  };
+  return {
+    ...vmInternal.setupState,
+    shapeTextFieldDrafts: vmInternal.provides[
+      shapeTextFieldDraftsKey as unknown as symbol
+    ] as ReturnType<typeof createShapeTextFieldDrafts>,
   };
 }
 async function fixture() {
@@ -123,6 +134,13 @@ function registerField(
 describe("real Workspace capture boundary flushes private field drafts before native blur", () => {
   test("the real Ribbon NumericField joins Workspace capture before its native blur", async () => {
     const f = await fixture();
+    await vi.waitFor(() =>
+      expect(
+        f.wrapper
+          .find('[data-ribbon-group="shape-font"] input[data-shape-format-field="fontSizePt"]')
+          .exists(),
+      ).toBe(true),
+    );
     const size = f.wrapper.get<HTMLInputElement>(
       '[data-ribbon-group="shape-font"] input[data-shape-format-field="fontSizePt"]',
     );

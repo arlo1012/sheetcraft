@@ -139,7 +139,7 @@ function onClear(): void {
   border-radius: 6px;
   background: var(--slicer-bg);
   color: var(--slicer-item-fg);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  box-shadow: var(--sheetcraft-shadow-floating);
   font-family: var(--sheetcraft-font-sans);
   font-size: 12px;
   line-height: 20px;
@@ -201,11 +201,11 @@ function onClear(): void {
     }
 
     button:hover:not(:disabled) {
-      background: rgba(128, 128, 128, 0.16);
+      background: var(--sheetcraft-surface-hover);
     }
 
     button[aria-pressed="true"] {
-      background: rgba(128, 128, 128, 0.28);
+      background: var(--sheetcraft-surface-selected);
     }
 
     button:disabled {

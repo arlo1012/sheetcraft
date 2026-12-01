@@ -8,10 +8,13 @@ import type { ShapeGroupNode } from "@sheetcraft/core/shape-group";
 import type { ShapeTextDirection, ShapeTextParagraph } from "@sheetcraft/core/shape-text";
 import { normalizeShapeTextWarp, type ShapeTextWarp } from "@sheetcraft/core/text-warps";
 import { getWordArtStylePreset } from "./wordart-style-presets";
+import { shapeFormatOwnerKey } from "./shape-format-owner-key";
 import type {
   PictureFormatCapability,
   PictureFormatLengthUnit,
-} from "../sheet-images/picture-format-pane-model";
+} from "../../shared/drawing-format/drawing-format-types";
+
+export { shapeFormatOwnerKey };
 
 /** Shape-owned editing contract. No picture/source owner is synthesized for a drawing. */
 export interface ShapeFormatOwner {
@@ -200,9 +203,6 @@ export interface ShapeFormatCapture {
   drawing: ShapeFormatSnapshot["drawing"];
   handler: ShapeFormatIntentHandler;
   generation: number;
-}
-export function shapeFormatOwnerKey(owner: Readonly<ShapeFormatOwner>): string {
-  return JSON.stringify([owner.workbookId, owner.sheetId, owner.drawingId, owner.sessionId]);
 }
 export function shapeFormatToDisplay(valuePt: number, unit: PictureFormatLengthUnit): number {
   return unit === "in" ? valuePt / 72 : unit === "cm" ? (valuePt * 2.54) / 72 : valuePt;

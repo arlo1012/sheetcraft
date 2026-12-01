@@ -143,7 +143,7 @@ describe("eleven concrete quick-layout patches", () => {
       before = JSON.stringify(base);
     expect(() => applyChartQuickLayout(base, 0 as ChartQuickLayoutId, "Axis Title")).toThrow();
     expect(() => applyChartQuickLayout(base, 1, "")).toThrow();
-    expect(() => applyChartQuickLayout({ ...base, type: "line" }, 1, "Axis Title")).toThrow();
+    expect(() => applyChartQuickLayout({ ...base, type: "area" }, 1, "Axis Title")).toThrow();
     expect(JSON.stringify(base)).toBe(before);
   });
   test("manual changes make the effective layout custom", () => {

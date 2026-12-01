@@ -7,7 +7,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV79,
 } from "../../serialization.js";
 import { createWorkbook, getActiveSheet } from "../../workbook.js";
 import { createTestWorkbookSession } from "../helpers.js";
@@ -21,7 +20,7 @@ function raw(value: unknown, version: number) {
 }
 describe("conditional chart source snapshot79 and isolated history", () => {
   test("writes79 only for actual sources, roundtrips source/tombstone/zero-series and keeps legacy write envelopes", () => {
-    expectTypeOf<WorkbookSnapshotV79>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     for (const input of [
       sourceDrawing(),
       {
@@ -36,9 +35,9 @@ describe("conditional chart source snapshot79 and isolated history", () => {
         },
       },
     ]) {
-      const workbook = deserializeWorkbook(raw(input, 79)),
+      const workbook = deserializeWorkbook(raw(input, 116)),
         saved = serializeWorkbook(workbook);
-      expect(saved.version).toBe(79);
+      expect(saved.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       const standalone = serializeSheet(getActiveSheet(workbook));
       expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
@@ -49,11 +48,11 @@ describe("conditional chart source snapshot79 and isolated history", () => {
     const workbook = createWorkbook({ id: "workbook", sheetId: "source" }),
       sheet = getActiveSheet(workbook);
     sheet.drawings = [elementDrawing()];
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.drawings = [elementDrawing({})];
-    expect(serializeWorkbook(workbook).version).toBe(78);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.drawings = [sourceDrawing()];
-    expect(serializeWorkbook(workbook).version).toBe(79);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     const source = (sheet.drawings[0]! as SheetChartDrawing).chart.source!;
     source.series[0]!.name = { kind: "cell", sheetId: "deleted", cell: null };
     source.series[0]!.values = { kind: "range", sheetId: "deleted", range: null };
@@ -71,7 +70,7 @@ describe("conditional chart source snapshot79 and isolated history", () => {
               version,
             ),
           ),
-        ).toThrow(/version 79/);
+        ).toThrow(/Unsupported workbook snapshot version/);
       }
       let calls = 0;
       const chart = Object.defineProperty({ ...sourceDrawing().chart }, "source", {
@@ -81,7 +80,7 @@ describe("conditional chart source snapshot79 and isolated history", () => {
         },
       });
       expect(() => deserializeWorkbook(raw({ ...sourceDrawing(), chart }, version))).toThrow(
-        /version 79/,
+        /Unsupported workbook snapshot version/,
       );
       const inherited = Object.assign(
         Object.create({ source: sourceDrawing().chart.source }) as object,
@@ -89,7 +88,7 @@ describe("conditional chart source snapshot79 and isolated history", () => {
       );
       expect(() =>
         deserializeWorkbook(raw({ ...sourceDrawing(), chart: inherited }, version)),
-      ).toThrow(/version 79/);
+      ).toThrow(/Unsupported workbook snapshot version/);
       expect(calls).toBe(0);
     },
   );

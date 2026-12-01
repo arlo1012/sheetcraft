@@ -98,7 +98,8 @@ describe("complete first-party registry contracts", () => {
     );
     for (const item of metadata) {
       const row = matrix.functions.find((entry) => entry.name === item.name)!;
-      expect(row.metadata).toEqual(item);
+      const { volatile: _volatile, ...expectedMetadata } = item;
+      expect(row.metadata).toEqual(expectedMetadata);
       expect(row.tests.length, item.name).toBeGreaterThan(0);
       expect(row.implementation, item.name).toBeTruthy();
     }

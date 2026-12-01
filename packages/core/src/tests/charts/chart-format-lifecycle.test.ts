@@ -45,7 +45,7 @@ describe("chart format preservation and protected reference-only maintenance", (
       range: vectorRange(1, 1, 4),
     });
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(80);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(serializeWorkbook(session.workbook)).toEqual(before);
     expect(redoWorkbookCommand(session)).toBe(true);

@@ -1,7 +1,11 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import DuplicateValuesDialog from "../../../../../modules/data-tools/components/DuplicateValuesDialog.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const initial = {
   range: "A1:A4",
@@ -30,9 +34,9 @@ function dialog() {
 describe("DuplicateValuesDialog", () => {
   test("edits a multicolumn source range and opens its picker", async () => {
     const wrapper = mountDialog("count");
-    await dialog().get('[aria-label="Range"] input').setValue("A1:E7");
+    await dialog().get('input[aria-label="Range"]').setValue("A1:E7");
     expect(wrapper.emitted("draftChange")?.at(-1)).toEqual([{ ...initial, range: "A1:E7" }]);
-    await dialog().get('[aria-label="Select range：Range"]').trigger("click");
+    await dialog().get('[aria-label="Select range: Range"]').trigger("click");
     expect(wrapper.emitted("pickRange")).toEqual([[]]);
   });
 

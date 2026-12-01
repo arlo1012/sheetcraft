@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { SquareMousePointer } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
-import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Form as TForm, FormItem as TFormItem } from "tdesign-vue-next/es/form";
-import { Input as TInput } from "tdesign-vue-next/es/input";
 import { Radio as TRadio, RadioGroup as TRadioGroup } from "tdesign-vue-next/es/radio";
+import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import { useAppI18n } from "../../../shared/i18n";
 import type { DuplicateToolDraft, DuplicateToolMode } from "../duplicate-tools-types";
 
@@ -36,6 +34,10 @@ const colors = [
 ] as const;
 const title = computed(() => t(`dataTools.duplicates.${props.mode}Title`));
 const canApply = computed(() => Boolean(draft.value.range.trim()));
+async function pickRange() {
+  emit("pickRange");
+  return undefined;
+}
 watch(
   () => props.visible,
   (visible) => {
@@ -85,27 +87,15 @@ watch(
         label-align="top"
       >
         <TFormItem name="range" :label="t('dataTools.duplicates.range')">
-          <TInput
+          <RangeReferenceInput
             v-model="draft.range"
             :disabled="busy"
-            autocomplete="off"
+            :label="t('dataTools.duplicates.range')"
+            :pick-label="`${t('dataTools.duplicates.pickRange')}: ${t('dataTools.duplicates.range')}`"
+            :select-reference="pickRange"
             placeholder="A1:A10"
-            :aria-label="t('dataTools.duplicates.range')"
-          >
-            <template #suffixIcon
-              ><SquareMousePointer
-                class="sheetcraft-input-action-icon"
-                :aria-disabled="busy"
-                :aria-label="`${t('dataTools.duplicates.pickRange')}：${t('dataTools.duplicates.range')}`"
-                @click="!busy && emit('pickRange')"
-            /></template>
-          </TInput>
+          />
         </TFormItem>
-        <div v-if="mode === 'count'" class="duplicate-values-dialog__toggle">
-          <TCheckbox :checked="false" disabled>
-            {{ t("dataTools.duplicates.insertChartTodo") }}
-          </TCheckbox>
-        </div>
         <TFormItem
           v-if="mode === 'highlight'"
           name="fillColor"
@@ -140,9 +130,6 @@ watch(
   &__form {
     display: grid;
     gap: 12px;
-  }
-  &__toggle {
-    padding-top: 2px;
   }
   &__color-label {
     display: inline-flex;

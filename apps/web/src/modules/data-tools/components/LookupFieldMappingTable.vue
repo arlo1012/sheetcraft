@@ -52,10 +52,14 @@ function change(index: number, key: keyof LookupFillFieldDraft, value: unknown):
       <strong class="lookup-field-mapping-table__title">{{ title }}</strong>
       <div class="lookup-field-mapping-table__toolbar">
         <slot name="actions" />
-        <TButton variant="outline" :disabled="busy || !fields.length" @click="emit('clear')">{{
-          t("dataTools.lookupFill.clearFields")
-        }}</TButton>
-        <TButton variant="outline" :disabled="busy" @click="emit('add')">{{
+        <TButton
+          theme="default"
+          variant="base"
+          :disabled="busy || !fields.length"
+          @click="emit('clear')"
+          >{{ t("dataTools.lookupFill.clearFields") }}</TButton
+        >
+        <TButton theme="default" variant="base" :disabled="busy" @click="emit('add')">{{
           t("dataTools.lookupFill.addField")
         }}</TButton>
       </div>

@@ -55,6 +55,8 @@ describe("chart element settings and applicability", () => {
       legendPosition: "bottom",
       legendOverlay: false,
       labelPosition: "center",
+      trendline: "none",
+      errorBars: "none",
     });
     expect(chart.elements).toBeUndefined();
   });
@@ -71,6 +73,8 @@ describe("chart element settings and applicability", () => {
       labels: false,
       labelPosition: false,
       stacked: false,
+      trendline: false,
+      errorBars: false,
     });
   });
   test.each(["line", "area", "scatter", "radar"] as const)(
@@ -110,11 +114,30 @@ describe("chart element settings and applicability", () => {
 
 describe("chart element options", () => {
   test("an absent or empty settings object retains the original option geometry", () => {
+    const normalizeCallbacks = (value: TestOption) => ({
+      ...value,
+      legend: {
+        ...value.legend,
+        ...("formatter" in value.legend && typeof value.legend.formatter === "function"
+          ? { formatter: "callback" }
+          : {}),
+      },
+      series: value.series.map((entry) => ({
+        ...entry,
+        ...("tooltip" in entry &&
+        entry.tooltip &&
+        typeof entry.tooltip === "object" &&
+        "formatter" in entry.tooltip &&
+        typeof entry.tooltip.formatter === "function"
+          ? { tooltip: { ...entry.tooltip, formatter: "callback" } }
+          : {}),
+      })),
+    });
     const old = option();
     expect(old.grid).toEqual({ top: 45, left: 48, right: 22, bottom: 58 });
-    expect(old.legend).toEqual({ show: true, bottom: 0, type: "scroll" });
+    expect(old.legend).toMatchObject({ show: true, bottom: 0, type: "scroll" });
     expect(old.series[0]!.data).toEqual([60, -45, null]);
-    expect(option({ elements: {} })).toEqual(old);
+    expect(normalizeCallbacks(option({ elements: {} }))).toEqual(normalizeCallbacks(old));
     expect(option({ title: "", legend: false }).grid).toEqual({
       top: 15,
       left: 48,

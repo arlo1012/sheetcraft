@@ -169,7 +169,7 @@ test.each([false, true])(
       expect(f.pane.snapshot.value?.owner).toEqual(owner);
       expect(f.pane.snapshot.value?.acceptedIntentId).toBe("i-0");
       const after = serializeWorkbook(f.wb.value);
-      expect(after.version).toBe(58);
+      expect(after.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
       expect(undoWorkbookCommand(f.session)).toBe(true);
       f.revision.value++;
@@ -361,7 +361,7 @@ test("modern transform and adjustment-only intents preserve fixed geometry, full
     expect(f.pane.snapshot.value?.textWarp).toBeUndefined();
     expect(f.pane.onIntent(stale)).toBe(true);
     const first = serializeWorkbook(f.wb.value);
-    expect(first.version).toBe(71);
+    expect(first.version).toBe(116);
     expect(f.pane.snapshot.value?.textWarp).toEqual({ preset: "textWave1" });
     expect(f.pane.snapshot.value?.acceptedIntentId).toBe(stale.intentId);
     expect(f.pane.onIntent(stale)).toBe(false);

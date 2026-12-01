@@ -52,7 +52,7 @@ test.each(ownerKinds)(
     expect(selectedNode(f).altText).toBe(description);
     expect(f.session.history.undoStack).toHaveLength(1);
     const after = serializeWorkbook(f.session.workbook);
-    expect(after.version).toBe(50);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     f.revision.value++;
     expect(serializeWorkbook(f.session.workbook)).toEqual(before);

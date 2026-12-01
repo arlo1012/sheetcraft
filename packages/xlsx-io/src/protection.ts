@@ -1,12 +1,12 @@
-import { strFromU8, strToU8, type Unzipped } from "fflate/browser";
+import { strFromU8, strToU8 } from "fflate/browser";
+import { normalizeSheetProtection, type SheetProtection } from "@sheetcraft/core/protection";
 import {
-  normalizeSheetProtection,
   normalizeProtectionPassword,
   type ProtectionPassword,
-  type SheetProtection,
-} from "@sheetcraft/core";
+} from "@sheetcraft/core/protection-password";
 import type { Sheet } from "@sheetcraft/core/workbook";
 import { formatCellAddress, parseCellAddress } from "@sheetcraft/core/coordinates";
+import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import { readXlsxWorksheetPartTargets } from "./raw-cell-values.js";
 import type { CompatibilityReportBuilder } from "./report.js";
 
@@ -74,8 +74,12 @@ function writePassword(password: ProtectionPassword | undefined, workbook = fals
   return ` ${name("algorithmName")}="${password.algorithmName}" ${name("hashValue")}="${password.hashValue}" ${name("saltValue")}="${password.saltValue}" ${name("spinCount")}="${password.spinCount}"`;
 }
 
-export function readXlsxProtection(entries: Unzipped, report: CompatibilityReportBuilder) {
-  const workbookXml = entries["xl/workbook.xml"] ? strFromU8(entries["xl/workbook.xml"]!) : "";
+export function readXlsxProtection(
+  source: OoxmlPackage | ArchiveEntries,
+  report: CompatibilityReportBuilder,
+) {
+  const pkg = OoxmlPackage.resolve(source);
+  const workbookXml = pkg.workbookText ?? "";
   const workbookProtection =
     /<(?:\w+:)?workbookProtection\b([^>]*)\/?\s*>/i.exec(workbookXml)?.[1] ?? "";
   const structurePassword = readPassword(
@@ -84,8 +88,8 @@ export function readXlsxProtection(entries: Unzipped, report: CompatibilityRepor
     "workbook.protection.password",
     true,
   );
-  const sheets = readXlsxWorksheetPartTargets(entries).map((part) => {
-    const xml = entries[part] ? strFromU8(entries[part]!) : "";
+  const sheets = pkg.worksheetTargets.map((part) => {
+    const xml = pkg.getText(part) ?? "";
     const protectionTag = /<(?:\w+:)?sheetProtection\b([^>]*)\/?\s*>/i.exec(xml)?.[1];
     const protection: SheetProtection = { editableRanges: [] };
     if (protectionTag) {
@@ -149,7 +153,7 @@ export function readXlsxProtection(entries: Unzipped, report: CompatibilityRepor
 }
 
 export function writeXlsxProtection(
-  entries: Unzipped,
+  entries: ArchiveEntries,
   sheets: readonly Sheet[],
   structureProtected: boolean,
   structurePassword?: ProtectionPassword,

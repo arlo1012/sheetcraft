@@ -83,7 +83,7 @@ test("float/cell transfers retain editable source geometry and metadata, with ex
   });
   expect(content.image.frame).not.toHaveProperty("anchor");
   const embedded = serializeWorkbook(f.session.workbook);
-  expect(embedded.version).toBe(53);
+  expect(embedded.version).toBe(116);
   expect(undoWorkbookCommand(f.session)).toBe(true);
   expect(serializeWorkbook(f.session.workbook)).toEqual(before);
   expect(redoWorkbookCommand(f.session)).toBe(true);

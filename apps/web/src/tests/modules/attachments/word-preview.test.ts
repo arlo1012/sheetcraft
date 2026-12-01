@@ -1,6 +1,6 @@
 // 未执行：按用户要求仅编写测试，不运行检查。
 // 仅检查 DOCX 解析与独立 HTML 文档；分页、缩放和绘制由真实界面验收覆盖。
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
 import {
@@ -83,7 +83,54 @@ function attachment(
   };
 }
 
+function normalizeXmlAttributeLocalNames(node: Node): void {
+  if (node.nodeType === 1) {
+    const element = node as Element;
+    for (const attribute of Array.from(element.attributes)) {
+      const colon = attribute.name.indexOf(":");
+      if (colon !== -1 && attribute.localName === attribute.name) {
+        Object.defineProperty(attribute, "localName", {
+          configurable: true,
+          value: attribute.name.slice(colon + 1),
+        });
+      }
+    }
+  }
+  for (const child of Array.from(node.childNodes)) {
+    normalizeXmlAttributeLocalNames(child);
+  }
+}
+
 describe("Word attachment document preview", () => {
+  beforeEach(() => {
+    const parseFromString = DOMParser.prototype.parseFromString;
+    vi.spyOn(DOMParser.prototype, "parseFromString").mockImplementation(function (
+      this: DOMParser,
+      string: string,
+      type: DOMParserSupportedType,
+    ) {
+      const parsed = parseFromString.call(this, string, type);
+      // Happy DOM keeps prefixes on XML Attr.localName (e.g. "w:w"), unlike browser DOMParser.
+      if (type === "application/xml") normalizeXmlAttributeLocalNames(parsed);
+      return parsed;
+    });
+    // Happy DOM's CSSStyleDeclaration omits kebab-case property setters used by docx-preview's Object.assign.
+    Object.defineProperty(CSSStyleDeclaration.prototype, "font-weight", {
+      configurable: true,
+      get(this: CSSStyleDeclaration) {
+        return this.fontWeight;
+      },
+      set(this: CSSStyleDeclaration, value: string) {
+        this.fontWeight = value;
+      },
+    });
+  });
+
+  afterEach(() => {
+    delete (CSSStyleDeclaration.prototype as unknown as Record<string, unknown>)["font-weight"];
+    vi.restoreAllMocks();
+  });
+
   test("reads three paragraphs, a table and Word formatting into a standalone preview document", async () => {
     const bytes = packageBytes();
     const originalBytes = bytes.slice();

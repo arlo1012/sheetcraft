@@ -56,7 +56,7 @@ describe("owned picture controller atomic outcomes", () => {
       ),
     ).toBe(true);
     const grouped = serializeWorkbook(controller.session.workbook);
-    expect(grouped.version).toBe(48);
+    expect(grouped.version).toBe(116);
     expect(controller.undo()).toBe(true);
     expect(controller.activeSheet.value.floatingImages).toEqual([]);
     expect(controller.redo()).toBe(true);

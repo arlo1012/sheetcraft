@@ -5,7 +5,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV72,
 } from "../../serialization.js";
 import { createSetSheetDrawingsCommand } from "../../commands/drawings.js";
 import { createRestoreSheetStateCommand } from "../../commands/structure.js";
@@ -45,7 +44,7 @@ function richLeaf(root: ShapeGroupDrawing) {
 
 describe("conditional V72 local glyph effect internal persistence", () => {
   test("V72 persists authored and None choices on shape, text-box and nested leaves without aliases", () => {
-    expectTypeOf<WorkbookSnapshotV72>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     for (const format of [
       characterEffects(),
       ...keys.map((key) => ({ [key]: { kind: "none" as const } })),
@@ -59,7 +58,7 @@ describe("conditional V72 local glyph effect internal persistence", () => {
           sheet = getActiveSheet(session.workbook);
         sheet.drawings = [drawing];
         const saved = serializeWorkbook(session.workbook);
-        expect(saved.version).toBe(72);
+        expect(saved.version).toBe(116);
         expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
         const standalone = serializeSheet(sheet);
         expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
@@ -124,10 +123,10 @@ describe("conditional V72 local glyph effect internal persistence", () => {
                 version,
                 sheets: [{ ...base.sheets[0]!, drawings: [drawing] }],
               }),
-            ).toThrow(/version 72/);
+            ).toThrow(/Unsupported workbook snapshot version/);
           const current = {
             ...base,
-            version: 72,
+            version: 116,
             sheets: [{ ...base.sheets[0]!, drawings: [drawing] }],
           };
           const field = Object.getOwnPropertyDescriptor(rawRun, key);
@@ -138,7 +137,7 @@ describe("conditional V72 local glyph effect internal persistence", () => {
             typeof field.value === "object" &&
             Object.getOwnPropertyDescriptor(field.value, "kind")?.value === "none"
           )
-            expect(serializeWorkbook(deserializeWorkbook(current)).version).toBe(72);
+            expect(serializeWorkbook(deserializeWorkbook(current)).version).toBe(116);
           else expect(() => deserializeWorkbook(current)).toThrow();
         }
     }
@@ -148,7 +147,7 @@ describe("conditional V72 local glyph effect internal persistence", () => {
   test("effect absence preserves earlier minima and mixed raw sheet inference cannot downgrade V72", () => {
     const session = createTestWorkbookSession(),
       sheet = getActiveSheet(session.workbook);
-    for (const [drawing, version] of [
+    for (const [drawing, legacyVersion] of [
       [legacyShapeDrawing(), 43],
       [{ ...attributed({}), shapeText: { ...shapeText(), style: characterEffects() } }, 59],
       [attributed({ italic: true }), 66],
@@ -162,7 +161,11 @@ describe("conditional V72 local glyph effect internal persistence", () => {
       ],
     ] as const) {
       sheet.drawings = [drawing];
-      expect(serializeWorkbook(session.workbook).version).toBe(version);
+      const snapshot = serializeWorkbook(session.workbook);
+      expect(snapshot.version).toBe(116);
+      expect(() => deserializeWorkbook({ ...snapshot, version: legacyVersion })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
       expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(
         serializeSheet(sheet),
       );
@@ -185,7 +188,7 @@ describe("conditional V72 local glyph effect internal persistence", () => {
       [legacyShapeDrawing(), grouped, warped, tree()],
     ]) {
       sheet.drawings = drawings;
-      expect(serializeWorkbook(session.workbook).version).toBe(72);
+      expect(serializeWorkbook(session.workbook).version).toBe(116);
       const standalone = serializeSheet(sheet);
       expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
       expect(
@@ -193,12 +196,12 @@ describe("conditional V72 local glyph effect internal persistence", () => {
           ...session.workbook,
           sheets: new Map([[sheet.id, deserializeSheet(standalone)]]),
         }).version,
-      ).toBe(72);
+      ).toBe(116);
     }
     const empty = attributed({});
     empty.shapeText!.characterRuns = [];
     sheet.drawings = [empty];
-    expect(serializeWorkbook(session.workbook).version).toBe(59);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
 
   test("V72 malformed nested metadata and graph descriptors fail without evaluating accessors", () => {

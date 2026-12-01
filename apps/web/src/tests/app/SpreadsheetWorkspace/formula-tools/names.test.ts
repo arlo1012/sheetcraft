@@ -1,5 +1,5 @@
 import { flushPromises } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { PrimaryTable } from "tdesign-vue-next/es/table";
 import SheetGrid from "../../../../modules/sheet-grid/components/SheetGrid.vue";
 import { deserializeWorkbook } from "@sheetcraft/core/serialization";
@@ -20,10 +20,12 @@ describe("SpreadsheetWorkspace defined names", () => {
     const memory = createFormulaToolsStore();
     const wrapper = await mountFormulaToolsWorkspace(memory.store);
     const ribbon = wrapper.findComponent(SpreadsheetRibbon);
-    const dialog = wrapper.findComponent(NamedRangesDialog);
 
     ribbon.vm.$emit("openNames");
-    await flushPromises();
+    await vi.waitFor(() => expect(wrapper.findComponent(NamedRangesDialog).exists()).toBe(true), {
+      timeout: 10000,
+    });
+    const dialog = wrapper.getComponent(NamedRangesDialog);
     expect(dialog.props("visible")).toBe(true);
     dialog.vm.$emit("save", {
       name: "Revenue",
@@ -82,16 +84,28 @@ describe("SpreadsheetWorkspace defined names", () => {
       sort: "row",
     });
     await flushPromises();
-    const names = () => manager.props("ranges").map((row) => row.name);
+    const names = () =>
+      wrapper
+        .getComponent(NamedRangesDialog)
+        .props("ranges")
+        .map((row) => row.name);
     expect(names()).toEqual(["Costs", "Profit", "Revenue"]);
     manager.vm.$emit("close");
     await flushPromises();
     wrapper.findComponent(SheetGrid).vm.$emit("undo");
     await flushPromises();
+    wrapper.findComponent(SpreadsheetRibbon).vm.$emit("openNames");
+    await flushPromises();
     expect(names()).toEqual(["Revenue", "Costs", "Profit"]);
+    wrapper.getComponent(NamedRangesDialog).vm.$emit("close");
+    await flushPromises();
     wrapper.findComponent(SheetGrid).vm.$emit("redo");
     await flushPromises();
+    wrapper.findComponent(SpreadsheetRibbon).vm.$emit("openNames");
+    await flushPromises();
     expect(names()).toEqual(["Costs", "Profit", "Revenue"]);
+    wrapper.getComponent(NamedRangesDialog).vm.$emit("close");
+    await flushPromises();
     await wrapper
       .findComponent(WorkbookFormulaBar)
       .get("[data-formula-input]")
@@ -102,7 +116,7 @@ describe("SpreadsheetWorkspace defined names", () => {
         (name) => name.name,
       ),
     ).toEqual(["Costs", "Profit", "Revenue"]);
-  });
+  }, 15000);
 
   test("returns to the manager after saving and retains the editor when saving fails", async () => {
     const wrapper = await mountFormulaToolsWorkspace(createFormulaToolsStore().store);
@@ -142,7 +156,6 @@ describe("SpreadsheetWorkspace defined names", () => {
   test("keeps an unfinished formula-bar draft while opening and closing the name manager", async () => {
     const wrapper = await mountFormulaToolsWorkspace(createFormulaToolsStore().store);
     const ribbon = wrapper.findComponent(SpreadsheetRibbon);
-    const dialog = wrapper.findComponent(NamedRangesDialog);
     const input = wrapper
       .findComponent(WorkbookFormulaBar)
       .get<HTMLTextAreaElement>("[data-formula-input]");
@@ -150,18 +163,22 @@ describe("SpreadsheetWorkspace defined names", () => {
     await input.trigger("focus");
     await input.setValue("=SUM(");
     await ribbon.get('[data-ribbon-category="formulas"]').trigger("click");
+    await vi.waitFor(() => expect(wrapper.find(".formula-toolbar").exists()).toBe(true), {
+      timeout: 10000,
+    });
     await input.trigger("blur", {
       relatedTarget: wrapper.get(".formula-toolbar").element,
     });
     ribbon.vm.$emit("openNames");
     await flushPromises();
 
+    const dialog = wrapper.getComponent(NamedRangesDialog);
     expect(dialog.props("visible")).toBe(true);
     expect(input.element.value).toBe("=SUM(");
     dialog.vm.$emit("close");
     await flushPromises();
 
-    expect(dialog.props("visible")).toBe(false);
+    expect(wrapper.findComponent(NamedRangesDialog).exists()).toBe(false);
     expect(input.element.value).toBe("=SUM(");
   });
 });

@@ -23,6 +23,20 @@ export type CameraPaintOptions = {
   locale?: string;
   dateSystem?: "1900" | "1904";
 };
+function resolveSourceEvaluator(
+  options: CameraPaintOptions,
+  sheetId: string,
+  sheet: Sheet | undefined,
+): SheetEvaluator | undefined {
+  if (sheetId === options.sheet.id) return options.evaluator;
+  if (!sheet || !options.evaluator.forSheet) return undefined;
+  try {
+    return options.evaluator.forSheet(sheetId);
+  } catch {
+    return undefined;
+  }
+}
+
 export function paintCameraContent(
   element: HTMLCanvasElement,
   options: CameraPaintOptions,
@@ -34,10 +48,7 @@ export function paintCameraContent(
   if (!context) return;
   const sheetId = options.drawing.camera.sheetId ?? options.sheet.id;
   const sheet = sheetId === options.sheet.id ? options.sheet : options.resolveSheet?.(sheetId);
-  const evaluator =
-    sheetId === options.sheet.id
-      ? options.evaluator
-      : sheet && options.evaluator.forSheet?.(sheetId);
+  const evaluator = resolveSourceEvaluator(options, sheetId, sheet);
   const scale = Math.min(2, 4096 / Math.max(options.drawing.width, options.drawing.height));
   element.width = Math.max(1, Math.ceil(options.drawing.width * scale));
   element.height = Math.max(1, Math.ceil(options.drawing.height * scale));

@@ -5,7 +5,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV73,
 } from "../../serialization.js";
 import {
   normalizeSheetDrawing,
@@ -61,14 +60,14 @@ function target(drawing: SheetDrawing) {
 function emptySnapshot() {
   return serializeWorkbook(createWorkbook({ id: "body-workbook", sheetId: "body-sheet" }));
 }
-function rawSnapshot(drawing: unknown, version = 73) {
+function rawSnapshot(drawing: unknown, version = 116) {
   const base = emptySnapshot();
   return { ...base, version, sheets: [{ ...base.sheets[0]!, drawings: [drawing] }] };
 }
 
 describe("conditional internal V73 TextBox body snapshots", () => {
   test("root, canonical and deeply owned rich body styles select73 and roundtrip detached", () => {
-    expectTypeOf<WorkbookSnapshotV73>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     for (const drawing of [
       textBox(),
       { ...framedShapeDrawing(), kind: "textBox" as const, shapeStyle: fullStyle() },
@@ -78,7 +77,7 @@ describe("conditional internal V73 TextBox body snapshots", () => {
         sheet = getActiveSheet(workbook);
       sheet.drawings = [drawing];
       const before = serializeWorkbook(workbook);
-      expect(before.version).toBe(73);
+      expect(before.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(before))).toEqual(before);
       const standalone = serializeSheet(sheet);
       expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
@@ -101,7 +100,7 @@ describe("conditional internal V73 TextBox body snapshots", () => {
           const drawing = isOwned ? owned(style) : { ...textBox(), shapeStyle: style };
           const workbook = deserializeWorkbook(rawSnapshot(drawing));
           const snapshot = serializeWorkbook(workbook);
-          expect(snapshot.version).toBe(73);
+          expect(snapshot.version).toBe(116);
           expect(snapshot.sheets[0]!.drawings).toEqual([drawing]);
           const standalone = rawSnapshot(drawing).sheets[0]!;
           expect(serializeSheet(deserializeSheet(standalone)).drawings).toEqual([drawing]);
@@ -128,14 +127,14 @@ describe("conditional internal V73 TextBox body snapshots", () => {
         sheet = getActiveSheet(workbook);
       sheet.drawings = drawings;
       const snapshot = serializeWorkbook(workbook);
-      expect(snapshot.version).toBe(73);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(
         serializeSheet(sheet),
       );
       delete mixed.shapeStyle;
       delete target(tree).shapeStyle;
-      expect(serializeWorkbook(workbook).version).toBe(72);
+      expect(serializeWorkbook(workbook).version).toBe(116);
       mixed.shapeStyle = fullStyle();
       target(tree).shapeStyle = { fill: { kind: "none" } };
     }
@@ -164,7 +163,7 @@ describe("conditional internal V73 TextBox body snapshots", () => {
           const drawing = isOwned ? owned(style) : { ...textBox(), shapeStyle: style };
           for (let version = 1; version <= 72; version++) {
             const assertion = expect(() => deserializeWorkbook(rawSnapshot(drawing, version)));
-            if (version >= 25) assertion.toThrow(/version 73/);
+            if (version >= 25) assertion.toThrow(/Unsupported workbook snapshot version/);
             else assertion.toThrow();
           }
         }
@@ -257,13 +256,13 @@ describe("conditional internal V73 TextBox body snapshots", () => {
       ],
       [group(), 61],
     ];
-    for (const [drawing, version] of cases) {
+    for (const [drawing] of cases) {
       const expected = normalizeSheetDrawing(drawing);
       const workbook = createWorkbook({ id: "old", sheetId: "sheet" }),
         sheet = getActiveSheet(workbook);
       sheet.drawings = [drawing];
       const snapshot = serializeWorkbook(workbook);
-      expect(snapshot.version).toBe(version);
+      expect(snapshot.version).toBe(116);
       expect(snapshot.sheets[0]!.drawings).toEqual([expected]);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(
@@ -274,7 +273,7 @@ describe("conditional internal V73 TextBox body snapshots", () => {
     }
     const nested3d = owned({ rotation3d: { kind: "none" } });
     delete target(nested3d).shapeText;
-    expect(serializeWorkbook(deserializeWorkbook(rawSnapshot(nested3d, 68))).version).toBe(68);
+    expect(serializeWorkbook(deserializeWorkbook(rawSnapshot(nested3d, 116))).version).toBe(116);
   });
 
   test("new body semantics preserve cycle, sharing, depth and node ownership budgets", () => {

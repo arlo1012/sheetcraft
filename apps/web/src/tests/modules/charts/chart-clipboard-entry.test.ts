@@ -241,10 +241,38 @@ async function activate(wrapper: VueWrapper, label: string, keyboard = false) {
 
 describe("Chart clipboard through the real drawing-layer entry", () => {
   test.each(["en-US", "zh-CN"] as const)(
-    "%s native menu exposes only Chart Copy, Cut and Paste; keyboard menu selection is admitted",
+    "%s native menu exposes Chart Copy, Cut and Paste alongside chart actions; keyboard menu selection is admitted",
     async (locale) => {
       const f = fixture(locale),
-        labels = locale === "zh-CN" ? ["复制", "剪切", "粘贴"] : ["Copy", "Cut", "Paste"];
+        labels = locale === "zh-CN" ? ["复制", "剪切", "粘贴"] : ["Copy", "Cut", "Paste"],
+        expectedItems =
+          locale === "zh-CN"
+            ? [
+                "复制",
+                "剪切",
+                "粘贴",
+                "设置图表格式",
+                "选择数据",
+                "更改图表类型",
+                "置于顶层",
+                "上移一层",
+                "下移一层",
+                "置于底层",
+                "删除",
+              ]
+            : [
+                "Copy",
+                "Cut",
+                "Paste",
+                "Format chart",
+                "Select data",
+                "Change chart type",
+                "Bring to front",
+                "Bring forward",
+                "Send backward",
+                "Send to back",
+                "Delete",
+              ];
       await select(f.wrapper);
       expect(f.wrapper.vm.getObjectSelectionPaths()).toEqual([["chart-one"]]);
       expect(f.wrapper.emitted("objectSelectionChange")?.at(-1)).toEqual([[["chart-one"]]]);
@@ -253,7 +281,7 @@ describe("Chart clipboard through the real drawing-layer entry", () => {
       expect(native.attributes("aria-label")).toBe(
         locale === "zh-CN" ? "图表操作" : "Chart actions",
       );
-      expect(native.findAll('[role="menuitem"]').map((item) => item.text())).toEqual(labels);
+      expect(native.findAll('[role="menuitem"]').map((item) => item.text())).toEqual(expectedItems);
       expect(menuItem(f.wrapper, labels[2]!).attributes("aria-disabled")).toBe("true");
       const before = serializeWorkbook(f.workbook);
       await activate(f.wrapper, labels[0]!, true);

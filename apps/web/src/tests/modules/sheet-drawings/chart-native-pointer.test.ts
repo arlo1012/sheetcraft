@@ -17,7 +17,7 @@ import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-lay
 import { getInstanceByDom } from "echarts/core";
 import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
 import ChartElementsToolbar from "../../../modules/charts/components/ChartElementsToolbar.vue";
-import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
+import { createMemoryImageAssetStore } from "../../../shared/image-assets/imageAssetStore";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import SheetGrid from "../../../modules/sheet-grid/components/SheetGrid.vue";
 import SheetDrawingLayer from "../../../modules/sheet-drawings/components/SheetDrawingLayer.vue";
@@ -129,7 +129,9 @@ test.each(["layer", "workspace"])(
       await flushPromises();
       await nextTick();
       await flushPromises();
-      await vi.waitFor(() => expect(wrapper.find(".chart-content__canvas").exists()).toBe(true));
+      await vi.waitFor(() => expect(wrapper.find(".chart-content__canvas").exists()).toBe(true), {
+        timeout: 5000,
+      });
       const canvas = wrapper.get(".chart-content__canvas").element as HTMLElement;
       const instance = getInstanceByDom(canvas)!;
       expect(instance).toBeTruthy();

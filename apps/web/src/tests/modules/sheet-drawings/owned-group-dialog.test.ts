@@ -147,7 +147,7 @@ describe("owned shape group leaf dialog transactions", () => {
         ).groupFrame,
       );
       expect(edited.rotation).toBe(13);
-      expect(edited.fontSize).toBe(20);
+      expect(edited.fontSize).toBeCloseTo((11 * 96) / 72);
       expect(result.shapeFrame).toEqual(before.shapeFrame);
       expect(result.members[0]).toEqual(before.members[0]);
       expect(f.root).toEqual(before);

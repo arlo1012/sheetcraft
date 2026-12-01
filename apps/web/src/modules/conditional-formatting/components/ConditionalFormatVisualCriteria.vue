@@ -83,7 +83,8 @@ const iconOptions = computed(() =>
     }}</TCheckbox>
     <TButton
       v-if="draft.kind === 'iconSet'"
-      variant="outline"
+      theme="default"
+      variant="base"
       :aria-pressed="draft.reverse"
       @click="draft.reverse = !draft.reverse"
       >{{ t("conditionalFormatting.reverse") }}</TButton
@@ -241,7 +242,7 @@ const iconOptions = computed(() =>
         </TFormItem>
       </div>
       <div class="conditional-format-editor__bar-actions">
-        <TButton variant="outline" @click="emit('openDataBarAdvanced')">{{
+        <TButton theme="default" variant="base" @click="emit('openDataBarAdvanced')">{{
           t("conditionalFormatting.negativeAndAxis")
         }}</TButton>
         <TFormItem :label="t('conditionalFormatting.barDirection')">

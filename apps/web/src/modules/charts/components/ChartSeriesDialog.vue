@@ -3,14 +3,12 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Button } from "tdesign-vue-next/es/button";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Form, FormItem } from "tdesign-vue-next/es/form";
-import { Input } from "tdesign-vue-next/es/input";
-import { SquareMousePointer } from "lucide-vue-next";
 import type { ChartSourceSeries } from "@sheetcraft/core/chart-source";
 import type { SheetChart } from "@sheetcraft/core/sheet-charts";
 import type { Sheet, SheetEvaluator, Workbook } from "@sheetcraft/core/workbook";
 import { useAppI18n } from "../../../shared/i18n";
 import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
-import { vNativeControl } from "../../../shared/tdesign/native-control";
+import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import {
   formatChartSourceName,
   formatChartSourceValues,
@@ -117,19 +115,21 @@ function keydown(event: KeyboardEvent): void {
     event.stopImmediatePropagation();
   }
 }
-async function pick(role: ChartSourceReferenceRole): Promise<void> {
-  if (!current() || !props.selectReference || composing) return;
+async function pick(role: ChartSourceReferenceRole): Promise<string | undefined> {
+  if (!current() || !props.selectReference || composing) return undefined;
   syncInputs();
   const target = role === "series-name" ? nameText : valuesText;
   const before = target.value;
   const epoch = ++pickerEpoch;
   const selected = await props.selectReference(before, role);
   if (!current() || epoch !== pickerEpoch || selected === undefined || target.value !== before)
-    return;
+    return undefined;
   // A picker replaces the complete field; a previous caret/selection must never append an old reference.
-  target.value = selected;
   attempted.value = false;
+  return selected;
 }
+const pickName = () => pick("series-name");
+const pickValues = () => pick("series-values");
 watch(
   () => props.disabled,
   (disabled) => {
@@ -180,29 +180,16 @@ onBeforeUnmount(() => {
         :prevent-submit-default="true"
       >
         <FormItem :label="t('chart.sourceSeriesName')" data-series-name
-          ><div class="chart-series-editor__field">
-            <Input
+          ><div class="chart-series-editor__field" @blur.capture="syncInputs">
+            <RangeReferenceInput
               v-model="nameText"
               :disabled="disabled"
-              v-native-control="{ attributes: { 'aria-label': t('chart.sourceSeriesName') } }"
-              autocomplete="off"
+              :label="t('chart.sourceSeriesName')"
+              :pick-label="t('chart.sourcePickName')"
+              :show-picker="!!selectReference"
+              :select-reference="pickName"
               @enter="confirm"
-              @blur="syncInputs"
-            >
-              <template v-if="selectReference" #suffixIcon>
-                <Button
-                  size="small"
-                  variant="text"
-                  :disabled="disabled"
-                  :aria-label="t('chart.sourcePickName')"
-                  @click.stop="pick('series-name')"
-                  ><template #icon
-                    ><SquareMousePointer
-                      class="sheetcraft-action-icon"
-                      aria-hidden="true" /></template
-                ></Button>
-              </template>
-            </Input>
+            />
             <p class="chart-series-editor__hint">{{ t("chart.sourceNameHint") }}</p>
             <p class="chart-series-editor__resolved" data-series-name-preview>
               {{ resolved?.name ?? t("chart.sourcePreviewUnavailable") }}
@@ -210,29 +197,16 @@ onBeforeUnmount(() => {
           </div></FormItem
         >
         <FormItem :label="t('chart.sourceSeriesValues')" data-series-values
-          ><div class="chart-series-editor__field">
-            <Input
+          ><div class="chart-series-editor__field" @blur.capture="syncInputs">
+            <RangeReferenceInput
               v-model="valuesText"
               :disabled="disabled"
-              v-native-control="{ attributes: { 'aria-label': t('chart.sourceSeriesValues') } }"
-              autocomplete="off"
+              :label="t('chart.sourceSeriesValues')"
+              :pick-label="t('chart.sourcePickValues')"
+              :show-picker="!!selectReference"
+              :select-reference="pickValues"
               @enter="confirm"
-              @blur="syncInputs"
-            >
-              <template v-if="selectReference" #suffixIcon>
-                <Button
-                  size="small"
-                  variant="text"
-                  :disabled="disabled"
-                  :aria-label="t('chart.sourcePickValues')"
-                  @click.stop="pick('series-values')"
-                  ><template #icon
-                    ><SquareMousePointer
-                      class="sheetcraft-action-icon"
-                      aria-hidden="true" /></template
-                ></Button>
-              </template>
-            </Input>
+            />
             <p class="chart-series-editor__hint">
               {{ t("chart.sourceValuesHint", { example: "={10,20,30}" }) }}
             </p>

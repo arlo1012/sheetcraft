@@ -40,7 +40,6 @@ function onPointerDown(event: PointerEvent): void {
   const thumb = thumbRef.value;
   if (!track || !thumb) return;
   event.preventDefault();
-  track.focus({ preventScroll: true });
   const thumbBounds = thumb.getBoundingClientRect();
   if (!(event.target instanceof Node) || !thumb.contains(event.target)) {
     scrollTo(

@@ -124,8 +124,8 @@ describe("hyperlink dialog bounded lifecycle", () => {
     expect(f.wrapper.findAllComponents(Input).map((input) => input.props("modelValue"))).toEqual([
       "Updated source",
       "",
-      "",
     ]);
+    expect(f.links.draft.value?.tooltip).toBe("");
     const before = serializeWorkbook(f.workbook);
     old.confirm(edited);
     old.cancel();
@@ -195,7 +195,10 @@ describe("hyperlink dialog bounded lifecycle", () => {
       const inputs = f.wrapper.findAllComponents(Input);
       inputs[0]!.vm.$emit("update:modelValue", edited.displayText);
       inputs[1]!.vm.$emit("update:modelValue", edited.target);
-      inputs[2]!.vm.$emit("update:modelValue", edited.tooltip);
+      await f.wrapper.get("[data-hyperlink-tip-button]").trigger("click");
+      const tipDialog = f.wrapper.findAllComponents(Dialog)[1]!;
+      tipDialog.getComponent(Input).vm.$emit("update:modelValue", edited.tooltip);
+      tipDialog.vm.$emit("confirm");
       await nextTick();
       const before = serializeWorkbook(f.workbook);
       if (action === "save") f.wrapper.getComponent(Dialog).vm.$emit("confirm");
@@ -208,7 +211,6 @@ describe("hyperlink dialog bounded lifecycle", () => {
       expect(f.wrapper.findAllComponents(Input).map((input) => input.props("modelValue"))).toEqual([
         edited.displayText,
         edited.target,
-        edited.tooltip,
       ]);
       expect(f.links.error.value).toBeTruthy();
       f.sheet.properties.protected = false;
@@ -217,8 +219,8 @@ describe("hyperlink dialog bounded lifecycle", () => {
       await nextTick();
       expect(f.links.draft.value).toBeUndefined();
       expect(f.session.history.undoStack).toHaveLength(1);
-      expect(getCellHyperlink(f.sheet, f.address.value)?.target).toBe(
-        action === "save" ? edited.target : undefined,
+      expect(getCellHyperlink(f.sheet, f.address.value)).toEqual(
+        action === "save" ? { target: edited.target, tooltip: edited.tooltip } : undefined,
       );
     },
   );

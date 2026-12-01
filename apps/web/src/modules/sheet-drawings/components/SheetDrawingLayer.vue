@@ -57,8 +57,15 @@ import { resolveShapeGroupFormatContext } from "../shape-group-format-planning";
 import { readShapeObjectControlPaths } from "../shape-object-control-planning";
 import { getVisibleShapeNodeIds } from "../shape-visibility";
 import type { ShapeAlignmentReference } from "../shape-selection-actions";
+import { moveSelectedShapeRoots } from "../shape-root-selection-planning";
 import { createBrowserIdFactory } from "../../../shared/runtime/browser-id-factory";
 import { useAppI18n } from "../../../shared/i18n";
+import {
+  computeSmartGuides,
+  type SmartGuideLine,
+  type SnapGuideCandidate,
+} from "../../../shared/sheet-objects/smart-guides";
+import SmartGuidesOverlay from "../../../shared/sheet-objects/SmartGuidesOverlay.vue";
 import type { FloatingReference } from "../../../shared/floating/useFloatingPanel";
 import type { ShapeTextEditSnapshot, ShapeTextEditCallbacks } from "../useShapeTextEditSession";
 import { ownsShapeTextEditTarget } from "../shape-text-edit-ownership";
@@ -607,8 +614,10 @@ function resizeView(
     : resizeFloatingImageBy(drawing, direction, delta, viewLayout(drawing), {
         minSize: 16,
         maxSize: 16384,
+        preserveAspectRatio: direction.length === 2 && shift,
       });
 }
+const drawingGuides = shallowRef<readonly SmartGuideLine[]>([]);
 const detailedPresentations = new Map<string, ShapeDetailedPresentation>();
 function acceptDetailedPaint(
   fragment: DrawingFragment,
@@ -1825,10 +1834,37 @@ function start(
         local,
       );
       nextView = geometry ? { ...drawing, shapeGeometry: geometry } : undefined;
-    } else
-      nextView = direction
-        ? (resizeView(drawing, direction, delta, point.shiftKey) ?? undefined)
-        : (moveView(drawing, delta) ?? undefined);
+    } else if (direction) {
+      drawingGuides.value = [];
+      nextView = resizeView(drawing, direction, delta, point.shiftKey) ?? undefined;
+    } else {
+      let moveDelta = delta;
+      if (!point.altKey && !projection) {
+        const siblings: SnapGuideCandidate[] = fragments.value
+          .filter(
+            (item) =>
+              item.paneId === fragment.paneId &&
+              item.drawing.id !== drawing.id &&
+              !selectedRoots.value.includes(item.drawing.id),
+          )
+          .map((item) => ({ id: item.drawing.id, rect: item.rect }));
+        const guideResult = computeSmartGuides(
+          {
+            x: referenceRect.x + delta.x,
+            y: referenceRect.y + delta.y,
+            width: drawing.width,
+            height: drawing.height,
+          },
+          siblings,
+          { threshold: 5 },
+        );
+        drawingGuides.value = guideResult.guides;
+        moveDelta = { x: delta.x + guideResult.dx, y: delta.y + guideResult.dy };
+      } else {
+        drawingGuides.value = [];
+      }
+      nextView = moveView(drawing, moveDelta) ?? undefined;
+    }
     setViewPreview(nextView);
   };
   session = startPointerSession({
@@ -1843,10 +1879,12 @@ function start(
       update(point);
       const next = preview.value;
       preview.value = undefined;
+      drawingGuides.value = [];
       if (valid() && next) commitUpdate(next, owner);
     },
     onCancel: () => {
       preview.value = undefined;
+      drawingGuides.value = [];
     },
   });
 }
@@ -1936,9 +1974,81 @@ const { shapeTextMenu, shapeTextMenuStyles, groupClipboardContext, shapeContext 
     onEdit: (drawing) => emit("edit", drawing),
     onEditOwned: (root, path) => emit("editOwned", root, path),
     onFormat: (drawing) => emit("format", drawing),
+    onFormatChart: (drawing) => emit("chartElementSelect", drawing, { kind: "chart" }, true),
     onFormatGroup: (root, path) => emit("formatGroup", root, path),
+    onUngroup: (root, path) => {
+      ungroupSelected(root, path);
+      return true;
+    },
+    onReorder: (rootId, direction) => {
+      if (props.readOnly || !props.applyCollection) return false;
+      const index = props.drawings.findIndex((item) => item.id === rootId);
+      if (index < 0 || props.drawings.length < 2) return false;
+      const nextIndex =
+        direction === "front"
+          ? props.drawings.length - 1
+          : direction === "back"
+            ? 0
+            : direction === "forward"
+              ? Math.min(props.drawings.length - 1, index + 1)
+              : Math.max(0, index - 1);
+      if (nextIndex === index) return false;
+      const next = [...props.drawings];
+      const [moved] = next.splice(index, 1);
+      next.splice(nextIndex, 0, moved!);
+      return props.applyCollection(next, props.drawings, metrics.value);
+    },
+    onDelete: (rootId) => emit("delete", rootId),
     onSelect: () => emit("select"),
   });
+
+function cloneDrawingForDuplicate(drawing: SourceSheetDrawing): SourceSheetDrawing {
+  const clone = structuredClone(drawing);
+  clone.id = createId(drawing.kind);
+  if (isShapeGroupDrawing(clone)) {
+    const remapChild = (
+      child: ShapeGroupDrawing["members"][number],
+    ): ShapeGroupDrawing["members"][number] =>
+      child.kind === "shapeGroup"
+        ? { ...child, id: createId("shapeGroup"), members: child.members.map(remapChild) }
+        : { ...child, id: createId(child.kind) };
+    return {
+      ...clone,
+      members: clone.members.map(remapChild),
+    };
+  }
+  return clone;
+}
+
+function duplicateSelected(): void {
+  if (props.readOnly || !props.applyCollection || !selectedRoots.value.length) return;
+  const targets = props.drawings.filter((drawing) => selectedRoots.value.includes(drawing.id));
+  if (
+    !targets.length ||
+    !targets.every((target) =>
+      props.sheet
+        ? canEditShapeObject(props.sheet, target)
+        : !(hasShapeObjectFrame(target) && getShapeObjectProperties(target.shapeProperties).locked),
+    )
+  )
+    return;
+  const currentMetrics = metrics.value;
+  const clones = targets.map((target) => {
+    const cloned = cloneDrawingForDuplicate(target);
+    if (isShapeGroupEligibleRoot(cloned) && currentMetrics) {
+      const moved = moveSelectedShapeRoots([cloned], [cloned.id], { x: 16, y: 16 }, currentMetrics);
+      return moved[0] ?? cloned;
+    }
+    if ("offsetX" in cloned && typeof cloned.offsetX === "number") {
+      return { ...cloned, offsetX: cloned.offsetX + 16, offsetY: cloned.offsetY + 16 };
+    }
+    return cloned;
+  });
+  const next = [...props.drawings, ...clones];
+  if (props.applyCollection(next, props.drawings, currentMetrics)) {
+    selectRoots(clones.map((item) => item.id));
+  }
+}
 
 const { pointHandler, keydown, freeSelectionHandlers, standardSelectionHandlers } =
   useDrawingKeyboardAndPoints({
@@ -1974,6 +2084,7 @@ const { pointHandler, keydown, freeSelectionHandlers, standardSelectionHandlers 
     rotateRootSelection,
     runSelectionPlan,
     deleteSelected,
+    duplicateSelected,
     formatConnector,
     beginCanvasText,
     shapeContext,
@@ -2468,11 +2579,64 @@ watch(
           >{{ t("drawing.editPoints") }}</MenuItem
         >
         <MenuItem
+          v-if="shapeTextMenu.kind === 'chart'"
+          v-on="{ select: shapeTextMenu.actions.format }"
+          >{{ t("chart.formatPane") }}</MenuItem
+        >
+        <MenuItem
+          v-if="shapeTextMenu.actions.selectData"
+          v-on="{ select: shapeTextMenu.actions.selectData }"
+          >{{ t("chart.selectData") }}</MenuItem
+        >
+        <MenuItem
+          v-if="shapeTextMenu.actions.changeChartType"
+          v-on="{ select: shapeTextMenu.actions.changeChartType }"
+          >{{ t("chart.changeType") }}</MenuItem
+        >
+        <MenuItem
           v-if="shapeTextMenu.kind !== 'chart'"
           v-on="{ select: shapeTextMenu.actions.format }"
           >{{
-            t(shapeTextMenu.kind === "control" ? "control.format" : "drawing.formatShape")
+            t(
+              shapeTextMenu.kind === "control"
+                ? "control.format"
+                : shapeTextMenu.kind === "shapeGroup"
+                  ? "drawing.formatGroup"
+                  : shapeTextMenu.kind === "shape" || shapeTextMenu.kind === "textBox"
+                    ? "drawing.formatShape"
+                    : "common.edit",
+            )
           }}</MenuItem
+        >
+        <MenuItem
+          v-if="shapeTextMenu.actions.ungroup"
+          v-on="{ select: shapeTextMenu.actions.ungroup }"
+          >{{ t("picture.ungroup") }}</MenuItem
+        >
+        <MenuItem
+          v-if="shapeTextMenu.actions.bringToFront"
+          v-on="{ select: shapeTextMenu.actions.bringToFront }"
+          >{{ t("picture.front") }}</MenuItem
+        >
+        <MenuItem
+          v-if="shapeTextMenu.actions.bringForward"
+          v-on="{ select: shapeTextMenu.actions.bringForward }"
+          >{{ t("picture.forward") }}</MenuItem
+        >
+        <MenuItem
+          v-if="shapeTextMenu.actions.sendBackward"
+          v-on="{ select: shapeTextMenu.actions.sendBackward }"
+          >{{ t("picture.backward") }}</MenuItem
+        >
+        <MenuItem
+          v-if="shapeTextMenu.actions.sendToBack"
+          v-on="{ select: shapeTextMenu.actions.sendToBack }"
+          >{{ t("picture.back") }}</MenuItem
+        >
+        <MenuItem
+          v-if="shapeTextMenu.actions.delete"
+          v-on="{ select: shapeTextMenu.actions.delete }"
+          >{{ t("common.delete") }}</MenuItem
         >
       </MenuSurface>
     </Teleport>
@@ -2520,6 +2684,7 @@ watch(
         }"
       />
     </div>
+    <SmartGuidesOverlay :guides="drawingGuides" />
   </div>
 </template>
 <style scoped lang="scss">
@@ -2537,7 +2702,7 @@ watch(
     z-index: var(--sheetcraft-layer-toolbar);
     width: 6px;
     height: 6px;
-    border: 1px solid #727b86;
+    border: 1px solid var(--sheetcraft-border-strong);
     border-radius: 50%;
     background: var(--sheetcraft-surface-panel);
     transform: translate(-50%, -50%);

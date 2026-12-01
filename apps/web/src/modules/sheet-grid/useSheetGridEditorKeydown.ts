@@ -19,6 +19,7 @@ import {
   type CellEditSession,
 } from "../../shared/cell-editing/useCellEditSession";
 import { completeFormulaForCommit } from "../../shared/formula-editing/formula-commit";
+import { createShortcutDispatcher } from "../../shared/keyboard/shortcut-dispatcher";
 import type { SheetRenderFrame } from "./rendering/sheet-render-frame";
 
 export type SheetGridEditorKeydownOptions = {
@@ -32,6 +33,8 @@ export type SheetGridEditorKeydownOptions = {
   getRootElement: () => HTMLElement | null | undefined;
   getScale: () => number;
   isEditing: () => boolean;
+  getEditEntryMode?: () => "enter" | "edit";
+  setEditEntryMode?: (mode: "enter" | "edit") => void;
   isComposing: () => boolean;
   isReadOnly: () => boolean;
   isCellReadOnly: () => boolean;
@@ -42,6 +45,7 @@ export type SheetGridEditorKeydownOptions = {
   getEditingValue: () => string;
   setEditingValue: (value: string) => void;
   insertEditorLineBreak: () => void;
+  insertEditorText?: (text: string) => void;
   handleHistoryShortcut: (event: KeyboardEvent) => boolean;
   handleReferenceKeydown: (event: KeyboardEvent) => boolean;
   openActiveCellContextMenu: () => void;
@@ -66,6 +70,11 @@ export type SheetGridEditorKeydownOptions = {
     extend?: boolean,
     finishOptions?: CellEditFinishOptions,
   ) => void;
+  moveToDataEdge?: (delta: { rows?: number; columns?: number }, extend?: boolean) => void;
+  moveToSheetEdge?: (kind: "row-start" | "sheet-start" | "sheet-end", extend?: boolean) => void;
+  moveByPage?: (axis: "vertical" | "horizontal", direction: -1 | 1, extend?: boolean) => void;
+  smartSelectAll?: () => void;
+  selectAxisSpan?: (mode: "rows" | "columns") => void;
   selectAxis: (
     mode: "rows" | "columns" | "all",
     address: CellAddress,
@@ -76,11 +85,24 @@ export type SheetGridEditorKeydownOptions = {
   clearPendingClipboard: () => void;
   onOpenHyperlink: (address: CellAddress) => void;
   onChooseFromColumn: (range: CellRange) => void;
+  hasValidationDropdown?: () => boolean;
+  openValidationDropdown?: () => boolean;
+  openFilterDropdownAtActiveCell?: () => boolean;
   onFormatPainterTarget: (range: CellRange) => void;
   onUnlockRange: (range: CellRange) => void;
   onFlashFill: () => void;
   onClearCells: (range: CellRange) => void;
   onEditNote: (address: CellAddress) => void;
+  onFillSelectionRange?: () => void;
+  onInsertDateTime?: (kind: "date" | "time") => void;
+  onAutoSum?: () => void;
+  onToggleStyle?: (style: "bold" | "italic" | "underline" | "strikethrough") => void;
+  onToggleFilter?: () => void;
+  onPasteValues?: () => void;
+  onRecalculate?: () => void;
+  onInsertSheet?: () => void;
+  onSwitchSheet?: (direction: -1 | 1) => void;
+  onRepeatLastAction?: () => void;
 };
 
 const NAVIGATION_DELTAS: Record<string, { rows?: number; columns?: number }> = {
@@ -90,233 +112,460 @@ const NAVIGATION_DELTAS: Record<string, { rows?: number; columns?: number }> = {
   ArrowRight: { columns: 1 },
 };
 
-/** Handles keyboard navigation, editing commits, shortcuts, and context menus on the cell editor. */
+export function formatShortcutDateTime(kind: "date" | "time", now = new Date()): string {
+  if (kind === "date") {
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const day = String(now.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+  const hours = String(now.getHours()).padStart(2, "0");
+  const minutes = String(now.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
+/** Handles keyboard navigation, editing commits, shortcuts, and context menus via Chain of Responsibility. */
 export function createSheetGridEditorKeydownHandler(options: SheetGridEditorKeydownOptions) {
-  return function onEditorKeydown(event: KeyboardEvent): void {
-    if (options.isComposing() || event.isComposing) {
+  const dispatcher = createShortcutDispatcher({ isComposing: options.isComposing });
+
+  // 1. IME composition boundary (highest priority)
+  dispatcher.register({
+    id: "ime-guard",
+    layer: "modal-guard",
+    allowRepeat: true,
+    allowComposing: true,
+    when: (event) => options.isComposing() || event.isComposing || event.keyCode === 229,
+    handle: (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
         options.cancelEdit();
       }
-      return;
-    }
+      return true;
+    },
+  });
 
-    const selection = options.getSelection();
-    const activeCell = options.getActiveCell();
-    const editing = options.isEditing();
-    const readOnly = options.isReadOnly();
+  // 2. Active in-cell editing session
+  dispatcher.register({
+    id: "active-cell-edit",
+    layer: "edit-session",
+    allowRepeat: true,
+    when: () => options.isEditing(),
+    handle: (event) => {
+      if (options.handleReferenceKeydown(event)) return true;
+      if (options.handleHistoryShortcut(event)) return true;
 
-    if (
-      !editing &&
-      event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      event.key === "Enter" &&
-      getSelectionMode(selection) === "cells" &&
-      getCellHyperlink(options.getSheet(), activeCell)
-    ) {
-      event.preventDefault();
-      options.onOpenHyperlink(activeCell);
-      return;
-    }
-
-    if (
-      event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      event.key === "ArrowDown" &&
-      !editing &&
-      !readOnly &&
-      getSelectionMode(selection) === "cells"
-    ) {
-      event.preventDefault();
-      options.onChooseFromColumn(getSelectionRange(selection));
-      return;
-    }
-
-    if (options.isFormatPainterActive() && !readOnly && event.key === "Enter") {
-      event.preventDefault();
-      event.stopPropagation();
-      options.onFormatPainterTarget(getSelectionRange(selection));
-      return;
-    }
-
-    if (!editing && (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))) {
-      const mode = getSelectionMode(selection);
-      if (mode === "cells") options.openActiveCellContextMenu();
-      else if (mode === "rows" || mode === "columns") {
-        const axis = mode === "rows" ? "row" : "column";
-        const index = axis === "row" ? activeCell.row : activeCell.column;
-        const frame = options.getRenderFrame();
-        const item = (axis === "row" ? frame.rowHeaders : frame.columnHeaders)
-          .flatMap((pane) => pane.items)
-          .find((candidate) => candidate.index === index);
-        const bounds = options.getRootElement()!.getBoundingClientRect();
-        const x =
-          axis === "row"
-            ? frame.headerSize.width - options.rowHeaderWidth / 2
-            : (item?.offset ?? frame.body.x) + (item?.size ?? 0) / 2;
-        const y =
-          axis === "column"
-            ? frame.headerSize.height / 2
-            : (item?.offset ?? frame.body.y) + (item?.size ?? 0) / 2;
-        const scale = options.getScale();
-        options.openAxisContextMenu(
-          axis,
-          index,
-          bounds.left + x * scale,
-          bounds.top + y * scale,
-          event.currentTarget as HTMLElement,
-        );
-      } else return;
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-
-    if (options.handleHistoryShortcut(event)) {
-      return;
-    }
-
-    if (options.isCellReadOnly()) {
-      if (
-        event.key === "F2" ||
-        event.key === "Delete" ||
-        event.key === "Backspace" ||
-        (event.key.length === 1 && !event.ctrlKey && !event.metaKey)
-      )
-        options.onUnlockRange(options.getSelectedRange());
-      if (
-        event.key === "Delete" ||
-        event.key === "Backspace" ||
-        event.key === "F2" ||
-        event.key.length === 1
-      ) {
-        event.preventDefault();
-        return;
-      }
-    }
-
-    if (editing) {
-      if (options.handleReferenceKeydown(event)) return;
+      const ctrlOrMeta = event.ctrlKey || event.metaKey;
       if (event.key === "Escape") {
         event.preventDefault();
         options.cancelEdit();
-        return;
+        return true;
       }
+
+      if (event.key === "F2" && !ctrlOrMeta && !event.altKey && !event.shiftKey) {
+        const current = options.getEditEntryMode?.() ?? "edit";
+        options.setEditEntryMode?.(current === "enter" ? "edit" : "enter");
+        event.preventDefault();
+        return true;
+      }
+
+      if (ctrlOrMeta && !event.altKey && (event.key === ";" || event.key === ":")) {
+        const kind = event.shiftKey || event.key === ":" ? "time" : "date";
+        const text = formatShortcutDateTime(kind);
+        if (options.insertEditorText) {
+          options.insertEditorText(text);
+        } else {
+          options.setEditingValue(`${options.getEditingValue()}${text}`);
+        }
+        event.preventDefault();
+        return true;
+      }
+
       if (event.key === "Enter") {
         event.preventDefault();
         if (event.altKey) {
           options.insertEditorLineBreak();
-          return;
+          return true;
         }
-        if (!options.editSession.state.asText)
+        if (!options.editSession.state.asText) {
           options.setEditingValue(completeFormulaForCommit(options.getEditingValue()));
+        }
+        if (ctrlOrMeta && options.onFillSelectionRange) {
+          options.onFillSelectionRange();
+          return true;
+        }
         options.traverseSelection("Enter", event.shiftKey, true, {
           confirmPendingWarning: isExplicitWarningConfirmationKey(event),
         });
-        return;
+        return true;
       }
+
       if (event.key === "Tab") {
         event.preventDefault();
-        if (!options.editSession.state.asText)
+        if (!options.editSession.state.asText) {
           options.setEditingValue(completeFormulaForCommit(options.getEditingValue()));
+        }
         options.traverseSelection("Tab", event.shiftKey, true);
+        return true;
       }
-      return;
-    }
 
-    const selectionReadOnly = options.isSelectionReadOnly();
-
-    if (
-      !selectionReadOnly &&
-      (event.ctrlKey || event.metaKey) &&
-      !event.altKey &&
-      !event.shiftKey &&
-      event.key.toLowerCase() === "e" &&
-      !options.isFlashFillBlocked() &&
-      getSelectionMode(selection) === "cells"
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-      options.onFlashFill();
-      return;
-    }
-
-    if (
-      !selectionReadOnly &&
-      (event.ctrlKey || event.metaKey) &&
-      !event.altKey &&
-      !event.shiftKey &&
-      (event.key.toLowerCase() === "d" || event.key.toLowerCase() === "r")
-    ) {
-      event.preventDefault();
-      options.fillSelection(event.key.toLowerCase() === "d" ? "down" : "right");
-      return;
-    }
-
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
-      event.preventDefault();
-      options.selectAxis("all", { row: 0, column: 0 }, false);
-      return;
-    }
-
-    if (event.key === " " || event.key === "Spacebar") {
-      if (event.shiftKey && !event.ctrlKey && !event.metaKey) {
+      const delta = NAVIGATION_DELTAS[event.key];
+      if (
+        delta &&
+        !ctrlOrMeta &&
+        !event.altKey &&
+        !event.shiftKey &&
+        options.getEditEntryMode?.() === "enter"
+      ) {
         event.preventDefault();
-        options.selectAxis("rows", activeCell, false);
-        return;
+        if (!options.editSession.state.asText) {
+          options.setEditingValue(completeFormulaForCommit(options.getEditingValue()));
+        }
+        options.moveSelection(delta, true);
+        return true;
       }
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey) {
+
+      return true;
+    },
+  });
+
+  // 3. Ready-mode grid shortcuts & navigation
+  dispatcher.register({
+    id: "grid-ready",
+    layer: "grid",
+    allowRepeat: true,
+    when: () => !options.isEditing(),
+    handle: (event) => {
+      const selection = options.getSelection();
+      const activeCell = options.getActiveCell();
+      const readOnly = options.isReadOnly();
+      const ctrlOrMeta = event.ctrlKey || event.metaKey;
+      const lowerKey = event.key.toLowerCase();
+
+      if (
+        event.altKey &&
+        !ctrlOrMeta &&
+        event.key === "Enter" &&
+        getSelectionMode(selection) === "cells" &&
+        getCellHyperlink(options.getSheet(), activeCell)
+      ) {
         event.preventDefault();
-        options.selectAxis("columns", activeCell, false);
-        return;
+        options.onOpenHyperlink(activeCell);
+        return true;
       }
-    }
 
-    if (event.key === "Delete" || event.key === "Backspace") {
-      event.preventDefault();
-      options.clearPendingClipboard();
-      if (!selectionReadOnly) options.onClearCells(getSelectionRange(selection));
-      return;
-    }
+      if (
+        event.altKey &&
+        !ctrlOrMeta &&
+        event.key === "ArrowDown" &&
+        !readOnly &&
+        getSelectionMode(selection) === "cells"
+      ) {
+        event.preventDefault();
+        if (options.hasValidationDropdown?.() && options.openValidationDropdown?.()) return true;
+        if (options.openFilterDropdownAtActiveCell?.()) return true;
+        options.onChooseFromColumn(getSelectionRange(selection));
+        return true;
+      }
 
-    const delta = NAVIGATION_DELTAS[event.key];
-    if (delta) {
-      event.preventDefault();
-      options.moveSelection(delta, false, event.shiftKey);
-      return;
-    }
+      if (options.isFormatPainterActive() && !readOnly && event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        options.onFormatPainterTarget(getSelectionRange(selection));
+        return true;
+      }
 
-    if (event.key === "Enter" || event.key === "Tab") {
-      event.preventDefault();
-      options.traverseSelection(event.key, event.shiftKey, false);
-      return;
-    }
+      if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+        const mode = getSelectionMode(selection);
+        if (mode === "cells") {
+          options.openActiveCellContextMenu();
+        } else if (mode === "rows" || mode === "columns") {
+          const axis = mode === "rows" ? "row" : "column";
+          const index = axis === "row" ? activeCell.row : activeCell.column;
+          const frame = options.getRenderFrame();
+          const item = (axis === "row" ? frame.rowHeaders : frame.columnHeaders)
+            .flatMap((pane) => pane.items)
+            .find((candidate) => candidate.index === index);
+          const bounds = options.getRootElement()!.getBoundingClientRect();
+          const x =
+            axis === "row"
+              ? frame.headerSize.width - options.rowHeaderWidth / 2
+              : (item?.offset ?? frame.body.x) + (item?.size ?? 0) / 2;
+          const y =
+            axis === "column"
+              ? frame.headerSize.height / 2
+              : (item?.offset ?? frame.body.y) + (item?.size ?? 0) / 2;
+          const scale = options.getScale();
+          options.openAxisContextMenu(
+            axis,
+            index,
+            bounds.left + x * scale,
+            bounds.top + y * scale,
+            event.currentTarget as HTMLElement,
+          );
+        } else {
+          return false;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        return true;
+      }
 
-    if (
-      event.key === "F2" &&
-      event.shiftKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey &&
-      getSelectionMode(selection) === "cells"
-    ) {
-      event.preventDefault();
-      options.onEditNote(options.getLayout().getAnchorForAddress(activeCell));
-      return;
-    }
+      if (options.handleHistoryShortcut(event)) {
+        return true;
+      }
 
-    if (event.key === "F2") {
-      event.preventDefault();
-      if (getCellContent(options.getSheet(), activeCell)?.kind !== "image")
-        options.beginEdit("append");
-      return;
-    }
+      // Sheet switching & global calculation / insertion hooks
+      if (
+        ctrlOrMeta &&
+        !event.altKey &&
+        !event.shiftKey &&
+        (event.key === "PageUp" || event.key === "PageDown")
+      ) {
+        if (options.onSwitchSheet) {
+          event.preventDefault();
+          options.onSwitchSheet(event.key === "PageUp" ? -1 : 1);
+          return true;
+        }
+      }
 
-    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault();
-      options.beginEdit("replace", event.key);
-    }
+      if (event.key === "F9" && !ctrlOrMeta && !event.altKey && !event.shiftKey) {
+        if (options.onRecalculate) {
+          event.preventDefault();
+          options.onRecalculate();
+          return true;
+        }
+      }
+
+      if (event.key === "F11" && event.shiftKey && !ctrlOrMeta && !event.altKey) {
+        if (options.onInsertSheet) {
+          event.preventDefault();
+          options.onInsertSheet();
+          return true;
+        }
+      }
+
+      if (event.key === "F4" && !ctrlOrMeta && !event.altKey && !event.shiftKey) {
+        if (options.onRepeatLastAction) {
+          event.preventDefault();
+          options.onRepeatLastAction();
+          return true;
+        }
+      }
+
+      // Selection shortcuts (must run before locked-cell mutation guard!)
+      if (ctrlOrMeta && !event.altKey && lowerKey === "a") {
+        event.preventDefault();
+        if (options.smartSelectAll) options.smartSelectAll();
+        else options.selectAxis("all", { row: 0, column: 0 }, false);
+        return true;
+      }
+
+      if (event.key === " " || event.key === "Spacebar") {
+        if (event.shiftKey && !ctrlOrMeta && !event.altKey) {
+          event.preventDefault();
+          if (options.selectAxisSpan) options.selectAxisSpan("rows");
+          else options.selectAxis("rows", activeCell, false);
+          return true;
+        }
+        if (ctrlOrMeta && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          if (options.selectAxisSpan) options.selectAxisSpan("columns");
+          else options.selectAxis("columns", activeCell, false);
+          return true;
+        }
+      }
+
+      // Locked cell protection guard (only block mutation triggers, never modifier shortcuts!)
+      if (options.isCellReadOnly()) {
+        const isPlainPrintable = event.key.length === 1 && !ctrlOrMeta && !event.altKey;
+        const isUnmodifiedEditKey =
+          !ctrlOrMeta &&
+          !event.altKey &&
+          (event.key === "Delete" || event.key === "Backspace" || event.key === "F2");
+        if (isUnmodifiedEditKey || isPlainPrintable) {
+          options.onUnlockRange(options.getSelectedRange());
+          event.preventDefault();
+          return true;
+        }
+      }
+
+      const selectionReadOnly = options.isSelectionReadOnly();
+
+      if (
+        !selectionReadOnly &&
+        event.altKey &&
+        !ctrlOrMeta &&
+        (event.key === "=" || event.key === "+")
+      ) {
+        if (options.onAutoSum) {
+          event.preventDefault();
+          options.onAutoSum();
+          return true;
+        }
+      }
+
+      if (!selectionReadOnly && ctrlOrMeta && !event.altKey && !event.shiftKey) {
+        if (lowerKey === "b" || lowerKey === "i" || lowerKey === "u" || event.key === "5") {
+          if (options.onToggleStyle) {
+            event.preventDefault();
+            options.onToggleStyle(
+              lowerKey === "b"
+                ? "bold"
+                : lowerKey === "i"
+                  ? "italic"
+                  : lowerKey === "u"
+                    ? "underline"
+                    : "strikethrough",
+            );
+            return true;
+          }
+        }
+      }
+
+      if (!selectionReadOnly && ctrlOrMeta && !event.altKey && event.shiftKey && lowerKey === "l") {
+        if (options.onToggleFilter) {
+          event.preventDefault();
+          options.onToggleFilter();
+          return true;
+        }
+      }
+
+      if (!selectionReadOnly && ctrlOrMeta && !event.altKey && event.shiftKey && lowerKey === "v") {
+        if (options.onPasteValues) {
+          event.preventDefault();
+          options.onPasteValues();
+          return true;
+        }
+      }
+
+      if (
+        !selectionReadOnly &&
+        ctrlOrMeta &&
+        !event.altKey &&
+        (event.key === ";" || event.key === ":")
+      ) {
+        const kind = event.shiftKey || event.key === ":" ? "time" : "date";
+        if (options.onInsertDateTime) {
+          event.preventDefault();
+          options.onInsertDateTime(kind);
+          return true;
+        }
+      }
+
+      if (
+        !selectionReadOnly &&
+        ctrlOrMeta &&
+        !event.altKey &&
+        !event.shiftKey &&
+        lowerKey === "e" &&
+        !options.isFlashFillBlocked() &&
+        getSelectionMode(selection) === "cells"
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        options.onFlashFill();
+        return true;
+      }
+
+      if (
+        !selectionReadOnly &&
+        ctrlOrMeta &&
+        !event.altKey &&
+        !event.shiftKey &&
+        (lowerKey === "d" || lowerKey === "r")
+      ) {
+        event.preventDefault();
+        options.fillSelection(lowerKey === "d" ? "down" : "right");
+        return true;
+      }
+
+      if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        options.clearPendingClipboard();
+        if (!selectionReadOnly) options.onClearCells(getSelectionRange(selection));
+        return true;
+      }
+
+      const delta = NAVIGATION_DELTAS[event.key];
+      if (delta && !event.altKey) {
+        event.preventDefault();
+        if (ctrlOrMeta && options.moveToDataEdge) {
+          options.moveToDataEdge(delta, event.shiftKey);
+        } else {
+          options.moveSelection(delta, false, event.shiftKey);
+        }
+        return true;
+      }
+
+      if (event.key === "Home" && !event.altKey && options.moveToSheetEdge) {
+        event.preventDefault();
+        options.moveToSheetEdge(ctrlOrMeta ? "sheet-start" : "row-start", event.shiftKey);
+        return true;
+      }
+
+      if (event.key === "End" && ctrlOrMeta && !event.altKey && options.moveToSheetEdge) {
+        event.preventDefault();
+        options.moveToSheetEdge("sheet-end", event.shiftKey);
+        return true;
+      }
+
+      if (
+        (event.key === "PageUp" || event.key === "PageDown") &&
+        !ctrlOrMeta &&
+        options.moveByPage
+      ) {
+        event.preventDefault();
+        options.moveByPage(
+          event.altKey ? "horizontal" : "vertical",
+          event.key === "PageUp" ? -1 : 1,
+          event.shiftKey,
+        );
+        return true;
+      }
+
+      if (event.key === "Enter" && ctrlOrMeta && !event.altKey && options.onFillSelectionRange) {
+        event.preventDefault();
+        options.onFillSelectionRange();
+        return true;
+      }
+
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        options.traverseSelection(event.key, event.shiftKey, false);
+        return true;
+      }
+
+      if (
+        event.key === "F2" &&
+        event.shiftKey &&
+        !ctrlOrMeta &&
+        !event.altKey &&
+        getSelectionMode(selection) === "cells"
+      ) {
+        event.preventDefault();
+        options.onEditNote(options.getLayout().getAnchorForAddress(activeCell));
+        return true;
+      }
+
+      if (event.key === "F2" && !ctrlOrMeta && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        if (getCellContent(options.getSheet(), activeCell)?.kind !== "image") {
+          options.beginEdit("append");
+        }
+        return true;
+      }
+
+      if (event.key.length === 1 && !ctrlOrMeta && !event.altKey) {
+        event.preventDefault();
+        options.beginEdit("replace", event.key);
+        return true;
+      }
+
+      return false;
+    },
+  });
+
+  return function onEditorKeydown(event: KeyboardEvent): void {
+    dispatcher.dispatch(event);
   };
 }

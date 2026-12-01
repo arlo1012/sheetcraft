@@ -239,7 +239,7 @@ describe("canonical source/view layer", () => {
           .find((item) => item.attributes("style")?.includes("pointer-events: auto"));
         expect(text).toBeDefined();
         if (kind === "shape")
-          expect(f.wrapper.get("svg[aria-hidden]").attributes("style")).toContain(
+          expect(f.wrapper.get(".drawing-content svg[aria-hidden]").attributes("style")).toContain(
             "pointer-events: visiblePainted",
           );
         await text!.trigger("dblclick", { clientX: 150, clientY: 84 });

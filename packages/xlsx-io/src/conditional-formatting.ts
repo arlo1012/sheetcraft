@@ -1,4 +1,5 @@
-import { strFromU8, strToU8, unzipSync } from "fflate/browser";
+import { strFromU8, strToU8 } from "fflate/browser";
+import { OoxmlPackage } from "./ooxml-package.js";
 import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
@@ -1137,44 +1138,14 @@ export function readXlsxConditionalFormats(
  * order is not required to match the sheetN.xml suffix.
  */
 export function readXlsxConditionalFormatMetadata(
-  bytes: Uint8Array,
+  source: OoxmlPackage | Uint8Array,
   report: CompatibilityReportBuilder,
 ): ConditionalFormatRead[] {
-  const entries = unzipSync(bytes);
-  const workbook = entries["xl/workbook.xml"];
-  const relationships = entries["xl/_rels/workbook.xml.rels"];
-  const styles = entries["xl/styles.xml"];
-  if (!workbook || !relationships) return [];
-  const targets = new Map<string, string>();
-  for (const relation of strFromU8(relationships).matchAll(/<Relationship\b([^>]*)\/?\s*>/gi)) {
-    const attrs = relation[1] ?? "";
-    const id = attribute(attrs, "Id");
-    const target = attribute(attrs, "Target");
-    if (!id || !target || !/\/worksheet$/i.test(attribute(attrs, "Type") ?? "")) continue;
-    const pathSegments = target.replace(/^\/+/, "").split("/");
-    const normalized = (target.startsWith("/") ? pathSegments : ["xl", ...pathSegments])
-      .reduce<string[]>((path, segment) => {
-        if (!segment || segment === ".") return path;
-        if (segment === "..") {
-          path.pop();
-          return path;
-        }
-        path.push(segment);
-        return path;
-      }, [])
-      .join("/");
-    if (/^xl\/worksheets\/[^/]+\.xml$/i.test(normalized)) targets.set(id, normalized);
-  }
-  const stylesXml = styles ? strFromU8(styles) : undefined;
-  return [...strFromU8(workbook).matchAll(/<sheet\b([^>]*)\/?\s*>/gi)].map((sheet, index) => {
-    const path = targets.get(attribute(sheet[1] ?? "", "r:id") ?? "");
-    return readXlsxConditionalFormats(
-      path ? strFromU8(entries[path] ?? new Uint8Array()) : "",
-      stylesXml,
-      index,
-      report,
-    );
-  });
+  const pkg = OoxmlPackage.resolve(source);
+  const stylesXml = pkg.stylesText;
+  return pkg.worksheetTargets.map((path, index) =>
+    readXlsxConditionalFormats(pkg.getText(path) ?? "", stylesXml, index, report),
+  );
 }
 
 function dxfColor(tag: string, color: string): string {

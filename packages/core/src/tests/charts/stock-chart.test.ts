@@ -169,7 +169,7 @@ describe("stock chart sources and snapshot presentation", () => {
       executeWorkbookCommand(f.session, createSetSheetDrawingsCommand(f.sheet.id, [drawing])),
     ).toBe(true);
     const snapshot = serializeWorkbook(f.session.workbook);
-    expect(snapshot.version).toBe(107);
+    expect(snapshot.version).toBe(116);
     const restored = deserializeWorkbook(snapshot);
     expect(restored.sheets.get(f.sheet.id)!.drawings).toEqual([original]);
     expect(serializeWorkbook(restored)).toEqual(snapshot);

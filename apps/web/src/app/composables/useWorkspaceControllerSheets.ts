@@ -9,6 +9,7 @@ import {
   createMoveSheetCommand,
   createRenameSheetCommand,
   createResizeSheetDimensionCommand,
+  createResizeSheetDimensionsCommand,
   createSetSheetPropertiesCommand,
   type WorkbookCommand,
   type WorkbookOperation,
@@ -54,15 +55,26 @@ export function useWorkspaceControllerSheets(options: WorkspaceControllerSheetsO
   function resizeDimension(payload: {
     axis: SheetDimensionAxis;
     index: number;
+    indexes?: number[];
     size: number;
   }): void {
+    const uniqueIndexes = payload.indexes?.length
+      ? Array.from(new Set(payload.indexes)).sort((left, right) => left - right)
+      : [payload.index];
     options.execute(
-      createResizeSheetDimensionCommand(
-        activeSheet.value.id,
-        payload.axis,
-        payload.index,
-        payload.size,
-      ),
+      uniqueIndexes.length > 1
+        ? createResizeSheetDimensionsCommand(
+            activeSheet.value.id,
+            payload.axis,
+            uniqueIndexes,
+            payload.size,
+          )
+        : createResizeSheetDimensionCommand(
+            activeSheet.value.id,
+            payload.axis,
+            uniqueIndexes[0]!,
+            payload.size,
+          ),
       "dimensions.resize",
     );
   }

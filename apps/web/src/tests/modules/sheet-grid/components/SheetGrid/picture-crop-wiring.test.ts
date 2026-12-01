@@ -1,3 +1,4 @@
+import { flushPromises } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { redoWorkbookCommand, undoWorkbookCommand } from "@sheetcraft/core/history";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
@@ -17,7 +18,13 @@ describe("SheetGrid source-owned interactive crop", () => {
       const before = serializeWorkbook(f.session.workbook);
       expect(f.api.canCropPicture()).toBe(true);
       expect(f.api.cropImage()).toBe(true);
-      await f.wrapper.vm.$nextTick();
+      await vi.waitFor(
+        async () => {
+          await flushPromises();
+          expect(f.wrapper.findComponent(SheetPictureCropOverlay).exists()).toBe(true);
+        },
+        { timeout: 8000 },
+      );
       expect(f.api.hasPendingEdit()).toBe(true);
       expect(f.wrapper.getComponent(SheetFloatingImageLayer).props("croppingExternally")).toBe(
         true,
@@ -48,7 +55,14 @@ describe("SheetGrid source-owned interactive crop", () => {
     try {
       const before = serializeWorkbook(f.session.workbook);
       f.api.cropImage();
-      await f.wrapper.vm.$nextTick();
+      await vi.waitFor(
+        async () => {
+          await flushPromises();
+          expect(f.wrapper.findComponent(SheetPictureCropOverlay).exists()).toBe(true);
+          expect(f.wrapper.findComponent(PictureCropToolbar).exists()).toBe(true);
+        },
+        { timeout: 8000 },
+      );
       await keyboardSourceMove(f);
       await f.wrapper.getComponent(SheetPictureCropOverlay).trigger("keydown", { key: "Enter" });
       expect(f.execute).not.toHaveBeenCalled();
@@ -67,7 +81,14 @@ describe("SheetGrid source-owned interactive crop", () => {
     const f = await fixture();
     try {
       f.api.cropImage();
-      await f.wrapper.vm.$nextTick();
+      await vi.waitFor(
+        async () => {
+          await flushPromises();
+          expect(f.wrapper.findComponent(SheetPictureCropOverlay).exists()).toBe(true);
+          expect(f.wrapper.findComponent(PictureCropToolbar).exists()).toBe(true);
+        },
+        { timeout: 8000 },
+      );
       await keyboardSourceMove(f);
       await f.wrapper
         .getComponent(SheetPictureCropOverlay)
@@ -95,7 +116,14 @@ describe("SheetGrid source-owned interactive crop", () => {
       const before = serializeWorkbook(f.session.workbook);
       await f.wrapper.setProps({ applyPictureCollectionChange: vi.fn(() => false) });
       f.api.cropImage();
-      await f.wrapper.vm.$nextTick();
+      await vi.waitFor(
+        async () => {
+          await flushPromises();
+          expect(f.wrapper.findComponent(SheetPictureCropOverlay).exists()).toBe(true);
+          expect(f.wrapper.findComponent(PictureCropToolbar).exists()).toBe(true);
+        },
+        { timeout: 8000 },
+      );
       await keyboardSourceMove(f);
       const outside = new PointerEvent("pointerdown", {
         button: 0,
@@ -120,7 +148,14 @@ describe("SheetGrid source-owned interactive crop", () => {
     try {
       expect(f.api.canCropPicture()).toBe(true);
       f.api.cropImage();
-      await f.wrapper.vm.$nextTick();
+      await vi.waitFor(
+        async () => {
+          await flushPromises();
+          expect(f.wrapper.findComponent(SheetPictureCropOverlay).exists()).toBe(true);
+          expect(f.wrapper.findComponent(PictureCropToolbar).exists()).toBe(true);
+        },
+        { timeout: 8000 },
+      );
       const overlay = f.wrapper.getComponent(SheetPictureCropOverlay);
       expect(isGroupedPicture(overlay.props("picture"))).toBe(true);
       const oldApply = f.wrapper.getComponent(PictureCropToolbar).props("apply");
@@ -128,7 +163,14 @@ describe("SheetGrid source-owned interactive crop", () => {
       f.wrapper.getComponent(PictureCropToolbar).props("cancel")();
       await f.wrapper.vm.$nextTick();
       f.api.cropImage();
-      await f.wrapper.vm.$nextTick();
+      await vi.waitFor(
+        async () => {
+          await flushPromises();
+          expect(f.wrapper.findComponent(SheetPictureCropOverlay).exists()).toBe(true);
+          expect(f.wrapper.findComponent(PictureCropToolbar).exists()).toBe(true);
+        },
+        { timeout: 8000 },
+      );
       await keyboardSourceMove(f);
       expect(oldApply()).toBe(false);
       expect(f.execute).not.toHaveBeenCalled();

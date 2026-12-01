@@ -20,7 +20,7 @@ const previewStyle = computed(() => cellStylePreviewCss(props.style.style));
   min-height: 24px;
   align-items: center;
   justify-content: flex-start;
-  padding: 3px 7px;
+  padding: 3px 6px;
   overflow: hidden;
   background: var(--sheetcraft-surface-panel);
   color: var(--sheetcraft-text-primary);

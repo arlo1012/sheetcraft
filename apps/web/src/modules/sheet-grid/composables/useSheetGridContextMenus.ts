@@ -1,9 +1,6 @@
 import { computed, markRaw, nextTick, type ComputedRef, type Ref } from "vue";
-import {
-  canEditRange,
-  canUseSheetPermission,
-  expandSelectionToMergedCellRanges,
-} from "@sheetcraft/core";
+import { canEditRange, canUseSheetPermission } from "@sheetcraft/core/protection";
+import { expandSelectionToMergedCellRanges } from "@sheetcraft/core/merged-cells";
 import { isFramedCellImage, type CellImage } from "@sheetcraft/core/cell-picture-frame";
 import { isPivotValueCell } from "@sheetcraft/core/pivot-tables";
 import {

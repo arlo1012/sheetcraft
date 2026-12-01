@@ -1,3 +1,4 @@
+import { flushPromises } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { expect, test, vi } from "vitest";
 import { createSetSheetDrawingsCommand } from "@sheetcraft/core/commands";
@@ -33,6 +34,13 @@ test("creation mode routes workbook history, finish restores editor focus withou
     shapeCreationCommit: commit,
     shapeCreationCancel: () => {},
   });
+  await vi.waitFor(
+    async () => {
+      await flushPromises();
+      expect(f.wrapper.find("[data-shape-creation-layer]").exists()).toBe(true);
+    },
+    { timeout: 8000 },
+  );
   executeWorkbookCommand(f.session, createSetSheetDrawingsCommand(f.sheet.id, [base]));
   const layer = f.wrapper.get("[data-shape-creation-layer]");
   expect(layer.element.parentElement?.className).toBe("sheet-grid__shape-creation-controls");
@@ -83,6 +91,13 @@ test("free creation uses the dedicated live layer, normal history routing and ac
     shapeCreationCancel: () => {},
     applyDrawingUpdate,
   });
+  await vi.waitFor(
+    async () => {
+      await flushPromises();
+      expect(f.wrapper.find("[data-shape-creation-layer]").exists()).toBe(true);
+    },
+    { timeout: 8000 },
+  );
   const layer = f.wrapper.get("[data-shape-creation-layer]");
   expect(layer.attributes("data-free-shape-tool")).toBe("freeform");
   expect(layer.element.closest(".sheet-grid__image-controls")).toBeNull();

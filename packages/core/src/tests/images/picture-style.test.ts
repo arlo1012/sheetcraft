@@ -208,7 +208,7 @@ describe("picture styling", () => {
       { kind: "image", image: { assetId: "cell-asset", altText: "", transform: image.transform } },
     );
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(43);
+    expect(snapshot.version).toBe(116);
     expect(getActiveSheet(deserializeWorkbook(snapshot)).floatingImages).toEqual([image]);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
   });
@@ -225,7 +225,7 @@ describe("picture styling", () => {
       if (field === "appearance") image.transform = { appearance: { brightness: 1.2 } };
       applyWorkbookCommand(workbook, createSetFloatingImageCommand(sheet.id, image));
       const snapshot = { ...serializeWorkbook(workbook), version: 23 };
-      expect(() => deserializeWorkbook(snapshot)).toThrow(/version 24/);
+      expect(() => deserializeWorkbook(snapshot)).toThrow(/Unsupported workbook snapshot version/);
     },
   );
 
@@ -240,7 +240,7 @@ describe("picture styling", () => {
       },
     );
     expect(() => deserializeWorkbook({ ...serializeWorkbook(workbook), version: 23 })).toThrow(
-      /version 24/,
+      /Unsupported workbook snapshot version/,
     );
   });
 });

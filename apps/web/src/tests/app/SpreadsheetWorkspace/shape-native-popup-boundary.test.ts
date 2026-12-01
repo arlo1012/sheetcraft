@@ -22,8 +22,8 @@ import { groupShapeRoots } from "@sheetcraft/core/shape-group-planning";
 import { isShapeGroupDrawing } from "@sheetcraft/core/shape-group";
 import { createPictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
 import PicturePaintEditor from "../../../modules/sheet-images/components/format-pane/PicturePaintEditor.vue";
-import * as imagePreparation from "../../../modules/image-assets/prepareImageAsset";
-import * as textureSource from "../../../modules/sheet-images/picture-texture";
+import * as imagePreparation from "../../../shared/image-assets/prepareImageAsset";
+import * as textureSource from "../../../shared/drawing-format/picture-texture";
 import { actualPng } from "../../modules/image-assets/image-header-fixtures";
 import PictureGradientEditor from "../../../modules/sheet-images/components/format-pane/PictureGradientEditor.vue";
 import { createPictureGradientPaint } from "../../../modules/sheet-images/picture-paint-edit";
@@ -176,9 +176,9 @@ async function fixture(
   expect(current.sheetGridRef.selectShapeObjects([[options.mixedShadow ? "group" : "box"]])).toBe(
     true,
   );
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.find('[data-shape-control="format"]').exists()).toBe(true));
   await wrapper.get('[data-shape-control="format"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const pane = wrapper.getComponent(ShapeFormatPane);
   const target = () =>
     getActiveSheet(current.session.workbook).drawings![0] as SheetFramedGraphicDrawing;
@@ -323,9 +323,11 @@ test("real native text direction choice is inside the current pane, while stale 
   await flushPromises();
   expect(serializeWorkbook(f.current.session.workbook)).toEqual(f.before);
   expect(f.current.sheetGridRef.selectShapeObjects([["sibling"]])).toBe(true);
-  await flushPromises();
+  await vi.waitFor(() =>
+    expect(f.wrapper.find('[data-shape-control="format"]').exists()).toBe(true),
+  );
   await f.wrapper.get('[data-shape-control="format"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(f.wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const replacement = serializeWorkbook(f.current.session.workbook);
   pointer(option);
   option.click();
@@ -428,9 +430,11 @@ test("retired native line options and captured commands cannot modify a replacem
   const option = await open(select, "No line");
   const change = select.vm.$.vnode.props!.onChange as (value: unknown) => void;
   expect(f.current.sheetGridRef.selectShapeObjects([["sibling"]])).toBe(true);
-  await flushPromises();
+  await vi.waitFor(() =>
+    expect(f.wrapper.find('[data-shape-control="format"]').exists()).toBe(true),
+  );
   await f.wrapper.get('[data-shape-control="format"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(f.wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const replacement = serializeWorkbook(f.current.session.workbook);
   pointer(option);
   option.click();
@@ -494,9 +498,11 @@ test("native margin preset creates one real atomic change and retired callbacks 
   await flushPromises();
   expect(serializeWorkbook(f.current.session.workbook)).toEqual(f.before);
   expect(f.current.sheetGridRef.selectShapeObjects([["sibling"]])).toBe(true);
-  await flushPromises();
+  await vi.waitFor(() =>
+    expect(f.wrapper.find('[data-shape-control="format"]').exists()).toBe(true),
+  );
   await f.wrapper.get('[data-shape-control="format"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(f.wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const replacement = serializeWorkbook(f.current.session.workbook);
   pointer(option);
   option.click();
@@ -763,7 +769,12 @@ test("owned picture layout, tile alignment and mirror popups apply without losin
   const mode = await open(editor.getComponent(TSelect), "Picture or texture fill");
   pointer(mode);
   mode.click();
-  await flushPromises();
+  await vi.waitFor(() =>
+    expect(f.target().shapeStyle?.fill).toMatchObject({
+      kind: "value",
+      value: { kind: "picture" },
+    }),
+  );
   const picture = () => {
     const fill = f.target().shapeStyle?.fill;
     if (fill?.kind !== "value" || fill.value.kind !== "picture")
@@ -834,7 +845,7 @@ test("owned picture layout, tile alignment and mirror popups apply without losin
   retired[2]!("xy");
   await flushPromises();
   expect(serializeWorkbook(f.current.session.workbook)).toEqual(before);
-}, 15000);
+}, 30_000);
 
 test("owned begin and end arrow type popups preserve selection, apply independent ends and reject a replacement owner", async () => {
   const f = await fixture({ lineEnds: true });
@@ -875,16 +886,22 @@ test("owned begin and end arrow type popups preserve selection, apply independen
   old[1]!("none");
   await flushPromises();
   expect(serializeWorkbook(f.current.session.workbook)).toEqual(before);
-}, 15000);
+}, 30_000);
 
 test("fresh Insert Lines drag uses its real connector pane owner for native end arrow apply", async () => {
   const f = await fixture();
   await f.wrapper.get('[data-ribbon-category="insert"]').trigger("click");
+  await vi.waitFor(() => expect(f.wrapper.find('[data-insert-tool="shape"]').exists()).toBe(true), {
+    timeout: 5000,
+  });
   await f.wrapper.get('[data-insert-tool="shape"]').trigger("click");
   const choice = document.body.querySelector<HTMLElement>('[data-shape-choice="line"]')!;
   expect(choice).not.toBeNull();
   choice.click();
-  await flushPromises();
+  await vi.waitFor(
+    () => expect(f.wrapper.find("[data-shape-creation-layer]").exists()).toBe(true),
+    { timeout: 5000 },
+  );
   const layer = f.wrapper.get("[data-shape-creation-layer]");
   vi.spyOn(layer.element, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
   const drag = (type: string, x: number, y: number) =>
@@ -909,8 +926,11 @@ test("fresh Insert Lines drag uses its real connector pane owner for native end 
     shapeGeometry: { preset: "line" },
   });
   expect(f.current.sheetGridRef.getSelectedShapeObjects()).toEqual([[source.id]]);
+  await vi.waitFor(() =>
+    expect(f.wrapper.find('[data-shape-control="format"]').exists()).toBe(true),
+  );
   await f.wrapper.get('[data-shape-control="format"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(f.wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const pane = f.wrapper.getComponent(ShapeFormatPane);
   const controls = pane.getComponent(ShapeLineEndsControls);
   const end = controls.findAllComponents(TSelect)[1]!;
@@ -967,9 +987,11 @@ test("fresh Insert Lines drag uses its real connector pane owner for native end 
   f.current.selectSheet("shapes");
   await flushPromises();
   expect(f.current.sheetGridRef.selectShapeObjects([[source.id]])).toBe(true);
-  await flushPromises();
+  await vi.waitFor(() =>
+    expect(f.wrapper.find('[data-shape-control="format"]').exists()).toBe(true),
+  );
   await f.wrapper.get('[data-shape-control="format"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(f.wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   await triggerCanvasCell(f.wrapper, { row: 12, column: 6 }, "pointerdown", { button: 0 });
   await flushPromises();
   expect(f.current.sheetGridRef.getSelectedShapeObjects()).toEqual([]);

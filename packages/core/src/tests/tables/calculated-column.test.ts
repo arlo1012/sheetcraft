@@ -91,7 +91,7 @@ describe("table calculated columns", () => {
     const { workbook, sheet } = calculatedColumnFixture();
     sheet.tables![0]!.columns[2]!.calculatedColumnFormula = undefined;
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(43);
+    expect(snapshot.version).toBe(116);
     expect(
       Object.hasOwn(snapshot.sheets[0]!.tables![0]!.columns[2]!, "calculatedColumnFormula"),
     ).toBe(false);
@@ -174,9 +174,11 @@ describe("table calculated columns", () => {
     );
     expect(sheet.tables![0]!.columns[2]!.calculatedColumnFormula).toBe("=B2*2");
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(45);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
-    expect(() => deserializeWorkbook({ ...snapshot, version: 44 })).toThrow(/version 45/);
+    expect(() => deserializeWorkbook({ ...snapshot, version: 44 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
   });
 
   test("explicit column application is the only way to overwrite mixed values and is atomic through history", () => {

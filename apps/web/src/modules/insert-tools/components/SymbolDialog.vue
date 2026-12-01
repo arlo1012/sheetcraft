@@ -9,6 +9,7 @@ import { Button } from "tdesign-vue-next/es/button";
 import { Tabs, TabPanel } from "tdesign-vue-next/es/tabs";
 import { Checkbox } from "tdesign-vue-next/es/checkbox";
 import { useAppI18n } from "../../../shared/i18n";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import SymbolCharacterGrid from "./SymbolCharacterGrid.vue";
 import SymbolCustomTab from "./SymbolCustomTab.vue";
 import SymbolExtensionsSection from "./SymbolExtensionsSection.vue";
@@ -558,6 +559,16 @@ function onLiteralChange(): void {
   literalActive.value = true;
   selectionOverride.value = undefined;
 }
+
+const dialogFooterError = computed(() =>
+  loadError.value
+    ? t("symbolTools.loadFailed")
+    : invalidCode.value
+      ? t("symbolTools.invalidCode")
+      : displayFontStatus.value === "error"
+        ? t("symbolTools.fontFailed")
+        : undefined,
+);
 </script>
 
 <template>
@@ -567,17 +578,6 @@ function onLiteralChange(): void {
     :confirm-on-enter="false"
     :header="t('drawing.symbol')"
     width="min(652px, calc(100vw - 24px))"
-    :confirm-btn="{
-      content: t('symbolTools.insert'),
-      theme: 'primary',
-      variant: 'base',
-      disabled: !canInsert,
-    }"
-    :cancel-btn="{
-      content: t(inserted || tab === 'custom' ? 'symbolTools.close' : 'symbolTools.cancel'),
-      theme: 'default',
-      variant: 'base',
-    }"
     :close-on-overlay-click="false"
     @confirm="insert"
     @close="close"
@@ -585,8 +585,7 @@ function onLiteralChange(): void {
     <Form
       class="symbol-dialog sheetcraft-form-grid"
       :data-cell-edit-session="editSessionId"
-      label-align="left"
-      :label-width="locale === 'zh-CN' ? 72 : 104"
+      label-align="top"
       :prevent-submit-default="true"
     >
       <Tabs v-model="tab" size="medium">
@@ -637,7 +636,7 @@ function onLiteralChange(): void {
           <div v-if="loading" class="symbol-dialog__status" role="status">
             {{ t("symbolTools.loading") }}
           </div>
-          <div v-else-if="loadError" class="symbol-dialog__status" role="alert">
+          <div v-else-if="loadError" class="symbol-dialog__status" role="status">
             {{ t("symbolTools.loadFailed") }}
             <Button theme="default" variant="base" @click="load">{{
               t("symbolTools.retry")
@@ -712,9 +711,6 @@ function onLiteralChange(): void {
                 v-native-control="{ attributes: { 'aria-label': t('symbolTools.from') } }"
             /></FormItem>
           </div>
-          <div v-if="invalidCode" class="symbol-dialog__error" role="alert">
-            {{ t("symbolTools.invalidCode") }}
-          </div>
           <div v-if="codeFormat !== 'unicode-hex'" class="symbol-dialog__hint">
             {{ t("symbolTools.encodingNote") }}
           </div>
@@ -741,7 +737,7 @@ function onLiteralChange(): void {
           @save-shortcut="saveCustomShortcut"
         />
 
-        <div v-if="displayFontStatus === 'error'" role="alert" class="symbol-dialog__error">
+        <div v-if="displayFontStatus === 'error'" role="status" class="symbol-dialog__error">
           {{ t("symbolTools.fontFailed") }}
           <Button theme="default" variant="text" @click="retryFont">{{
             t("symbolTools.retry")
@@ -814,6 +810,16 @@ function onLiteralChange(): void {
         />
       </div>
     </Form>
+    <template #footer>
+      <DialogFooter :status="dialogFooterError" theme="error">
+        <Button theme="default" variant="base" @click="() => close()">{{
+          t(inserted || tab === "custom" ? "symbolTools.close" : "symbolTools.cancel")
+        }}</Button>
+        <Button theme="primary" variant="base" :disabled="!canInsert" @click="insert">{{
+          t("symbolTools.insert")
+        }}</Button>
+      </DialogFooter>
+    </template>
   </Dialog>
   <Dialog
     :visible="resetVisible"

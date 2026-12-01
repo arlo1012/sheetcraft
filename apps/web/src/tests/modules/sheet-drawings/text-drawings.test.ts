@@ -73,7 +73,10 @@ describe("existing text box and WordArt contract", () => {
     "%s renders literal multiline text with font-relative line height",
     async (kind) => {
       const original = drawing(kind);
-      const wrapper = mount(DrawingContent, { props: { drawing: original } });
+      const wrapper = mount(DrawingContent, {
+        props: { drawing: original },
+        global: { plugins: [createAppI18n("en-US")] },
+      });
       mounted.push(wrapper);
       const text = wrapper.get(".drawing-content__text");
       expect(text.text()).toBe(original.text);
@@ -91,7 +94,10 @@ describe("existing text box and WordArt contract", () => {
   );
   test("only text boxes consume container fill and border", () => {
     for (const kind of ["textBox", "wordArt"] as const) {
-      const wrapper = mount(DrawingContent, { props: { drawing: drawing(kind) } });
+      const wrapper = mount(DrawingContent, {
+        props: { drawing: drawing(kind) },
+        global: { plugins: [createAppI18n("en-US")] },
+      });
       mounted.push(wrapper);
       const style = wrapper.get(".drawing-content__text").attributes("style");
       if (kind === "textBox") {

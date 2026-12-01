@@ -208,7 +208,12 @@ const protectionLabel = computed(() =>
         ><KeyRound
       /></RibbonButton>
     </section>
-    <section class="review-toolbar__group" role="group" :aria-label="t('review.toTraditional')">
+    <section
+      class="review-toolbar__group"
+      role="group"
+      data-ribbon-group="review-conversion"
+      :aria-label="t('review.groupChineseConversion')"
+    >
       <div class="review-toolbar__stack">
         <TextConversionMenu
           mode="to-traditional"

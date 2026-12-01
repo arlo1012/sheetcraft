@@ -1,5 +1,6 @@
 import { computed, shallowRef, watch } from "vue";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
+import { createOwnedFormatSessionGuards } from "../../shared/format-pane/useOwnedFormatPaneBase";
 import { canEditShapeObject } from "@sheetcraft/core/shape-protection";
 import type { PictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
 import {
@@ -109,18 +110,12 @@ export function useOwnedShapeFormatPane(options: {
     /** WPS scale denominators belong to this selection session, never to saved data. */
     baseline: { width: number; height: number };
   }>();
-  let sequence = 0;
+  const guards = createOwnedFormatSessionGuards(options);
   const acknowledged = shallowRef<{ id: string; drawing: SheetDrawing; revision: number }>();
   const drawing = computed(() => {
     void options.getRevision();
     const owner = selected.value;
-    if (
-      !owner ||
-      owner.workbook !== options.getWorkbook() ||
-      owner.sheet !== options.getSheet() ||
-      owner.generation !== options.getGeneration()
-    )
-      return;
+    if (!owner || !guards.isHostCurrent(owner)) return;
     const current = owner.sheet.drawings?.find((d) => d.id === owner.id);
     return current && (current.kind === "shape" || current.kind === "textBox")
       ? current
@@ -397,7 +392,7 @@ export function useOwnedShapeFormatPane(options: {
       sheet: options.getSheet(),
       generation: options.getGeneration(),
       id: d.id,
-      sessionId: `shape-owner-${++sequence}`,
+      sessionId: guards.nextSessionId("shape-owner"),
       baseline: size,
     };
     acknowledged.value = undefined;

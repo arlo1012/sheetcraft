@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: { alias: dictionaryAliases },
   test: {
     environment: "happy-dom",
+    setupFiles: ["src/tests/setup.ts"],
     include: ["src/**/*.test.ts"],
     server: {
       deps: {

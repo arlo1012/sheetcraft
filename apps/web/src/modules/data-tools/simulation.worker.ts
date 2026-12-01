@@ -1,4 +1,4 @@
-import { previewDataTable } from "@sheetcraft/core";
+import { previewDataTable } from "@sheetcraft/core/data-table";
 import { solveGoalSeek } from "@sheetcraft/core/goal-seek";
 import { solvePlanning } from "@sheetcraft/core/planning-solver";
 import { deserializeWorkbook } from "@sheetcraft/core/serialization";

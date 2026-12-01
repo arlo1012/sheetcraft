@@ -92,10 +92,41 @@ export function useSheetRenderEnvironment(getRoot: () => HTMLElement | null) {
         ),
       },
     };
-    const nextKey = JSON.stringify(nextEnvironment);
+    const nextKey = [
+      nextEnvironment.density,
+      fontFamily,
+      background,
+      text,
+      mutedText,
+      action,
+      nextEnvironment.cells.gridLine,
+      nextEnvironment.cells.errorIndicator,
+      nextEnvironment.headers.background,
+      nextEnvironment.headers.hover,
+      nextEnvironment.headers.border,
+      nextEnvironment.headers.subtleBorder,
+      nextEnvironment.headers.cornerText,
+      nextEnvironment.headers.actionSubtle,
+      nextEnvironment.headers.actionFocus,
+      nextEnvironment.overlays.inverseText,
+      nextEnvironment.overlays.iconHover,
+      ...nextEnvironment.overlays.formulaReferenceColors,
+    ].join("\0");
     if (nextKey === environmentKey) return;
     environmentKey = nextKey;
     environment.value = nextEnvironment;
+  }
+  function onMutations(mutations: MutationRecord[]): void {
+    const root = getRoot();
+    // Transient class toggles on the grid root itself (resize, zoom, drag states)
+    // do not alter workspace CSS variables; skip expensive getComputedStyle lookups.
+    if (
+      root &&
+      mutations.every((mutation) => mutation.target === root && mutation.attributeName === "class")
+    ) {
+      return;
+    }
+    refresh();
   }
   function observeDensity(): void {
     densityQuery?.removeEventListener("change", observeDensity);
@@ -106,7 +137,7 @@ export function useSheetRenderEnvironment(getRoot: () => HTMLElement | null) {
   onMounted(() => {
     mounted = true;
     observeDensity();
-    observer = new MutationObserver(refresh);
+    observer = new MutationObserver(onMutations);
     // Canvas colors are resolved from the grid's computed style. A workspace
     // display mode can override those variables on any ancestor of the grid,
     // so observing documentElement alone misses that change and leaves the

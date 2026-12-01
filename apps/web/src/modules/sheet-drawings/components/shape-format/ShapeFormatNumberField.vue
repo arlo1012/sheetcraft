@@ -7,7 +7,7 @@ import type {
   NumericDraftChange,
   NumericFieldSpec,
 } from "../../../../shared/numeric-field/types";
-import type { PictureFormatLengthUnit } from "../../../sheet-images/picture-format-pane-model";
+import type { PictureFormatLengthUnit } from "../../../../shared/drawing-format/drawing-format-types";
 import {
   isShapeFormatLengthField,
   shapeFormatFromDisplay,

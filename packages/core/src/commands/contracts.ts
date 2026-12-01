@@ -85,6 +85,8 @@ export type SetCellContentsCommand = {
   /** Optional rule updates applied atomically with clipboard cell changes. */
   conditionalFormats?: Array<{ sheetId: string; rules: SheetConditionalFormatRule[] }>;
   reconcileBorders?: true;
+  /** Sparse target range cleared before applying `changes` (avoids enumerating empty cells). */
+  clearRange?: { sheetId: string; range: CellRange };
 };
 
 export type ClearCellRangeCommand = {
@@ -157,6 +159,31 @@ export type MoveCellRangeCommand = {
   sheetId: string;
   source: CellRange;
   destination: CellAddress;
+};
+
+export type MoveCellRangeDeltaCell = {
+  address: CellAddress;
+  content: CellContent | null;
+  style: CellStyle | null;
+  namedStyle: CellNamedStyleBinding | null;
+  hyperlink: CellHyperlink | null;
+  note: CellNote | null;
+  sparkline: CellSparkline | null;
+};
+
+/** Targeted delta inverse for moveCellRange (avoids full-sheet cell snapshots). */
+export type RestoreMoveCellRangeCommand = {
+  type: "restoreMoveCellRange";
+  sheetId: string;
+  cells: MoveCellRangeDeltaCell[];
+  formulaSources?: Array<{ address: CellAddress; source: string }>;
+  sparklineSources?: Array<{ address: CellAddress; sparkline: CellSparkline }>;
+  drawings?: SheetDrawing[];
+  conditionalFormats?: SheetConditionalFormatRule[];
+  conditionalFormatFormulaSources?: ConditionalFormatFormulaSourceRestore[];
+  textReferenceTransform?: TextReferenceTransform;
+  externalDrawingCollections?: TextReferenceDrawingState[];
+  pivotTables?: PivotTablesSnapshot;
 };
 
 export type InsertCellsCommand = {
@@ -377,6 +404,8 @@ export type SetSheetFilterCommand = {
   type: "setSheetFilter";
   sheetId: string;
   filter: SheetFilter | null;
+  /** Optional owning table ID used by targeted table-filter undo inverses. */
+  tableId?: string;
 };
 
 export type SortDirection = "ascending" | "descending";
@@ -919,6 +948,7 @@ export type WorkbookCommand =
   | SetWorkbookCellStylesCommand
   | RestoreTableTransactionCommand
   | MoveCellRangeCommand
+  | RestoreMoveCellRangeCommand
   | InsertCellsCommand
   | DeleteCellsCommand
   | RestoreCellShiftCommand
@@ -1082,6 +1112,8 @@ export function getWorkbookOperation(command: WorkbookCommand): WorkbookOperatio
       return "history.restore";
     case "moveCellRange":
       return "cells.move";
+    case "restoreMoveCellRange":
+      return "history.restore";
     case "insertCells":
       return "cells.insert";
     case "deleteCells":

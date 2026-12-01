@@ -56,6 +56,27 @@ type ToolMessageSchema = typeof symbolsEnUS &
   PictureFormatMessageSchema;
 
 export type MessageSchema = ToolMessageSchema & {
+  common: {
+    ok: string;
+    cancel: string;
+    close: string;
+    save: string;
+    delete: string;
+    apply: string;
+    preview: string;
+    selectRange: string;
+    drawingTools: string;
+    textTools: string;
+    unsupportedObjectOperation: string;
+    clear: string;
+    reset: string;
+    add: string;
+    edit: string;
+    remove: string;
+    search: string;
+    none: string;
+    automatic: string;
+  };
   equation: { [Key in keyof typeof equationMessagesEnUS]: string };
   dataTools: {
     dropdownList: string;
@@ -597,7 +618,6 @@ export type MessageSchema = ToolMessageSchema & {
       pickRange: string;
       countHint: string;
       countSheetName: string;
-      insertChartTodo: string;
       valueHeader: string;
       countHeader: string;
       apply: string;
@@ -898,7 +918,6 @@ export type MessageSchema = ToolMessageSchema & {
     language: string;
     localeChinese: string;
     localeEnglish: string;
-    unavailableFeature: string;
   };
   ribbon: {
     rowColumnTools: string;
@@ -2103,6 +2122,9 @@ type LeafPath<T> = {
       ? `${Key}.${LeafPath<T[Key]>}`
       : never;
 }[keyof T & string];
+
+export type BootMessageSchema = Omit<MessageSchema, "formulaFunctions" | "formulaArguments">;
+export type FormulaFunctionMessages = Pick<MessageSchema, "formulaFunctions" | "formulaArguments">;
 
 export type MessageKey = LeafPath<MessageSchema>;
 export type MessageParams = Record<string, string | number>;

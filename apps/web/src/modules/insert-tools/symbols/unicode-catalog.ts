@@ -6,6 +6,57 @@ export type UnicodeCatalogData = Readonly<{
   names: readonly UnicodeRange[];
   aliases: readonly (readonly [codePoint: number, alias: string, type: string])[];
 }>;
+export type CompactUnicodeCatalogData = Readonly<{
+  v: string;
+  b: readonly [readonly number[], readonly number[], readonly string[]];
+  c: readonly [readonly number[], readonly number[], readonly string[]];
+  n: readonly [readonly number[], readonly number[], string, readonly string[], string];
+  a: readonly (readonly [codePoint: number, alias: string, type: string])[];
+}>;
+
+function decodeDeltaRanges(
+  starts: readonly number[],
+  spans: readonly number[],
+  values: readonly string[],
+): UnicodeRange[] {
+  let prev = 0;
+  return starts.map((delta, index) => {
+    prev += delta;
+    return [prev, prev + spans[index]!, values[index]!] as const;
+  });
+}
+
+function decodeCompactUnicodeCatalog(compact: CompactUnicodeCatalogData): UnicodeCatalogData {
+  const [bs, be, bn] = compact.b;
+  const [cs, ce, cn] = compact.c;
+  const [ns, nRanges, nJoined, tokens, tokenKeys] = compact.n;
+  const rawNames = nJoined.split("\n");
+  const spans = new Int32Array(rawNames.length);
+  for (let i = 0; i < nRanges.length; i += 2) {
+    spans[nRanges[i]!] = nRanges[i + 1]!;
+  }
+  const tokenMap = new Map<string, string>();
+  for (let i = 0; i < tokenKeys.length; i++) {
+    tokenMap.set(tokenKeys[i]!, tokens[i]!);
+  }
+  let prev = 0;
+  const names: UnicodeRange[] = rawNames.map((encoded, index) => {
+    prev += ns[index]!;
+    let decoded = "";
+    for (let i = 0; i < encoded.length; i++) {
+      const ch = encoded[i]!;
+      decoded += tokenMap.get(ch) ?? ch;
+    }
+    return [prev, prev + spans[index]!, decoded] as const;
+  });
+  return {
+    version: compact.v,
+    blocks: decodeDeltaRanges(bs, be, bn),
+    categories: decodeDeltaRanges(cs, ce, cn),
+    names,
+    aliases: compact.a,
+  };
+}
 export type UnicodeCharacter = Readonly<{
   codePoint: number;
   text: string;
@@ -75,11 +126,13 @@ export function fontHasCodePoint(ranges: readonly FontCoverageRange[], codePoint
 export class SymbolUnicodeCatalog {
   readonly version: string;
   readonly blocks: readonly UnicodeRange[];
+  private readonly data: UnicodeCatalogData;
   private readonly aliases = new Map<number, Array<Readonly<{ name: string; type: string }>>>();
-  constructor(private readonly data: UnicodeCatalogData) {
-    this.version = data.version;
-    this.blocks = data.blocks;
-    for (const [codePoint, name, type] of data.aliases) {
+  constructor(input: UnicodeCatalogData | CompactUnicodeCatalogData) {
+    this.data = "blocks" in input ? input : decodeCompactUnicodeCatalog(input);
+    this.version = this.data.version;
+    this.blocks = this.data.blocks;
+    for (const [codePoint, name, type] of this.data.aliases) {
       const entries = this.aliases.get(codePoint) ?? [];
       entries.push({ name, type });
       this.aliases.set(codePoint, entries);

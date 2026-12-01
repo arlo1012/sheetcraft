@@ -55,7 +55,7 @@ describe("chart trendline settings", () => {
       },
     ];
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(115);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(() => deserializeWorkbook({ ...snapshot, version: 114 })).toThrow();
   });

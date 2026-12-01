@@ -24,7 +24,6 @@ import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
 import SheetDrawingLayer from "../../../modules/sheet-drawings/components/SheetDrawingLayer.vue";
 import DrawingContent from "../../../modules/sheet-drawings/components/DrawingContent.vue";
 import ShapeGroupDetailedContent from "../../../modules/sheet-drawings/components/ShapeGroupDetailedContent.vue";
-import ShapeToolsToolbar from "../../../modules/sheet-drawings/components/ShapeToolsToolbar.vue";
 import ShapeFormatPane from "../../../modules/sheet-drawings/components/shape-format/ShapeFormatPane.vue";
 import ShapeCanvasTextEditor from "../../../modules/sheet-drawings/components/ShapeCanvasTextEditor.vue";
 import TextBoxReferenceDialog from "../../../modules/sheet-drawings/components/TextBoxReferenceDialog.vue";
@@ -618,16 +617,21 @@ test("explicit owned TextBox margin formatting fits the current display in one c
   expect(geometry(target(current))).toEqual(initialFrame);
   const beforeFormat = serializeWorkbook(current.session.workbook);
   expect(current.sheetGridRef.selectShapeObjects([["group", "box"]])).toBe(true);
-  await flushPromises();
-  const format = wrapper.getComponent(ShapeToolsToolbar).get('[data-shape-control="format"]');
+  await vi.waitFor(
+    () => expect(wrapper.find('[data-shape-control="format"]').exists()).toBe(true),
+    { timeout: 5000 },
+  );
+  const format = wrapper.get('[data-shape-control="format"]');
   expect(format.isVisible()).toBe(true);
   await format.trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true), {
+    timeout: 5000,
+  });
   const pane = wrapper.getComponent(ShapeFormatPane);
   expect(pane.isVisible()).toBe(true);
   expect(pane.props("snapshot")!.drawing.kind).toBe("textBox");
   expect(pane.props("snapshot")!.owner.drawingId).toBe("box");
-  await pane.get(".shape-format-pane__modes button:nth-child(2)").trigger("click");
+  await pane.get(".shape-format-pane__modes .t-radio-button:nth-child(2)").trigger("click");
   await pane.get('[role="tab"][id$="text-box-tab"]').trigger("click");
   const margin = pane.get(
     '[role="tabpanel"][id$="text-box-panel"] [data-shape-format-field="textMarginTopPt"] input',

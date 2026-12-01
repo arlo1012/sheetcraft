@@ -100,11 +100,8 @@ test("keeps user content subsequently added to the generated label column", () =
 test("rolls back the new column and external references when a later row insertion fails", () => {
   const { session, command } = fixture();
   const before = serializeWorkbook(session.workbook);
-  const original = structure.applySheetAxisCommand;
-  const failure = vi.spyOn(structure, "applySheetAxisCommand").mockImplementation((...args) => {
-    const result = original(...args);
-    if (args[1].axis === "row") throw new Error("row insertion failed");
-    return result;
+  const failure = vi.spyOn(structure, "applyBatchInsertSheetRows").mockImplementation(() => {
+    throw new Error("row insertion failed");
   });
   try {
     expect(() => executeWorkbookCommand(session, command)).toThrow("row insertion failed");

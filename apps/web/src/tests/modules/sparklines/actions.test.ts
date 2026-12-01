@@ -289,8 +289,8 @@ describe("sparkline actions", () => {
     expect(f.actions.draft.value).toBeUndefined();
     for (let row = 0; row < 2; row++)
       expect(getCellSparkline(f.sheet, { row, column: 3 })?.source).toEqual({
-        start: { row, column: 0 },
-        end: { row, column: 2 },
+        start: { row, column: 0, columnAbsolute: true, rowAbsolute: true },
+        end: { row, column: 2, columnAbsolute: true, rowAbsolute: true },
       });
   });
 

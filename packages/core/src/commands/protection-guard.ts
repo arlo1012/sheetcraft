@@ -16,7 +16,7 @@ import {
 } from "../workbook.js";
 import { createSetSheetFloatingImagesCommand } from "./images.js";
 import { normalizeReplaceSheetDrawingCollectionsCommand } from "./drawings.js";
-import { getSheetOrThrow } from "./helpers.js";
+import { getSheetOrThrow, parseCellKey } from "./helpers.js";
 import type { WorkbookCommand } from "./contracts.js";
 
 function reject(sheetId: string): never {
@@ -130,6 +130,33 @@ export function allowProtectedCellCommand(workbook: Workbook, command: WorkbookC
     for (const entry of command.conditionalFormats ?? []) {
       if (workbook.sheets.get(entry.sheetId)?.properties.protected) reject(entry.sheetId);
     }
+    if (command.clearRange) {
+      const clearSheet = workbook.sheets.get(command.clearRange.sheetId);
+      if (clearSheet?.properties.protected) {
+        const range = expandSelectionToMergedCellRanges(
+          command.clearRange.range,
+          clearSheet.mergedCells,
+        );
+        if (!canEditRange(clearSheet, range)) reject(clearSheet.id);
+        for (const [key, cell] of clearSheet.cells) {
+          const address = parseCellKey(key);
+          if (
+            address.row < range.start.row ||
+            address.row > range.end.row ||
+            address.column < range.start.column ||
+            address.column > range.end.column
+          ) {
+            continue;
+          }
+          if (cell.style) {
+            if (cell.style.unlocked) reject(clearSheet.id);
+            if (!clearSheet.protection?.formatCells && !areCellStylesEqual(undefined, cell.style)) {
+              reject(clearSheet.id);
+            }
+          }
+        }
+      }
+    }
     return true;
   }
   if (!("sheetId" in command)) return false;
@@ -176,9 +203,11 @@ export function allowProtectedCellCommand(workbook: Workbook, command: WorkbookC
     return true;
   }
   if (command.type === "setSheetFilter") {
-    const existing = getSheetFilters(sheet).find(
-      (filter) => JSON.stringify(filter.range) === JSON.stringify(command.filter?.range),
-    );
+    const existing = command.tableId
+      ? sheet.tables?.find((table) => table.id === command.tableId)?.filter
+      : getSheetFilters(sheet).find(
+          (filter) => JSON.stringify(filter.range) === JSON.stringify(command.filter?.range),
+        );
     if (
       !sheet.protection?.autoFilter ||
       !existing ||

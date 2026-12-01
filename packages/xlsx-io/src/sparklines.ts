@@ -1,4 +1,4 @@
-import { strFromU8, strToU8, type Unzipped } from "fflate/browser";
+import { strFromU8, strToU8 } from "fflate/browser";
 import { getCellAddressLabel, parseCellAddress } from "@sheetcraft/core/coordinates";
 import {
   normalizeCellSparkline,
@@ -10,6 +10,7 @@ import {
   type SparklinePointStyle,
 } from "@sheetcraft/core/sparklines";
 import type { Sheet } from "@sheetcraft/core/workbook";
+import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import { readXlsxWorksheetPartTargets } from "./raw-cell-values.js";
 import { appendNativeWorksheetExtension } from "./native/worksheet-order.js";
 const URI = "{05C60535-1F16-4fd2-B633-F4F36F0B64E0}";
@@ -44,7 +45,7 @@ function decode(value: string): string {
 function attr(value: string, name: string): string | undefined {
   return new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, "i").exec(value)?.[1];
 }
-export function writeXlsxSparklines(entries: Unzipped, sheets: readonly Sheet[]): void {
+export function writeXlsxSparklines(entries: ArchiveEntries, sheets: readonly Sheet[]): void {
   const parts = readXlsxWorksheetPartTargets(entries);
   const sheetNamesById = new Map(sheets.map((sheet) => [sheet.id, sheet.name]));
   sheets.forEach((sheet, index) => {
@@ -111,15 +112,15 @@ export function writeXlsxSparklines(entries: Unzipped, sheets: readonly Sheet[])
   });
 }
 export function readXlsxSparklines(
-  entries: Unzipped,
+  source: OoxmlPackage | ArchiveEntries,
   sheetNames: readonly string[],
   omitted?: (index: number, reference: string) => void,
 ): Array<Map<string, CellSparkline>> {
-  return readXlsxWorksheetPartTargets(entries).map((part, index) => {
+  const pkg = OoxmlPackage.resolve(source);
+  return pkg.worksheetTargets.map((part, index) => {
     const result = new Map<string, CellSparkline>();
-    const bytes = entries[part];
-    if (!bytes) return result;
-    const xml = strFromU8(bytes);
+    const xml = pkg.getText(part);
+    if (xml === undefined) return result;
     let groupSequence = 0;
     const currentSheetId = `xlsx-sheet-${index + 1}`;
     const referenceOptions = {

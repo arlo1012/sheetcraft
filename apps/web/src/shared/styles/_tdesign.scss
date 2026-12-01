@@ -357,12 +357,6 @@
   box-shadow: var(--sheetcraft-shadow-menu);
 }
 
-.t-select__dropdown.t-popup .t-popup__content {
-  border: 1px solid var(--sheetcraft-border-floating);
-  border-radius: var(--sheetcraft-radius-floating);
-  box-shadow: var(--sheetcraft-shadow-menu);
-}
-
 .t-select__dropdown .t-select__dropdown-inner .t-select__list,
 .t-select__dropdown .t-select__dropdown-inner .t-tree {
   padding: var(--sheetcraft-menu-inset);
@@ -442,8 +436,8 @@
   padding: 15px var(--sheetcraft-dialog-padding-inline) 6px;
   border-bottom: 0;
   border-radius: var(--sheetcraft-radius-dialog) var(--sheetcraft-radius-dialog) 0 0;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--sheetcraft-font-size-title-medium);
+  line-height: var(--sheetcraft-line-height-title-medium);
   letter-spacing: -0.01em;
   font-weight: var(--sheetcraft-font-weight-semibold);
 }
@@ -532,7 +526,7 @@
   }
 }
 
-// Dialog footers with a left semantic TAlert slot keep right-aligned actions anchored.
+// Dialog footers with a left semantic TAlert or leading action slot keep right-aligned actions anchored.
 .sheetcraft-dialog-footer {
   display: flex;
   align-items: center;
@@ -540,6 +534,18 @@
   gap: var(--sheetcraft-space-5);
   width: 100%;
   min-width: 0;
+
+  &__leading {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: var(--td-comp-margin-s);
+    margin-right: auto;
+
+    &:has(+ .t-alert) {
+      margin-right: 0;
+    }
+  }
 
   > .t-alert {
     flex: 0 1 auto;
@@ -578,10 +584,8 @@
   font-weight: var(--sheetcraft-font-weight-medium);
 }
 
-// Dialog secondary/outline buttons use borderless tonal fills for low visual noise.
-.t-dialog__ctx
-  .t-dialog
-  .t-button--theme-default:is(.t-button--variant-base, .t-button--variant-outline) {
+// Dialog secondary buttons use borderless tonal fills for low visual noise.
+.t-dialog__ctx .t-dialog .t-button--theme-default.t-button--variant-base {
   background: var(--sheetcraft-surface-button-secondary);
   border-color: transparent;
   color: var(--sheetcraft-text-primary);
@@ -639,10 +643,6 @@
 .t-dialog__ctx .t-dialog .t-textarea__inner:focus {
   border-color: var(--sheetcraft-action-primary);
   box-shadow: 0 0 0 2px var(--sheetcraft-action-focus);
-}
-
-.t-dialog__ctx .t-dialog .t-form__label {
-  color: var(--sheetcraft-text-secondary);
 }
 
 // Dialog horizontal navigation uses lightweight underline tabs with low visual weight.
@@ -763,12 +763,6 @@
   row-gap: 0;
 }
 
-.search-form {
-  .t-form__item {
-    margin-bottom: 0;
-  }
-}
-
 // Match the reference adapter's higher priority for validation feedback.
 .t-form:not(.t-form-inline) .t-form__item.t-form__item-with-extra {
   margin-bottom: var(--td-comp-margin-xl);
@@ -816,7 +810,7 @@
   --td-comp-size-xxxxl: 40px;
 }
 
-.filter-column-panel__tabs > .t-tabs__header .t-tabs__operations--right {
+.sheetcraft-tabs--borderless-operations > .t-tabs__header .t-tabs__operations--right {
   border-bottom: 0;
 }
 
@@ -869,15 +863,15 @@
   font-size: 20px;
 }
 
-.cell-format-dialog {
+.sheetcraft-dialog--tabbed {
   // Dialog always renders a body node; let Tabs own the content layout.
   // Scope strictly to the host body wrapping the tabs so nested dialogs
   // (such as Fill Effects) preserve standard dialog body padding.
-  .t-dialog__body:has(> .cell-format-dialog__tabs) {
+  .t-dialog__body:has(> .sheetcraft-tabs--dialog-body) {
     display: contents;
   }
 
-  .cell-format-dialog__tabs {
+  .sheetcraft-tabs--dialog-body {
     box-sizing: border-box;
     padding: 4px var(--sheetcraft-dialog-padding-inline) 0;
 
@@ -1086,4 +1080,8 @@
   &.t-input--focused {
     background: var(--sheetcraft-surface-panel);
   }
+}
+
+.sheetcraft-menu-radio__control {
+  --td-comp-margin-s: 0px;
 }

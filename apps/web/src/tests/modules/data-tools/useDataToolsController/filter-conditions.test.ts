@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { defineComponent, reactive } from "vue";
 import { mount } from "@vue/test-utils";
 import { createSheetFilterHiddenRowIntervals } from "@sheetcraft/core/commands";
@@ -16,7 +16,11 @@ import {
   setCellContent,
   setCellStyle,
 } from "@sheetcraft/core/workbook";
-import { createAppI18n } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 import { useDataToolsController } from "../../../../modules/data-tools/useDataToolsController";
 
 const wrappers: Array<{ unmount: () => void }> = [];

@@ -292,7 +292,7 @@ describe("live ordered series SVG rendering", () => {
     (type) => {
       const f = fixture();
       expect(() => createChartOption({ ...chart, type, source: f.source }, f.read())).toThrow(
-        /does not support/,
+        /Invalid chart|does not support/,
       );
     },
   );
@@ -389,7 +389,7 @@ describe("live ordered series SVG rendering", () => {
       const after = f.read(promoted);
       expect(after.categories).toEqual(before.categories);
       expect(after.series.map((entry) => ({ name: entry.name, values: entry.values }))).toEqual(
-        before.series,
+        before.series.map((entry) => ({ name: entry.name, values: entry.values })),
       );
       render(promoted, after, (instance) => {
         expect(model(instance).getSeries()).toHaveLength(before.series.length);

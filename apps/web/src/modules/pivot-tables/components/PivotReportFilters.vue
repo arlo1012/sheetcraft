@@ -164,19 +164,19 @@ watch(
       />
       <ChevronDown v-else :size="12" aria-hidden="true" />
     </span>
+    <PivotFieldFilterPanel
+      v-if="open && current && selected && triggerRef"
+      :key="`${selected.id}-${selected.area}-${selected.index}`"
+      :table="current"
+      :workbook="workbook"
+      :area="selected.area"
+      :index="selected.index"
+      :trigger="triggerRef"
+      :disabled="disabled"
+      @update="emit('update', $event)"
+      @close="open = false"
+    />
   </div>
-  <PivotFieldFilterPanel
-    v-if="open && current && selected && triggerRef"
-    :key="`${selected.id}-${selected.area}-${selected.index}`"
-    :table="current"
-    :workbook="workbook"
-    :area="selected.area"
-    :index="selected.index"
-    :trigger="triggerRef"
-    :disabled="disabled"
-    @update="emit('update', $event)"
-    @close="open = false"
-  />
 </template>
 <style scoped lang="scss">
 .pivot-report-filters {

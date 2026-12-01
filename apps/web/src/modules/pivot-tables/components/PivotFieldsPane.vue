@@ -214,8 +214,8 @@ defineExpose({
         variant="text"
         shape="square"
         size="small"
-        :aria-label="t('picture.close')"
-        :title="t('picture.close')"
+        :aria-label="t('common.close')"
+        :title="t('common.close')"
         @click="emit('close')"
       >
         <template #icon><X class="sheetcraft-action-icon" aria-hidden="true" /></template>

@@ -1,5 +1,5 @@
 import { ref } from "vue";
-import { canEditCell } from "@sheetcraft/core";
+import { canEditCell } from "@sheetcraft/core/protection";
 import { canEditShapeObject } from "@sheetcraft/core/shape-protection";
 import {
   createSetSheetDrawingsCommand,

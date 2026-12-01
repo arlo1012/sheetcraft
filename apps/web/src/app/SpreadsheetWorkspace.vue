@@ -6,19 +6,8 @@ import { useWordProofreading } from "../modules/text-proofreading/useWordProofre
 const ProofreadingToolbar = defineAsyncComponent(
   () => import("../modules/text-proofreading/components/ProofreadingToolbar.vue"),
 );
-const WordReviewDialog = defineAsyncComponent(
-  () => import("../modules/text-proofreading/components/WordReviewDialog.vue"),
-);
-const WordDictionaryDialog = defineAsyncComponent(
-  () => import("../modules/text-proofreading/components/WordDictionaryDialog.vue"),
-);
-const DocumentPasswordDialog = defineAsyncComponent(
-  () => import("../modules/workbook-xlsx/components/DocumentPasswordDialog.vue"),
-);
 import { useTextReviewController } from "../modules/review-tools/useTextReviewController";
-const TextReviewDialog = defineAsyncComponent(
-  () => import("../modules/review-tools/components/TextReviewDialog.vue"),
-);
+import type { FillDirection } from "@sheetcraft/sheet-engine/fill-selection";
 import {
   canEditCell,
   canUseSheetPermission,
@@ -26,18 +15,6 @@ import {
   type PictureGroupPath,
 } from "@sheetcraft/core";
 import { useProtectionController } from "../modules/review-tools/useProtectionController";
-const UnlockRangeDialog = defineAsyncComponent(
-  () => import("../modules/review-tools/components/UnlockRangeDialog.vue"),
-);
-const SheetProtectionDialog = defineAsyncComponent(
-  () => import("../modules/review-tools/components/SheetProtectionDialog.vue"),
-);
-const EditableRangesDialog = defineAsyncComponent(
-  () => import("../modules/review-tools/components/EditableRangesDialog.vue"),
-);
-const WorkbookProtectionDialog = defineAsyncComponent(
-  () => import("../modules/review-tools/components/WorkbookProtectionDialog.vue"),
-);
 const ReviewToolbar = defineAsyncComponent(
   () => import("../modules/review-tools/components/ReviewToolbar.vue"),
 );
@@ -70,75 +47,25 @@ import { normalizeSheetZoom, SHEET_ZOOM_STEP } from "../shared/sheet-view/zoom";
 import { useCellEditSession } from "../shared/cell-editing/useCellEditSession";
 import { useFormulaToolsController } from "../modules/formula-tools/useFormulaToolsController";
 import { useFormulaEditorController } from "../modules/formula-tools/useFormulaEditorController";
-const FormulaFunctionBrowser = defineAsyncComponent(
-  () => import("../modules/formula-tools/components/FormulaFunctionBrowser.vue"),
-);
-const FormulaEditorDialog = defineAsyncComponent(
-  () => import("../modules/formula-tools/components/FormulaEditorDialog.vue"),
-);
 import { useDataToolsController } from "../modules/data-tools/useDataToolsController";
 import { useDuplicateErrorChecks } from "../modules/data-tools/useDuplicateErrorChecks";
 import { describeCellErrorCheck } from "../modules/data-tools/error-check-descriptions";
 import type { ErrorCheckSettings } from "../modules/data-tools/duplicate-error-preferences";
-const DuplicateErrorCheckOptionsDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/DuplicateErrorCheckOptionsDialog.vue"),
-);
-const DataTableDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/DataTableDialog.vue"),
-);
-const CreateTableDialog = defineAsyncComponent(
-  () => import("../modules/table-styles/components/CreateTableDialog.vue"),
-);
-const TableSettingsDialog = defineAsyncComponent(
-  () => import("../modules/table-styles/components/TableSettingsDialog.vue"),
-);
-const ResizeTableDialog = defineAsyncComponent(
-  () => import("../modules/table-styles/components/ResizeTableDialog.vue"),
-);
-const CalculatedColumnDialog = defineAsyncComponent(
-  () => import("../modules/table-styles/components/CalculatedColumnDialog.vue"),
-);
 const TableToolsToolbar = defineAsyncComponent(
   () => import("../modules/table-styles/components/TableToolsToolbar.vue"),
-);
-const NewTableStyleDialog = defineAsyncComponent(
-  () => import("../modules/table-styles/components/NewTableStyleDialog.vue"),
-);
-const HyperlinkDialog = defineAsyncComponent(
-  () => import("../modules/hyperlinks/components/HyperlinkDialog.vue"),
 );
 import { useWorkspaceKeyboardShortcuts } from "./composables/useWorkspaceKeyboardShortcuts";
 import { useWorkspacePivotAndObjects } from "./composables/useWorkspacePivotAndObjects";
 import { useWorkspaceShapeClipboard } from "./composables/useWorkspaceShapeClipboard";
-const AttachmentInsertDialog = defineAsyncComponent(
-  () => import("../modules/attachments/components/AttachmentInsertDialog.vue"),
-);
 import { useHyperlinksController } from "../modules/hyperlinks/useHyperlinksController";
-const NewCellStyleDialog = defineAsyncComponent(
-  () => import("../modules/cell-styles/components/NewCellStyleDialog.vue"),
-);
-const MergeCellStylesDialog = defineAsyncComponent(
-  () => import("../modules/cell-styles/components/MergeCellStylesDialog.vue"),
-);
 import { useCellStylesController } from "../modules/cell-styles/useCellStylesController";
 import { useTableStylesController } from "../modules/table-styles/useTableStylesController";
-const GoalSeekDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/GoalSeekDialog.vue"),
-);
-const PlanningSolverDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/PlanningSolverDialog.vue"),
-);
-const DataProofreadingDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/DataProofreadingDialog.vue"),
-);
+import { useSheetDisplaySnapshot } from "../modules/sheet-grid/canvas/sheet-display-snapshot";
 const DataToolbar = defineAsyncComponent(
   () => import("../modules/data-tools/components/DataToolbar.vue"),
 );
 const ViewToolbar = defineAsyncComponent(
   () => import("../modules/view-tools/components/ViewToolbar.vue"),
-);
-const PagePrintPreview = defineAsyncComponent(
-  () => import("../modules/page-layout/components/PagePrintPreview.vue"),
 );
 const PageThemeMenu = defineAsyncComponent(
   () => import("../modules/page-layout/components/PageThemeMenu.vue"),
@@ -150,29 +77,11 @@ const PageBackgroundMenu = defineAsyncComponent(
 );
 import { usePictureAssetTools } from "../modules/sheet-images/usePictureAssetTools";
 import { usePictureCellConversion } from "../modules/sheet-images/usePictureCellConversion";
-const PictureCellOverwriteDialog = defineAsyncComponent(
-  () => import("../modules/sheet-images/components/PictureCellOverwriteDialog.vue"),
-);
-const PictureBatchInsertDialog = defineAsyncComponent(
-  () => import("../modules/sheet-images/components/PictureBatchInsertDialog.vue"),
-);
 import type { PictureCellOverwriteConfirmation } from "../modules/sheet-images/picture-cell-overwrite-confirmation";
-const PictureCompressDialog = defineAsyncComponent(
-  () => import("../modules/sheet-images/components/PictureCompressDialog.vue"),
-);
-const PictureBatchSizeDialog = defineAsyncComponent(
-  () => import("../modules/sheet-images/components/PictureBatchSizeDialog.vue"),
-);
 import {
   usePictureTools,
   type PictureAlignmentReference,
 } from "../modules/sheet-images/usePictureTools";
-const PictureSelectionPane = defineAsyncComponent(
-  () => import("../modules/sheet-images/components/PictureSelectionPane.vue"),
-);
-const PictureAnnotationDialog = defineAsyncComponent(
-  () => import("../modules/sheet-images/components/PictureAnnotationDialog.vue"),
-);
 import type PictureToolbarType from "../modules/sheet-images/components/PictureToolbar.vue";
 const PictureToolbar = defineAsyncComponent(
   () => import("../modules/sheet-images/components/PictureToolbar.vue"),
@@ -187,119 +96,36 @@ const PictureOwnedLeafRibbon = defineAsyncComponent(
 );
 import type PictureFormatPaneType from "../modules/sheet-images/components/format-pane/PictureFormatPane.vue";
 import { pictureFormatOwnerKey } from "../modules/sheet-images/picture-format-pane-model";
-const PictureFormatPane = defineAsyncComponent(
-  () => import("../modules/sheet-images/components/format-pane/PictureFormatPane.vue"),
-);
 import type ShapeFormatPaneType from "../modules/sheet-drawings/components/shape-format/ShapeFormatPane.vue";
 import type { SheetDrawing } from "@sheetcraft/core/sheet-drawings";
-const SparklineDateAxisDialog = defineAsyncComponent(
-  () => import("../modules/sparklines/components/SparklineDateAxisDialog.vue"),
-);
-const SparklineAxisLimitDialog = defineAsyncComponent(
-  () => import("../modules/sparklines/components/SparklineAxisLimitDialog.vue"),
-);
-const SparklineDataOptionsDialog = defineAsyncComponent(
-  () => import("../modules/sparklines/components/SparklineDataOptionsDialog.vue"),
-);
 const SparklineToolsToolbar = defineAsyncComponent(
   () => import("../modules/sparklines/components/SparklineToolsToolbar.vue"),
 );
-const PivotGroupingDialog = defineAsyncComponent(
-  () => import("../modules/pivot-tables/components/PivotGroupingDialog.vue"),
-);
-const PivotFieldsPane = defineAsyncComponent(
-  () => import("../modules/pivot-tables/components/PivotFieldsPane.vue"),
-);
+import type PivotFieldsPaneType from "../modules/pivot-tables/components/PivotFieldsPane.vue";
 const PivotAnalysisToolbar = defineAsyncComponent(
   () => import("../modules/pivot-tables/components/PivotAnalysisToolbar.vue"),
 );
 const PivotDesignToolbar = defineAsyncComponent(
   () => import("../modules/pivot-tables/components/PivotDesignToolbar.vue"),
 );
-import TableStyleGallery from "../modules/table-styles/components/TableStyleGallery.vue";
-const PivotTableDialog = defineAsyncComponent(
-  () => import("../modules/pivot-tables/components/PivotTableDialog.vue"),
-);
-const InsertSlicerDialog = defineAsyncComponent(
-  () => import("../modules/slicers/components/InsertSlicerDialog.vue"),
+const TableStyleGallery = defineAsyncComponent(
+  () => import("../modules/table-styles/components/TableStyleGallery.vue"),
 );
 const SlicerToolbar = defineAsyncComponent(
   () => import("../modules/slicers/components/SlicerToolbar.vue"),
 );
-const SlicerSettingsDialog = defineAsyncComponent(
-  () => import("../modules/slicers/components/SlicerSettingsDialog.vue"),
-);
-const FormControlDialog = defineAsyncComponent(
-  () => import("../modules/form-controls/components/FormControlDialog.vue"),
-);
-const AttachmentDialog = defineAsyncComponent(
-  () => import("../modules/attachments/components/AttachmentDialog.vue"),
-);
-const CameraEditorDialog = defineAsyncComponent(
-  () => import("../modules/camera/components/CameraEditorDialog.vue"),
-);
-const SparklineDialog = defineAsyncComponent(
-  () => import("../modules/sparklines/components/SparklineDialog.vue"),
-);
-const ChartFormatPane = defineAsyncComponent(
-  () => import("../modules/charts/components/ChartFormatPane.vue"),
-);
+import type ChartFormatPaneType from "../modules/charts/components/ChartFormatPane.vue";
 const ChartElementsToolbar = defineAsyncComponent(
   () => import("../modules/charts/components/ChartElementsToolbar.vue"),
 );
 const DashboardPanel = defineAsyncComponent(
   () => import("../modules/dashboards/DashboardPanel.vue"),
 );
-const DashboardCreateDialog = defineAsyncComponent(
-  () => import("../modules/dashboards/DashboardCreateDialog.vue"),
-);
-const DashboardWidgetDialog = defineAsyncComponent(
-  () => import("../modules/dashboards/DashboardWidgetDialog.vue"),
-);
-const MindMapDialog = defineAsyncComponent(() => import("../modules/mind-maps/MindMapDialog.vue"));
-const FlowchartDialog = defineAsyncComponent(
-  () => import("../modules/flowcharts/FlowchartDialog.vue"),
-);
-const ChartEditorDialog = defineAsyncComponent(
-  () => import("../modules/charts/components/ChartEditorDialog.vue"),
-);
-const ChartSourceDialog = defineAsyncComponent(
-  () => import("../modules/charts/components/ChartSourceDialog.vue"),
-);
-const SymbolDialog = defineAsyncComponent(
-  () => import("../modules/insert-tools/components/SymbolDialog.vue"),
-);
-import { useSheetDisplaySnapshot } from "../modules/sheet-grid/canvas/sheet-display-snapshot";
-import { DEFAULT_CELL_FONT_FAMILY } from "@sheetcraft/core/style";
-const ScreenRecordingTool = defineAsyncComponent(
-  () => import("../modules/insert-tools/components/ScreenRecordingTool.vue"),
-);
-const ScreenCaptureSourceDialog = defineAsyncComponent(
-  () => import("../modules/insert-tools/components/ScreenCaptureSourceDialog.vue"),
-);
-const ScreenCaptureDialog = defineAsyncComponent(
-  () => import("../modules/insert-tools/components/ScreenCaptureDialog.vue"),
-);
-const TextBoxReferenceDialog = defineAsyncComponent(
-  () => import("../modules/sheet-drawings/components/TextBoxReferenceDialog.vue"),
-);
-const DrawingEditorDialog = defineAsyncComponent(
-  () => import("../modules/sheet-drawings/components/DrawingEditorDialog.vue"),
-);
-const ShapeFormatPane = defineAsyncComponent(
-  () => import("../modules/sheet-drawings/components/shape-format/ShapeFormatPane.vue"),
-);
 const ShapeTextRibbonTools = defineAsyncComponent(
   () => import("../modules/sheet-drawings/components/ShapeTextRibbonTools.vue"),
 );
 const ShapeToolsToolbar = defineAsyncComponent(
   () => import("../modules/sheet-drawings/components/ShapeToolsToolbar.vue"),
-);
-const ShapeSelectionPane = defineAsyncComponent(
-  () => import("../modules/sheet-drawings/components/ShapeSelectionPane.vue"),
-);
-const ShapeClipboardTransferDialog = defineAsyncComponent(
-  () => import("../modules/sheet-drawings/components/ShapeClipboardTransferDialog.vue"),
 );
 const EquationTools = defineAsyncComponent(
   () => import("../modules/sheet-drawings/equation/EquationTools.vue"),
@@ -310,77 +136,29 @@ const InsertToolbar = defineAsyncComponent(
 const PageWatermarkMenu = defineAsyncComponent(
   () => import("../modules/page-decorations/components/PageWatermarkMenu.vue"),
 );
-const WatermarkDialog = defineAsyncComponent(
-  () => import("../modules/page-decorations/components/WatermarkDialog.vue"),
-);
 import { usePageDecorationActions } from "../modules/page-decorations/usePageDecorationActions";
 const PageToolbar = defineAsyncComponent(
   () => import("../modules/page-layout/components/PageToolbar.vue"),
 );
-import TableStylesMenu from "../modules/table-styles/components/TableStylesMenu.vue";
-const PageSetupDialog = defineAsyncComponent(
-  () => import("../modules/page-layout/components/PageSetupDialog.vue"),
-);
-const DataToolsDialogs = defineAsyncComponent(
-  () => import("../modules/data-tools/components/DataToolsDialogs.vue"),
-);
-const DuplicateValuesDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/DuplicateValuesDialog.vue"),
-);
-const ConsolidateDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/ConsolidateDialog.vue"),
-);
-const FillNumberSequenceDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/FillNumberSequenceDialog.vue"),
-);
-const FillRankDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/FillRankDialog.vue"),
-);
-const FillSeriesDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/FillSeriesDialog.vue"),
-);
-const FillBlanksDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/FillBlanksDialog.vue"),
-);
-const FillTextDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/FillTextDialog.vue"),
-);
-const FillCurrentDateDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/FillCurrentDateDialog.vue"),
-);
-const DropdownListDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/DropdownListDialog.vue"),
-);
-const LookupFillDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/LookupFillDialog.vue"),
-);
-const DataComparisonDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/DataComparisonDialog.vue"),
-);
-const AdvancedFilterDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/AdvancedFilterDialog.vue"),
-);
-import type { FillDirection } from "@sheetcraft/sheet-engine/fill-selection";
-const FilterColumnPanel = defineAsyncComponent(
-  () => import("../modules/data-tools/components/FilterColumnPanel.vue"),
-);
-const DataValidationFeedbackDialog = defineAsyncComponent(
-  () => import("../modules/data-tools/components/DataValidationFeedbackDialog.vue"),
+const TableStylesMenu = defineAsyncComponent(
+  () => import("../modules/table-styles/components/TableStylesMenu.vue"),
 );
 const RangeReferencePicker = defineAsyncComponent(
   () => import("../shared/range-reference/RangeReferencePicker.vue"),
 );
 import { useRangeReferencePicker } from "../shared/range-reference/useRangeReferencePicker";
-const NamedRangesDialog = defineAsyncComponent(
-  () => import("../modules/formula-tools/components/NamedRangesDialog.vue"),
-);
+import WorkspaceSidePanesHost from "./hosts/WorkspaceSidePanesHost.vue";
+import WorkspaceDataDialogsHost from "./hosts/WorkspaceDataDialogsHost.vue";
+import WorkspaceReviewAndProtectionDialogsHost from "./hosts/WorkspaceReviewAndProtectionDialogsHost.vue";
+import WorkspaceFormattingAndPageDialogsHost from "./hosts/WorkspaceFormattingAndPageDialogsHost.vue";
+import WorkspaceInsertAndObjectsDialogsHost from "./hosts/WorkspaceInsertAndObjectsDialogsHost.vue";
 import {
   createIndexedDbImageAssetStore,
   type ImageAssetStore,
-} from "../modules/image-assets/imageAssetStore";
-import { useImageAssetUrls } from "../modules/image-assets/useImageAssetUrls";
+} from "../shared/image-assets/imageAssetStore";
+import { useImageAssetUrls } from "../shared/image-assets/useImageAssetUrls";
 import { useSheetImageActions } from "../modules/sheet-images/useSheetImageActions";
-import { SUPPORTED_IMAGE_FILE_ACCEPT } from "../modules/image-assets/supportedImageTypes";
+import { SUPPORTED_IMAGE_FILE_ACCEPT } from "../shared/image-assets/supportedImageTypes";
 import SpreadsheetRibbon from "./SpreadsheetRibbon.vue";
 import { useSheetContextActions } from "./composables/useSheetContextActions";
 import { useWorkspaceCellFormatting } from "./composables/useWorkspaceCellFormatting";
@@ -399,15 +177,6 @@ import {
   type WorkspaceEvents,
 } from "../shared/runtime/workspace-runtime";
 import type { SheetContextMenuState } from "../modules/sheet-grid/context-menu-contracts";
-const SheetColumnStatisticsDialog = defineAsyncComponent(
-  () => import("../modules/sheet-grid/components/SheetColumnStatisticsDialog.vue"),
-);
-const SheetColumnChoiceDialog = defineAsyncComponent(
-  () => import("../modules/sheet-grid/components/SheetColumnChoiceDialog.vue"),
-);
-const SheetContextFilterDialog = defineAsyncComponent(
-  () => import("../modules/sheet-grid/components/SheetContextFilterDialog.vue"),
-);
 import { createAxisToolActions } from "../modules/sheet-grid/axis-tool-actions";
 import { createCellFillActions } from "../modules/sheet-grid/cell-fill-actions";
 import { createCellOperationActions } from "../modules/sheet-grid/cell-operation-actions";
@@ -422,18 +191,8 @@ import WorkbookFormulaBar from "../modules/workbook/components/WorkbookFormulaBa
 import type { WorkbookFindMode } from "../modules/workbook/workbook-find-types";
 import { resolveRangeReference } from "../shared/range-reference/formatRangeReference";
 import type WorkbookFindDialogType from "../modules/workbook/components/WorkbookFindDialog.vue";
-const WorkbookFindDialog = defineAsyncComponent(
-  () => import("../modules/workbook/components/WorkbookFindDialog.vue"),
-);
 import WorkbookStatusBar from "../modules/workbook/components/WorkbookStatusBar.vue";
 import { useSpreadsheetWorkspaceController } from "./composables/useSpreadsheetWorkspaceController";
-const CellFormatDialog = defineAsyncComponent(
-  () => import("../modules/cell-format/components/CellFormatDialog.vue"),
-);
-const ConditionalFormatManagerDialog = defineAsyncComponent(
-  () => import("../modules/conditional-formatting/components/ConditionalFormatManagerDialog.vue"),
-);
-import { formatConditionalFormatRanges } from "../modules/conditional-formatting/conditional-formatting-ui";
 import WorkbookFileActions from "../modules/workbook-persistence/components/WorkbookFileActions.vue";
 import WorkbookFileFeedback from "../modules/workbook-persistence/components/WorkbookFileFeedback.vue";
 import { createIndexedDbWorkbookStore } from "../modules/workbook-persistence/indexedDbWorkbookStore";
@@ -454,10 +213,26 @@ const findDialogVisible = ref(false);
 const findDialogRef = ref<InstanceType<typeof WorkbookFindDialogType>>();
 const findMode = ref<WorkbookFindMode>("find");
 
+function setFindDialogRef(el: Element | ComponentPublicInstance | null): void {
+  findDialogRef.value = (el as InstanceType<typeof WorkbookFindDialogType> | null) ?? undefined;
+}
+function setPivotFieldsPaneRef(el: Element | ComponentPublicInstance | null): void {
+  pivotFieldsPaneRef.value = (el as InstanceType<typeof PivotFieldsPaneType> | null) ?? undefined;
+}
+function setPictureFormatComponentRef(el: Element | ComponentPublicInstance | null): void {
+  pictureFormatComponentRef.value = el as InstanceType<typeof PictureFormatPaneType> | null;
+}
+function setChartFormatPaneRef(el: Element | ComponentPublicInstance | null): void {
+  chartFormatPaneRef.value = (el as InstanceType<typeof ChartFormatPaneType> | null) ?? undefined;
+}
+function setShapeObjectFormatPaneRef(el: Element | ComponentPublicInstance | null): void {
+  shapeObjectFormatPaneRef.value =
+    (el as InstanceType<typeof ShapeFormatPaneType> | null) ?? undefined;
+}
+
 function restoreSearchFocus(): void {
   if (!findDialogVisible.value) {
-    if (showFormulaBar.value) formulaBarRef.value?.focusSearch();
-    else focusCellEditor();
+    focusCellEditor();
   }
 }
 const gridId = `workbook-grid-${useId()}`;
@@ -511,6 +286,7 @@ const {
   isFormattingSupported,
   activeSelectionStyle,
   formatPainterActive,
+  formatPainterSticky,
   activeSelectionSummary,
   setSelectionDragging,
   dataToolState,
@@ -566,6 +342,11 @@ const {
   updateActiveSheetViewState,
   navigateToAddress,
   traverseFromFormulaBar,
+  fillSelectionRange,
+  moveSelectionRange,
+  toggleSelectionStyle,
+  switchVisibleSheet,
+  repeatLastAction,
   updateSearchQuery,
   undo,
   redo,
@@ -624,7 +405,7 @@ const hyperlinkActions = useHyperlinksController({
   },
   focus: focusCellEditor,
 });
-const { dialog: hyperlinkDialog, draft: hyperlinkDraft, error: hyperlinkError } = hyperlinkActions;
+const { draft: hyperlinkDraft } = hyperlinkActions;
 const protectionActions = useProtectionController({
   getWorkbook: () => session.workbook,
   getSheet: () => activeSheet.value,
@@ -637,9 +418,6 @@ const protectionActions = useProtectionController({
 });
 const {
   dialog: protectionDialog,
-  configuration: protectionConfiguration,
-  selection: protectionSelection,
-  error: protectionError,
   canLockCells,
   lockedState,
   structureProtected,
@@ -708,15 +486,7 @@ const cellStyleActions = useCellStylesController({
   execute: executeCommand,
   focus: focusCellEditor,
 });
-const {
-  customStyles: customCellStyles,
-  styleDraft: cellStyleDraft,
-  mergeOpen: cellStylesMergeOpen,
-  modalOpen: cellStylesModalOpen,
-  importedStyles: importedCellStyles,
-  mergeLoading: cellStylesMergeLoading,
-  error: cellStylesError,
-} = cellStyleActions;
+const { customStyles: customCellStyles, modalOpen: cellStylesModalOpen } = cellStyleActions;
 const tableActions = useTableStylesController({
   getWorkbook: () => session.workbook,
   getSheet: () => activeSheet.value,
@@ -732,17 +502,7 @@ const tableActions = useTableStylesController({
 const {
   activeTable,
   customStyles: customTableStyles,
-  defaultStyleId: defaultTableStyleId,
   customPivotStyles: customPivotTableStyles,
-  defaultPivotStyleId: defaultPivotTableStyleId,
-  createTarget: createTableTarget,
-  createInitial: createTableInitial,
-  settingsTarget: tableSettingsTarget,
-  resizeTarget: tableResizeTarget,
-  calculatedColumnTarget: tableCalculatedColumnTarget,
-  styleDraft: tableStyleDraft,
-  pivotStyleDraft: pivotTableStyleDraft,
-  error: tableError,
   modalOpen: tableModalOpen,
 } = tableActions;
 const tableRangePicker = useRangeReferencePicker(() => activeSheet.value.name);
@@ -1207,78 +967,8 @@ watch(
   },
   { flush: "sync" },
 );
-const {
-  pivotActions,
-  pivotDialog,
-  editingPivot,
-  pivotError,
-  pivotErrorReason,
-  activePivot,
-  pivotFieldsVisible,
-  pivotFieldSettingsOpen,
-  pivotFieldsPaneRef,
-  pivotStyles,
-  pivotDisabled,
-  pivotActiveField,
-  pivotGroupField,
-  pivotGrouping,
-  pivotGroupingDraft,
-  openPivotFields,
-  openPivotFieldSettings,
-  pivotRangePicker,
-  pickingPivotRange,
-  pickedPivotReference,
-  selectPivotReference,
-  tableSlicers,
-  controlActions,
-  controlDialog,
-  editingControl,
-  controlError,
-  controlRangePicker,
-  pickingControlRange,
-  pickedControlReference,
-  attachmentActions,
-  viewingAttachment,
-  attachmentBusy,
-  insertingAttachment,
-  flowcharts,
-  mindMaps,
-  mindMapEditor,
-  mindMapError,
-  flowchartEditor,
-  flowchartError,
-  cameraActions,
-  cameraDialog,
-  editingCamera,
-  cameraError,
-  cameraRangePicker,
-  pickingCameraRange,
-  pickedCameraReference,
-  sparklineActions,
-  sparklineDialog,
-  sparklineDraft,
-  sparklineError,
-  sparklineFailed,
-  sparklineToolContext,
-  sparklineRangePicker,
-  sparklineDataOptions,
-  sparklineDates,
-  sparklineAxisLimit,
-  pickingSparklineRange,
-  pickedSparklineReference,
-  sparklinePicker,
-  selectSparklineReference,
-  selectedChartId,
-  selectedSlicerId,
-  selectedSlicer,
-  selectedSlicerState,
-  dashboards,
-  creatingDashboard,
-  editingDashboard,
-  dashboardError,
-  pickingDashboardRange,
-  dashboardReference,
-} = useWorkspacePivotAndObjects({
+const pivotAndObjectsController = useWorkspacePivotAndObjects({
+  runtime: workspaceRuntime,
   getWorkbook: () => session.workbook,
   getActiveSheet: () => activeSheet.value,
   getActiveAddress: () => activeAddress.value,
@@ -1305,27 +995,64 @@ const {
   t,
 });
 const {
-  chartFormatPaneVisible,
-  chartFormatPaneRef,
-  chartFormatTarget,
-  chartActions,
-  chartDialog,
-  editingChart,
-  chartError,
-  chartSourceDialog,
-  chartSourceError,
-  chartObjectContext,
-  chartLayoutPreview,
-  chartFormatControls,
-  chartFormatContext,
-  chartFormatChoices,
-  selectChartFormatElement,
-  chartRangePicker,
-  pickingChartRange,
-  pickedChartReference,
-  chartPicker,
-  selectChartReference,
-} = useWorkspaceCharts({
+  pivotActions,
+  editingPivot,
+  activePivot,
+  pivotFieldsVisible,
+  pivotFieldSettingsOpen,
+  pivotFieldsPaneRef,
+  pivotStyles,
+  pivotDisabled,
+  pivotActiveField,
+  pivotGroupField,
+  pivotGrouping,
+  openPivotFields,
+  openPivotFieldSettings,
+  pivotRangePicker,
+  pickingPivotRange,
+  pickedPivotReference,
+  tableSlicers,
+  controlActions,
+  controlDialog,
+  editingControl,
+  controlRangePicker,
+  pickingControlRange,
+  pickedControlReference,
+  attachmentActions,
+  viewingAttachment,
+  attachmentBusy,
+  insertingAttachment,
+  flowcharts,
+  mindMaps,
+  mindMapEditor,
+  flowchartEditor,
+  cameraActions,
+  editingCamera,
+  cameraRangePicker,
+  pickingCameraRange,
+  pickedCameraReference,
+  sparklineActions,
+  sparklineDialog,
+  sparklineDraft,
+  sparklineToolContext,
+  sparklineRangePicker,
+  sparklineDataOptions,
+  sparklineDates,
+  sparklineAxisLimit,
+  pickingSparklineRange,
+  pickedSparklineReference,
+  sparklinePicker,
+  selectedChartId,
+  selectedSlicerId,
+  selectedSlicer,
+  selectedSlicerState,
+  dashboards,
+  creatingDashboard,
+  editingDashboard,
+  pickingDashboardRange,
+  dashboardReference,
+} = pivotAndObjectsController;
+const chartsController = useWorkspaceCharts({
   runtime: workspaceRuntime,
   getWorkbook: () => session.workbook,
   getActiveSheet: () => activeSheet.value,
@@ -1343,6 +1070,25 @@ const {
   openPivotFields,
   t,
 });
+const {
+  chartFormatPaneVisible,
+  chartFormatPaneRef,
+  chartFormatTarget,
+  chartActions,
+  chartDialog,
+  editingChart,
+  chartSourceDialog,
+  chartObjectContext,
+  chartLayoutPreview,
+  chartFormatControls,
+  chartFormatContext,
+  chartFormatChoices,
+  selectChartFormatElement,
+  chartRangePicker,
+  pickingChartRange,
+  pickedChartReference,
+  chartPicker,
+} = chartsController;
 watch(
   [activeSheet, workbookGeneration],
   () => {
@@ -1472,54 +1218,7 @@ const chartPrintSheetResolver = computed(() => {
   return (id: string) => workbook.sheets.get(id);
 });
 const shapeObjectFormatPaneRef = ref<InstanceType<typeof ShapeFormatPaneType>>();
-const {
-  getShapePaintAssetSize,
-  textBoxReferenceResolver,
-  prepareWorkspaceDrawing,
-  drawingActions,
-  drawingDialog,
-  editingDrawing,
-  shapeFormatPane,
-  shapeGroupFormatPane,
-  shapeConnectorFormatPane,
-  shapeTextEditSelection,
-  shapeTextEdit,
-  shapeTextEditCallbacks,
-  shapeFormatPresentation,
-  closeAllShapeFormatPanes,
-  startShapeTextEdit,
-  textBoxReferenceActions,
-  textBoxReferenceDialog,
-  textBoxReferencePicker,
-  pickingTextBoxReference,
-  pickedTextBoxReference,
-  selectTextBoxReference,
-  textBoxReferencePickerCallbacks,
-  openShapeGroupFormat,
-  selectedShapeGroupChanged,
-  shapePaintAssets,
-  beforeShapeFormatTabChange,
-  openShapeFormat,
-  selectedShapeChanged,
-  shapeInteractionBlocked,
-  shapeCreation,
-  selectedShapeObjectPaths,
-  selectedShapeObjectsChanged,
-  shapeRibbonFormat,
-  shapeRibbonSnapshot,
-  shapeRibbonCapabilities,
-  shapeRibbonIntent,
-  ownsSelectedShapeFieldTarget,
-  selectedShapePaneFieldLease,
-  flushSelectedShapeFieldDrafts,
-  beforeShapeContextChange,
-  shapeObjectControls,
-  shapeRibbonObjectTools,
-  activeShapeFormatPaneSnapshot,
-  activeShapeFormatPaneCapabilities,
-  activeShapeFormatPaneIntent,
-  activeShapeFormatInitialTab,
-} = useWorkspaceShapeFormat({
+const shapeFormatController = useWorkspaceShapeFormat({
   runtime: workspaceRuntime,
   shapeObjectFormatPaneRef,
   assetStore,
@@ -1554,6 +1253,52 @@ const {
   },
   t,
 });
+const {
+  getShapePaintAssetSize,
+  textBoxReferenceResolver,
+  prepareWorkspaceDrawing,
+  drawingActions,
+  editingDrawing,
+  shapeFormatPane,
+  shapeGroupFormatPane,
+  shapeConnectorFormatPane,
+  shapeTextEditSelection,
+  shapeTextEdit,
+  shapeTextEditCallbacks,
+  shapeFormatPresentation,
+  closeAllShapeFormatPanes,
+  startShapeTextEdit,
+  textBoxReferenceActions,
+  textBoxReferenceDialog,
+  textBoxReferencePicker,
+  pickingTextBoxReference,
+  pickedTextBoxReference,
+  textBoxReferencePickerCallbacks,
+  openShapeGroupFormat,
+  selectedShapeGroupChanged,
+  shapePaintAssets,
+  beforeShapeFormatTabChange,
+  openShapeFormat,
+  selectedShapeChanged,
+  shapeInteractionBlocked,
+  shapeCreation,
+  selectedShapeObjectPaths,
+  selectedShapeObjectsChanged,
+  shapeRibbonFormat,
+  shapeRibbonSnapshot,
+  shapeRibbonCapabilities,
+  shapeRibbonIntent,
+  ownsSelectedShapeFieldTarget,
+  selectedShapePaneFieldLease,
+  flushSelectedShapeFieldDrafts,
+  beforeShapeContextChange,
+  shapeObjectControls,
+  shapeRibbonObjectTools,
+  activeShapeFormatPaneSnapshot,
+  activeShapeFormatPaneCapabilities,
+  activeShapeFormatPaneIntent,
+  activeShapeFormatInitialTab,
+} = shapeFormatController;
 const {
   equationEdit,
   equationPlaceholdersHidden,
@@ -1668,9 +1413,6 @@ const pictureTools = usePictureTools({
   execute: executeCommand,
   getFrameContext: () => sheetGridRef.value?.getPictureFrameContext?.(activeSheet.value),
 });
-workspaceRuntime.events.on("pane:opened", ({ pane }) => {
-  if (pane === "chart") pictureTools.paneVisible.value = false;
-});
 workspaceRuntime.coordinator.registerClipboardOwner("shape", clearCompetingShapeClipboard);
 const pictureToolbarRef = ref<InstanceType<typeof PictureToolbarType> | null>(null);
 const pictureOwnedLeafRibbonRef = ref<InstanceType<typeof PictureOwnedLeafRibbonType> | null>(null);
@@ -1699,8 +1441,6 @@ const {
   pictureToolbarOwner,
   pictureDialogs,
   pictureAnnotation,
-  pictureCompression,
-  pictureBatchSize,
 } = useWorkspacePictureFormat({
   runtime: workspaceRuntime,
   pictureFormatComponentRef,
@@ -1757,6 +1497,16 @@ const {
   imageActions,
   t,
 });
+workspaceRuntime.coordinator.registerPane("pictureSelection", () => {
+  pictureTools.paneVisible.value = false;
+});
+watch(
+  () => pictureTools.paneVisible.value,
+  (visible) => {
+    if (visible) workspaceRuntime.coordinator.notifyPaneOpened("pictureSelection");
+  },
+  { flush: "sync" },
+);
 
 const encryptDocumentVisible = ref(false);
 function openDocumentEncryption(): void {
@@ -1902,78 +1652,9 @@ const dataTools = useDataToolsController({
   recalculate,
 });
 const {
-  simulationDialog,
-  simulationBusy,
-  simulationError,
-  simulationResult,
-  goalSeekDraft,
-  planningDraft,
-  dataTableDraft,
-  dataTablePreview,
-  proofreadingVisible,
-  proofreadingHasScanned,
-  proofreadingDraft,
-  proofreadingIssues,
-  proofreadingError,
-  proofreadingBusy,
-  selectedProofreadingIssueIds,
   disabled: dataToolsDisabled,
   capabilities: dataToolCapabilities,
   filterActive: dataFilterActive,
-  columns: dataToolColumns,
-  sortInitial: dataSortInitial,
-  rangeLabel: dataToolRangeLabel,
-  splitPreview: dataSplitPreview,
-  duplicateCount: dataDuplicateCount,
-  validationInitial: dataValidationInitial,
-  hasSubtotals: dataHasSubtotals,
-  filterState: dataFilterState,
-  sortVisible: dataSortVisible,
-  textToColumnsVisible: dataTextToColumnsVisible,
-  removeDuplicatesVisible: dataRemoveDuplicatesVisible,
-  removeDuplicatesInitial: dataRemoveDuplicatesInitial,
-  removeDuplicatesIsTable: dataRemoveDuplicatesIsTable,
-  validationVisible: dataValidationVisible,
-  subtotalVisible: dataSubtotalVisible,
-  advancedFilterVisible: dataAdvancedFilterVisible,
-  advancedFilterDraft: dataAdvancedFilterDraft,
-  advancedFilterError: dataAdvancedFilterError,
-  duplicateValuesVisible,
-  duplicateValuesMode,
-  duplicateValuesDraft,
-  duplicateValuesError,
-  consolidateVisible,
-  consolidateDraft,
-  consolidateError,
-  consolidatePreview,
-  fillNumberSequenceVisible,
-  fillRankVisible,
-  fillNumberSequenceInitial,
-  fillRankInitial,
-  fillSeriesVisible,
-  fillBlanksVisible,
-  fillTextVisible,
-  fillCurrentDateVisible,
-  fillSeriesInitial,
-  fillBlanksInitial,
-  fillTextInitial,
-  fillCurrentDateInitial,
-  fillError,
-  fillRangeLabel,
-  dropdownListVisible,
-  dropdownListInitial,
-  dropdownListError,
-  lookupFillVisible,
-  lookupFillDraft,
-  lookupFillError,
-  lookupFillPreview,
-  sourceColumns: lookupFillSourceColumns,
-  targetColumns: lookupFillTargetColumns,
-  comparisonVisible,
-  comparisonAction,
-  comparisonDraft,
-  comparisonError,
-  comparisonColumns,
 } = dataTools;
 const {
   history: findHistory,
@@ -2106,8 +1787,9 @@ function cancelValidationInput(): void {
   void nextTick(focusCellEditor);
 }
 
-function confirmValidationInput(): void {
-  if (acceptValidationInput()) cellEditSession.cancel();
+function handleAcceptValidationInput(): void {
+  if (!acceptValidationInput()) return;
+  cellEditSession.cancel();
   void nextTick(focusCellEditor);
 }
 
@@ -2128,8 +1810,6 @@ const {
   disabled: formulaToolsDisabled,
   editTargetSheet,
   namesVisible,
-  namedRanges,
-  nameSelectionReference,
   recentFunctions,
   calculationSettings,
 } = formulaTools;
@@ -2164,9 +1844,6 @@ const {
   visible: formulaEditorVisible,
   previewing: formulaPreviewing,
   previewValue: formulaPreviewValue,
-  value: formulaEditorValue,
-  targetLabel: formulaEditorTarget,
-  error: formulaEditorError,
   disabled: formulaEditorDisabled,
 } = formulaEditor;
 watch(workbookGeneration, () => {
@@ -2216,6 +1893,251 @@ const activeRangePicker = computed(() => {
   if (pickingNameRange.value) return nameRangePicker;
   return undefined;
 });
+const activeRangePickerView = computed(() => {
+  if (pickingDashboardRange.value) {
+    return {
+      key: "dashboard",
+      reference: dashboardReference.value,
+      title: t("dashboard.pick"),
+      hint: t("dashboard.pickHint"),
+      editSessionId: cellEditSession.id,
+      confirm: dashboards.picker.confirm,
+      cancel: dashboards.picker.cancel,
+    };
+  }
+  if (pickingTextBoxReference.value) {
+    return {
+      key: "textbox",
+      reference: pickedTextBoxReference.value,
+      title: t("drawing.textBoxReferenceSource"),
+      hint: t("drawing.textBoxReferenceHint"),
+      confirm: textBoxReferencePickerCallbacks.value.confirm,
+      cancel: textBoxReferencePickerCallbacks.value.cancel,
+    };
+  }
+  if (pickingProtectionRange.value) {
+    return {
+      key: "protection",
+      reference: pickedProtectionReference.value,
+      confirm: protectionRangePicker.confirm,
+      cancel: protectionRangePicker.cancel,
+    };
+  }
+  if (pickingTableRange.value) {
+    return {
+      key: "table",
+      reference: pickedTableReference.value,
+      title: t("tables.selectRange"),
+      editSessionId: cellEditSession.id,
+      confirm: tableRangePicker.confirm,
+      cancel: tableRangePicker.cancel,
+    };
+  }
+  if (pickingPivotRange.value) {
+    return {
+      key: "pivot",
+      reference: pickedPivotReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: pivotRangePicker.confirm,
+      cancel: pivotRangePicker.cancel,
+    };
+  }
+  if (pickingControlRange.value) {
+    return {
+      key: "control",
+      reference: pickedControlReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: controlRangePicker.confirm,
+      cancel: controlRangePicker.cancel,
+    };
+  }
+  if (pickingCameraRange.value) {
+    return {
+      key: "camera",
+      reference: pickedCameraReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: cameraRangePicker.confirm,
+      cancel: cameraRangePicker.cancel,
+    };
+  }
+  if (pickingChartRange.value && chartPicker.value) {
+    return {
+      key: `chart-${chartPicker.value.id}`,
+      reference: pickedChartReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: chartPicker.value.confirm,
+      cancel: chartPicker.value.cancel,
+    };
+  }
+  if (pickingSparklineRange.value && sparklinePicker.value) {
+    return {
+      key: `sparkline-${sparklinePicker.value.id}`,
+      reference: pickedSparklineReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: sparklinePicker.value.confirm,
+      cancel: sparklinePicker.value.cancel,
+    };
+  }
+  if (pickingPageSetupRange.value) {
+    return {
+      key: "page-setup",
+      reference: pickedPageSetupReference.value,
+      title: t(
+        pageSetupRangeField.value === "printArea"
+          ? "pageLayout.printArea"
+          : pageSetupRangeField.value === "titleColumns"
+            ? "pageLayout.titleColumns"
+            : pageSetupRangeField.value === "bottomTitleRows"
+              ? "pageLayout.bottomTitleRows"
+              : "pageLayout.titleRows",
+      ),
+      confirm: pageSetupRangePicker.confirm,
+      cancel: pageSetupRangePicker.cancel,
+    };
+  }
+  if (pickingFindFormat.value) {
+    return {
+      key: "find-format",
+      reference: pickedFindFormatReference.value,
+      title: t("navigation.findPickFormat"),
+      hint: t("navigation.findPickFormatHint"),
+      editSessionId: cellEditSession.id,
+      confirm: findFormatPicker.confirm,
+      cancel: findFormatPicker.cancel,
+    };
+  }
+  if (pickingSplitRange.value) {
+    return {
+      key: "split",
+      reference: pickedSplitReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: splitRangePicker.confirm,
+      cancel: splitRangePicker.cancel,
+    };
+  }
+  if (pickingValidationRange.value) {
+    return {
+      key: "validation",
+      reference: pickedValidationReference.value,
+      title: validationPickingCell.value ? t("dataTools.validation.selectCell") : undefined,
+      hint: validationPickingCell.value ? t("dataTools.validation.selectCellHint") : undefined,
+      editSessionId: cellEditSession.id,
+      confirm: validationRangePicker.confirm,
+      cancel: validationRangePicker.cancel,
+    };
+  }
+  if (pickingConsolidateRange.value) {
+    return {
+      key: "consolidate",
+      reference: pickedConsolidateReference.value,
+      title: t("dataTools.consolidate.title"),
+      confirm: consolidateRangePicker.confirm,
+      cancel: consolidateRangePicker.cancel,
+    };
+  }
+  if (pickingFillRankRange.value) {
+    return {
+      key: "fill-rank",
+      reference: pickedFillRankReference.value,
+      title: t(
+        fillRankPickingDestination.value
+          ? "dataTools.fill.pickRankDestination"
+          : "dataTools.fill.pickRankSource",
+      ),
+      editSessionId: cellEditSession.id,
+      confirm: fillRankRangePicker.confirm,
+      cancel: fillRankRangePicker.cancel,
+    };
+  }
+  if (pickingDropdownRange.value) {
+    return {
+      key: "dropdown",
+      reference: pickedDropdownReference.value,
+      title: t("dataTools.dropdown.title"),
+      editSessionId: cellEditSession.id,
+      confirm: dropdownRangePicker.confirm,
+      cancel: dropdownRangePicker.cancel,
+    };
+  }
+  if (pickingLookupFillRange.value) {
+    return {
+      key: "lookup-fill",
+      reference: pickedLookupFillReference.value,
+      title: t("dataTools.lookupFill.title"),
+      confirm: lookupFillRangePicker.confirm,
+      cancel: lookupFillRangePicker.cancel,
+    };
+  }
+  if (pickingComparisonRange.value) {
+    return {
+      key: "comparison",
+      reference: pickedComparisonReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: comparisonRangePicker.confirm,
+      cancel: comparisonRangePicker.cancel,
+    };
+  }
+  if (pickingSimulationRange.value) {
+    return {
+      key: "simulation",
+      reference: pickedSimulationReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: simulationRangePicker.confirm,
+      cancel: simulationRangePicker.cancel,
+    };
+  }
+  if (pickingProofreadingRange.value) {
+    return {
+      key: "proofreading",
+      reference: pickedProofreadingReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: proofreadingRangePicker.confirm,
+      cancel: proofreadingRangePicker.cancel,
+    };
+  }
+  if (pickingDuplicateRange.value) {
+    return {
+      key: "duplicate",
+      reference: pickedDuplicateReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: duplicateRangePicker.confirm,
+      cancel: duplicateRangePicker.cancel,
+    };
+  }
+  if (pickingAdvancedRange.value) {
+    return {
+      key: "advanced-filter",
+      reference: pickedAdvancedReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: advancedRangePicker.confirm,
+      cancel: advancedRangePicker.cancel,
+    };
+  }
+  if (pickingConditionalFormatRange.value) {
+    return {
+      key: "conditional-format",
+      reference: pickedConditionalFormatReference.value,
+      title: t(
+        conditionalFormatPickingValue.value
+          ? "conditionalFormatting.value"
+          : "conditionalFormatting.appliesTo",
+      ),
+      editSessionId: cellEditSession.id,
+      confirm: conditionalFormatRangePicker.confirm,
+      cancel: conditionalFormatRangePicker.cancel,
+    };
+  }
+  if (pickingNameRange.value) {
+    return {
+      key: "named-range",
+      reference: pickedNameReference.value,
+      editSessionId: cellEditSession.id,
+      confirm: nameRangePicker.confirm,
+      cancel: nameRangePicker.cancel,
+    };
+  }
+  return undefined;
+});
 const pickingReferenceRange = computed(() => activeRangePicker.value !== undefined);
 watch(namesVisible, (visible) => {
   if (!visible) nameRangePicker.cancel();
@@ -2237,7 +2159,7 @@ function changeSheetProperties(payload: {
 }
 
 function onWorkspaceWheel(event: WheelEvent): void {
-  if (!event.ctrlKey || event.deltaY === 0) return;
+  if (!(event.ctrlKey || event.metaKey) || event.deltaY === 0 || gridInert.value) return;
   event.preventDefault();
   event.stopPropagation();
   zoom.value = normalizeSheetZoom(
@@ -2315,6 +2237,40 @@ watch(
   { immediate: true, flush: "sync" },
 );
 
+const ribbonInert = computed(
+  () =>
+    gridInert.value ||
+    pickingReferenceRange.value ||
+    !!conditionalFormattingSelection.value ||
+    namesVisible.value,
+);
+const statusBarInert = computed(
+  () =>
+    loading.value ||
+    fileBusy.value ||
+    xlsxBusy.value ||
+    !!cellFormatSelection.value ||
+    !!hyperlinkDraft.value ||
+    (!!editingCamera.value && !pickingCameraRange.value) ||
+    (!!editingControl.value && !pickingControlRange.value) ||
+    (!!editingPivot.value && !pickingPivotRange.value) ||
+    pivotFieldSettingsOpen.value ||
+    !!pictureAnnotation.value ||
+    !!viewingAttachment.value ||
+    !!mindMapEditor.value ||
+    !!creatingDashboard.value ||
+    (!!editingDashboard.value && !pickingDashboardRange.value) ||
+    !!flowchartEditor.value ||
+    !!insertingAttachment.value ||
+    !!editingDrawing.value ||
+    !!textBoxReferenceDialog.value ||
+    !!shapeClipboardTransferConfirmation.value ||
+    symbolVisible.value ||
+    ((!!editingChart.value || !!chartSourceDialog.value) && !pickingChartRange.value) ||
+    ((!!sparklineDraft.value || !!sparklineDates.dialog.value) && !pickingSparklineRange.value) ||
+    cellStylesModalOpen.value ||
+    (tableModalOpen.value && !pickingTableRange.value),
+);
 const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspaceKeydown } =
   useWorkspaceKeyboardShortcuts({
     getWorkbook: () => session.workbook,
@@ -2329,22 +2285,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
     formatPainterActive,
     selectedShapeObjectPaths,
     isEditingDashboard: () => Boolean(editingDashboard.value),
-    isShortcutsSuppressedByDialog: () =>
-      Boolean(
-        symbolVisible.value ||
-        themeDialogVisible.value ||
-        backgroundConflictVisible.value ||
-        printPreviewVisible.value ||
-        recordingModal.value ||
-        screenCapture.value ||
-        imageActions.batchInsertion.value ||
-        watermarkVisible.value ||
-        (pageSetupVisible.value && !pickingPageSetupRange.value) ||
-        formulaEditorVisible.value ||
-        formulaInsertVisible.value ||
-        hyperlinkDraft.value ||
-        noteDraft.value,
-      ),
+    isShortcutsSuppressedByDialog: () => gridInert.value || Boolean(noteDraft.value),
     isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
     hasChartModalOpen: () => Boolean(chartDialog.value || chartSourceDialog.value),
     hasCellFormatOpen: () => Boolean(cellFormatSelection.value),
@@ -2486,6 +2427,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
         })
       "
       :format-painter-active="formatPainterActive"
+      :format-painter-sticky="formatPainterSticky"
       :data-state="dataToolState"
       :merge-state="mergeState"
       :formula-disabled="formulaToolsDisabled"
@@ -2499,38 +2441,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       :selected-table-style-id="activeTable?.style.id"
       :selected-table-style-color="activeTable?.style.accentColor"
       :has-table="!!activeTable"
-      :inert="
-        loading ||
-        fileBusy ||
-        xlsxBusy ||
-        !!cellFormatSelection ||
-        !!conditionalFormattingSelection ||
-        !!hyperlinkDraft ||
-        (!!editingCamera && !pickingCameraRange) ||
-        (!!editingControl && !pickingControlRange) ||
-        (!!editingPivot && !pickingPivotRange) ||
-        pivotFieldSettingsOpen ||
-        !!pictureAnnotation ||
-        !!viewingAttachment ||
-        !!mindMapEditor ||
-        !!flowchartEditor ||
-        !!insertingAttachment ||
-        !!editingDrawing ||
-        !!textBoxReferenceDialog ||
-        !!shapeClipboardTransferConfirmation ||
-        symbolVisible ||
-        ((!!editingChart || !!chartSourceDialog) && !pickingChartRange) ||
-        ((!!sparklineDraft || !!sparklineDates.dialog.value) && !pickingSparklineRange) ||
-        cellStylesModalOpen ||
-        tableModalOpen ||
-        !!findFormatDraft ||
-        namesVisible ||
-        pickingReferenceRange ||
-        dataToolsModalOpen ||
-        formulaEditorVisible ||
-        formulaInsertVisible ||
-        !!modalValidationFeedback
-      "
+      :inert="ribbonInert"
       @insert-image="imageActions.requestInsert"
       @insert-hyperlink="hyperlinkActions.edit"
       @print="openPrintPreview"
@@ -2684,8 +2595,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           :object-tools="shapeRibbonObjectTools"
         />
         <ShapeToolsToolbar
-          v-else
-          v-if="shapeObjectControls.snapshot.value"
+          v-else-if="shapeObjectControls.snapshot.value"
           :owner-key="shapeObjectControls.snapshot.value.ownerKey"
           :disabled="shapeObjectControls.snapshot.value.disabled"
           :can-flip="shapeObjectControls.snapshot.value.canFlip"
@@ -2693,11 +2603,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           :can-order="shapeObjectControls.snapshot.value.canOrder"
           :can-format="shapeObjectControls.snapshot.value.canFormat"
           :locale="locale === 'zh-CN' ? 'zh-CN' : 'en-US'"
-          :unavailable-reason="
-            locale === 'zh-CN'
-              ? '该对象暂不支持此操作，原数据已保留。'
-              : 'This operation is unavailable for this object; its original data is preserved.'
-          "
+          :unavailable-reason="t('common.unsupportedObjectOperation')"
           :action-handler="shapeObjectControls.snapshot.value.actionHandler"
           :format-handler="shapeObjectControls.snapshot.value.formatHandler"
           :selection-pane-handler="shapeObjectControls.snapshot.value.selectionPaneHandler"
@@ -3316,509 +3222,171 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       </template>
     </SpreadsheetRibbon>
 
-    <DataToolsDialogs
-      :sort-visible="dataSortVisible"
-      :text-to-columns-visible="dataTextToColumnsVisible"
-      :remove-duplicates-visible="dataRemoveDuplicatesVisible"
-      :validation-visible="dataValidationVisible"
-      :subtotal-visible="dataSubtotalVisible"
-      :columns="dataToolColumns"
-      :sort-initial="dataSortInitial"
-      :sort-color-columns="dataTools.sortColorColumns.value"
-      :sort-icon-columns="dataTools.sortIconColumns.value"
+    <WorkspaceDataDialogsHost
+      :busy="loading || fileBusy || xlsxBusy || imageBusy"
+      :locale="locale"
       :date-system="session.workbook.dateSystem"
-      :range-label="dataToolRangeLabel"
-      :split-preview="dataSplitPreview"
-      :split-column-count="dataTools.splitColumnCount.value"
-      :split-preview-rows="dataTools.splitPreviewRows.value"
-      :split-source-rows="dataTools.splitSourceRows.value"
-      :split-suggestions="dataTools.splitSuggestions.value"
-      :split-preview-error="dataTools.splitPreviewError.value"
-      :split-destination-label="dataTools.splitDestinationLabel.value"
-      :split-picking="pickingSplitRange"
-      :select-split-reference="selectSplitReference"
-      :duplicate-count="dataDuplicateCount"
-      :remove-duplicates-initial="dataRemoveDuplicatesInitial"
-      :remove-duplicates-is-table="dataRemoveDuplicatesIsTable"
-      :validation-initial="dataValidationInitial"
-      :validation-suspended="pickingValidationRange"
-      :select-validation-reference="selectValidationReference"
-      :has-subtotals="dataHasSubtotals"
-      @close-sort="dataTools.closeSort"
-      @sort="dataTools.applySort"
-      @close-text-to-columns="dataTools.closeTextToColumns"
-      @text-to-columns="dataTools.applyTextToColumns"
-      @text-to-columns-draft-change="dataTools.updateTextToColumnsDraft"
-      @close-remove-duplicates="dataTools.closeRemoveDuplicates"
-      @remove-duplicates="dataTools.applyRemoveDuplicates"
-      @remove-duplicates-draft-change="dataTools.updateRemoveDuplicatesDraft"
-      @close-validation="dataTools.closeValidation"
-      @validation="dataTools.applyValidation"
-      @clear-validation="dataTools.clearValidation"
-      @close-subtotal="dataTools.closeSubtotal"
-      @subtotal="dataTools.applySubtotal"
-      @remove-subtotals="dataTools.removeSubtotals"
+      :active-sheet="activeSheet"
+      :active-sheet-evaluator="activeSheetEvaluator"
+      :data-tools="dataTools"
+      :duplicate-error-options-visible="duplicateErrorOptionsVisible"
+      :duplicate-check-settings="duplicateCheckSettings"
+      :ignored-duplicate-count="ignoredDuplicateCount"
+      :on-confirm-duplicate-error-options="confirmDuplicateErrorOptions"
+      :on-close-duplicate-error-options="closeDuplicateErrorOptions"
+      :modal-validation-feedback="modalValidationFeedback"
+      :on-retry-validation-input="retryValidationInput"
+      :on-accept-validation-input="handleAcceptValidationInput"
+      :on-cancel-validation-input="cancelValidationInput"
+      :statistics-range="statisticsRange"
+      :choice-address="choiceAddress"
+      :context-filter-state="contextFilterState"
+      :on-choose-context-value="contextActions.choose"
+      :on-confirm-context-filter="contextActions.confirmFilter"
+      :on-close-context-panels="() => contextActions.closePanels()"
+      :pickers="{
+        pickingSplitRange,
+        selectSplitReference,
+        pickingValidationRange,
+        selectValidationReference,
+        pickingConsolidateRange,
+        selectConsolidateSourceReference,
+        pickConsolidateRange,
+        pickingFillRankRange,
+        selectFillRankSource,
+        selectFillRankDestination,
+        pickingDropdownRange,
+        selectDropdownReference,
+        pickingLookupFillRange,
+        pickLookupFillRange,
+        pickingComparisonRange,
+        pickComparisonRange,
+        pickingSimulationRange,
+        selectSimulationReference,
+        pickingProofreadingRange,
+        selectProofreadingReference,
+        pickingDuplicateRange,
+        pickDuplicateRange,
+        advancedRangeField,
+        pickAdvancedFilterRange,
+      }"
     />
-    <RangeReferencePicker
-      v-if="pickingSplitRange"
-      :reference="pickedSplitReference"
-      :edit-session-id="cellEditSession.id"
-      @confirm="splitRangePicker.confirm"
-      @cancel="splitRangePicker.cancel"
-    />
-    <RangeReferencePicker
-      v-if="pickingValidationRange"
-      :reference="pickedValidationReference"
-      :edit-session-id="cellEditSession.id"
-      :title="validationPickingCell ? t('dataTools.validation.selectCell') : undefined"
-      :hint="validationPickingCell ? t('dataTools.validation.selectCellHint') : undefined"
-      @confirm="validationRangePicker.confirm"
-      @cancel="validationRangePicker.cancel"
-    />
-    <DuplicateErrorCheckOptionsDialog
-      :visible="duplicateErrorOptionsVisible"
-      :settings="duplicateCheckSettings"
-      :ignored-count="ignoredDuplicateCount"
-      @confirm="confirmDuplicateErrorOptions"
-      @close="closeDuplicateErrorOptions"
-    />
-    <ConsolidateDialog
-      :visible="consolidateVisible"
-      :initial="consolidateDraft"
-      :error="consolidateError"
-      :preview="consolidatePreview"
-      :busy="loading || fileBusy || xlsxBusy || imageBusy"
-      :picking="pickingConsolidateRange"
-      :select-source-reference="selectConsolidateSourceReference"
-      @close="dataTools.closeConsolidate"
-      @apply="dataTools.applyConsolidate"
-      @draft-change="dataTools.updateConsolidateDraft"
-      @pick-range="pickConsolidateRange"
-    />
-    <RangeReferencePicker
-      v-if="pickingConsolidateRange"
-      :reference="pickedConsolidateReference"
-      :title="t('dataTools.consolidate.title')"
-      @confirm="consolidateRangePicker.confirm"
-      @cancel="consolidateRangePicker.cancel"
-    />
-    <FillNumberSequenceDialog
-      :visible="fillNumberSequenceVisible"
-      :initial="fillNumberSequenceInitial"
-      :error="fillError"
-      @close="dataTools.closeFillTool"
-      @apply="dataTools.applyFillNumberSequence"
-    />
-    <FillRankDialog
-      :visible="fillRankVisible"
-      :initial="fillRankInitial"
-      :error="fillError"
-      :picking="pickingFillRankRange"
-      :select-source-reference="selectFillRankSource"
-      :select-destination-reference="selectFillRankDestination"
-      @close="dataTools.closeFillTool"
-      @apply="dataTools.applyFillRank"
-    />
-    <RangeReferencePicker
-      v-if="pickingFillRankRange"
-      :reference="pickedFillRankReference"
-      :edit-session-id="cellEditSession.id"
-      :title="
-        t(
-          fillRankPickingDestination
-            ? 'dataTools.fill.pickRankDestination'
-            : 'dataTools.fill.pickRankSource',
-        )
-      "
-      @confirm="fillRankRangePicker.confirm"
-      @cancel="fillRankRangePicker.cancel"
-    />
-    <FillSeriesDialog
-      :visible="fillSeriesVisible"
-      :initial="fillSeriesInitial"
-      :error="fillError"
-      @close="dataTools.closeFillTool"
-      @apply="dataTools.applyFillSeries"
-    />
-    <FillBlanksDialog
-      :visible="fillBlanksVisible"
-      :initial="fillBlanksInitial"
-      :error="fillError"
-      @close="dataTools.closeFillTool"
-      @apply="dataTools.applyFillBlanks"
-    />
-    <FillTextDialog
-      :visible="fillTextVisible"
-      :initial="fillTextInitial"
-      :error="fillError"
-      @close="dataTools.closeFillTool"
-      @apply="dataTools.applyFillText"
-    />
-    <FillCurrentDateDialog
-      :visible="fillCurrentDateVisible"
-      :initial="fillCurrentDateInitial"
-      :error="fillError"
-      :range-label="fillRangeLabel"
-      @close="dataTools.closeFillTool"
-      @apply="dataTools.applyFillCurrentDate"
-    />
-    <DropdownListDialog
-      :visible="dropdownListVisible"
-      :initial="dropdownListInitial"
-      :error="dropdownListError"
-      :suspended="pickingDropdownRange"
-      :select-reference="selectDropdownReference"
-      @close="dataTools.closeDropdownList"
-      @apply="dataTools.applyDropdownList"
-    />
-    <RangeReferencePicker
-      v-if="pickingDropdownRange"
-      :reference="pickedDropdownReference"
-      :edit-session-id="cellEditSession.id"
-      :title="t('dataTools.dropdown.title')"
-      @confirm="dropdownRangePicker.confirm"
-      @cancel="dropdownRangePicker.cancel"
-    />
-    <LookupFillDialog
-      :visible="lookupFillVisible"
-      :initial="lookupFillDraft"
-      :error="lookupFillError"
-      :preview="lookupFillPreview"
-      :source-columns="lookupFillSourceColumns"
-      :target-columns="lookupFillTargetColumns"
-      :busy="loading || fileBusy || xlsxBusy || imageBusy"
-      :picking="pickingLookupFillRange"
-      @close="dataTools.closeLookupFill"
-      @apply="dataTools.applyLookupFill"
-      @draft-change="dataTools.updateLookupFillDraft"
-      @pick-range="pickLookupFillRange"
-    />
-    <RangeReferencePicker
-      v-if="pickingLookupFillRange"
-      :reference="pickedLookupFillReference"
-      :title="t('dataTools.lookupFill.title')"
-      @confirm="lookupFillRangePicker.confirm"
-      @cancel="lookupFillRangePicker.cancel"
-    />
-    <DataComparisonDialog
-      :visible="comparisonVisible"
-      :action="comparisonAction"
-      :initial="comparisonDraft"
-      :columns="comparisonColumns"
-      :error="comparisonError"
-      :busy="loading || fileBusy || xlsxBusy || imageBusy"
-      :picking="pickingComparisonRange"
-      @close="dataTools.closeComparison"
-      @apply="dataTools.applyComparison"
-      @draft-change="dataTools.updateComparisonDraft"
-      @pick-range="pickComparisonRange"
-    />
-    <RangeReferencePicker
-      v-if="pickingComparisonRange"
-      :reference="pickedComparisonReference"
-      :edit-session-id="cellEditSession.id"
-      @confirm="comparisonRangePicker.confirm"
-      @cancel="comparisonRangePicker.cancel"
-    />
-    <DataTableDialog
-      :visible="simulationDialog === 'dataTable'"
-      :initial="dataTableDraft"
-      :busy="simulationBusy"
-      :error="simulationError"
-      :result="dataTablePreview"
-      :suspended="pickingSimulationRange"
-      :select-reference="selectSimulationReference"
-      @close="dataTools.closeSimulation"
-      @solve="dataTools.solveDataTable"
-      @apply="dataTools.applyDataTable"
-      @draft-change="dataTools.updateDataTableDraft"
-    />
-    <GoalSeekDialog
-      :visible="simulationDialog === 'goalSeek'"
-      :initial="goalSeekDraft"
-      :busy="simulationBusy"
-      :error="simulationError"
-      :result="simulationResult"
-      :suspended="pickingSimulationRange"
-      :select-reference="selectSimulationReference"
-      @close="dataTools.closeSimulation"
-      @solve="dataTools.solveGoalSeek"
-      @apply="dataTools.applySimulation"
-      @draft-change="dataTools.updateGoalSeekDraft"
-    />
-    <PlanningSolverDialog
-      :visible="simulationDialog === 'planning'"
-      :initial="planningDraft"
-      :busy="simulationBusy"
-      :error="simulationError"
-      :result="simulationResult"
-      :suspended="pickingSimulationRange"
-      :select-reference="selectSimulationReference"
-      @close="dataTools.closeSimulation"
-      @solve="dataTools.solvePlanning"
-      @apply="dataTools.applySimulation"
-      @draft-change="dataTools.updatePlanningDraft"
-    />
-    <RangeReferencePicker
-      v-if="pickingSimulationRange"
-      :reference="pickedSimulationReference"
-      :edit-session-id="cellEditSession.id"
-      @confirm="simulationRangePicker.confirm"
-      @cancel="simulationRangePicker.cancel"
-    />
-    <DataProofreadingDialog
-      :visible="proofreadingVisible"
-      :has-scanned="proofreadingHasScanned"
-      :draft="proofreadingDraft"
-      :issues="proofreadingIssues"
-      :selected-ids="selectedProofreadingIssueIds"
-      :busy="proofreadingBusy"
-      :error="proofreadingError"
-      :picking="pickingProofreadingRange"
-      :select-reference="selectProofreadingReference"
-      @close="dataTools.closeDataProofreading"
-      @draft-change="dataTools.updateDataProofreadingDraft"
-      @scan="dataTools.scanDataProofreadingResults"
-      @selection-change="dataTools.setSelectedProofreadingIssueIds"
-      @select-issue="dataTools.selectDataProofreadingIssue"
-      @apply-issue="dataTools.applyDataProofreadingIssue"
-      @apply-type="dataTools.applyDataProofreadingType"
-      @apply-selected="dataTools.applySelectedDataProofreadingIssues"
-      @ignore-issue="dataTools.ignoreDataProofreadingIssue"
-      @ignore-type="dataTools.ignoreDataProofreadingType"
-    />
-    <RangeReferencePicker
-      v-if="pickingProofreadingRange"
-      :reference="pickedProofreadingReference"
-      :edit-session-id="cellEditSession.id"
-      @confirm="proofreadingRangePicker.confirm"
-      @cancel="proofreadingRangePicker.cancel"
-    />
-    <DuplicateValuesDialog
-      :visible="duplicateValuesVisible"
-      :mode="duplicateValuesMode"
-      :initial="duplicateValuesDraft"
-      :error="duplicateValuesError"
-      :busy="loading || fileBusy || xlsxBusy || imageBusy"
-      :picking="pickingDuplicateRange"
-      @close="dataTools.closeDuplicateValues"
-      @apply="dataTools.applyDuplicateValues"
-      @draft-change="dataTools.updateDuplicateValuesDraft"
-      @pick-range="pickDuplicateRange"
-    />
-    <RangeReferencePicker
-      v-if="pickingDuplicateRange"
-      :reference="pickedDuplicateReference"
-      :edit-session-id="cellEditSession.id"
-      @confirm="duplicateRangePicker.confirm"
-      @cancel="duplicateRangePicker.cancel"
-    />
-    <AdvancedFilterDialog
-      :visible="dataAdvancedFilterVisible"
-      :initial="dataAdvancedFilterDraft"
-      :error="dataAdvancedFilterError"
-      :busy="loading || fileBusy || xlsxBusy || imageBusy"
-      :picking="advancedRangeField"
-      @close="dataTools.closeAdvancedFilter"
-      @apply="dataTools.applyAdvancedFilter"
-      @draft-change="dataTools.updateAdvancedFilterDraft"
-      @pick-range="pickAdvancedFilterRange"
-    />
-    <RangeReferencePicker
-      v-if="pickingAdvancedRange"
-      :reference="pickedAdvancedReference"
-      :edit-session-id="cellEditSession.id"
-      @confirm="advancedRangePicker.confirm"
-      @cancel="advancedRangePicker.cancel"
-    />
-    <FilterColumnPanel
-      v-if="dataFilterState"
-      v-bind="dataFilterState"
-      :date-system="session.workbook.dateSystem"
-      @sort="dataTools.sortFilterColumn"
-      @sort-color="dataTools.sortFilterColumnColor"
-      @open-sort="dataTools.openFilterSort"
-      @apply="dataTools.applyColumnFilter"
-      @clear="dataTools.clearColumnFilter"
-      @update:settings="dataTools.updateFilterPanelSettings"
-      @close="dataTools.closeColumnFilter"
-    />
-    <DataValidationFeedbackDialog
-      v-if="modalValidationFeedback"
-      :feedback="modalValidationFeedback"
-      @retry="retryValidationInput"
-      @accept="confirmValidationInput"
-      @cancel="cancelValidationInput"
-    />
-    <NamedRangesDialog
-      :edit-session-id="cellEditSession.id"
-      :visible="namesVisible"
-      :suspended="pickingNameRange"
-      :select-reference="nameRangePicker.selectReference"
-      :ranges="namedRanges"
+    <WorkspaceFormattingAndPageDialogsHost
+      :workbook="session.workbook"
+      :active-sheet="activeSheet"
       :sheets="sheets"
-      :active-sheet-id="activeSheet.id"
-      :selection-reference="nameSelectionReference"
-      @close="formulaTools.closeNames"
-      @save="formulaTools.saveName"
-      @delete="formulaTools.deleteName"
-      @reorder="formulaTools.reorderNames"
-    />
-    <RangeReferencePicker
-      v-if="pickingNameRange"
-      :reference="pickedNameReference"
+      :active-address="activeAddress"
+      :active-selection-range="activeSelectionRange"
+      :active-sheet-evaluator="activeSheetEvaluator"
+      :workbook-revision="workbookRevision"
+      :workbook-theme="workbookTheme"
+      :locale="locale"
       :edit-session-id="cellEditSession.id"
-      @confirm="nameRangePicker.confirm"
-      @cancel="nameRangePicker.cancel"
-    />
-    <CellFormatDialog
-      v-if="cellFormatSelection"
-      :state="cellFormatSelection.state"
-      :border-state="cellFormatSelection.borderState"
-      :border-capabilities="cellFormatSelection.borderCapabilities"
-      :merge-state="cellFormatSelection.mergeState"
-      :sample-value="cellFormatSelection.sampleValue"
-      :date-system="cellFormatSelection.dateSystem"
-      :initial-tab="cellFormatInitialTab"
-      @confirm="confirmCellFormat"
-      @cancel="closeCellFormat"
-    />
-    <CreateTableDialog
-      v-if="createTableTarget && createTableInitial"
-      :key="createTableTarget.dialogId"
-      :initial="createTableInitial"
-      :intent="createTableTarget.intent"
-      :error="tableError"
-      :suspended="pickingTableRange"
-      :select-reference="tableRangePicker.selectReference"
-      @confirm="createTableTarget.confirm"
-      @cancel="createTableTarget.cancel"
-    />
-    <TableSettingsDialog
-      v-if="tableSettingsTarget"
-      :key="tableSettingsTarget.dialogId"
-      :initial="tableSettingsTarget.initial"
-      :error="tableError"
-      :suspended="pickingTableRange"
-      :select-reference="tableRangePicker.selectReference"
-      @confirm="tableSettingsTarget.confirm"
-      @convert="tableSettingsTarget.convert"
-      @cancel="tableSettingsTarget.cancel"
-    />
-    <ResizeTableDialog
-      v-if="tableResizeTarget"
-      :key="tableResizeTarget.dialogId"
-      :initial="tableResizeTarget.range"
-      :error="tableError"
-      :suspended="pickingTableRange"
-      :select-reference="tableRangePicker.selectReference"
-      @confirm="tableResizeTarget.confirm"
-      @cancel="tableResizeTarget.cancel"
-    />
-    <CalculatedColumnDialog
-      v-if="tableCalculatedColumnTarget"
-      :key="tableCalculatedColumnTarget.dialogId"
-      :initial="tableCalculatedColumnTarget.initial"
-      :table-name="tableCalculatedColumnTarget.tableName"
-      :column-name="tableCalculatedColumnTarget.columnName"
-      :range-label="tableCalculatedColumnTarget.rangeLabel"
-      :anchor-label="tableCalculatedColumnTarget.anchorLabel"
-      :error="tableError"
-      @confirm="tableCalculatedColumnTarget.confirm"
-      @cancel="tableCalculatedColumnTarget.cancel"
-    />
-    <HyperlinkDialog
-      v-if="hyperlinkDialog"
-      :key="hyperlinkDialog.dialogId"
-      :draft="hyperlinkDialog.initial"
-      :error="hyperlinkError"
-      :names="hyperlinkActions.names.value"
-      :recent-emails="hyperlinkActions.recentEmails.value"
-      :current-sheet-name="activeSheet.name"
-      :sheets="
-        [...session.workbook.sheets.values()]
-          .filter((sheet) => !sheet.properties.hidden)
-          .map((sheet) => ({ id: sheet.id, name: sheet.name }))
-      "
-      @confirm="hyperlinkDialog.confirm"
-      @remove="hyperlinkDialog.remove"
-      @cancel="hyperlinkDialog.cancel"
-    />
-    <NewCellStyleDialog
-      v-if="cellStyleDraft"
-      :style="cellStyleDraft.style"
-      :initial-style="cellStyleDraft.initialStyle"
-      :error="cellStylesError"
-      :existing-names="customCellStyles.map((style) => style.name)"
-      :date-system="session.workbook.dateSystem"
-      @confirm="cellStyleActions.saveStyle"
-      @cancel="cellStyleActions.close"
-    />
-    <MergeCellStylesDialog
-      v-if="cellStylesMergeOpen"
-      :styles="importedCellStyles"
-      :loading="cellStylesMergeLoading"
-      :error="cellStylesError"
-      @select-file="cellStyleActions.importMergeFile"
-      @confirm="cellStyleActions.mergeStyles"
-      @cancel="cellStyleActions.close"
-    />
-    <NewTableStyleDialog
-      v-if="tableStyleDraft"
-      :style="tableStyleDraft.style"
-      :existing-names="customTableStyles.map((style) => style.name)"
-      :default-style-id="defaultTableStyleId"
-      :date-system="session.workbook.dateSystem"
-      @confirm="tableActions.confirmStyle"
-      @cancel="tableActions.close"
-    />
-    <NewTableStyleDialog
-      v-if="pivotTableStyleDraft"
-      kind="pivot"
-      :style="pivotTableStyleDraft.style"
-      :existing-names="customPivotTableStyles.map((style) => style.name)"
-      :default-style-id="defaultPivotTableStyleId"
-      :date-system="session.workbook.dateSystem"
-      @confirm-pivot="tableActions.confirmPivotStyle"
-      @cancel="tableActions.close"
-    />
-    <RangeReferencePicker
-      v-if="pickingTableRange"
-      :reference="pickedTableReference"
-      :edit-session-id="cellEditSession.id"
-      :title="t('tables.selectRange')"
-      @confirm="tableRangePicker.confirm"
-      @cancel="tableRangePicker.cancel"
-    />
-    <ConditionalFormatManagerDialog
-      v-if="conditionalFormattingSelection"
-      :visible="true"
-      :rules="conditionalFormattingSelection.rules"
-      :selection-ranges="formatConditionalFormatRanges([conditionalFormattingSelection.range])"
-      :sheets="conditionalFormattingSheets"
-      :sheet-id="conditionalFormattingSelection.sheetId"
-      :create-kind="conditionalFormatQuickRule"
-      :sample-value="conditionalFormattingSelection.sampleValue"
-      :date-system="session.workbook.dateSystem"
-      :select-reference="selectConditionalFormatReference"
-      :select-value-reference="selectConditionalFormatValueReference"
-      @save="saveConditionalFormats"
-      @save-sheets="saveConditionalFormatSheets"
-      @close="closeConditionalFormatting"
-    />
-    <RangeReferencePicker
-      v-if="pickingConditionalFormatRange"
-      :reference="pickedConditionalFormatReference"
-      :edit-session-id="cellEditSession.id"
-      :title="
-        t(
-          conditionalFormatPickingValue
-            ? 'conditionalFormatting.value'
-            : 'conditionalFormatting.appliesTo',
-        )
-      "
-      @confirm="conditionalFormatRangePicker.confirm"
-      @cancel="conditionalFormatRangePicker.cancel"
+      :image-asset-urls="imageAssetUrls"
+      :decoration-busy="decorationBusy"
+      :formula-tools="formulaTools"
+      :picking-name-range="pickingNameRange"
+      :select-name-reference="nameRangePicker.selectReference"
+      :formula-insert-visible="formulaInsertVisible"
+      :on-insert-function-from-bar="insertFunctionFromBar"
+      :on-close-formula-insert="closeFormulaInsert"
+      :formula-editor="formulaEditor"
+      :cell-format-selection="cellFormatSelection"
+      :cell-format-initial-tab="cellFormatInitialTab"
+      :on-confirm-cell-format="confirmCellFormat"
+      :on-close-cell-format="closeCellFormat"
+      :table-actions="tableActions"
+      :picking-table-range="pickingTableRange"
+      :select-table-reference="tableRangePicker.selectReference"
+      :hyperlink-actions="hyperlinkActions"
+      :cell-style-actions="cellStyleActions"
+      :conditional-formatting-selection="conditionalFormattingSelection"
+      :conditional-formatting-sheets="conditionalFormattingSheets"
+      :conditional-format-quick-rule="conditionalFormatQuickRule"
+      :select-conditional-format-reference="selectConditionalFormatReference"
+      :select-conditional-format-value-reference="selectConditionalFormatValueReference"
+      :on-save-conditional-formats="saveConditionalFormats"
+      :on-save-conditional-format-sheets="saveConditionalFormatSheets"
+      :on-close-conditional-formatting="closeConditionalFormatting"
+      :find="{
+        mounted: findDialogMounted,
+        visible: findDialogVisible && !pickingFindFormat && !findFormatDraft,
+        mode: findMode,
+        replacement: findReplacement,
+        replacementFormat: findReplacementFormat,
+        replacementFormatSummary: findReplacementFormatSummary,
+        query: searchQuery,
+        history: findHistory,
+        options: findOptions,
+        optionsExpanded: findOptionsExpanded,
+        results: findResults,
+        resultCount: findResultCount,
+        hasSearchedAll: findHasSearchedAll,
+        status: findStatus,
+        format: findFormat,
+        formatSummary: findFormatSummary,
+        formatDraft: findFormatDraft,
+        formatTarget: findFormatTarget,
+        pickingFormat: pickingFindFormat,
+        workbookGoTo,
+        setDialogRef: setFindDialogRef,
+        onUpdateQuery: updateSearchQuery,
+        onUpdateMode: (mode: WorkbookFindMode) => {
+          findMode = mode;
+        },
+        onUpdateReplacement: (replacement: string) => {
+          findReplacement = replacement;
+        },
+        onUpdateOptions: workbookFind.updateOptions,
+        onUpdateExpanded: workbookFind.setOptionsExpanded,
+        onFind: runFind,
+        onFindAll: runFindAll,
+        onReplace: () => runReplace(),
+        onReplaceAll: () => runReplace(true),
+        onGoTo: runGoTo,
+        onSelectGoToResult: selectGoToResult,
+        onSelectResult: selectFindResult,
+        onPickFormat: pickFindFormat,
+        onConfigureFormat: (target?: 'find' | 'replace') => configureFindFormat(target),
+        onClearReplacementFormat: () => workbookFind.setReplacementFormat(),
+        onClearFormat: () => workbookFind.setFormat(),
+        onConfirmFormat: confirmFindFormat,
+        onCancelFormat: () => {
+          findFormatDraft = undefined;
+        },
+        onClose: () => {
+          findDialogVisible = false;
+        },
+        onClosed: restoreSearchFocus,
+      }"
+      :page-layout="{
+        printPreviewVisible,
+        returnToPrintPreview,
+        watermarkVisible,
+        pageSetupVisible,
+        displayedNoteKeys,
+        workbookPrintSheets,
+        chartPrintSheetResolver,
+        textBoxReferenceResolver,
+        activePageSetup,
+        pageSetupTab,
+        headerFooterTarget,
+        pickingPageSetupRange,
+        watermarkDialogValue,
+        selectPageSetupReference,
+        onUpdatePrintPreviewVisible: (v) => {
+          printPreviewVisible = v;
+        },
+        onUpdateWatermarkVisible: (v) => {
+          watermarkVisible = v;
+        },
+        onUpdatePageSetupVisible: (v) => {
+          pageSetupVisible = v;
+        },
+        onOpenPrintPageSetup: openPrintPageSetup,
+        onSaveCustomWatermark: saveCustomWatermark,
+        onSavePageSetup: savePageSetup,
+      }"
     />
     <div class="spreadsheet-workspace__file-feedback">
       <WorkbookFileFeedback
@@ -3853,34 +3421,6 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       @undo="undo"
       @redo="redo"
       @xlsx="xlsxActions.exportXlsx()"
-    />
-    <DashboardCreateDialog
-      v-if="creatingDashboard"
-      :error="dashboardError"
-      @create="dashboards.create"
-      @close="dashboards.close"
-    />
-    <DashboardWidgetDialog
-      v-if="editingDashboard"
-      :key="editingDashboard.initial.id"
-      :initial="editingDashboard.initial"
-      :workbook="session.workbook"
-      :evaluator="activeSheetEvaluator"
-      :revision="workbookRevision"
-      :error="dashboardError"
-      :picking="pickingDashboardRange"
-      :pick="dashboards.pick"
-      @save="dashboards.save"
-      @close="dashboards.close"
-    />
-    <RangeReferencePicker
-      v-if="pickingDashboardRange"
-      :reference="dashboardReference"
-      :title="t('dashboard.pick')"
-      :hint="t('dashboard.pickHint')"
-      :edit-session-id="cellEditSession.id"
-      @confirm="dashboards.picker.confirm"
-      @cancel="dashboards.picker.cancel"
     />
     <WorkbookFormulaBar
       v-if="!activeSheet.dashboard"
@@ -3941,87 +3481,6 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       @update-previewing="formulaPreviewing = $event"
       @open-formula-editor="formulaEditor.open"
       @open-insert-function="formulaInsertVisible = true"
-    />
-    <FormulaFunctionBrowser
-      :visible="formulaInsertVisible"
-      :recent-functions="recentFunctions"
-      :edit-session-id="cellEditSession.id"
-      @insert-function="insertFunctionFromBar"
-      @close="closeFormulaInsert"
-    />
-    <FormulaEditorDialog
-      :visible="formulaEditorVisible"
-      :value="formulaEditorValue"
-      :target-label="formulaEditorTarget"
-      :preview-value="formulaPreviewValue"
-      :edit-session-id="cellEditSession.id"
-      :recent-functions="recentFunctions"
-      :error="formulaEditorError"
-      @change="formulaEditor.change"
-      @composing="formulaEditor.composing"
-      @confirm="formulaEditor.confirm"
-      @close="formulaEditor.close"
-    />
-    <WorkbookFindDialog
-      v-if="findDialogMounted"
-      ref="findDialogRef"
-      :mode="findMode"
-      :replacement="findReplacement"
-      :replacement-format="findReplacementFormat"
-      :replacement-format-summary="findReplacementFormatSummary"
-      :go-to-results="workbookGoTo.results.value"
-      :go-to-result-count="workbookGoTo.resultCount.value"
-      :go-to-status="workbookGoTo.status.value"
-      :visible="findDialogVisible && !pickingFindFormat && !findFormatDraft"
-      :query="searchQuery"
-      :history="findHistory"
-      :options="findOptions"
-      :expanded="findOptionsExpanded"
-      :results="findResults"
-      :has-searched-all="findHasSearchedAll"
-      :result-count="findResultCount"
-      :status="findStatus"
-      :format-summary="findFormatSummary"
-      :format="findFormat"
-      @update-query="updateSearchQuery"
-      @update-mode="findMode = $event"
-      @update-replacement="findReplacement = $event"
-      @update-options="workbookFind.updateOptions"
-      @update-expanded="workbookFind.setOptionsExpanded"
-      @find="runFind"
-      @find-all="runFindAll"
-      @replace="runReplace()"
-      @replace-all="runReplace(true)"
-      @go-to="runGoTo"
-      @select-go-to-result="selectGoToResult"
-      @select-result="selectFindResult"
-      @pick-format="pickFindFormat"
-      @configure-format="configureFindFormat()"
-      @configure-replacement-format="configureFindFormat('replace')"
-      @pick-replacement-format="pickFindFormat($event, 'replace')"
-      @clear-replacement-format="workbookFind.setReplacementFormat()"
-      @clear-format="workbookFind.setFormat()"
-      @close="findDialogVisible = false"
-      @closed="restoreSearchFocus"
-    />
-    <RangeReferencePicker
-      v-if="pickingFindFormat"
-      :reference="pickedFindFormatReference"
-      :title="t('navigation.findPickFormat')"
-      :hint="t('navigation.findPickFormatHint')"
-      :edit-session-id="cellEditSession.id"
-      @confirm="findFormatPicker.confirm"
-      @cancel="findFormatPicker.cancel"
-    />
-    <CellFormatDialog
-      v-if="findFormatDraft"
-      :state="findFormatDraft.state"
-      :border-state="findFormatDraft.borderState"
-      :border-capabilities="{ innerHorizontal: false, innerVertical: false }"
-      :sample-value="(findFormatTarget === 'replace' ? findReplacement : searchQuery) || 'Aa'"
-      initial-tab="font"
-      @confirm="confirmFindFormat"
-      @cancel="findFormatDraft = undefined"
     />
     <div
       v-if="!activeSheet.dashboard"
@@ -4212,6 +3671,15 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           @resize-dimension="resizeDimension"
           @cancel-format-painter="cancelFormatPainter"
           @flash-fill="dataTools.flashFill"
+          @fill-selection-range="fillSelectionRange"
+          @move-selection-range="moveSelectionRange"
+          @auto-sum="formulaTools.aggregate('SUM')"
+          @toggle-style="toggleSelectionStyle"
+          @toggle-filter="dataTools.toggleFilter"
+          @recalculate="formulaTools.recalculate"
+          @insert-sheet="addSheet"
+          @switch-sheet="switchVisibleSheet"
+          @repeat-last-action="repeatLastAction"
           @undo="undo"
           @redo="redo"
           @view-state-change="updateActiveSheetViewState"
@@ -4219,299 +3687,67 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           @horizontal-scroll-change="updateHorizontalScrollState"
         />
       </div>
-      <PivotFieldsPane
-        v-if="activePivot && pivotFieldsVisible"
-        ref="pivotFieldsPaneRef"
-        :table="activePivot"
+      <WorkspaceSidePanesHost
         :workbook="session.workbook"
-        :revision="workbookRevision"
-        :disabled="pivotDisabled"
-        @update="pivotActions.update($event)"
-        @close="pivotFieldsVisible = false"
-        @settings-open="pivotFieldSettingsOpen = $event"
-      />
-      <PictureFormatPane
-        ref="pictureFormatComponentRef"
-        :initial-paint="pictureFormatInitialPaint"
-        :initial-tab="pictureFormatInitialTab"
-        :intrinsic-status="pictureIntrinsic.status.value"
-        :retry-intrinsic="pictureIntrinsicRetry"
-        v-if="pictureFormatVisible"
-        :snapshot="pictureFormatPane.snapshot.value"
-        :capabilities="pictureFormatPane.capabilities.value"
-        :on-intent="pictureFormatPane.onIntent"
-        :before-interaction="beforePictureFormatPaneInteraction"
-        :load-paint-asset="picturePaintAssets.load"
-        :options="{
-          lineMode: [
-            { value: 'inherit', label: t('pictureFormat.options.inheritLine') },
-            { value: 'none', label: t('pictureFormat.none') },
-            { value: 'solid', label: t('pictureFormat.options.localLine') },
-            { value: 'gradient', label: t('pictureFormat.gradient'), disabled: true },
-          ],
-          shadowPreset: [
-            { value: 'inherit', label: t('pictureFormat.options.inheritShadow') },
-            { value: 'none', label: t('pictureFormat.options.noShadow') },
-            { value: 'soft', label: t('pictureFormat.options.softShadow') },
-            { value: 'hard', label: t('pictureFormat.options.hardShadow') },
-          ],
-        }"
-        :t="pictureFormatLabel"
-        @close="closeOwnedPictureFormat"
-      />
-      <ChartFormatPane
-        ref="chartFormatPaneRef"
-        v-if="chartFormatContext"
-        :drawing="chartFormatContext.drawing"
-        :data="chartFormatContext.data"
-        :visible-data="chartFormatContext.visibleData"
-        :target="chartFormatContext.target"
-        :apply="chartFormatContext.apply"
-        :disabled="loading || fileBusy || xlsxBusy || chartFormatContext.disabled"
-        :error="chartFormatControls.error.value ? t('chart.formatApplyFailed') : undefined"
-        @update:target="(target) => chartObjectContext?.format?.(target)"
-        @close="
+        :active-sheet="activeSheet"
+        :workbook-revision="workbookRevision"
+        :busy="loading || fileBusy || xlsxBusy"
+        :image-busy="imageBusy"
+        :locale="locale"
+        :t="t as never"
+        :active-pivot="activePivot"
+        :pivot-fields-visible="pivotFieldsVisible"
+        :pivot-disabled="pivotDisabled"
+        :on-update-pivot="pivotActions.update"
+        :on-close-pivot-fields="
+          () => {
+            pivotFieldsVisible = false;
+          }
+        "
+        :on-pivot-settings-open="
+          (open) => {
+            pivotFieldSettingsOpen = open;
+          }
+        "
+        :set-pivot-fields-ref="setPivotFieldsPaneRef"
+        :picture-format-visible="pictureFormatVisible"
+        :picture-format-initial-paint="pictureFormatInitialPaint"
+        :picture-format-initial-tab="pictureFormatInitialTab"
+        :picture-intrinsic-status="pictureIntrinsic.status.value"
+        :picture-intrinsic-retry="pictureIntrinsicRetry"
+        :picture-format-pane="pictureFormatPane"
+        :before-picture-format-pane-interaction="beforePictureFormatPaneInteraction"
+        :load-picture-paint-asset="picturePaintAssets.load"
+        :picture-format-label="pictureFormatLabel"
+        :on-close-picture-format="closeOwnedPictureFormat"
+        :set-picture-format-ref="setPictureFormatComponentRef"
+        :chart-format-context="chartFormatContext"
+        :chart-format-error="chartFormatControls.error.value"
+        :on-select-chart-target="(target) => chartObjectContext?.format?.(target)"
+        :on-close-chart-format="
           () => {
             if (chartFormatPaneRef?.canChangeTarget() !== false) chartFormatPaneVisible = false;
           }
         "
-      />
-      <ShapeFormatPane
-        ref="shapeObjectFormatPaneRef"
-        :key="
-          shapeTextEdit.snapshot.value
-            ? `character-${shapeTextEdit.snapshot.value.sessionId}`
-            : 'object-format'
-        "
-        v-if="activeShapeFormatPaneSnapshot"
-        :snapshot="activeShapeFormatPaneSnapshot"
-        :capabilities="activeShapeFormatPaneCapabilities"
-        :on-intent="activeShapeFormatPaneIntent"
-        :load-paint-asset="shapePaintAssets.load"
-        :locale="locale === 'zh-CN' ? 'zh-CN' : 'en-US'"
-        :t="pictureFormatLabel"
-        :initial-tab="activeShapeFormatInitialTab"
-        :presentation-state="shapeFormatPresentation"
-        :before-tab-change="beforeShapeFormatTabChange"
-        :data-shape-text-edit-session="shapeTextEdit.snapshot.value?.sessionId"
-        @close="closeAllShapeFormatPanes(true)"
-      />
-      <ShapeSelectionPane
-        v-if="shapeObjectControls.paneVisible.value && shapeObjectControls.snapshot.value"
-        :owner-key="shapeObjectControls.snapshot.value.ownerKey"
-        :draft-owner-key="shapeObjectControls.snapshot.value.draftOwnerKey"
-        :rows="shapeObjectControls.snapshot.value.rows"
-        :disabled="loading || fileBusy || xlsxBusy"
-        :locale="locale === 'zh-CN' ? 'zh-CN' : 'en-US'"
-        :select-handler="shapeObjectControls.snapshot.value.selectHandler"
-        :rename-handler="shapeObjectControls.snapshot.value.renameHandler"
-        :visibility-handler="shapeObjectControls.snapshot.value.visibilityHandler"
-        :all-visibility-handler="shapeObjectControls.snapshot.value.allVisibilityHandler"
-        :can-toggle-all-visibility="shapeObjectControls.snapshot.value.canToggleAllVisibility"
-        :order-handler="shapeObjectControls.snapshot.value.actionHandler"
-        :close-handler="shapeObjectControls.snapshot.value.closeHandler"
-      />
-      <PictureSelectionPane
-        v-if="pictureTools.paneVisible.value"
-        :images="activeSheet.floatingImages"
-        :selected-ids="selectedPictureIds"
-        :disabled="loading || fileBusy || xlsxBusy || imageBusy"
-        :can-edit-image="picturePaneImageAvailable"
-        :rename-handler="picturePaneHandlers.rename"
-        :visibility-handler="picturePaneHandlers.visibility"
-        :select-handler="picturePaneHandlers.select"
-        :close-handler="picturePaneHandlers.close"
+        :set-chart-format-ref="setChartFormatPaneRef"
+        :active-shape-format-pane-snapshot="activeShapeFormatPaneSnapshot"
+        :active-shape-format-pane-capabilities="activeShapeFormatPaneCapabilities"
+        :active-shape-format-pane-intent="activeShapeFormatPaneIntent"
+        :active-shape-format-initial-tab="activeShapeFormatInitialTab"
+        :shape-text-edit-session-id="shapeTextEdit.snapshot.value?.sessionId"
+        :shape-format-presentation="shapeFormatPresentation"
+        :before-shape-format-tab-change="beforeShapeFormatTabChange"
+        :load-shape-paint-asset="shapePaintAssets.load"
+        :on-close-shape-format="() => closeAllShapeFormatPanes(true)"
+        :set-shape-format-ref="setShapeObjectFormatPaneRef"
+        :shape-object-controls="shapeObjectControls"
+        :picture-tools="pictureTools"
+        :selected-picture-ids="selectedPictureIds"
+        :picture-pane-image-available="picturePaneImageAvailable"
+        :picture-pane-handlers="picturePaneHandlers"
+        :chart-layout-preview="chartLayoutPreview"
       />
     </div>
-    <DocumentPasswordDialog
-      v-if="encryptDocumentVisible"
-      mode="encrypt"
-      :busy="xlsxBusy"
-      @submit="exportEncryptedDocument"
-      @close="encryptDocumentVisible = false"
-    />
-    <DocumentPasswordDialog
-      v-if="xlsxActions.passwordRequired.value"
-      mode="decrypt"
-      :busy="xlsxBusy"
-      :incorrect="xlsxActions.passwordError.value"
-      @submit="xlsxActions.submitPassword"
-      @close="xlsxActions.cancel"
-    />
-    <WordReviewDialog :controller="wordProofreading" />
-    <WordDictionaryDialog :controller="wordProofreading" />
-    <TextReviewDialog
-      v-if="textReview.mode.value === 'spelling'"
-      v-model:scope="textReview.scope.value"
-      v-model:language="textReview.language.value"
-      :cells="textReview.cells.value"
-      :result="textReview.result.value"
-      :busy="textReview.busy.value"
-      :error="textReview.error.value"
-      :skipped="textReview.skipped.value"
-      @run="textReview.run"
-      @close="textReview.close"
-      @replace="textReview.replace"
-      @ignore="textReview.ignore"
-    />
-    <PictureAnnotationDialog
-      v-if="pictureAnnotation"
-      :key="pictureAnnotation.dialogId"
-      :image="pictureAnnotation.image"
-      :source="imageAssetUrls.get(pictureAnnotation.image.assetId) ?? ''"
-      :frame-source="pictureAnnotation.frameSource"
-      :theme="session.workbook.theme"
-      :asset-urls="imageAssetUrls"
-      :confirm-handler="pictureAnnotation.confirm"
-      :error="pictureAnnotation.error.value ? t(pictureAnnotation.error.value) : ''"
-      @confirm="pictureAnnotation.confirm"
-      @close="pictureAnnotation.close"
-    />
-    <PictureBatchInsertDialog
-      v-if="imageActions.batchInsertion.value"
-      :key="imageActions.pickerKey.value"
-      :file-names="imageActions.batchInsertion.value.files.map((file) => file.name)"
-      :mode="imageActions.batchInsertion.value.mode"
-      :workbook="imageActions.batchInsertion.value.target.workbook"
-      :sheet-id="imageActions.batchInsertion.value.target.sheetId"
-      :initial-range="imageActions.batchInsertion.value.target.selectionRange"
-      :revision="session.history.revision"
-      :error="imageActions.batchError.value ? t(imageActions.batchError.value) : ''"
-      :busy="imageBusy"
-      @confirm="imageActions.confirmBatchInsertion"
-      @close="imageActions.cancelPending"
-    />
-    <PictureCellOverwriteDialog
-      v-if="pictureCellOverwriteConfirmation"
-      :key="`${pictureCellOverwriteConfirmation.insertionTargets ? 'insert' : 'convert'}:${pictureCellOverwriteConfirmation.key}`"
-      :confirmation="pictureCellOverwriteConfirmation"
-    />
-    <PictureCompressDialog
-      v-if="pictureCompression"
-      :key="pictureCompression.dialogId"
-      :busy="pictureAssetTools.busy.value"
-      :error="pictureCompression.error.value ? t(pictureCompression.error.value) : ''"
-      @confirm="pictureCompression.confirm"
-      @close="pictureCompression.close"
-    />
-    <PictureBatchSizeDialog
-      v-if="pictureBatchSize"
-      :key="pictureBatchSize.dialogId"
-      :owner-key="pictureBatchSize.dialogId"
-      :size-scopes="pictureBatchSize.sizeScopes"
-      :width="pictureBatchSize.image.width"
-      :height="pictureBatchSize.image.height"
-      :error="pictureBatchSize.error.value ? t(pictureBatchSize.error.value) : ''"
-      @confirm="pictureBatchSize.confirm"
-      @close="pictureBatchSize.close"
-    />
-    <ScreenRecordingTool
-      v-if="recordingToolOpen"
-      :can-insert="!activeSheet.dashboard && canUseSheetPermission(activeSheet, 'editObjects')"
-      @modal="recordingModal = $event"
-      @insert="insertRecording"
-      @close="closeRecorder"
-    />
-    <ScreenCaptureSourceDialog
-      v-if="screenCapture && !screenCapture.file && preparingFrame !== screenCapture"
-      :can-capture="canCaptureScreen"
-      :busy="requestingCapture === screenCapture"
-      @screen="acquireScreenCapture(false)"
-      @file="
-        (file) => {
-          if (screenCapture) screenCapture = { ...screenCapture, file };
-        }
-      "
-      @close="screenCapture = undefined"
-    />
-    <ScreenCaptureDialog
-      v-if="screenCapture?.file"
-      :shape="screenCapture.shape"
-      :file="screenCapture.file"
-      :busy="captureBusy"
-      @confirm="insertCapturedRegion"
-      @close="screenCapture = undefined"
-    />
-    <PagePrintPreview
-      :displayed-note-keys="displayedNoteKeys"
-      :workbook-sheets="workbookPrintSheets"
-      :selection="activeSelectionRange"
-      :setup-disabled="activeSheet.properties.protected"
-      @page-setup="openPrintPageSetup"
-      :theme="workbookTheme"
-      v-if="printPreviewVisible || returnToPrintPreview"
-      v-model:visible="printPreviewVisible"
-      :sheet="activeSheet"
-      :evaluator="activeSheetEvaluator"
-      :resolve-chart-sheet="chartPrintSheetResolver"
-      :text-box-reference-resolver="textBoxReferenceResolver"
-      :setup="activePageSetup"
-      :workbook-revision="workbookRevision"
-      :image-asset-urls="imageAssetUrls"
-      :locale="locale"
-      :date-system="session.workbook.dateSystem"
-      file-name="workbook.xlsx"
-    />
-    <WatermarkDialog
-      v-model:visible="watermarkVisible"
-      :watermark="watermarkDialogValue"
-      :image-asset-urls="imageAssetUrls"
-      :busy="decorationBusy"
-      @save="saveCustomWatermark"
-    />
-    <PageSetupDialog
-      v-model:visible="pageSetupVisible"
-      :setup="activePageSetup"
-      :initial-tab="pageSetupTab"
-      :header-footer-target="headerFooterTarget"
-      :sheet-name="activeSheet.name"
-      file-name="workbook.xlsx"
-      :suspended="pickingPageSetupRange"
-      :select-reference="selectPageSetupReference"
-      @confirm="savePageSetup"
-    />
-    <RangeReferencePicker
-      v-if="pickingPageSetupRange"
-      :reference="pickedPageSetupReference"
-      :title="
-        t(
-          pageSetupRangeField === 'printArea'
-            ? 'pageLayout.printArea'
-            : pageSetupRangeField === 'titleColumns'
-              ? 'pageLayout.titleColumns'
-              : pageSetupRangeField === 'bottomTitleRows'
-                ? 'pageLayout.bottomTitleRows'
-                : 'pageLayout.titleRows',
-        )
-      "
-      @confirm="pageSetupRangePicker.confirm"
-      @cancel="pageSetupRangePicker.cancel"
-    />
-    <SheetColumnStatisticsDialog
-      v-if="statisticsRange"
-      :sheet="activeSheet"
-      :evaluator="activeSheetEvaluator"
-      :range="statisticsRange"
-      :locale="locale"
-      @close="contextActions.closePanels()"
-    />
-    <SheetColumnChoiceDialog
-      v-if="choiceAddress"
-      :sheet="activeSheet"
-      :evaluator="activeSheetEvaluator"
-      :address="choiceAddress"
-      :read-only="activeSheet.properties.protected"
-      @choose="contextActions.choose"
-      @close="contextActions.closePanels()"
-    />
-    <SheetContextFilterDialog
-      v-if="contextFilterState"
-      :options="contextFilterState.options"
-      :applied-keys="contextFilterState.appliedKeys"
-      :disabled="activeSheet.properties.protected"
-      @apply="contextActions.confirmFilter"
-      @close="contextActions.closePanels()"
-    />
     <WorkbookStatusBar
       :sheet-tabs-disabled="
         pickingTableRange ||
@@ -4537,28 +3773,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       :fullscreen="fullscreen"
       :fullscreen-available="fullscreenAvailable"
       @toggle-fullscreen="toggleFullscreen"
-      :inert="
-        loading ||
-        fileBusy ||
-        xlsxBusy ||
-        !!cellFormatSelection ||
-        !!hyperlinkDraft ||
-        (!!editingCamera && !pickingCameraRange) ||
-        (!!editingControl && !pickingControlRange) ||
-        (!!editingPivot && !pickingPivotRange) ||
-        pivotFieldSettingsOpen ||
-        !!pictureAnnotation ||
-        !!viewingAttachment ||
-        !!mindMapEditor ||
-        !!flowchartEditor ||
-        !!insertingAttachment ||
-        !!editingDrawing ||
-        symbolVisible ||
-        ((!!editingChart || !!chartSourceDialog) && !pickingChartRange) ||
-        ((!!sparklineDraft || !!sparklineDates.dialog.value) && !pickingSparklineRange) ||
-        cellStylesModalOpen ||
-        (tableModalOpen && !pickingTableRange)
-      "
+      :inert="statusBarInert"
       :sheets="sheets"
       :structure-protected="structureProtected"
       :active-sheet-id="session.workbook.activeSheetId"
@@ -4581,348 +3796,85 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
         />
       </template>
     </WorkbookStatusBar>
-    <SheetProtectionDialog
-      :visible="protectionDialog === 'sheet'"
-      :protected="activeSheet.properties.protected"
-      :configuration="protectionConfiguration"
-      :error="protectionError"
-      @close="protectionActions.close"
-      @save="protectionActions.save"
-    />
-    <RangeReferencePicker
-      v-if="pickingProtectionRange"
-      :reference="pickedProtectionReference"
-      @confirm="protectionRangePicker.confirm"
-      @cancel="protectionRangePicker.cancel"
-    />
-    <EditableRangesDialog
-      :visible="protectionDialog === 'ranges'"
-      :configuration="protectionConfiguration"
-      :suspended="pickingProtectionRange"
-      :select-reference="selectProtectionReference"
-      :selection="protectionSelection"
-      :read-only="activeSheet.properties.protected"
-      :error="protectionError"
-      @close="protectionActions.close"
-      @save="protectionActions.save"
-      @protect="protectionActions.protectWithRanges"
-      @unlock="protectionActions.requestRangeUnlock"
-    />
-    <WorkbookProtectionDialog
-      :visible="protectionDialog === 'workbook'"
-      :protected="structureProtected"
-      :has-password="Boolean(session.workbook.structurePassword)"
-      :error="protectionError"
-      @close="protectionActions.close"
-      @save="protectionActions.save(undefined, $event)"
-    />
-    <UnlockRangeDialog
-      :visible="protectionDialog === 'unlock'"
-      :range-name="protectionActions.unlockRangeName.value"
-      :error="protectionError"
-      @close="protectionActions.close"
-      @unlock="protectionActions.unlock"
+    <WorkspaceReviewAndProtectionDialogsHost
+      :encrypt-document-visible="encryptDocumentVisible"
+      :xlsx-busy="xlsxBusy"
+      :on-export-encrypted-document="exportEncryptedDocument"
+      :on-close-encrypt-document="
+        () => {
+          encryptDocumentVisible = false;
+        }
+      "
+      :xlsx-actions="xlsxActions"
+      :word-proofreading="wordProofreading"
+      :text-review="textReview"
+      :active-sheet="activeSheet"
+      :has-structure-password="Boolean(session.workbook.structurePassword)"
+      :protection-actions="protectionActions"
+      :picking-protection-range="pickingProtectionRange"
+      :select-protection-reference="selectProtectionReference"
     />
   </section>
-  <ShapeClipboardTransferDialog
-    v-if="shapeClipboardTransferConfirmation"
-    :key="shapeClipboardTransferConfirmation.sessionId"
-    :request="shapeClipboardTransferConfirmation"
-  />
-  <TextBoxReferenceDialog
-    v-if="textBoxReferenceDialog"
-    :key="textBoxReferenceDialog.sessionId"
-    :request="textBoxReferenceDialog"
-    :disabled="textBoxReferenceActions.disabled.value"
-    :busy="textBoxReferenceActions.busy.value"
-    :error="textBoxReferenceActions.error.value"
-    :suspended="pickingTextBoxReference"
-    :select-reference="selectTextBoxReference"
-  />
-  <RangeReferencePicker
-    v-if="pickingTextBoxReference"
-    :reference="pickedTextBoxReference"
-    :title="t('drawing.textBoxReferenceSource')"
-    :hint="t('drawing.textBoxReferenceHint')"
-    @confirm="textBoxReferencePickerCallbacks.confirm"
-    @cancel="textBoxReferencePickerCallbacks.cancel"
-  />
-  <DrawingEditorDialog
-    v-if="drawingDialog"
-    :key="drawingDialog.dialogId"
-    :drawing="drawingDialog.initial"
-    :normalize-drawing="drawingActions.normalizeDialogDrawing.value"
-    :text-box-reference-resolver="textBoxReferenceResolver"
-    :theme="session.workbook.theme"
-    :image-asset-urls="imageAssetUrls"
-    :request-text-box="drawingTextBoxHandler"
-    :confirm-drawing="drawingConfirmHandler"
-    :disabled="!drawingActions.canEditDialog.value"
-    @confirm="drawingDialog.confirm"
-    @close="drawingDialog.close"
-  />
-  <SymbolDialog
-    v-if="symbolDialog"
-    :key="symbolDialog.dialogId"
-    :disabled="loading || fileBusy || xlsxBusy || !canEditCell(activeSheet, activeAddress)"
-    :edit-session-id="cellEditSession.id"
-    :insert-text="symbolDialog.insert"
-    :default-font-family="
-      activeSheetDisplay.getCellStyle(activeAddress)?.fontFamily ?? DEFAULT_CELL_FONT_FAMILY
-    "
-    @close="symbolDialog.close"
-  />
-  <ChartEditorDialog
-    v-if="chartDialog"
-    :key="chartDialog.dialogId"
-    :drawing="chartDialog.initial"
-    :mode="chartDialog.existing ? 'change-type' : 'insert'"
-    :combo-recipe="chartDialog.comboRecipe"
-    :workbook="chartDialog.workbook"
-    :sheet="chartDialog.sheet"
-    :evaluator="activeSheetEvaluator"
-    :revision="workbookRevision"
-    :disabled="
-      loading || fileBusy || xlsxBusy || !canUseSheetPermission(activeSheet, 'editObjects')
-    "
-    :error="chartError"
-    :suspended="pickingChartRange"
-    :select-reference="selectChartReference"
-    @edit-pivot="chartDialog.editPivot"
-    @confirm="chartDialog.confirm"
-    @close="chartDialog.close"
-  />
-  <ChartSourceDialog
-    v-if="chartSourceDialog"
-    :key="chartSourceDialog.dialogId"
-    :drawing="chartSourceDialog.initial"
-    :workbook="chartSourceDialog.workbook"
-    :sheet="chartSourceDialog.sheet"
-    :evaluator="activeSheetEvaluator.forSheet?.(chartSourceDialog.sheet.id) ?? activeSheetEvaluator"
-    :revision="workbookRevision"
-    :disabled="
-      loading ||
-      fileBusy ||
-      xlsxBusy ||
-      !canUseSheetPermission(chartSourceDialog.sheet, 'editObjects')
-    "
-    :owner-valid="chartSourceDialog.isCurrent"
-    :error="chartSourceError"
-    :suspended="pickingChartRange"
-    :commit="chartSourceDialog.commit"
-    :select-reference="chartSourceDialog.selectReference"
-    @close="chartSourceDialog.close"
-  />
-  <RangeReferencePicker
-    v-if="pickingChartRange && chartPicker"
-    :key="chartPicker.id"
-    :reference="pickedChartReference"
-    :edit-session-id="cellEditSession.id"
-    @confirm="chartPicker.confirm"
-    @cancel="chartPicker.cancel"
-  />
-  <input
-    :id="`${gridId}-attachment-file`"
-    name="insert-attachment-file"
-    :aria-label="t('attachment.title')"
-    :ref="attachmentActions.fileInput"
-    type="file"
-    hidden
-    @change="attachmentActions.onFiles"
-  />
-  <MindMapDialog
-    v-if="mindMapEditor"
-    :start="mindMapEditor.start"
-    :existing="mindMapEditor.existing"
-    :source="mindMapEditor.document"
-    :error="mindMapError"
-    @save="mindMaps.save"
-    @close="mindMaps.close"
-  />
-  <FlowchartDialog
-    v-if="flowchartEditor"
-    :start="flowchartEditor.start"
-    :existing="flowchartEditor.existing"
-    :source="flowchartEditor.document"
-    :error="flowchartError"
-    @save="flowcharts.save"
-    @close="flowcharts.close"
-  />
-  <AttachmentInsertDialog
-    v-if="insertingAttachment"
-    :key="insertingAttachment.id"
-    :display="insertingAttachment.display"
-    :file-name="insertingAttachment.file?.name"
-    :file-disabled="!canUseSheetPermission(activeSheet, 'editObjects')"
-    :cloud-disabled="
-      !canUseSheetPermission(activeSheet, 'insertHyperlinks') ||
-      !canEditCell(activeSheet, insertingAttachment.address)
-    "
-    @choose-cloud="attachmentActions.chooseCloudDocument(hyperlinkActions.editCloudDocument)"
-    :busy="attachmentBusy"
-    :error="attachmentActions.insertError.value"
-    @choose-file="attachmentActions.chooseFile"
-    @confirm="attachmentActions.confirmInsert"
-    @close="attachmentActions.close"
-  />
-  <AttachmentDialog
-    v-if="viewingAttachment"
-    :drawing="viewingAttachment"
-    @download="attachmentActions.download(viewingAttachment)"
-    @close="attachmentActions.close"
-  />
-  <PivotGroupingDialog
-    v-if="pivotGroupingDraft"
-    :draft="pivotGroupingDraft"
-    :date-system="session.workbook.dateSystem"
-    :disabled="pivotDisabled"
-    @apply="pivotGrouping.apply"
-    @close="pivotGrouping.close"
-  />
-  <PivotTableDialog
-    v-if="pivotDialog"
-    :key="pivotDialog.dialogId"
-    :initial="pivotDialog.initial"
+  <WorkspaceInsertAndObjectsDialogsHost
+    :grid-id="gridId"
     :workbook="session.workbook"
-    :revision="workbookRevision"
-    :disabled="loading || fileBusy || xlsxBusy"
-    :error="pivotError"
-    :error-reason="pivotErrorReason"
-    :suspended="pickingPivotRange"
-    :select-reference="selectPivotReference"
-    @confirm="pivotDialog.confirm"
-    @close="pivotDialog.close"
+    :active-sheet="activeSheet"
+    :active-address="activeAddress"
+    :active-sheet-evaluator="activeSheetEvaluator"
+    :active-cell-style="activeSheetDisplay.getCellStyle(activeAddress)"
+    :workbook-revision="workbookRevision"
+    :history-revision="session.history.revision"
+    :busy="loading || fileBusy || xlsxBusy"
+    :image-busy="imageBusy"
+    :edit-session-id="cellEditSession.id"
+    :attachment-label="t('attachment.title')"
+    :image-asset-urls="imageAssetUrls"
+    :t="t as never"
+    :image-actions="imageActions"
+    :picture-dialogs="pictureDialogs"
+    :picture-cell-overwrite-confirmation="pictureCellOverwriteConfirmation"
+    :picture-compression-busy="pictureAssetTools.busy.value"
+    :capture="{
+      recordingToolOpen,
+      canCaptureScreen,
+      screenCapture,
+      requestingCapture,
+      preparingFrame,
+      captureBusy,
+      onRecordingModal: (v) => {
+        recordingModal = v;
+      },
+      onInsertRecording: insertRecording,
+      onCloseRecorder: closeRecorder,
+      onAcquireScreenCapture: acquireScreenCapture,
+      onSetScreenCaptureFile: (file) => {
+        if (screenCapture) screenCapture = { ...screenCapture, file };
+      },
+      onInsertCapturedRegion: insertCapturedRegion,
+      onCloseScreenCapture: () => {
+        screenCapture = undefined;
+      },
+    }"
+    :shape-clipboard-transfer-confirmation="shapeClipboardTransferConfirmation"
+    :shape-format="shapeFormatController"
+    :drawing-text-box-handler="drawingTextBoxHandler"
+    :drawing-confirm-handler="drawingConfirmHandler"
+    :symbol-dialog="symbolDialog"
+    :charts="chartsController"
+    :pivot-and-objects="pivotAndObjectsController"
+    :on-choose-cloud-attachment="
+      () => attachmentActions.chooseCloudDocument(hyperlinkActions.editCloudDocument)
+    "
   />
   <RangeReferencePicker
-    v-if="pickingPivotRange"
-    :reference="pickedPivotReference"
-    :edit-session-id="cellEditSession.id"
-    @confirm="pivotRangePicker.confirm"
-    @cancel="pivotRangePicker.cancel"
-  />
-  <InsertSlicerDialog
-    v-if="tableSlicers.fields.value"
-    :fields="tableSlicers.fields.value"
-    :tables="tableSlicers.dialogTables.value"
-    :table-id="tableSlicers.target.value?.targetKey"
-    @select-table="tableSlicers.selectTargetTable"
-    @confirm="tableSlicers.insert"
-    @close="tableSlicers.target.value = undefined"
-  />
-  <SlicerSettingsDialog
-    v-if="tableSlicers.settingsDrawing.value"
-    :drawing="tableSlicers.settingsDrawing.value"
-    :state="tableSlicers.settingsState.value"
-    @confirm="tableSlicers.applySettings"
-    @close="tableSlicers.closeSettings"
-  />
-  <FormControlDialog
-    v-if="controlDialog"
-    :key="controlDialog.dialogId"
-    :drawing="controlDialog.initial"
-    :sheet-name="controlDialog.sheet.name"
-    :linked-sheet-name="
-      controlDialog.initial.control.linkedSheetId
-        ? controlDialog.workbook.sheets.get(controlDialog.initial.control.linkedSheetId)?.name
-        : undefined
-    "
-    :source-sheet-name="
-      controlDialog.initial.control.sourceSheetId
-        ? controlDialog.workbook.sheets.get(controlDialog.initial.control.sourceSheetId)?.name
-        : undefined
-    "
-    :disabled="
-      loading || fileBusy || xlsxBusy || !canUseSheetPermission(activeSheet, 'editObjects')
-    "
-    :error="controlError"
-    :suspended="pickingControlRange"
-    :select-reference="
-      (text, singleCell) =>
-        controlActions.pickReference(() => controlRangePicker.selectReference(text, { singleCell }))
-    "
-    @confirm="controlDialog.confirm"
-    @close="controlDialog.close"
-  />
-  <RangeReferencePicker
-    v-if="pickingControlRange"
-    :reference="pickedControlReference"
-    :edit-session-id="cellEditSession.id"
-    @confirm="controlRangePicker.confirm"
-    @cancel="controlRangePicker.cancel"
-  />
-  <CameraEditorDialog
-    v-if="cameraDialog"
-    :key="cameraDialog.dialogId"
-    :drawing="cameraDialog.initial"
-    :sheet-name="
-      session.workbook.sheets.get(cameraDialog.initial.camera.sheetId ?? activeSheet.id)?.name ??
-      '#REF!'
-    "
-    :disabled="
-      loading || fileBusy || xlsxBusy || !canUseSheetPermission(activeSheet, 'editObjects')
-    "
-    :error="cameraError"
-    :suspended="pickingCameraRange"
-    :select-reference="cameraRangePicker.selectReference"
-    @confirm="cameraDialog.confirm"
-    @close="cameraDialog.close"
-  />
-  <RangeReferencePicker
-    v-if="pickingCameraRange"
-    :reference="pickedCameraReference"
-    :edit-session-id="cellEditSession.id"
-    @confirm="cameraRangePicker.confirm"
-    @cancel="cameraRangePicker.cancel"
-  />
-  <SparklineDateAxisDialog
-    v-if="sparklineDates.dialog.value"
-    :key="sparklineDates.dialog.value.key"
-    :initial="sparklineDates.dialog.value.initial"
-    :failed="sparklineDates.failed.value"
-    :suspended="pickingSparklineRange"
-    :select-reference="selectSparklineReference"
-    @confirm="sparklineDates.dialog.value.confirm"
-    @close="sparklineDates.dialog.value.close"
-  />
-  <SparklineAxisLimitDialog
-    v-if="sparklineAxisLimit.dialog.value"
-    :key="sparklineAxisLimit.dialog.value.key"
-    :initial="sparklineAxisLimit.dialog.value.initial"
-    :failed="sparklineAxisLimit.failed.value"
-    @confirm="sparklineAxisLimit.dialog.value.confirm"
-    @close="sparklineAxisLimit.dialog.value.close"
-  />
-  <SparklineDataOptionsDialog
-    v-if="sparklineDataOptions.dialog.value"
-    :key="sparklineDataOptions.dialog.value.key"
-    :initial="sparklineDataOptions.dialog.value.initial"
-    :disabled="!sparklineToolContext || sparklineToolContext.disabled"
-    :failed="sparklineDataOptions.failed.value"
-    @confirm="sparklineDataOptions.dialog.value.confirm"
-    @close="sparklineDataOptions.dialog.value.close"
-  />
-  <SparklineDialog
-    v-if="sparklineDialog"
-    :key="sparklineDialog.dialogId"
-    :initial="sparklineDialog.initial"
-    :editing="sparklineDialog.editing"
-    :disabled="
-      loading || fileBusy || xlsxBusy || !canUseSheetPermission(activeSheet, 'formatCells')
-    "
-    :error="sparklineError"
-    :failed="sparklineFailed"
-    :suspended="pickingSparklineRange"
-    :select-reference="selectSparklineReference"
-    @confirm="sparklineDialog.confirm"
-    @close="sparklineDialog.close"
-  />
-  <RangeReferencePicker
-    v-if="pickingSparklineRange && sparklinePicker"
-    :key="sparklinePicker.id"
-    :reference="pickedSparklineReference"
-    :edit-session-id="cellEditSession.id"
-    @confirm="sparklinePicker.confirm"
-    @cancel="sparklinePicker.cancel"
+    v-if="activeRangePickerView"
+    :key="activeRangePickerView.key"
+    :reference="activeRangePickerView.reference"
+    :title="activeRangePickerView.title"
+    :hint="activeRangePickerView.hint"
+    :edit-session-id="activeRangePickerView.editSessionId"
+    @confirm="activeRangePickerView.confirm"
+    @cancel="activeRangePickerView.cancel"
   />
 </template>
 

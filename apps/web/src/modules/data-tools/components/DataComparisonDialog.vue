@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { SquareMousePointer } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Form as TForm, FormItem as TFormItem } from "tdesign-vue-next/es/form";
-import { Input as TInput } from "tdesign-vue-next/es/input";
 import { Radio as TRadio, RadioGroup as TRadioGroup } from "tdesign-vue-next/es/radio";
+import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import { useAppI18n } from "../../../shared/i18n";
 import type { DataToolColumn } from "../data-tools-types";
 import type { DataComparisonAction, DataComparisonDraft } from "../data-comparison-types";
@@ -76,6 +75,12 @@ function toggle(column: number, checked: boolean): void {
 }
 function toggleAll(checked: boolean): void {
   draft.value.columns = checked ? props.columns.map((column) => column.column) : [];
+}
+function pickField(field: "firstRange" | "secondRange") {
+  return async () => {
+    emit("pickRange", field);
+    return undefined;
+  };
 }
 function invertSelection(): void {
   const selected = new Set(draft.value.columns);
@@ -149,44 +154,28 @@ watch(
           :class="{ 'data-comparison-dialog__ranges--double': draft.scope === 'double' }"
         >
           <TFormItem name="firstRange" :label="t('dataTools.comparison.firstRange')">
-            <TInput
+            <RangeReferenceInput
               v-model="draft.firstRange"
               :disabled="busy"
-              autocomplete="off"
+              :label="t('dataTools.comparison.firstRange')"
+              :pick-label="`${t('dataTools.comparison.pickRange')}: ${t('dataTools.comparison.firstRange')}`"
+              :select-reference="pickField('firstRange')"
               placeholder="A1:C10"
-              :aria-label="t('dataTools.comparison.firstRange')"
-            >
-              <template #suffixIcon>
-                <SquareMousePointer
-                  class="sheetcraft-input-action-icon"
-                  :aria-disabled="busy"
-                  :aria-label="`${t('dataTools.comparison.pickRange')}：${t('dataTools.comparison.firstRange')}`"
-                  @click="!busy && emit('pickRange', 'firstRange')"
-                />
-              </template>
-            </TInput>
+            />
           </TFormItem>
           <TFormItem
             v-if="draft.scope === 'double'"
             name="secondRange"
             :label="t('dataTools.comparison.secondRange')"
           >
-            <TInput
+            <RangeReferenceInput
               v-model="draft.secondRange"
               :disabled="busy"
-              autocomplete="off"
+              :label="t('dataTools.comparison.secondRange')"
+              :pick-label="`${t('dataTools.comparison.pickRange')}: ${t('dataTools.comparison.secondRange')}`"
+              :select-reference="pickField('secondRange')"
               placeholder="E1:G10"
-              :aria-label="t('dataTools.comparison.secondRange')"
-            >
-              <template #suffixIcon>
-                <SquareMousePointer
-                  class="sheetcraft-input-action-icon"
-                  :aria-disabled="busy"
-                  :aria-label="`${t('dataTools.comparison.pickRange')}：${t('dataTools.comparison.secondRange')}`"
-                  @click="!busy && emit('pickRange', 'secondRange')"
-                />
-              </template>
-            </TInput>
+            />
           </TFormItem>
         </div>
 

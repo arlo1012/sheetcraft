@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { Sheet } from "@sheetcraft/core/workbook";
 import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
 import SheetGrid from "../../../modules/sheet-grid/components/SheetGrid.vue";
@@ -32,8 +32,10 @@ describe("workspace header/footer dialog", () => {
       const grid = wrapper.getComponent(SheetGrid);
       const revision = grid.props("workbookRevision");
       grid.vm.$emit("openHeaderFooter", { section: "footer", part: "right", variant: "odd" });
-      await flushPromises();
-      const dialog = wrapper.getComponent(PageSetupDialog);
+      await vi.waitFor(() => expect(wrapper.findComponent(PageSetupDialog).exists()).toBe(true), {
+        timeout: 10000,
+      });
+      let dialog = wrapper.getComponent(PageSetupDialog);
       expect(dialog.props()).toMatchObject({
         visible: true,
         initialTab: "header-footer",
@@ -47,27 +49,30 @@ describe("workspace header/footer dialog", () => {
         .setValue("Cancelled footer");
       customDialog.findComponent({ name: "TDialog" }).vm.$emit("close");
       await flushPromises();
-      expect(dialog.props("visible")).toBe(true);
+      expect(wrapper.findComponent(PageSetupDialog).exists()).toBe(true);
       dialog.findComponent({ name: "TDialog" }).vm.$emit("close");
       await flushPromises();
-      expect(dialog.props("visible")).toBe(false);
+      expect(wrapper.findComponent(PageSetupDialog).exists()).toBe(false);
       expect(grid.props("workbookRevision")).toBe(revision);
       expect((grid.props("sheet") as Sheet).pageSetup?.footer.right ?? "").toBe("");
 
       grid.vm.$emit("openHeaderFooter", { section: "footer", part: "right", variant: "odd" });
       await flushPromises();
+      dialog = wrapper.getComponent(PageSetupDialog);
       await dialog.get('[data-page-setup="custom-footer"]').trigger("click");
       const savedCustomDialog = wrapper.getComponent(CustomHeaderFooterDialog);
       await savedCustomDialog
         .get('[data-page-setup="footer-left"] textarea')
         .setValue("Saved &[Page]");
-      savedCustomDialog.findComponent({ name: "TDialog" }).vm.$emit("confirm");
+      await savedCustomDialog
+        .get(".sheetcraft-dialog-footer button.t-button--theme-primary")
+        .trigger("click");
       await flushPromises();
-      expect(dialog.props("visible")).toBe(true);
+      expect(wrapper.findComponent(PageSetupDialog).exists()).toBe(true);
       expect(grid.props("workbookRevision")).toBe(revision);
-      dialog.findComponent({ name: "TDialog" }).vm.$emit("confirm");
+      await dialog.get(".sheetcraft-dialog-footer button.t-button--theme-primary").trigger("click");
       await flushPromises();
-      expect(dialog.props("visible")).toBe(false);
+      expect(wrapper.findComponent(PageSetupDialog).exists()).toBe(false);
       expect((grid.props("sheet") as Sheet).pageSetup?.footer.left).toContain("Saved &P");
       expect(grid.props("workbookRevision")).toBe(Number(revision) + 1);
 
@@ -78,6 +83,7 @@ describe("workspace header/footer dialog", () => {
       expect(grid.find("[data-page-header-footer]").exists()).toBe(false);
       grid.vm.$emit("openHeaderFooter", { section: "footer", part: "right", variant: "odd" });
       await flushPromises();
+      dialog = wrapper.getComponent(PageSetupDialog);
       await dialog.get('[data-page-setup="custom-footer"]').trigger("click");
       const reopenedCustomDialog = wrapper.getComponent(CustomHeaderFooterDialog);
       expect(
@@ -89,5 +95,5 @@ describe("workspace header/footer dialog", () => {
       wrapper.unmount();
       document.body.replaceChildren();
     }
-  });
+  }, 15000);
 });

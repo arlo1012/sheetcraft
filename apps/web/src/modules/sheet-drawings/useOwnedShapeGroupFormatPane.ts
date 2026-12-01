@@ -1,5 +1,6 @@
 import { computed, shallowRef, watch } from "vue";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
+import { createOwnedFormatSessionGuards } from "../../shared/format-pane/useOwnedFormatPaneBase";
 import { canEditShapeObject } from "@sheetcraft/core/shape-protection";
 import type { PictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
 import type { Choice, PictureRotation3d } from "@sheetcraft/core/picture-detailed-style";
@@ -118,17 +119,20 @@ export function useOwnedShapeGroupFormatPane(options: {
     drawing: ShapeGroupDrawing | ShapeGroupedGroup | SheetGroupedGraphicDrawing;
     revision: number;
   }>();
-  let sequence = 0;
+  const guards = createOwnedFormatSessionGuards(options);
   let applying = false;
 
   function currentRoot() {
     const owner = selected.value;
     if (
       !owner ||
-      owner.workbook !== options.getWorkbook() ||
-      owner.sheet !== options.getSheet() ||
-      owner.workbook.sheets.get(owner.sheet.id) !== owner.sheet ||
-      owner.generation !== options.getGeneration()
+      !guards.isHostCurrent({
+        workbook: owner.workbook,
+        sheet: owner.sheet,
+        generation: owner.generation,
+        id: owner.rootId,
+        sessionId: owner.sessionId,
+      })
     )
       return;
     const source = owner.sheet.drawings?.find((item) => item.id === owner.rootId);
@@ -230,7 +234,7 @@ export function useOwnedShapeGroupFormatPane(options: {
       // against new geometry or leaving every subsequent form edit unusable.
       if (!sameCollection(owner.lease.expected, owner.lease.forest, owner.sheet)) return null;
       owner.lease = { ...owner.lease, metrics };
-      owner.sessionId = `shape-group-owner-${++sequence}`;
+      owner.sessionId = guards.nextSessionId("shape-group-owner");
     }
     return {
       owner: {
@@ -476,7 +480,7 @@ export function useOwnedShapeGroupFormatPane(options: {
         generation,
         rootId: source.id,
         path: Object.freeze([...resolved.path]),
-        sessionId: `shape-group-owner-${++sequence}`,
+        sessionId: guards.nextSessionId("shape-group-owner"),
         baseline: {
           width: resolved.layout?.rect.width ?? 0,
           height: resolved.layout?.rect.height ?? 0,

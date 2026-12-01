@@ -7,6 +7,7 @@ import {
 import type { TextMeasurementMetrics } from "@sheetcraft/sheet-engine/text-layout";
 
 const approximate = createApproximateTextMeasurer();
+const MAX_TEXT_METRICS_CACHE_SIZE = 16384;
 const measurements = new Map<string, TextMeasurementMetrics>();
 let context: CanvasRenderingContext2D | null | undefined;
 let lastFontSpec = "";
@@ -15,7 +16,12 @@ export const cellTextFontRevision = ref(0);
 function measure(text: string, font: AutoRowHeightFont): TextMeasurementMetrics {
   const key = `${font.family}\0${font.size}\0${font.weight}\0${font.italic ? 1 : 0}\0${text}`;
   const cached = measurements.get(key);
-  if (cached) return cached;
+  if (cached) {
+    // Refresh recency in O(1) via Map insertion order.
+    measurements.delete(key);
+    measurements.set(key, cached);
+    return cached;
+  }
   if (context === undefined) {
     context =
       typeof document !== "undefined" && typeof CanvasRenderingContext2D !== "undefined"
@@ -50,7 +56,12 @@ function measure(text: string, font: AutoRowHeightFont): TextMeasurementMetrics 
       ascent: font.size * 0.8,
       descent: font.size * 0.2,
     };
-  if (measurements.size >= 4096) measurements.clear();
+  if (measurements.size >= MAX_TEXT_METRICS_CACHE_SIZE) {
+    const oldestKey = measurements.keys().next().value;
+    if (oldestKey !== undefined) {
+      measurements.delete(oldestKey);
+    }
+  }
   measurements.set(key, metrics);
   return metrics;
 }

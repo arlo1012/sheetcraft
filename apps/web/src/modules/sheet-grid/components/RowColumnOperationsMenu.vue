@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { canUseSheetPermission, type SheetProtectionPermission } from "@sheetcraft/core";
+import { canUseSheetPermission, type SheetProtectionPermission } from "@sheetcraft/core/protection";
 import {
   PanelTopDashed,
   PanelBottomDashed,

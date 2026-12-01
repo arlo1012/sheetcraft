@@ -7,7 +7,7 @@ import PictureTextureGallery from "../../../../modules/sheet-images/components/f
 import PictureFormat3dEditor from "../../../../modules/sheet-images/components/format-pane/PictureFormat3dEditor.vue";
 import { getPictureEffectPresetGroups } from "../../../../modules/sheet-images/picture-effect-presets";
 import { createPictureFormat3d } from "../../../../modules/sheet-images/picture-effect-edit";
-vi.mock("../../../../modules/sheet-images/picture-preset-preview", () => ({
+vi.mock("../../../../shared/drawing-format/picture-preset-preview", () => ({
   picturePresetPreview: () => "data:image/png;base64,c2FtcGxl",
 }));
 const panelStub = defineComponent({

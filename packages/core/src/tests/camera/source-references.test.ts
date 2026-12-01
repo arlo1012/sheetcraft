@@ -127,14 +127,16 @@ describe("camera source-sheet references", () => {
     const sheet = getActiveSheet(session.workbook);
     sheet.drawings = [drawing("legacy")];
     const legacy = serializeWorkbook(session.workbook);
-    expect(legacy.version).toBeLessThan(95);
+    expect(legacy.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(legacy))).toEqual(legacy);
 
     sheet.drawings = [drawing("explicit", sheet.id)];
     const snapshot = serializeWorkbook(session.workbook);
-    expect(snapshot.version).toBe(95);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
-    expect(() => deserializeWorkbook({ ...snapshot, version: 94 })).toThrow(/version 95/);
+    expect(() => deserializeWorkbook({ ...snapshot, version: 94 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
     const standalone = serializeSheet(sheet);
     expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
     expect(camera(deserializeSheet(standalone), "explicit").camera.sheetId).toBe(sheet.id);

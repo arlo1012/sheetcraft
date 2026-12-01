@@ -312,4 +312,29 @@ describe("paste cell values command", () => {
     ).toThrow();
     expect(sheet.cells.size).toBe(0);
   });
+
+  test("handles sparse clearRange on large bounds without materializing blank changes", () => {
+    const session = createTestWorkbookSession();
+    const sheet = getActiveSheet(session.workbook);
+    executeWorkbookCommand(
+      session,
+      createPasteCommand(sheet.id, { row: 2, column: 2 }, [["old-1"], ["old-2"]]),
+    );
+    const paste = createPasteCommand(sheet.id, { row: 0, column: 0 }, [["new"]], {
+      clearRange: { start: { row: 0, column: 0 }, end: { row: 10_000, column: 20 } },
+    });
+    expect(paste.changes).toHaveLength(1);
+    expect(paste.clearRange).toEqual({
+      sheetId: sheet.id,
+      range: { start: { row: 0, column: 0 }, end: { row: 10_000, column: 20 } },
+    });
+    expect(executeWorkbookCommand(session, paste)).toBe(true);
+    expect(getCellValue(sheet, { row: 0, column: 0 })).toBe("new");
+    expect(getCellValue(sheet, { row: 2, column: 2 })).toBeNull();
+    expect(getCellValue(sheet, { row: 3, column: 2 })).toBeNull();
+    expect(undoWorkbookCommand(session)).toBe(true);
+    expect(getCellValue(sheet, { row: 2, column: 2 })).toBe("old-1");
+    expect(getCellValue(sheet, { row: 3, column: 2 })).toBe("old-2");
+    expect(getCellValue(sheet, { row: 0, column: 0 })).toBeNull();
+  });
 });

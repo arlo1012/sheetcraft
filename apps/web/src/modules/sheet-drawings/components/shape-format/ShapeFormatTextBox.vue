@@ -5,7 +5,7 @@ import { vNativeControl } from "../../../../shared/tdesign/native-control";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import FormatSection from "../../../../shared/format-pane/FormatSection.vue";
 import FormatField from "../../../../shared/format-pane/FormatField.vue";
-import type { PictureFormatLengthUnit } from "../../../sheet-images/picture-format-pane-model";
+import type { PictureFormatLengthUnit } from "../../../../shared/drawing-format/drawing-format-types";
 import ShapeFormatAlignmentField from "./ShapeFormatAlignmentField.vue";
 import ShapeFormatNumberField from "./ShapeFormatNumberField.vue";
 import ShapeFormatChoiceField from "./ShapeFormatChoiceField.vue";

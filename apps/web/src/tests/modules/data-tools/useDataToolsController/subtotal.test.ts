@@ -1,6 +1,6 @@
 import { defineComponent, reactive } from "vue";
 import { mount } from "@vue/test-utils";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, beforeAll, expect, test } from "vitest";
 import {
   createWorkbookSession,
   executeWorkbookCommand,
@@ -9,7 +9,11 @@ import {
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { createWorkbookEvaluator, getActiveSheet, setCellValue } from "@sheetcraft/core/workbook";
 import { useDataToolsController } from "../../../../modules/data-tools/useDataToolsController";
-import { createAppI18n } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 let wrapper: ReturnType<typeof mount> | undefined;
 afterEach(() => {
   wrapper?.unmount();

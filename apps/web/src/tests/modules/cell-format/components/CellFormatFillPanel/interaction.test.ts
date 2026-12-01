@@ -1,14 +1,18 @@
 import { mount } from "@vue/test-utils";
 import { defineComponent, ref } from "vue";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { createDefaultSelectionCellStyleState } from "@sheetcraft/core/style-state";
 import type { CellFillGradient, CellStylePatch } from "@sheetcraft/core/style";
 import CellFormatFillPanel from "../../../../../modules/cell-format/components/CellFormatFillPanel.vue";
 import CellFormatFillEffectsDialog from "../../../../../modules/cell-format/components/CellFormatFillEffectsDialog.vue";
-import CellFormatColorControl from "../../../../../modules/cell-format/components/CellFormatColorControl.vue";
+import ColorPaletteSelect from "../../../../../shared/color/ColorPaletteSelect.vue";
 import CellFormatPatternControl from "../../../../../modules/cell-format/components/CellFormatPatternControl.vue";
 import ColorPalette from "../../../../../shared/color/ColorPalette.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const wrappers: Array<{ unmount(): void }> = [];
 afterEach(() => wrappers.splice(0).forEach((wrapper) => wrapper.unmount()));
@@ -75,7 +79,7 @@ describe("CellFormatFillPanel", () => {
     expect(
       panel.get<HTMLElement>("[data-cell-format-fill-preview]").element.style.backgroundImage,
     ).toContain("data:image/svg+xml");
-    panel.findAllComponents(CellFormatColorControl)[0]!.vm.$emit("select", null);
+    panel.findAllComponents(ColorPaletteSelect)[0]!.vm.$emit("select", null);
     await wrapper.vm.$nextTick();
     expect(patch()).toMatchObject({ fillPatternColor: "#000000" });
   });

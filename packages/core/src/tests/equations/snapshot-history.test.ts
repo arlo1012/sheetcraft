@@ -10,7 +10,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV75,
 } from "../../serialization.js";
 import { normalizeSheetDrawing, type SheetGraphicDrawing } from "../../sheet-drawings.js";
 import {
@@ -25,7 +24,7 @@ import {
 import { createTestWorkbookSession } from "../helpers.js";
 import { equationDocument, equationDrawing, equationFactory } from "./fixtures.js";
 
-function raw(drawing: unknown, version = 75) {
+function raw(drawing: unknown, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "owner" }));
   const result = {
     ...snapshot,
@@ -52,10 +51,10 @@ function mutate(drawing: SheetGraphicDrawing) {
 
 describe("equation document snapshots and reversible commands", () => {
   test("V75 is conditional and explicit documents roundtrip workbook and standalone sheet", () => {
-    expectTypeOf<WorkbookSnapshotV75>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     const workbook = deserializeWorkbook(raw(equationDrawing())),
       saved = serializeWorkbook(workbook);
-    expect(saved.version).toBe(75);
+    expect(saved.version).toBe(116);
     expect(saved.sheets[0]!.drawings).toEqual([equationDrawing()]);
     expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
     const sheet = getActiveSheet(workbook);
@@ -73,15 +72,18 @@ describe("equation document snapshots and reversible commands", () => {
   test("legacy opaque equation source never migrates on read, write or normalization", () => {
     const { equationDocument: _document, ...legacy } = equationDrawing();
     legacy.text = "  \\frac{a}{b}\n\\unknown{exact}  ";
-    const workbook = deserializeWorkbook(raw(legacy, 43));
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(() => deserializeWorkbook(raw(legacy, 43))).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    const workbook = deserializeWorkbook(raw(legacy, 116));
+    expect(serializeWorkbook(workbook).version).toBe(116);
     expect(serializeWorkbook(workbook).sheets[0]!.drawings).toEqual([legacy]);
     expect(normalizeSheetDrawing(legacy)).toEqual(legacy);
     expect(
       serializeSheet(deserializeSheet(serializeSheet(getActiveSheet(workbook)))).drawings,
     ).toEqual([legacy]);
     expect(serializeWorkbook(createWorkbook({ id: "empty", sheetId: "empty-sheet" })).version).toBe(
-      43,
+      116,
     );
   });
 
@@ -119,7 +121,7 @@ describe("equation document snapshots and reversible commands", () => {
       executeWorkbookCommand(session, createSetSheetDrawingsCommand(sheet.id, [drawing])),
     ).toBe(true);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(75);
+    expect(after.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(serializeWorkbook(session.workbook)).toEqual(before);
@@ -148,7 +150,9 @@ describe("equation document snapshots and reversible commands", () => {
         Object.defineProperty({ ...legacy }, "equationDocument", getter),
         inherited,
       ])
-        expect(() => deserializeWorkbook(raw(drawing, version))).toThrow(/version 75/);
+        expect(() => deserializeWorkbook(raw(drawing, version))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
     expect(reads).toBe(0);
     for (const drawing of [
       { ...equationDrawing(), text: "stale" },

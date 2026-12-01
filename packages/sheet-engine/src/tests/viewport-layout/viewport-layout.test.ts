@@ -1,7 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { createSheetGeometry } from "../../geometry.js";
 import { createSheetViewportLayout } from "../../viewport-layout.js";
-import { createRowVisibilityIndex, type RowVisibilityIndex } from "../../visibility.js";
+import {
+  createColumnVisibilityIndex,
+  createRowVisibilityIndex,
+  type RowVisibilityIndex,
+} from "../../visibility.js";
 
 function createLayout(options?: {
   rowCount?: number;
@@ -360,5 +364,54 @@ describe("sheet viewport layout", () => {
     expect(layout.panes.body.rows).toHaveLength(9);
     expect(layout.panes.body.columns).toHaveLength(5);
     expect(count).toBeLessThan(100);
+  });
+
+  test("skips thousands of contiguous hidden columns with or without ColumnVisibilityIndex", () => {
+    const columnCount = 16_384;
+    const hiddenColumns = Array.from({ length: 15_000 }, (_, i) => i + 1);
+    const geometry = createSheetGeometry({
+      rowCount: 10,
+      columnCount,
+      rowHeight: 20,
+      columnWidth: 80,
+      hiddenColumns,
+    });
+    const rows = createRowVisibilityIndex({ rowCount: 10, defaultRowHeight: 20 });
+    const columns = createColumnVisibilityIndex({
+      columnCount,
+      defaultColumnWidth: 80,
+      hiddenIntervals: [{ start: 1, end: 15_000 }],
+    });
+
+    const withColumnIndex = createSheetViewportLayout({
+      geometry,
+      rows,
+      columns,
+      viewportSize: { width: 240, height: 60 },
+      overscan: 1,
+    });
+    const withoutColumnIndex = createSheetViewportLayout({
+      geometry,
+      rows,
+      viewportSize: { width: 240, height: 60 },
+      overscan: 0,
+    });
+
+    expect(withColumnIndex.panes.body.columns.map((col) => col.index)).toEqual([
+      0, 15_001, 15_002, 15_003,
+    ]);
+    expect(withoutColumnIndex.panes.body.columns.map((col) => col.index)).toEqual([
+      0, 15_001, 15_002,
+    ]);
+    expect(withColumnIndex.getCellAtViewportPoint({ x: 80, y: 0 })).toEqual({
+      row: 0,
+      column: 15_001,
+    });
+    expect(
+      withColumnIndex.getRangeRect({
+        start: { row: 0, column: 1 },
+        end: { row: 0, column: 15_001 },
+      }),
+    ).toEqual({ x: 80, y: 0, width: 80, height: 20 });
   });
 });

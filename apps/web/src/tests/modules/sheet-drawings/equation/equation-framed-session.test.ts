@@ -131,7 +131,7 @@ test("canonical Equation owns the real root, keeps subpixel/collapsed placement 
   expect(changed).not.toHaveProperty("width");
   expect(f.session.history.undoStack).toHaveLength(1);
   const snapshot = serializeWorkbook(f.session.workbook);
-  expect(snapshot.version).toBe(76);
+  expect(snapshot.version).toBe(116);
   expect(getActiveSheet(deserializeWorkbook(snapshot)).drawings).toEqual(f.sheet.drawings);
   expect(undoWorkbookCommand(f.session)).toBe(true);
   expect(f.sheet.drawings).toEqual([f.root]);

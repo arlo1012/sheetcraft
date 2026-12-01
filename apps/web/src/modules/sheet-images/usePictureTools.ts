@@ -35,7 +35,8 @@ import {
   createSetSheetFloatingImagesCommand,
   type WorkbookCommand,
 } from "@sheetcraft/core/commands";
-import { isPictureGroup, planDeletePictureGroupNodes } from "@sheetcraft/core";
+import { isPictureGroup } from "@sheetcraft/core/picture-group";
+import { planDeletePictureGroupNodes } from "@sheetcraft/core/picture-group-delete";
 import {
   normalizeImageTransform,
   areFloatingImageCollectionsEqual,

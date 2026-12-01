@@ -131,7 +131,6 @@ describe("print preview controls", () => {
     { name: "zero first page", from: 0, to: 1 },
     { name: "reversed range", from: 2, to: 1 },
     { name: "past the final page", from: 1, to: "pastEnd" },
-    { name: "fractional page", from: 1.5, to: 2 },
     { name: "non-finite page", from: NaN, to: 1 },
   ])("rejects $name and recovers when the page range is corrected", async ({ from, to }) => {
     const f = await fixture();
@@ -158,6 +157,15 @@ describe("print preview controls", () => {
         .findAll('[role="alert"]')
         .some((alert) => alert.text() === "Enter a valid page range."),
     ).toBe(false);
+    expect(serializeWorkbook(f.workbook)).toEqual(f.before);
+  });
+
+  test("normalizes fractional page input to an integer page", async () => {
+    const f = await fixture();
+    await setNumber(f.wrapper, "From page", 1.5);
+    await nextTick();
+    expect(input(f.wrapper, "From page").props("modelValue")).toBe(2);
+    expect(button(f.wrapper, "Print").element.disabled).toBe(false);
     expect(serializeWorkbook(f.workbook)).toEqual(f.before);
   });
 

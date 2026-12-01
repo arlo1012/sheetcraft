@@ -1,4 +1,4 @@
-import { DEFAULT_SHEET_PAGE_SETUP } from "@sheetcraft/core";
+import { DEFAULT_SHEET_PAGE_SETUP } from "@sheetcraft/core/page-setup";
 import { describe, expect, test } from "vitest";
 import { createSheetGeometry } from "../geometry.js";
 import {
@@ -10,7 +10,7 @@ import {
   createSheetPagination,
   getPageLayoutRange,
 } from "../page-layout.js";
-import { createRowVisibilityIndex } from "../visibility.js";
+import { createColumnVisibilityIndex, createRowVisibilityIndex } from "../visibility.js";
 
 function fixture(options?: {
   hiddenRows?: number[];
@@ -761,5 +761,48 @@ describe("page layout", () => {
       mergedCells: [{ start: { row: 0, column: 2 }, end: { row: 2, column: 3 } }],
     })!;
     expect(merged.columnBreaks).toContain(4);
+  });
+
+  test("handles thousands of contiguous hidden columns, unsorted manual breaks, and merged ranges", () => {
+    const columnCount = 12_000;
+    const hiddenIntervals = [{ start: 1, end: 11_000 }];
+    const geometry = createSheetGeometry({
+      rowCount: 100,
+      columnCount,
+      rowHeight: 20,
+      columnWidth: 80,
+      hiddenColumns: Array.from({ length: 11_000 }, (_, i) => i + 1),
+    });
+    const rows = createRowVisibilityIndex({ rowCount: 100, defaultRowHeight: 20 });
+    const columns = createColumnVisibilityIndex({
+      columnCount,
+      defaultColumnWidth: 80,
+      hiddenIntervals,
+    });
+    const setup = {
+      ...DEFAULT_SHEET_PAGE_SETUP,
+      scale: 100,
+      rowBreaks: [60, 20],
+      columnBreaks: [11_010, 11_003],
+    };
+    const printRange = { start: { row: 10, column: 0 }, end: { row: 80, column: 11_015 } };
+    const layoutRange = { start: { row: 0, column: 0 }, end: { row: 99, column: 11_015 } };
+    const mergedCells = [{ start: { row: 19, column: 11_002 }, end: { row: 22, column: 11_004 } }];
+
+    const pagination = createSheetPagination({
+      geometry,
+      rows,
+      columns,
+      setup,
+      printRange,
+      layoutRange,
+      mergedCells,
+    });
+
+    expect(pagination.rowBreaks.map((b) => b.index)).toContain(20);
+    expect(pagination.rowBreaks.map((b) => b.index)).toContain(60);
+    expect(pagination.columnBreaks.map((b) => b.index)).toEqual([11_003, 11_010]);
+    expect(pagination.getPage(0, 0)?.pageNumber).toBeUndefined();
+    expect(pagination.getPage(1, 0)?.pageNumber).toBe(1);
   });
 });

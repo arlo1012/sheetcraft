@@ -25,7 +25,7 @@ test("canonical ingress, real history and replacement preserve source-free place
   const command = createSetSheetDrawingsCommand(controller.activeSheet.value.id, [framedShape()]);
   expect(controller.executeCommand(command)).toBe(true);
   const saved = serializeWorkbook(controller.session.workbook);
-  expect(saved.version).toBe(60);
+  expect(saved.version).toBe(116);
   expect(controller.undo()).toBe(true);
   expect(serializeWorkbook(controller.session.workbook)).toEqual(before);
   expect(controller.redo()).toBe(true);

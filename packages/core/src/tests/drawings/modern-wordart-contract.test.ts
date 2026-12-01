@@ -263,7 +263,7 @@ describe("modern WordArt and local glyph appearance contract", () => {
     for (const drawing of [wordArt(), tree(), runOnly]) {
       sheet.drawings = [drawing];
       const snapshot = serializeWorkbook(session.workbook);
-      expect(snapshot.version).toBe(70);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(
         serializeSheet(sheet),
@@ -271,10 +271,10 @@ describe("modern WordArt and local glyph appearance contract", () => {
     }
     const { wordArt: _tag, ...plain } = wordArt();
     sheet.drawings = [plain];
-    expect(serializeWorkbook(session.workbook).version).toBe(60);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     sheet.drawings = [{ ...legacyShapeDrawing(), kind: "wordArt" }];
     const legacy = serializeWorkbook(session.workbook);
-    expect(legacy.version).toBe(43);
+    expect(legacy.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(legacy))).toEqual(legacy);
     sheet.drawings = [
       {
@@ -282,7 +282,7 @@ describe("modern WordArt and local glyph appearance contract", () => {
         shapeText: { ...shapeText(), characterRuns: [{ start: 0, end: 1, bold: false }] },
       },
     ];
-    expect(serializeWorkbook(session.workbook).version).toBe(66);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
 
   test("V66..69 rejects raw tag/fill/outline markers before accessors and malformed markers are never dropped", () => {
@@ -329,7 +329,7 @@ describe("modern WordArt and local glyph appearance contract", () => {
             version,
             sheets: [{ ...base.sheets[0]!, drawings: [drawing] }],
           }),
-        ).toThrow(/version 70/);
+        ).toThrow(/Unsupported workbook snapshot version/);
     }
     expect(reads).toBe(0);
     expect(() =>

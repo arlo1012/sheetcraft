@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, h, type ComponentPublicInstance } from "vue";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
-import { prepareImageAsset } from "../../../../modules/image-assets/prepareImageAsset";
+import { prepareImageAsset } from "../../../../shared/image-assets/prepareImageAsset";
 import { asset, file, fixture } from "./replacement-fixture";
 
-vi.mock("../../../../modules/image-assets/prepareImageAsset", () => ({
+vi.mock("../../../../shared/image-assets/prepareImageAsset", () => ({
   prepareImageAsset: vi.fn(),
 }));
 beforeEach(() => {

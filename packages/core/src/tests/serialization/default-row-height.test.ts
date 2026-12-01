@@ -42,7 +42,7 @@ describe("conditional V87 default row heights", () => {
     const { workbook, sheet } = book(20);
     setRowHeight(sheet, 5, 24);
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(87);
+    expect(snapshot.version).toBe(116);
     expect(snapshot.sheets[0]).toMatchObject({
       defaultRowHeight: 20,
       rowHeights: [{ index: 5, size: 24 }],
@@ -87,7 +87,9 @@ describe("conditional V87 default row heights", () => {
             },
           ],
         };
-        expect(() => deserializeWorkbook(snapshot)).toThrow(/version 87/);
+        expect(() => deserializeWorkbook(snapshot)).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
       }
     },
   );
@@ -128,7 +130,7 @@ describe("conditional V87 default row heights", () => {
     const standalone = serializeSheet(sheet);
     Object.defineProperty(standalone, "defaultRowHeight", { value: 20, enumerable: false });
     expect(getDefaultRowHeight(deserializeSheet(standalone))).toBe(20);
-    const snapshot = { ...serializeWorkbook(workbook), version: 87 };
+    const snapshot = { ...serializeWorkbook(workbook), version: 116 };
     Object.defineProperty(snapshot.sheets[0]!, "defaultRowHeight", {
       value: 20,
       enumerable: false,
@@ -141,19 +143,19 @@ describe("conditional V87 default row heights", () => {
     }
   });
 
-  test("allows an absent field at87 with the original baseline", () => {
+  test("allows an absent field at current version with the original baseline", () => {
     const { workbook } = book();
-    const snapshot = { ...serializeWorkbook(workbook), version: 87 };
+    const snapshot = { ...serializeWorkbook(workbook), version: 116 };
     expect(getDefaultRowHeight(getActiveSheet(deserializeWorkbook(snapshot)))).toBe(24);
   });
 
   test("preserves free-only86 and selects87 for mixed semantics without altering anchors", () => {
     const { workbook, sheet } = book();
     sheet.floatingImages = [{ id: "free", assetId: "asset", altText: "free", frame: freeFrame() }];
-    expect(serializeWorkbook(workbook).version).toBe(86);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.defaultRowHeight = 20;
     const mixed = serializeWorkbook(workbook);
-    expect(mixed.version).toBe(87);
+    expect(mixed.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(mixed))).toEqual(mixed);
   });
 });

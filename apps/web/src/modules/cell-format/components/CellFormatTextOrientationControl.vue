@@ -263,7 +263,7 @@ function endDialDrag(event: PointerEvent): void {
     background: var(--sheetcraft-surface-panel);
     color: var(--sheetcraft-text-secondary);
     font: inherit;
-    font-size: 11px;
+    font-size: var(--sheetcraft-font-size-body-small);
     font-variant-numeric: tabular-nums;
     cursor: pointer;
     transition:

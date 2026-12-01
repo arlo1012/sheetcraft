@@ -1,4 +1,7 @@
-import { doMergedCellRangesIntersect, expandSelectionToMergedCellRanges } from "@sheetcraft/core";
+import {
+  doMergedCellRangesIntersect,
+  expandSelectionToMergedCellRanges,
+} from "@sheetcraft/core/merged-cells";
 import {
   createWorkbookEvaluator,
   isCellAddressInBounds,

@@ -3,14 +3,12 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Button } from "tdesign-vue-next/es/button";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Form, FormItem } from "tdesign-vue-next/es/form";
-import { Input } from "tdesign-vue-next/es/input";
-import { SquareMousePointer } from "lucide-vue-next";
 import type { ChartSourceCategories } from "@sheetcraft/core/chart-source";
 import type { SheetChart } from "@sheetcraft/core/sheet-charts";
 import type { Sheet, SheetEvaluator, Workbook } from "@sheetcraft/core/workbook";
 import { useAppI18n } from "../../../shared/i18n";
 import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
-import { vNativeControl } from "../../../shared/tdesign/native-control";
+import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import {
   formatChartSourceCategories,
   getEditableChartSource,
@@ -102,16 +100,16 @@ function keydown(event: KeyboardEvent): void {
   if (event.key === "Enter" && (composing || event.isComposing || event.keyCode === 229))
     event.stopImmediatePropagation();
 }
-async function pick(): Promise<void> {
-  if (!current() || !props.selectReference || composing) return;
+async function pick(): Promise<string | undefined> {
+  if (!current() || !props.selectReference || composing) return undefined;
   syncInput();
   const before = text.value;
   const epoch = ++pickerEpoch;
   const selected = await props.selectReference(before, "categories");
   if (!current() || epoch !== pickerEpoch || selected === undefined || text.value !== before)
-    return;
-  text.value = selected;
+    return undefined;
   attempted.value = false;
+  return selected;
 }
 watch(
   () => props.disabled,
@@ -159,29 +157,16 @@ onBeforeUnmount(() => {
     >
       <Form class="sheetcraft-form-grid" label-align="top" :prevent-submit-default="true">
         <FormItem :label="t('chart.sourceCategoryRange')"
-          ><div class="chart-categories-editor__control">
-            <Input
+          ><div class="chart-categories-editor__control" @blur.capture="syncInput">
+            <RangeReferenceInput
               v-model="text"
               :disabled="disabled"
-              v-native-control="{ attributes: { 'aria-label': t('chart.sourceCategoryRange') } }"
-              autocomplete="off"
+              :label="t('chart.sourceCategoryRange')"
+              :pick-label="t('chart.sourcePickCategories')"
+              :show-picker="!!selectReference"
+              :select-reference="pick"
               @enter="confirm"
-              @blur="syncInput"
-            >
-              <template v-if="selectReference" #suffixIcon>
-                <Button
-                  size="small"
-                  variant="text"
-                  :disabled="disabled"
-                  :aria-label="t('chart.sourcePickCategories')"
-                  @click.stop="pick"
-                  ><template #icon
-                    ><SquareMousePointer
-                      class="sheetcraft-action-icon"
-                      aria-hidden="true" /></template
-                ></Button>
-              </template>
-            </Input>
+            />
             <p class="chart-categories-editor__hint">{{ t("chart.sourceCategoriesHint") }}</p>
             <p class="chart-categories-editor__resolved" data-categories-preview>
               {{

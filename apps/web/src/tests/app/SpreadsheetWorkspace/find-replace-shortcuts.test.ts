@@ -1,6 +1,6 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
 import WorkbookFindDialog from "../../../modules/workbook/components/WorkbookFindDialog.vue";
 import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
@@ -33,12 +33,19 @@ describe("workbook find shortcuts", () => {
     };
     try {
       await flushPromises();
-      const dialog = wrapper.getComponent(WorkbookFindDialog);
       const grid = wrapper.get(".sheet-grid").element;
       expect((await keydown(grid, "f", { ctrlKey: true })).defaultPrevented).toBe(true);
+      await vi.waitFor(
+        () => expect(wrapper.findComponent(WorkbookFindDialog).exists()).toBe(true),
+        { timeout: 10000 },
+      );
+      const dialog = wrapper.getComponent(WorkbookFindDialog);
       expect(dialog.props("visible")).toBe(true);
       expect(dialog.props("mode")).toBe("find");
-      await flushPromises();
+      await vi.waitFor(
+        () => expect(document.body.querySelector("[data-search-input] input")).not.toBeNull(),
+        { timeout: 10000 },
+      );
       const input = new DOMWrapper(document.body).get("[data-search-input] input").element;
       expect((await keydown(input, "h", { ctrlKey: true })).defaultPrevented).toBe(true);
       expect(dialog.props("mode")).toBe("replace");

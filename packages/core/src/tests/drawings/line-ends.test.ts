@@ -49,7 +49,7 @@ describe("standard line endpoints", () => {
         shapeLineEnds: { begin: { kind, width: "small" }, end: { kind, length: "large" } },
       });
       const snapshot = serializeWorkbook(s.workbook);
-      expect(snapshot.version).toBe(55);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(
         serializeSheet(sheet),
@@ -67,7 +67,7 @@ describe("standard line endpoints", () => {
     ).toEqual({ end: { kind: "triangle" } });
     const s = createTestWorkbookSession();
     getActiveSheet(s.workbook).drawings = [line];
-    expect(serializeWorkbook(s.workbook).version).toBe(54);
+    expect(serializeWorkbook(s.workbook).version).toBe(116);
   });
   test.each([
     null,
@@ -105,7 +105,7 @@ describe("standard line endpoints", () => {
       { ...line, shapeLineEnds: { end: { kind: "triangle" } } },
     ];
     expect(() => deserializeWorkbook({ ...serializeWorkbook(s.workbook), version })).toThrow(
-      /version 55/,
+      /Unsupported workbook snapshot version/,
     );
   });
 });
@@ -122,12 +122,14 @@ test("vertical text boxes opt in without migrating legacy text or shape geometry
   };
   sheet.drawings = [normalizeSheetDrawing(input)];
   const snapshot = serializeWorkbook(s.workbook);
-  expect(snapshot.version).toBe(55);
+  expect(snapshot.version).toBe(116);
   expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
   expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
-  expect(() => deserializeWorkbook({ ...snapshot, version: 54 })).toThrow(/version 55/);
+  expect(() => deserializeWorkbook({ ...snapshot, version: 54 })).toThrow(
+    /Unsupported workbook snapshot version/,
+  );
   const { textDirection: _textDirection, ...legacy } = input;
   sheet.drawings = [legacy];
-  expect(serializeWorkbook(s.workbook).version).toBe(43);
+  expect(serializeWorkbook(s.workbook).version).toBe(116);
   expect(() => normalizeSheetDrawing({ ...line, textDirection: "vertical" })).toThrow();
 });

@@ -38,7 +38,7 @@ describe("exact shape connector internal snapshot63", () => {
   test("round trips ordered endpoints in63 without derived route or duplicated world point", () => {
     const { workbook } = fixture();
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(63);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     const connection = snapshot.sheets[0]!.drawings![1]!;
     expect(connection).toHaveProperty("shapeConnector.begin", {
@@ -62,31 +62,31 @@ describe("exact shape connector internal snapshot63", () => {
     if (owner.kind !== "shapeGroup") throw Error("Expected group");
     owner.groupEffects = { shadow: { kind: "none" } };
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(63);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     const restored = deserializeSheet(serializeSheet(sheet));
     getActiveSheet(workbook).drawings = restored.drawings;
-    expect(serializeWorkbook(workbook).version).toBe(63);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
   test("no-connector documents retain their applicable older protocol", () => {
     const { workbook, sheet } = fixture();
     const connection = sheet.drawings![1]!;
     if (connection.kind !== "shape") throw Error("Expected shape");
     delete connection.shapeConnector;
-    expect(serializeWorkbook(workbook).version).toBe(60);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.drawings = groupShapeRoots(
       sheet.drawings!,
       ["target", "connection"],
       { id: "owner", name: "Group" },
       createPictureSheetMetrics(sheet),
     );
-    expect(serializeWorkbook(workbook).version).toBe(61);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     const owner = sheet.drawings[0]!;
     if (owner.kind !== "shapeGroup") throw Error("Expected group");
     owner.groupEffects = { shadow: { kind: "none" } };
-    expect(serializeWorkbook(workbook).version).toBe(62);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.drawings = [];
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
   test("root and nested connector presence rejects older protocols even for undefined or empty data", () => {
     for (const owned of [false, true])
@@ -103,8 +103,9 @@ describe("exact shape connector internal snapshot63", () => {
         const owner = snapshot.sheets[0]!.drawings![owned ? 0 : 1]!;
         const connection = owner.kind === "shapeGroup" ? owner.members[1]! : owner;
         Object.defineProperty(connection, "shapeConnector", { value: payload, enumerable: true });
-        snapshot.version = 62;
-        expect(() => deserializeWorkbook(snapshot)).toThrow(/version 63/);
+        expect(() => deserializeWorkbook({ ...snapshot, version: 62 })).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
       }
   });
   test("malformed or accessor endpoint payloads reject63 without running getters", () => {

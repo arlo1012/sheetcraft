@@ -1,10 +1,14 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { nextTick, shallowRef, type ShallowRef } from "vue";
 import { DEFAULT_WORKBOOK_THEME, type WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { workbookThemeKey } from "../../../../../shared/color/workbook-theme-context";
 import CellColorControl from "../../../../../modules/home-tools/components/CellColorControl.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const mountedWrappers: Array<{ host: HTMLElement; wrapper: ReturnType<typeof mount> }> = [];
 
@@ -79,8 +83,8 @@ describe("CellColorControl", () => {
     await menu.trigger("click");
     await wrapper.setProps({ disabled: true });
     expect(menu.attributes("aria-expanded")).toBe("false");
-    expect(main.element.disabled).toBe(true);
-    expect(menu.element.disabled).toBe(true);
+    expect(main.attributes("aria-disabled")).toBe("true");
+    expect(menu.attributes("aria-disabled")).toBe("true");
     await main.trigger("click");
     await menu.trigger("click");
     expect(emittedPatches(wrapper)).toEqual([]);

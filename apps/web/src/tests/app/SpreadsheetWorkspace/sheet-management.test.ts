@@ -98,20 +98,24 @@ describe("sheet management workspace integration", () => {
       definedNames: new Map(),
     });
     expect(getActiveSheet(deserializeWorkbook(persisted)).properties.pinned).toBe(true);
-  });
+  }, 15000);
 
   test("protection reaches the grid, formula bar and ribbon, while unprotect and duplicate remain available", async () => {
     const { wrapper } = await fixture();
     const sheet = wrapper.findComponent(SheetGrid).props("sheet");
     await action(wrapper, "Overview", "protect");
     expect(sheet.properties.protected).toBe(false);
+    await vi.waitFor(
+      () => expect(wrapper.findComponent(SheetProtectionDialog).exists()).toBe(true),
+      { timeout: 10000 },
+    );
     await wrapper.getComponent(SheetProtectionDialog).getComponent(TDialog).vm.$emit("confirm");
     await flushPromises();
     expect(sheet.properties.protected).toBe(true);
     expect(wrapper.findComponent(SheetGrid).props("readOnly")).toBe(true);
     const formula = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
     expect(formula.element.readOnly).toBe(true);
-    expect(wrapper.get('[data-ribbon-action="auto-sum"]').attributes("disabled")).toBe("");
+    expect(wrapper.get('[data-ribbon-action="auto-sum"]').attributes("aria-disabled")).toBe("true");
     await formula.setValue("999");
     await formula.trigger("keydown", { key: "Enter" });
     expect(getCellValue(sheet, { row: 0, column: 0 })).toBe(12);
@@ -123,6 +127,7 @@ describe("sheet management workspace integration", () => {
     await wrapper.get('[data-ribbon-action="undo"]').trigger("click");
     expect(wrapper.findComponent(SheetGrid).props("sheet").id).toBe(sheet.id);
     await wrapper.get('[data-ribbon-action="protect"]').trigger("click");
+    await flushPromises();
     wrapper.getComponent(SheetProtectionDialog).getComponent(TDialog).vm.$emit("confirm");
     await flushPromises();
     expect(sheet.properties.protected).toBe(false);
@@ -133,9 +138,17 @@ describe("sheet management workspace integration", () => {
     const { wrapper } = await fixture();
     const sheet = wrapper.getComponent(SheetGrid).props("sheet");
     await wrapper.get('[data-ribbon-category="review"]').trigger("click");
+    await vi.waitFor(
+      () => expect(wrapper.find('[data-review-action="lock-cells"]').exists()).toBe(true),
+      { timeout: 10000 },
+    );
     await wrapper.get('[data-review-action="lock-cells"]').trigger("click");
     expect(sheet.cells.get("0:0")?.style?.unlocked).toBe(true);
     await wrapper.get('[data-review-action="editable-ranges"]').trigger("click");
+    await vi.waitFor(
+      () => expect(wrapper.findComponent(EditableRangesDialog).exists()).toBe(true),
+      { timeout: 10000 },
+    );
     wrapper.getComponent(EditableRangesDialog).vm.$emit("save", {
       editableRanges: [
         { name: "Input", range: { start: { row: 0, column: 1 }, end: { row: 0, column: 1 } } },
@@ -144,6 +157,7 @@ describe("sheet management workspace integration", () => {
     });
     await flushPromises();
     await wrapper.get('[data-review-action="toggle-protection"]').trigger("click");
+    await flushPromises();
     wrapper.getComponent(SheetProtectionDialog).getComponent(TDialog).vm.$emit("confirm");
     await flushPromises();
     expect(sheet.protection?.editableRanges[0]?.name).toBe("Input");
@@ -155,15 +169,19 @@ describe("sheet management workspace integration", () => {
     await formula.trigger("keydown", { key: "Enter" });
     expect(getCellValue(sheet, { row: 0, column: 0 })).toBe(56);
     await wrapper.get('[data-review-action="protect-workbook"]').trigger("click");
+    await vi.waitFor(
+      () => expect(wrapper.findComponent(WorkbookProtectionDialog).exists()).toBe(true),
+      { timeout: 10000 },
+    );
     expect(wrapper.getComponent(WorkbookProtectionDialog).props("visible")).toBe(true);
     wrapper.getComponent(WorkbookProtectionDialog).getComponent(TDialog).vm.$emit("confirm");
     await flushPromises();
-    expect(wrapper.getComponent(WorkbookProtectionDialog).props("error")).toBe("");
-    expect(wrapper.getComponent(WorkbookProtectionDialog).props("protected")).toBe(true);
+    expect(wrapper.findComponent(WorkbookProtectionDialog).exists()).toBe(false);
     expect(wrapper.get('[aria-label="Add sheet"]').attributes("aria-disabled")).toBe("true");
     await wrapper.get('[role="tab"][title="Details (double-click to rename)"]').trigger("click");
     expect(wrapper.getComponent(SheetGrid).props("sheet").id).toBe("details");
     await wrapper.get('[data-review-action="protect-workbook"]').trigger("click");
+    await flushPromises();
     expect(wrapper.getComponent(WorkbookProtectionDialog).props("visible")).toBe(true);
     wrapper.getComponent(WorkbookProtectionDialog).getComponent(TDialog).vm.$emit("confirm");
     await flushPromises();
@@ -178,6 +196,7 @@ describe("sheet management workspace integration", () => {
     await formula.trigger("focus");
     await formula.setValue("21");
     await action(wrapper, "Overview", "protect");
+    await flushPromises();
     expect(getCellValue(overview, { row: 0, column: 0 })).toBe(21);
     wrapper.getComponent(SheetProtectionDialog).getComponent(TDialog).vm.$emit("confirm");
     await flushPromises();

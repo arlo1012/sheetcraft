@@ -37,7 +37,7 @@ describe("connector full-forest live admission", () => {
   test("document admission accepts the complete relation forest without mutating original data", () => {
     const { workbook } = fixture();
     const before = serializeWorkbook(workbook);
-    expect(before.version).toBe(63);
+    expect(before.version).toBe(116);
     expect(() => assertWorkbookShapeSupport(workbook)).not.toThrow();
     expect(serializeWorkbook(workbook)).toEqual(before);
   });
@@ -96,9 +96,9 @@ describe("connector full-forest live admission", () => {
     const target = sheet.drawings![0]!;
     if (!("shapeFrame" in target)) throw Error("Expected framed target");
     target.shapeFrame.anchor = {
-      mode: "move-only",
-      origin: { column: { index: 40, offset: 0 }, row: { index: 0, offset: 0 } },
-      size: { width: 240, height: 120 },
+      mode: "move-and-size",
+      start: { column: { index: 0, offset: 0 }, row: { index: 0, offset: 0 } },
+      end: { column: { index: 40, offset: 0 }, row: { index: 2, offset: 0 } },
     };
     expect(() => assertWorkbookShapeSupport(workbook)).not.toThrow();
     sheet.defaultColumnWidth = 640;

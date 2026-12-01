@@ -11,6 +11,7 @@ import {
   setCellStyle,
   type CellAddress,
   type CellRange,
+  type SheetEvaluator,
   type Workbook,
 } from "../workbook.js";
 import type { CellContent } from "../formula/types.js";
@@ -82,8 +83,8 @@ function restore(
   return changed ? { type: "restoreSheetState", sheetId, state: previous } : null;
 }
 
-function valueAsText(workbook: Workbook, sheetId: string, address: CellAddress): string {
-  const value = createWorkbookEvaluator(workbook, sheetId).getComputedValue(address);
+function valueAsText(evaluator: SheetEvaluator, address: CellAddress): string {
+  const value = evaluator.getComputedValue(address);
   return value === null ? "" : typeof value === "object" ? `#${value.code}!` : String(value);
 }
 
@@ -132,8 +133,9 @@ export function applySplitColumnCommand(
     { length: range.end.row - range.start.row + 1 },
     (_, offset) => range.start.row + offset,
   );
+  const evaluator = createWorkbookEvaluator(workbook, command.sheetId);
   const parsed = rows.map((row) => {
-    const text = valueAsText(workbook, command.sheetId, {
+    const text = valueAsText(evaluator, {
       row,
       column: command.sourceColumn,
     });

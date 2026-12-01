@@ -10,7 +10,7 @@ import type {
 } from "../../../shared/numeric-field/types";
 import PictureEffectsMenu from "./PictureEffectsMenu.vue";
 import { type FloatingImage, type ImageAppearance } from "@sheetcraft/core/workbook";
-import { isPictureGroup } from "@sheetcraft/core";
+import { isPictureGroup } from "@sheetcraft/core/picture-group";
 import { isFramedPictureObject } from "@sheetcraft/core/picture-object";
 import {
   isGroupedGroup,

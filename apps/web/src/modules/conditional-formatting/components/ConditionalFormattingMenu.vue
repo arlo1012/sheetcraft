@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, useId } from "vue";
 import {
-  ArrowDownUp,
   BetweenHorizontalEnd,
+  ChevronLeft,
   ChevronRight,
   CopyPlus,
   Equal,
@@ -250,10 +250,10 @@ function onMenuKeydown(event: KeyboardEvent): void {
       >
         <template v-if="activeSubmenu === 'highlight'">
           <MenuItem @select="create('greaterThan')"
-            ><template #icon><ArrowDownUp /></template
+            ><template #icon><ChevronRight /></template
             >{{ t("conditionalFormatting.greaterThan") }}</MenuItem
           ><MenuItem @select="create('lessThan')"
-            ><template #icon><ArrowDownUp /></template
+            ><template #icon><ChevronLeft /></template
             >{{ t("conditionalFormatting.lessThan") }}</MenuItem
           ><MenuItem @select="create('between')"
             ><template #icon><BetweenHorizontalEnd /></template

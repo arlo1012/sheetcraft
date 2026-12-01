@@ -19,7 +19,7 @@ import {
 } from "@sheetcraft/core/pivot-tables";
 import { WorkbookDomainError } from "@sheetcraft/core/errors";
 import { deserializeSheet, serializeSheet } from "@sheetcraft/core/serialization";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
 import { resolveDataRange } from "@sheetcraft/core/data-range";
 import { getTableAtAddress } from "@sheetcraft/core/table-styles";
 import {

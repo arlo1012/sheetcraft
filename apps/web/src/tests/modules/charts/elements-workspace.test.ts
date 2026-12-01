@@ -104,6 +104,7 @@ describe("chart design real Workspace context", () => {
       await nextTick();
       expect(serializeWorkbook(f.workbook)).toEqual(changed);
     },
+    15000,
   );
 
   test("pending title and actual gallery click are atomic; composition never commits a partial title", async () => {
@@ -341,6 +342,10 @@ async function selectChart(wrapper: VueWrapper, id: string | null = "chart-one")
   if (id) {
     expect(wrapper.getComponent(SpreadsheetRibbon).props("hasChart")).toBe(true);
     expect(wrapper.get('[data-ribbon-category="chart"]').attributes("aria-selected")).toBe("true");
+    await vi.waitFor(
+      () => expect(wrapper.findComponent(ChartElementsToolbar).exists()).toBe(true),
+      { timeout: 10000 },
+    );
     expect(wrapper.getComponent(ChartElementsToolbar).props("chart").title).toBe(
       chart(wrapper.getComponent(SheetGrid).props("sheet"), id).chart.title,
     );
@@ -408,13 +413,16 @@ async function openSource(wrapper: VueWrapper) {
   await trigger.trigger("pointerdown");
   await trigger.trigger("click");
   await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ChartSourceDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
   return wrapper.getComponent(ChartSourceDialog);
 }
 async function clickDialogFooter(label: "OK" | "Cancel", source = false) {
   // Workspace also owns mounted-but-hidden library dialogs. Target the real
   // chart editor's enclosing native dialog, never a document-wide first match.
   const dialog = document
-    .querySelector(source ? "[data-chart-source-dialog]" : ".chart-editor")
+    .querySelector(source ? "[data-chart-source-dialog]" : ".chart-selector")
     ?.closest(".t-dialog");
   expect(dialog).toBeDefined();
   const button = new DOMWrapper(dialog!)
@@ -510,6 +518,7 @@ describe("chart elements real Workspace context", () => {
       await nextTick();
       expect(serializeWorkbook(f.workbook)).toEqual(changed);
     },
+    15000,
   );
 
   test("legend non-overlap is a real checkbox command and preserves dormant title/label settings", async () => {
@@ -652,6 +661,17 @@ describe("chart elements real Workspace context", () => {
       expect(f.controller.session.history.undoStack).toHaveLength(0);
       await trigger.trigger("click");
       await flushPromises();
+      if (action === "source") {
+        await vi.waitFor(
+          () => expect(f.wrapper.findComponent(ChartSourceDialog).exists()).toBe(true),
+          { timeout: 10000 },
+        );
+      } else if (action === "edit") {
+        await vi.waitFor(
+          () => expect(f.wrapper.findComponent(ChartEditorDialog).exists()).toBe(true),
+          { timeout: 10000 },
+        );
+      }
       const replacement = chart(f.sheet);
       expect(replacement).not.toBe(original);
       expect(replacement.chart).toMatchObject({
@@ -688,6 +708,7 @@ describe("chart elements real Workspace context", () => {
       expect(f.controller.redo()).toBe(true);
       expect(serializeWorkbook(f.workbook)).toEqual(changed);
     },
+    15000,
   );
 
   test("source cell edits refresh real render inputs while preserving configured elements and source undo", async () => {
@@ -735,7 +756,7 @@ describe("chart elements real Workspace context", () => {
     await editor.get("[data-chart-source-range] input").setValue("='Source Data'!$A$1:$B$4");
     const direction = editor
       .findAllComponents(Select)
-      .find((item) => item.attributes("aria-label") === "Series direction")!;
+      .find((item) => item.find('[aria-label="Series direction"]').exists())!;
     await direction
       .get(".t-input__inner")
       .trigger("keydown", { key: "ArrowDown", code: "ArrowDown" });

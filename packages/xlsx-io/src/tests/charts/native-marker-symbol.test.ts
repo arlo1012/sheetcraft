@@ -65,7 +65,7 @@ describe("native ordinary circle and square markers", () => {
       expect(imported(first).styles[0]?.markerSymbol).toBe(
         markerSymbol === "square" ? "square" : undefined,
       );
-      expect(serializeWorkbook(first.workbook).version).toBe(markerSymbol === "square" ? 93 : 92);
+      expect(serializeWorkbook(first.workbook).version).toBe(116);
       expect(locations(first)).not.toContain(`${part}.format.series[0].markers`);
       expect(locations(first)).not.toContain(`${part}.format.series[0].markerSize`);
       expect(locations(first)).toContain(`${part}.format.series[0].markerStroke`);
@@ -135,7 +135,7 @@ describe("native ordinary circle and square markers", () => {
     );
     const read = await decodeXlsx(encoded.bytes);
     expect(imported(read).styles.every((entry) => entry?.markerSymbol === undefined)).toBe(true);
-    expect(serializeWorkbook(read.workbook).version).toBe(92);
+    expect(serializeWorkbook(read.workbook).version).toBe(116);
     expect(f.drawing.chart.format).toBeUndefined();
   });
 
@@ -196,7 +196,7 @@ describe("native ordinary circle and square markers", () => {
     expect(imported(read).styles[0]).toMatchObject({ markerSizePt: 6 });
     expect(imported(read).styles[0]?.markerSymbol).toBeUndefined();
     expect(imported(read).styles[1]).toMatchObject({ markers: false });
-    expect(serializeWorkbook(read.workbook).version).toBe(92);
+    expect(serializeWorkbook(read.workbook).version).toBe(116);
     const encoded = await encodeXlsx(read.workbook);
     expect(strFromU8(unzipSync(encoded.bytes)[part]!)).toContain(
       '<c:symbol val="circle"/><c:size val="6"/>',

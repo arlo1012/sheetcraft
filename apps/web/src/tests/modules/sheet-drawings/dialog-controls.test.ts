@@ -152,9 +152,12 @@ test("shared palette RGB choices update only the preview draft until confirmatio
     const control = colors[index]!;
     expect(control.props("showDefault")).toBe(false);
     expect(control.element.closest("label")).toBeNull();
-    expect(control.element.closest('[role="group"]')?.getAttribute("aria-label")).toBe(
-      control.props("label"),
-    );
+    expect(
+      control.element
+        .closest(".t-form__item")
+        ?.querySelector(".t-form__label label")
+        ?.textContent?.trim(),
+    ).toBe(control.props("label"));
     const palette = await openPalette(control);
     expect(palette.find('[data-color-action="default"]').exists()).toBe(false);
     await palette.get(`[data-color-swatch="${color}"]`).trigger("click");
@@ -231,8 +234,11 @@ test("number controls use the shared column treatment and labelled groups withou
     expect(number.props("theme")).toBe("column");
     expect(number.classes()).toContain("sheetcraft-input-number--persistent-controls");
     expect(number.element.closest("label")).toBeNull();
-    const group = number.element.closest('[role="group"]');
-    expect(group?.getAttribute("aria-label")).toBeTruthy();
-    expect(number.attributes("aria-label")).toBe(group?.getAttribute("aria-label"));
+    const label = number.element
+      .closest(".t-form__item")
+      ?.querySelector(".t-form__label label")
+      ?.textContent?.trim();
+    expect(label).toBeTruthy();
+    expect(number.get("input").attributes("aria-label")).toBe(label);
   }
 });

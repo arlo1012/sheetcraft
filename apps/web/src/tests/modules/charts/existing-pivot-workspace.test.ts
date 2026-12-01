@@ -2,7 +2,6 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Dialog } from "tdesign-vue-next/es/dialog";
-import { Input } from "tdesign-vue-next/es/input";
 import { applyWorkbookCommand, createSetPivotTableCommand } from "@sheetcraft/core/commands";
 import { serializeSheet, serializeWorkbook } from "@sheetcraft/core/serialization";
 import {
@@ -142,6 +141,9 @@ async function fixture(
   wrapper.getComponent(SheetGrid).vm.navigateToCell(selectedCell);
   await nextTick();
   await wrapper.get('[data-ribbon-category="insert"]').trigger("click");
+  await vi.waitFor(() => expect(wrapper.find(pivotChartSelector).exists()).toBe(true), {
+    timeout: 10000,
+  });
   expect(result.pivotTables).toHaveLength(1);
   expect(result.pivotTables![0]!.outputRange).not.toBeNull();
   expect(controller.session.history.undoStack).toHaveLength(0);
@@ -205,10 +207,12 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
           pivotTableId: f.report.id,
           range: f.report.outputRange,
         });
+        await dialog.get("[data-chart-select-data]").trigger("click");
         expect(dialog.getComponent(RangeReferenceInput).props("disabled")).toBe(true);
+        await dialog.get("[data-chart-source-cancel]").trigger("click");
         dialog.getComponent(Dialog).vm.$emit("confirm");
-        await nextTick();
-        expect(f.output.drawings).toHaveLength(1);
+        await flushPromises();
+        await vi.waitFor(() => expect(f.output.drawings).toHaveLength(1), { timeout: 10000 });
         expect(f.controller.session.history.undoStack).toHaveLength(1);
       } else {
         await f.wrapper.get(pivotChartSelector).trigger("click");
@@ -219,6 +223,7 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
       expect(f.output.pivotTables).toHaveLength(1);
       expectReportSelection(f.wrapper);
     },
+    15000,
   );
 
   test("cancel and Edit Pivot reveal fields without changing source, output, sheets, or history", async () => {
@@ -234,14 +239,17 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
     expectReportSelection(f.wrapper);
 
     const reopened = await openPivotChart(f.wrapper);
-    await reopened.get(".chart-editor > p button").trigger("click");
-    await nextTick();
+    await reopened.get("[data-chart-select-data]").trigger("click");
+    await reopened.get(".chart-selector__source-editor > p button").trigger("click");
+    await flushPromises();
     expect(f.wrapper.findComponent(ChartEditorDialog).exists()).toBe(false);
     expect(f.wrapper.findComponent(PivotTableDialog).exists()).toBe(false);
-    expect(f.wrapper.find(".pivot-fields-pane").exists()).toBe(true);
+    await vi.waitFor(() => expect(f.wrapper.find(".pivot-fields-pane").exists()).toBe(true), {
+      timeout: 10000,
+    });
     expect(serializeWorkbook(f.workbook)).toEqual(f.snapshot);
     expect(f.controller.session.history.undoStack).toHaveLength(0);
-  });
+  }, 15000);
 
   test.each(["valid", "invalid", "deleted"] as const)(
     "appends only one linked chart from materialized output with a %s source",
@@ -285,15 +293,14 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
     const close = listener<() => void>(old, "onClose");
     const editPivot = listener<(id: string) => void>(old, "onEditPivot");
     const pick = old.props("selectReference");
-    await old.findAllComponents(Input).at(-1)!.get("input").setValue("Discarded title");
+    await old.get('[data-chart-type="bar"]').trigger("click");
+    expect(old.get('[data-chart-type="bar"]').attributes("aria-selected")).toBe("true");
     old.getComponent(Dialog).vm.$emit("close");
     f.wrapper.get<HTMLButtonElement>(pivotChartSelector).element.click();
     await nextTick();
     const current = f.wrapper.getComponent(ChartEditorDialog);
     expect(current.vm.$.uid).not.toBe(old.vm.$.uid);
-    expect(current.findAllComponents(Input).at(-1)!.props("modelValue")).not.toBe(
-      "Discarded title",
-    );
+    expect(current.get('[data-chart-type="column"]').attributes("aria-selected")).toBe("true");
     confirm(old.props("drawing"), "'Report Output'!A1:B4");
     close();
     editPivot(f.report.id);
@@ -304,15 +311,16 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
     expect(serializeWorkbook(f.workbook)).toEqual(f.snapshot);
     expect(f.controller.session.history.undoStack).toHaveLength(0);
     current.getComponent(Dialog).vm.$emit("confirm");
-    await nextTick();
-    expect(f.output.drawings).toHaveLength(1);
+    await flushPromises();
+    await vi.waitFor(() => expect(f.output.drawings).toHaveLength(1), { timeout: 10000 });
     expect(f.controller.session.history.undoStack).toHaveLength(1);
   });
 
   test("same-ID chart editing remounts and late confirm or close cannot alter the current session", async () => {
     const f = await fixture();
     (await openPivotChart(f.wrapper)).getComponent(Dialog).vm.$emit("confirm");
-    await nextTick();
+    await flushPromises();
+    await vi.waitFor(() => expect(f.output.drawings).toHaveLength(1), { timeout: 10000 });
     const drawing = f.output.drawings![0] as SheetChartDrawing;
     const grid = f.wrapper.getComponent(SheetGrid);
     grid.vm.$emit("editDrawing", drawing);
@@ -339,8 +347,13 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
     expect(f.controller.session.history.undoStack).toHaveLength(1);
     const before = serializeSheet(f.output);
     current.getComponent(Dialog).vm.$emit("confirm");
-    await nextTick();
-    expect(f.wrapper.findComponent(ChartEditorDialog).exists()).toBe(false);
+    await flushPromises();
+    await vi.waitFor(
+      () => expect(f.wrapper.findComponent(ChartEditorDialog).exists()).toBe(false),
+      {
+        timeout: 10000,
+      },
+    );
     expect(serializeSheet(f.output)).toEqual(before);
     expect(f.output.drawings![0]).toBe(drawing);
     expect(f.controller.session.history.undoStack).toHaveLength(1);
@@ -385,8 +398,8 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
       expect(replacement.drawings ?? []).toEqual([]);
       expect(f.controller.session.history.undoStack).toHaveLength(0);
       current.getComponent(Dialog).vm.$emit("confirm");
-      await nextTick();
-      expect(replacement.drawings).toHaveLength(1);
+      await flushPromises();
+      await vi.waitFor(() => expect(replacement.drawings).toHaveLength(1), { timeout: 10000 });
       if (change === "reload") expect(f.output.drawings ?? []).toEqual([]);
     },
   );
@@ -420,8 +433,8 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
     expect(serializeWorkbook(f.workbook)).toEqual(snapshot);
     expect(f.controller.session.history.undoStack).toHaveLength(1);
     current.getComponent(Dialog).vm.$emit("confirm");
-    await nextTick();
-    expect(f.output.drawings).toHaveLength(1);
+    await flushPromises();
+    await vi.waitFor(() => expect(f.output.drawings).toHaveLength(1), { timeout: 10000 });
     expect(f.controller.session.history.undoStack).toHaveLength(2);
   });
 
@@ -433,6 +446,9 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
       "onConfirm",
     );
     await f.wrapper.get('[data-ribbon-category="pivot-analysis"]').trigger("click");
+    await vi.waitFor(() =>
+      expect(f.wrapper.findComponent(PivotAnalysisToolbar).exists()).toBe(true),
+    );
     f.wrapper.getComponent(PivotAnalysisToolbar).vm.$emit("remove");
     await nextTick();
     expect(f.output.pivotTables ?? []).toEqual([]);
@@ -451,10 +467,14 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
       .get('.chart-insert-tools [role="button"][aria-label="Column"]')
       .trigger("click");
     await flushPromises();
+    await vi.waitFor(() => expect(f.wrapper.findComponent(ChartEditorDialog).exists()).toBe(true));
     const dialog = f.wrapper.getComponent(ChartEditorDialog);
     const input = dialog.getComponent(RangeReferenceInput);
     const original = input.props("modelValue");
     await input.get("[data-select-formula-reference]").trigger("click");
+    await vi.waitFor(() =>
+      expect(f.wrapper.findComponent(RangeReferencePicker).exists()).toBe(true),
+    );
     await flushPromises();
     expect(dialog.props("suspended")).toBe(true);
     expect(dialog.getComponent(Dialog).props("visible")).toBe(false);

@@ -227,8 +227,12 @@ function fontSize(value: string | number) {
           @click="restore(1)"
           ><Redo2 :size="16"
         /></Button>
-        <Button variant="outline" @click="add('sibling')">{{ t("mindMap.topic") }}</Button>
-        <Button variant="outline" @click="add('child')">{{ t("mindMap.child") }}</Button>
+        <Button theme="default" variant="base" @click="add('sibling')">{{
+          t("mindMap.topic")
+        }}</Button>
+        <Button theme="default" variant="base" @click="add('child')">{{
+          t("mindMap.child")
+        }}</Button>
         <Button variant="text" @click="add('parent')">{{ t("mindMap.parent") }}</Button>
         <Button variant="text" :disabled="!parent" @click="remove">{{
           t("mindMap.remove")
@@ -331,6 +335,7 @@ function fontSize(value: string | number) {
                 size="small"
                 @select="
                   (color) => {
+                    if (!active) return;
                     if (color) active.fill = color;
                     else delete active.fill;
                     record();

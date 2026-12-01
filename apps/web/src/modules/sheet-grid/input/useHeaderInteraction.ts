@@ -6,6 +6,12 @@ import {
   type SheetDimensionAxis,
 } from "@sheetcraft/core/workbook";
 import type { Point, SheetGeometry } from "@sheetcraft/sheet-engine/geometry";
+import {
+  startPointerSession,
+  type GestureEvent,
+  type PointerSession,
+} from "../../../shared/sheet-input/pointer-session";
+import { clientPointToElementSurface } from "../../../shared/sheet-input/surface-coordinates";
 import type { SheetRenderFrame } from "../rendering/sheet-render-frame";
 import { containsPoint } from "../rendering/sheet-render-frame";
 import type {
@@ -24,6 +30,7 @@ export type HeaderInteractionCallbacks = Readonly<{
   selectAll: () => void;
   resizeStart: (axis: SheetDimensionAxis, index: number, event: PointerEvent) => void;
   resize: (axis: SheetDimensionAxis, index: number, size: number) => void;
+  autoFitAxis?: (axis: SheetDimensionAxis, index: number) => void;
   quickInsert: (axis: SheetDimensionAxis, index: number) => void;
   quickInsertHover: (axis: SheetDimensionAxis, index: number | null) => void;
   axisDragStart: (axis: SheetDimensionAxis, index: number, event: PointerEvent) => void;
@@ -41,6 +48,7 @@ export type HeaderInteractionOptions = Readonly<{
   getSelection: () => HeaderSelectionState;
   getQuickTools: () => HeaderQuickToolsState;
   getGeometry: () => SheetGeometry;
+  getSurfacePoint?: (event: MouseEvent, trigger: HTMLElement) => Point;
   callbacks: HeaderInteractionCallbacks;
   /** Formula reference picking must keep the editor focused while it consumes an axis hit. */
   canFocus?: () => boolean;
@@ -338,6 +346,81 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
       return hit;
     }
     options.callbacks.selectAxis(axis, index, event.shiftKey);
+    startHeaderDragSelection(axis, index, event, trigger);
+    return hit;
+  }
+
+  let dragSession: PointerSession | undefined;
+
+  function findAxisIndexAtCoordinate(
+    axis: SheetDimensionAxis,
+    coordinate: number,
+  ): number | undefined {
+    const frame = options.getFrame();
+    if (!frame) return undefined;
+    const panes = axis === "row" ? frame.rowHeaders : frame.columnHeaders;
+    for (const pane of panes) {
+      const clipStart = axis === "row" ? pane.clip.y : pane.clip.x;
+      const clipEnd = clipStart + (axis === "row" ? pane.clip.height : pane.clip.width);
+      if (coordinate < clipStart || coordinate > clipEnd) continue;
+      for (const item of pane.items) {
+        if (coordinate >= item.offset && coordinate < item.offset + item.size) {
+          return item.index;
+        }
+      }
+    }
+    return undefined;
+  }
+
+  function startHeaderDragSelection(
+    axis: SheetDimensionAxis,
+    startIndex: number,
+    event: PointerEvent,
+    trigger: HTMLElement,
+  ): void {
+    dragSession?.cancel();
+    let lastIndex = startIndex;
+    const scale = options.getFrame()?.scale ?? 1;
+    const toSurface = (gestureEvent: GestureEvent): Point =>
+      options.getSurfacePoint
+        ? options.getSurfacePoint(gestureEvent as MouseEvent, trigger)
+        : clientPointToElementSurface(
+            { x: gestureEvent.clientX, y: gestureEvent.clientY },
+            trigger,
+            scale,
+          );
+    dragSession = startPointerSession({
+      event,
+      captureTarget: trigger,
+      onMove: (moveEvent) => {
+        if ((moveEvent.buttons & 1) === 0) {
+          dragSession?.cancel();
+          dragSession = undefined;
+          return;
+        }
+        const surface = toSurface(moveEvent);
+        const nextIndex = findAxisIndexAtCoordinate(axis, axis === "row" ? surface.y : surface.x);
+        if (nextIndex !== undefined && nextIndex !== lastIndex) {
+          lastIndex = nextIndex;
+          options.callbacks.selectAxis(axis, nextIndex, true);
+        }
+      },
+      onEnd: () => {
+        dragSession = undefined;
+      },
+      onCancel: () => {
+        dragSession = undefined;
+      },
+    });
+  }
+
+  function onDoubleClick(point: Point, event: MouseEvent): HeaderHit | undefined {
+    const hit = hitTest(point);
+    if (!hit || hit.axis === "corner" || hit.index === undefined || hit.action !== "resize") {
+      return undefined;
+    }
+    event.preventDefault();
+    options.callbacks.autoFitAxis?.(hit.axis, hit.index);
     return hit;
   }
 
@@ -425,6 +508,7 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
     onPointerMove,
     onPointerLeave,
     onPointerDown,
+    onDoubleClick,
     onContextMenu,
     onKeyDown,
   };

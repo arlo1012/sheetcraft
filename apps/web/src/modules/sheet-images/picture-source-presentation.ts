@@ -14,7 +14,7 @@ import {
   type ResolvedPictureFrame,
   type PictureFrameRect,
 } from "@sheetcraft/core/picture-frame";
-import { assertImagePixelBudget } from "../image-assets/imageAssetValidation";
+import { assertImagePixelBudget } from "../../shared/image-assets/imageAssetValidation";
 import { getPictureDetailedWorldBounds } from "../../shared/images/picture-detailed-bounds";
 import type { PicturePaintResources } from "../../shared/images/picture-detailed-render";
 import { getDrawingThemeEffects, resolvePictureThemeEffects } from "./drawing-theme-effects";

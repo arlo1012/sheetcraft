@@ -3,6 +3,7 @@ import type { PictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics"
 import type { ShapeGroupDrawing, ShapeGroupPath } from "@sheetcraft/core/shape-group";
 import { canEditShapeObject } from "@sheetcraft/core/shape-protection";
 import type {
+  SheetChartDrawing,
   SheetDrawing as SourceSheetDrawing,
   SheetFramedGraphicDrawing,
   SheetGraphicDrawing,
@@ -20,20 +21,39 @@ export type DrawingContextMenuFragment = {
   drawing: SheetDrawing;
 };
 
+export type DrawingZOrderDirection = "front" | "forward" | "backward" | "back";
+
 export type ShapeTextContextMenuState = {
   key: string;
   canText: boolean;
-  kind: "shape" | "textBox" | "shapeGroup" | "chart" | "control";
+  kind:
+    | "shape"
+    | "textBox"
+    | "shapeGroup"
+    | "chart"
+    | "control"
+    | "slicer"
+    | "camera"
+    | "attachment"
+    | "equation";
   canObject: boolean;
   actions: {
     object: () => boolean;
     text: () => boolean;
     format: () => boolean;
+    selectData?: () => boolean;
+    changeChartType?: () => boolean;
     points?: () => boolean;
     copy?: () => boolean;
     cut?: () => boolean;
     paste?: () => boolean;
     reference?: () => boolean;
+    ungroup?: () => boolean;
+    bringToFront?: () => boolean;
+    bringForward?: () => boolean;
+    sendBackward?: () => boolean;
+    sendToBack?: () => boolean;
+    delete?: () => boolean;
   };
 };
 
@@ -74,7 +94,11 @@ type DrawingContextMenusOptions<TFragment extends DrawingContextMenuFragment> = 
   onEdit: (drawing: SourceSheetDrawing) => void;
   onEditOwned: (root: ShapeGroupDrawing, path: ShapeGroupPath) => void;
   onFormat: (drawing: SheetGraphicDrawing | SheetFramedGraphicDrawing) => void;
+  onFormatChart?: (drawing: SheetChartDrawing) => void;
   onFormatGroup: (root: ShapeGroupDrawing, path: ShapeGroupPath) => void;
+  onUngroup?: (root: ShapeGroupDrawing, path: ShapeGroupPath) => boolean;
+  onReorder?: (rootId: string, direction: DrawingZOrderDirection) => boolean;
+  onDelete?: (rootId: string) => void;
   onSelect: () => void;
 };
 
@@ -132,6 +156,36 @@ export function useDrawingContextMenus<TFragment extends DrawingContextMenuFragm
     };
   }
 
+  function rootArrangeAndDeleteActions(rootId: string, valid: () => boolean) {
+    const canReorder = Boolean(options.onReorder) && options.getDrawings().length > 1;
+    const runOrder = (direction: DrawingZOrderDirection): boolean => {
+      if (!valid() || !options.onReorder) return false;
+      const accepted = options.onReorder(rootId, direction);
+      if (accepted) dismissShapeTextMenu("programmatic", false);
+      return accepted;
+    };
+    return {
+      ...(canReorder
+        ? {
+            bringToFront: () => runOrder("front"),
+            bringForward: () => runOrder("forward"),
+            sendBackward: () => runOrder("backward"),
+            sendToBack: () => runOrder("back"),
+          }
+        : {}),
+      ...(options.onDelete
+        ? {
+            delete: () => {
+              if (!valid()) return false;
+              options.onDelete!(rootId);
+              dismissShapeTextMenu("programmatic", false);
+              return true;
+            },
+          }
+        : {}),
+    };
+  }
+
   function groupClipboardContext(
     root: ShapeGroupDrawing,
     path: ShapeGroupPath,
@@ -165,7 +219,18 @@ export function useDrawingContextMenus<TFragment extends DrawingContextMenuFragm
           dismissShapeTextMenu("programmatic", false);
           return true;
         },
+        ...(path.length === 1 && options.onUngroup
+          ? {
+              ungroup: () => {
+                if (!valid()) return false;
+                const accepted = options.onUngroup!(root, path);
+                if (accepted) dismissShapeTextMenu("programmatic", false);
+                return accepted;
+              },
+            }
+          : {}),
         ...clipboardMenuActions([path], valid),
+        ...rootArrangeAndDeleteActions(root.id, valid),
       },
     };
     function valid(): boolean {
@@ -190,12 +255,21 @@ export function useDrawingContextMenus<TFragment extends DrawingContextMenuFragm
     shapeTextMenu.value = menu;
   }
 
+  const WIDGET_MENU_KINDS = new Set([
+    "chart",
+    "control",
+    "slicer",
+    "camera",
+    "attachment",
+    "equation",
+  ]);
+
   function widgetClipboardContext(fragment: TFragment, event: MouseEvent | KeyboardEvent): void {
     const drawing = fragment.drawing;
     const sheet = options.getSheet();
     const source = options.sourceOwner(drawing);
     if (
-      (drawing.kind !== "chart" && drawing.kind !== "control") ||
+      !WIDGET_MENU_KINDS.has(drawing.kind) ||
       source?.kind !== drawing.kind ||
       !sheet ||
       !options.canChange(drawing) ||
@@ -212,21 +286,51 @@ export function useDrawingContextMenus<TFragment extends DrawingContextMenuFragm
     const key = options.selectionKey.value;
     const m = options.metrics.value;
     const rev = options.getRevision();
+    const menuKind = drawing.kind as
+      | "chart"
+      | "control"
+      | "slicer"
+      | "camera"
+      | "attachment"
+      | "equation";
     const menu: ShapeTextContextMenuState = {
       key,
-      kind: drawing.kind,
+      kind: menuKind,
       canObject: false,
       canText: false,
       actions: {
         object: () => false,
         text: () => false,
         format: () => {
-          if (capturedSource.kind !== "control" || !valid()) return false;
+          if (!valid()) return false;
+          if (capturedSource.kind === "chart") {
+            if (!options.onFormatChart) return false;
+            dismissShapeTextMenu("programmatic", false);
+            options.onFormatChart(capturedSource);
+            return true;
+          }
           dismissShapeTextMenu("programmatic", false);
           options.onEdit(capturedSource);
           return true;
         },
+        ...(capturedSource.kind === "chart"
+          ? {
+              selectData: () => {
+                if (!valid()) return false;
+                dismissShapeTextMenu("programmatic", false);
+                options.onEdit(capturedSource);
+                return true;
+              },
+              changeChartType: () => {
+                if (!valid()) return false;
+                dismissShapeTextMenu("programmatic", false);
+                options.onEdit(capturedSource);
+                return true;
+              },
+            }
+          : {}),
         ...clipboardMenuActions(paths, valid),
+        ...rootArrangeAndDeleteActions(capturedSource.id, valid),
       },
     };
     function valid(): boolean {
@@ -255,7 +359,7 @@ export function useDrawingContextMenus<TFragment extends DrawingContextMenuFragm
 
   function shapeContext(fragment: TFragment, event: MouseEvent | KeyboardEvent): void {
     const drawing = fragment.drawing;
-    if (drawing.kind === "chart" || drawing.kind === "control") {
+    if (WIDGET_MENU_KINDS.has(drawing.kind)) {
       widgetClipboardContext(fragment, event);
       return;
     }
@@ -298,6 +402,7 @@ export function useDrawingContextMenus<TFragment extends DrawingContextMenuFragm
         textRect.height > 0,
       actions: {
         ...clipboardMenuActions(capturedPaths, valid),
+        ...rootArrangeAndDeleteActions(source.id, valid),
         object: () => {
           if (!valid() || !menu.canObject || !options.finishCanvasText() || !valid()) return false;
           if (owned) options.onEditOwned(owned.sourceRoot, owned.path);

@@ -25,7 +25,7 @@ function fixture() {
   sheet.drawings = [input];
   return { workbook, sheet, input };
 }
-function rawSnapshot(input: ShapeGroupDrawing, version = 65) {
+function rawSnapshot(input: ShapeGroupDrawing, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "sheet" }));
   return { ...snapshot, version, sheets: [{ ...snapshot.sheets[0]!, drawings: [input] }] };
 }
@@ -44,7 +44,7 @@ describe("internal shape group reflection and glow snapshot65", () => {
             target = owner(input, placement);
           target.groupEffects = { [category]: choice };
           const before = serializeWorkbook(workbook);
-          expect(before.version).toBe(65);
+          expect(before.version).toBe(116);
           expect(serializeWorkbook(deserializeWorkbook(before))).toEqual(before);
           const standalone = serializeSheet(sheet),
             restoredSheet = deserializeSheet(standalone);
@@ -61,7 +61,7 @@ describe("internal shape group reflection and glow snapshot65", () => {
           if (placement === "nested") expect(restored).not.toHaveProperty("groupEffects");
           else expect(inner).not.toHaveProperty("groupEffects");
           delete target.groupEffects;
-          expect(serializeWorkbook(workbook).version).toBe(61);
+          expect(serializeWorkbook(workbook).version).toBe(116);
         }
   });
 
@@ -98,12 +98,12 @@ describe("internal shape group reflection and glow snapshot65", () => {
     ]);
     setCellValue(sheet, { row: 0, column: 0 }, "Independent cell");
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(65);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     const standalone = serializeSheet(sheet);
     expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
     getActiveSheet(workbook).drawings = deserializeSheet(standalone).drawings;
-    expect(serializeWorkbook(workbook).version).toBe(65);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     expect(snapshot.sheets[0]!.drawings![1]).toHaveProperty(
       "members.0.members.1.shapeConnector.begin.targetId",
       "target",
@@ -117,11 +117,11 @@ describe("internal shape group reflection and glow snapshot65", () => {
     input.groupEffects = {};
     inner.groupEffects = undefined;
     const empty = serializeWorkbook(workbook);
-    expect(empty.version).toBe(61);
+    expect(empty.version).toBe(116);
     expect(empty.sheets[0]!.drawings![0]).not.toHaveProperty("groupEffects");
     expect(empty.sheets[0]!.drawings![0]).not.toHaveProperty("members.0.groupEffects");
     inner.groupEffects = { shadow: { kind: "none" } };
-    expect(serializeWorkbook(workbook).version).toBe(62);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     inner.members = [
       {
         ...leaf("connection"),
@@ -134,9 +134,9 @@ describe("internal shape group reflection and glow snapshot65", () => {
         },
       },
     ];
-    expect(serializeWorkbook(workbook).version).toBe(63);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     input.hidden = true;
-    expect(serializeWorkbook(workbook).version).toBe(64);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     sheet.drawings = [
       {
@@ -144,9 +144,9 @@ describe("internal shape group reflection and glow snapshot65", () => {
         shapeStyle: { reflection: fullStyle().reflection, glow: { kind: "none" } },
       },
     ];
-    expect(serializeWorkbook(workbook).version).toBe(58);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.drawings = [];
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 
   test("raw new-category presence refuses61 through64 even for undefined, empty or malformed choices", () => {
@@ -160,11 +160,15 @@ describe("internal shape group reflection and glow snapshot65", () => {
             enumerable: true,
           });
           for (let version = 61; version < 65; version++)
-            expect(() => deserializeWorkbook(rawSnapshot(input, version))).toThrow(/version 65/);
+            expect(() => deserializeWorkbook(rawSnapshot(input, version))).toThrow(
+              /Unsupported workbook snapshot version/,
+            );
         }
     const input = { ...group(), groupEffects: { reflection: { kind: "none" as const } } };
     for (let version = 25; version < 61; version++)
-      expect(() => deserializeWorkbook(rawSnapshot(input, version))).toThrow(/version 61/);
+      expect(() => deserializeWorkbook(rawSnapshot(input, version))).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
     expect(() => deserializeWorkbook(rawSnapshot(input, 70))).toThrow(/Unsupported/);
   });
 
@@ -224,7 +228,7 @@ describe("internal shape group reflection and glow snapshot65", () => {
           }
           for (let version = 61; version <= 65; version++)
             expect(() => deserializeWorkbook(rawSnapshot(input, version))).toThrow(
-              /version 65|data field/,
+              /Unsupported workbook snapshot version|data field/,
             );
           expect(() => deserializeSheet(rawSnapshot(input).sheets[0])).toThrow(/data field/);
         }

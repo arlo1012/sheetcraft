@@ -1,4 +1,7 @@
-import { doMergedCellRangesIntersect, expandSelectionToMergedCellRanges } from "@sheetcraft/core";
+import {
+  doMergedCellRangesIntersect,
+  expandSelectionToMergedCellRanges,
+} from "@sheetcraft/core/merged-cells";
 import type { CellRange } from "@sheetcraft/core/workbook";
 import { createPictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
 import { MIN_FLOATING_IMAGE_SIZE } from "@sheetcraft/core/workbook";

@@ -20,12 +20,22 @@ import {
   readonly,
   ref,
   shallowRef,
+  toRaw,
   type ComponentPublicInstance,
 } from "vue";
 import {
+  createAdjustCellIndentCommand,
+  createAdjustCellNumberFormatDecimalsCommand,
+  createApplyCellBordersCommand,
+  createApplyCellFormatCommand,
+  createApplyCellStyleCommand,
   createBatchSetCellContentsCommand,
   createClearCellRangeCommand,
   createClearSheetFilterCommand,
+  createDeleteSheetAxisCommand,
+  createInsertSheetAxisCommand,
+  createMoveCellRangeCommand,
+  createPasteCellContentsCommand,
   createSetCellContentCommand,
   createSetFloatingImageCommand,
   createDeleteFloatingImageCommand,
@@ -87,9 +97,13 @@ import {
   isCellStyleRangeSupported,
 } from "@sheetcraft/core/style-state";
 import {
+  getCellStyle,
+  getCellHyperlink,
+  getCellNamedStyle,
+  getCellNote,
+  getCellSparkline,
   getActiveSheet,
   getCellContent,
-  getCellStyle,
   getWorkbookSheets,
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
@@ -101,9 +115,13 @@ import {
   type Sheet,
   type Workbook,
 } from "@sheetcraft/core/workbook";
+import { getMergedCellAnchor } from "@sheetcraft/core/merged-cells";
+import { resolveRangeReference } from "../../shared/range-reference/formatRangeReference";
 import {
+  createCellSelection,
   getSelectionMode,
   getSelectionRange,
+  moveCellSelection,
   type SelectionMode,
 } from "@sheetcraft/sheet-engine/selection";
 import {
@@ -154,6 +172,7 @@ export type SheetGridNavigator = {
   handleReferenceKeydown?(event: KeyboardEvent): boolean;
   navigateToCell(address: CellAddress): void;
   navigateToRange?(range: CellRange): void;
+  selectDrawing?(id: string | null): void;
   selectFloatingImage?(id: string | null): void;
   scrollHorizontally?(position: number, allowExpansion?: boolean): void;
   fitSelectionToViewport?(): void;
@@ -171,7 +190,7 @@ export function useSpreadsheetWorkspaceController(
   const { t, locale } = useAppI18n();
   const idFactory = options.idFactory ?? createBrowserIdFactory();
   const session = reactive(createWorkbookSession({ idFactory })) as WorkbookSession;
-  let calculation = createWorkbookCalculationSession(session.workbook);
+  let calculation = createWorkbookCalculationSession(toRaw(session.workbook));
   const viewStates = reactive(new Map<string, SheetGridViewState>());
   const gridRef = shallowRef<SheetGridNavigator>();
   const workbookVersion = ref(0);
@@ -179,6 +198,8 @@ export function useSpreadsheetWorkspaceController(
   const workbookGeneration = ref(0);
   const selectionDragging = ref(false);
   const formatPainterSource = ref<FormatPainterSource>();
+  const formatPainterSticky = ref(false);
+  let lastRepeatableAction: { command: WorkbookCommand; operation?: WorkbookOperation } | undefined;
   const workspaceStatus = ref<FeedbackState>();
   let workspaceStatusTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -221,6 +242,7 @@ export function useSpreadsheetWorkspaceController(
     isCellStyleRangeSupported(activeSelectionRange.value),
   );
   const activeSelectionStyle = computed(() => {
+    void workbookVersion.value;
     const address = toolbarSelection.value.activeAddress;
     return getSelectionCellStyleState(activeSheet.value, {
       start: address,
@@ -235,6 +257,8 @@ export function useSpreadsheetWorkspaceController(
     ),
   );
   const dataToolState = computed<HomeDataToolState>(() => {
+    void workbookVersion.value;
+    void calculationVersion.value;
     const sheet = activeSheet.value;
     const selection = toolbarSelection.value;
     const filterRange = getFilterTargetRange(
@@ -246,42 +270,59 @@ export function useSpreadsheetWorkspaceController(
       filterRange &&
       !sheet.mergedCells.some((merged) => doMergedCellRangesIntersect(merged, filterRange)),
     );
-    const options = filterEnabled
-      ? getSheetFilterColumnDistinctValues(
-          sheet,
-          filterRange!,
-          selection.activeAddress.column,
-          activeSheetEvaluator.value,
-        ).map((key) => ({ key, label: formatFilterValueLabel(key) }))
-      : [];
+    const evaluator = activeSheetEvaluator.value;
+    const activeColumn = selection.activeAddress.column;
+    let cachedOptions: HomeDataToolState["filter"]["options"] | undefined;
+    const getLazyOptions = () => {
+      if (cachedOptions === undefined) {
+        cachedOptions = filterEnabled
+          ? getSheetFilterColumnDistinctValues(sheet, filterRange!, activeColumn, evaluator).map(
+              (key) => ({ key, label: formatFilterValueLabel(key) }),
+            )
+          : [];
+      }
+      return cachedOptions;
+    };
     const activeFilter = filterRange
       ? (getSheetFilters(sheet).find((filter) => areRangesEqual(filter.range, filterRange)) ?? null)
       : null;
-    const criterion = activeFilter?.columns.find(
-      (column) => column.column === selection.activeAddress.column,
-    );
+    const criterion = activeFilter?.columns.find((column) => column.column === activeColumn);
+    let cachedAppliedKeys: HomeDataToolState["filter"]["appliedKeys"] | undefined;
+    const getLazyAppliedKeys = () => {
+      if (cachedAppliedKeys === undefined) {
+        cachedAppliedKeys = (
+          criterion?.allowedValues ?? getLazyOptions().map((option) => option.key)
+        ).map((value) => ({ ...value }));
+      }
+      return cachedAppliedKeys;
+    };
     const sortRange = getSortTargetRange(selection.range, selection.activeAddress, selection.mode);
-    const sortIntersectsFilter = Boolean(
-      sortRange && activeFilter && doMergedCellRangesIntersect(sortRange, activeFilter.range),
-    );
-    const filterDataRange = activeFilter ? getFilterDataRange(activeFilter.range) : null;
+    const intersectingFilter = sortRange
+      ? getSheetFilters(sheet).find((filter) =>
+          doMergedCellRangesIntersect(sortRange, filter.range),
+        )
+      : undefined;
+    const intersectingFilterDataRange = intersectingFilter
+      ? getFilterDataRange(intersectingFilter.range)
+      : null;
     return {
       activeCell: { ...selection.activeAddress },
       sortEnabled: Boolean(
         sortRange &&
         !sheet.mergedCells.some((merged) => doMergedCellRangesIntersect(merged, sortRange)) &&
-        (!sortIntersectsFilter || (filterDataRange && areRangesEqual(sortRange, filterDataRange))),
+        (!intersectingFilter ||
+          (intersectingFilterDataRange && areRangesEqual(sortRange, intersectingFilterDataRange))),
       ),
       filterEnabled,
       freezeEnabled: true,
       filter: {
         active: activeFilter !== null,
-        options,
-        appliedKeys: (criterion?.allowedValues ?? options.map((option) => option.key)).map(
-          (value) => ({
-            ...value,
-          }),
-        ),
+        get options() {
+          return getLazyOptions();
+        },
+        get appliedKeys() {
+          return getLazyAppliedKeys();
+        },
       },
       freeze: { ...sheet.freezePanes },
     };
@@ -468,6 +509,9 @@ export function useSpreadsheetWorkspaceController(
       throw error;
     }
     if (changed) {
+      if (repeatableCommandTypes.has(command.type)) {
+        lastRepeatableAction = { command, operation };
+      }
       calculation.invalidate();
       workbookVersion.value += 1;
       pruneViewStates();
@@ -518,7 +562,16 @@ export function useSpreadsheetWorkspaceController(
     return result;
   }
 
-  /** Reject entire value mutations before history can record a partial duplicate entry. */
+  const repeatableCommandTypes = new Set<WorkbookCommand["type"]>([
+    "applyCellStyle",
+    "applyCellBorders",
+    "applyCellFormat",
+    "adjustCellNumberFormatDecimals",
+    "adjustCellIndent",
+    "insertSheetAxis",
+    "deleteSheetAxis",
+    "setCellContents",
+  ]);
   function assertDuplicateEntriesAreAllowed(command: WorkbookCommand): void {
     const changes =
       command.type === "setCellContents"
@@ -994,6 +1047,7 @@ export function useSpreadsheetWorkspaceController(
     mergeState,
     workbookGeneration,
     formatPainterSource,
+    formatPainterSticky,
     locale,
     getCellFormatMergeState,
     execute,
@@ -1078,11 +1132,13 @@ export function useSpreadsheetWorkspaceController(
     assertWorkbookPictureSupport(workbook);
     gridRef.value?.clearClipboard?.();
     session.workbook = workbook;
-    calculation = createWorkbookCalculationSession(session.workbook);
+    calculation = createWorkbookCalculationSession(toRaw(session.workbook));
     session.history = createWorkbookHistory(session.history.maxEntries);
     viewStates.clear();
     workbookFind.reset();
     formatPainterSource.value = undefined;
+    formatPainterSticky.value = false;
+    lastRepeatableAction = undefined;
     clearWorkspaceStatus();
     workbookGeneration.value += 1;
     workbookVersion.value += 1;
@@ -1106,13 +1162,41 @@ export function useSpreadsheetWorkspaceController(
   }
 
   function navigateToAddress(input: string): void {
-    const address = parseCellAddress(input);
-    if (!address) {
+    const trimmed = input.trim();
+    const resolved =
+      resolveRangeReference(session.workbook, trimmed, activeSheet.value.id) ??
+      (() => {
+        const parsed = parseCellAddress(trimmed);
+        return parsed
+          ? { sheetId: activeSheet.value.id, range: { start: parsed, end: parsed } }
+          : undefined;
+      })();
+    if (!resolved) {
       showWorkspaceStatus({ key: "workspace.invalidAddress" });
       return;
     }
     clearWorkspaceStatus();
-    gridRef.value?.navigateToCell(address);
+    const switchedSheet = resolved.sheetId !== activeSheet.value.id;
+    if (switchedSheet) {
+      selectSheet(resolved.sheetId);
+    }
+    gridRef.value?.selectFloatingImage?.(null);
+    gridRef.value?.selectDrawing?.(null);
+    const navigate = () => {
+      const { start, end } = resolved.range;
+      if (start.row === end.row && start.column === end.column) {
+        gridRef.value?.navigateToCell(start);
+      } else if (gridRef.value?.navigateToRange) {
+        gridRef.value.navigateToRange(resolved.range);
+      } else {
+        gridRef.value?.navigateToCell(start);
+      }
+    };
+    if (switchedSheet) {
+      void nextTick(navigate);
+    } else {
+      navigate();
+    }
   }
 
   function traverseFromFormulaBar(payload: {
@@ -1121,12 +1205,197 @@ export function useSpreadsheetWorkspaceController(
     sheetId?: string;
   }): void {
     if (payload.sheetId && payload.sheetId !== activeSheet.value.id) return;
-    const rowOffset = payload.direction === "up" ? -1 : payload.direction === "down" ? 1 : 0;
-    const columnOffset = payload.direction === "left" ? -1 : payload.direction === "right" ? 1 : 0;
-    gridRef.value?.navigateToCell({
-      row: Math.max(0, Math.min(payload.address.row + rowOffset, MAX_SHEET_ROWS - 1)),
-      column: Math.max(0, Math.min(payload.address.column + columnOffset, MAX_SHEET_COLUMNS - 1)),
-    });
+    const sheet = activeSheet.value;
+    const delta = {
+      rows: payload.direction === "up" ? -1 : payload.direction === "down" ? 1 : 0,
+      columns: payload.direction === "left" ? -1 : payload.direction === "right" ? 1 : 0,
+    };
+    const nextSelection = moveCellSelection(
+      createCellSelection(payload.address),
+      delta,
+      {
+        rowCount: MAX_SHEET_ROWS,
+        columnCount: MAX_SHEET_COLUMNS,
+      },
+      false,
+      sheet.mergedCells,
+    );
+    gridRef.value?.navigateToCell(nextSelection.active);
+  }
+
+  function fillSelectionRange(payload: {
+    range: CellRange;
+    input: string;
+    asText?: boolean;
+  }): void {
+    const sheet = activeSheet.value;
+    const startRow = Math.min(payload.range.start.row, payload.range.end.row);
+    const endRow = Math.max(payload.range.start.row, payload.range.end.row);
+    const startCol = Math.min(payload.range.start.column, payload.range.end.column);
+    const endCol = Math.max(payload.range.start.column, payload.range.end.column);
+    const textMode =
+      payload.asText ||
+      isTextCellNumberFormat(getCellStyle(sheet, activeAddress.value)?.numberFormat);
+    const content = parseCellContent(payload.input, { asText: textMode });
+    const changes: { sheetId: string; address: CellAddress; content: typeof content }[] = [];
+    const seenMergedOrigins = new Set<string>();
+    for (let row = startRow; row <= endRow; row++) {
+      for (let column = startCol; column <= endCol; column++) {
+        const address = { row, column };
+        const origin = getMergedCellAnchor(sheet.mergedCells, address) ?? address;
+        if (origin.row !== row || origin.column !== column) {
+          const originKey = `${origin.row}:${origin.column}`;
+          if (seenMergedOrigins.has(originKey)) continue;
+          seenMergedOrigins.add(originKey);
+          if (!canEditCell(sheet, origin)) continue;
+          changes.push({ sheetId: sheet.id, address: origin, content });
+          continue;
+        }
+        if (!canEditCell(sheet, address)) continue;
+        changes.push({ sheetId: sheet.id, address, content });
+      }
+    }
+    if (changes.length > 0) {
+      execute(createBatchSetCellContentsCommand(changes), "cells.edit");
+    }
+  }
+
+  function moveSelectionRange(payload: {
+    source: CellRange;
+    target: CellRange;
+    copy: boolean;
+  }): void {
+    const sheet = activeSheet.value;
+    if (
+      !canEditRange(sheet, payload.target) ||
+      (!payload.copy && !canEditRange(sheet, payload.source))
+    )
+      return;
+    if (!payload.copy) {
+      execute(
+        createMoveCellRangeCommand(sheet.id, payload.source, payload.target.start),
+        "cells.move",
+      );
+      return;
+    }
+    const startRow = Math.min(payload.source.start.row, payload.source.end.row);
+    const endRow = Math.max(payload.source.start.row, payload.source.end.row);
+    const startCol = Math.min(payload.source.start.column, payload.source.end.column);
+    const endCol = Math.max(payload.source.start.column, payload.source.end.column);
+    const contents = [];
+    const styles = [];
+    const namedStyles = [];
+    const hyperlinks = [];
+    const notes = [];
+    const sparklines = [];
+    for (let row = startRow; row <= endRow; row++) {
+      const contentRow = [];
+      const styleRow = [];
+      const namedStyleRow = [];
+      const hyperlinkRow = [];
+      const noteRow = [];
+      const sparklineRow = [];
+      for (let column = startCol; column <= endCol; column++) {
+        const addr = { row, column };
+        contentRow.push(getCellContent(sheet, addr));
+        styleRow.push(getCellStyle(sheet, addr) ?? null);
+        namedStyleRow.push(getCellNamedStyle(sheet, addr) ?? null);
+        hyperlinkRow.push(getCellHyperlink(sheet, addr) ?? null);
+        noteRow.push(getCellNote(sheet, addr) ?? null);
+        sparklineRow.push(getCellSparkline(sheet, addr) ?? null);
+      }
+      contents.push(contentRow);
+      styles.push(styleRow);
+      namedStyles.push(namedStyleRow);
+      hyperlinks.push(hyperlinkRow);
+      notes.push(noteRow);
+      sparklines.push(sparklineRow);
+    }
+    execute(
+      createPasteCellContentsCommand(sheet.id, payload.target.start, contents, {
+        styles,
+        namedStyles,
+        hyperlinks,
+        notes,
+        sparklines,
+      }),
+      "cells.paste",
+    );
+  }
+
+  function toggleSelectionStyle(style: "bold" | "italic" | "underline" | "strikethrough"): void {
+    const active = activeSelectionStyle.value[style] === "on";
+    applyCellStyle({ [style]: !active });
+  }
+
+  function switchVisibleSheet(direction: -1 | 1): void {
+    const visible = sheets.value.filter((sheet) => !sheet.properties.hidden);
+    if (visible.length <= 1) return;
+    const index = visible.findIndex((sheet) => sheet.id === activeSheet.value.id);
+    if (index < 0) return;
+    const next = visible[(index + direction + visible.length) % visible.length]!;
+    selectSheet(next.id);
+  }
+
+  function repeatLastAction(): void {
+    const last = lastRepeatableAction;
+    if (!last) return;
+    const sheetId = activeSheet.value.id;
+    const range = activeSelectionRange.value;
+    const address = activeAddress.value;
+    switch (last.command.type) {
+      case "applyCellStyle":
+        execute(createApplyCellStyleCommand(sheetId, range, last.command.patch), "format.cells");
+        break;
+      case "applyCellBorders":
+        execute(
+          createApplyCellBordersCommand(sheetId, range, last.command.action),
+          "format.borders",
+        );
+        break;
+      case "applyCellFormat":
+        execute(createApplyCellFormatCommand(sheetId, range, last.command.change), "format.cells");
+        break;
+      case "adjustCellNumberFormatDecimals":
+        execute(
+          createAdjustCellNumberFormatDecimalsCommand(sheetId, range, last.command.delta),
+          "format.cells",
+        );
+        break;
+      case "adjustCellIndent":
+        execute(createAdjustCellIndentCommand(sheetId, range, last.command.delta), "format.cells");
+        break;
+      case "insertSheetAxis":
+        execute(
+          createInsertSheetAxisCommand(
+            sheetId,
+            last.command.axis,
+            last.command.axis === "row" ? address.row : address.column,
+            last.command.count,
+          ),
+          "structure.insert",
+        );
+        break;
+      case "deleteSheetAxis":
+        execute(
+          createDeleteSheetAxisCommand(
+            sheetId,
+            last.command.axis,
+            last.command.axis === "row" ? address.row : address.column,
+            last.command.count,
+          ),
+          "structure.delete",
+        );
+        break;
+      case "setCellContents":
+        if (last.command.changes.length === 1 && canEditCell(activeSheet.value, address)) {
+          execute(
+            createSetCellContentCommand(sheetId, address, last.command.changes[0]!.content),
+            "cells.edit",
+          );
+        }
+        break;
+    }
   }
 
   const workbookFind = useWorkbookFindController({
@@ -1326,6 +1595,7 @@ export function useSpreadsheetWorkspaceController(
     mergeState,
     workspaceStatusText,
     formatPainterActive,
+    formatPainterSticky,
     commitCell,
     commitCellValue,
     setCellImage,
@@ -1375,6 +1645,11 @@ export function useSpreadsheetWorkspaceController(
     updateActiveSheetViewState,
     navigateToAddress,
     traverseFromFormulaBar,
+    fillSelectionRange,
+    moveSelectionRange,
+    toggleSelectionStyle,
+    switchVisibleSheet,
+    repeatLastAction,
     updateSearchQuery,
     findCell,
     undo,

@@ -59,7 +59,7 @@ const emit = defineEmits<{
   redo: [];
   xlsx: [];
 }>();
-const { t, locale } = useAppI18n();
+const { t } = useAppI18n();
 const root = ref<HTMLElement>();
 const board = computed(() => {
   void props.revision;
@@ -396,7 +396,8 @@ function choose(kind: DashboardKind) {
         <Button
           v-for="kind in dashboardKinds"
           :key="kind"
-          variant="outline"
+          theme="default"
+          variant="base"
           @click="choose(kind)"
           >{{ t(`dashboard.${kind}`) }}</Button
         >
@@ -411,12 +412,7 @@ function choose(kind: DashboardKind) {
       @confirm="saveSettings"
       @close="preference = undefined"
     >
-      <Form
-        class="sheetcraft-form-grid"
-        label-align="left"
-        :label-width="locale === 'zh-CN' ? 76 : 100"
-        :prevent-submit-default="true"
-      >
+      <Form class="sheetcraft-form-grid" label-align="top" :prevent-submit-default="true">
         <template v-if="preference === 'boardTitle'"
           ><FormItem :label="t('dashboard.boardTitle')"
             ><Input
@@ -454,14 +450,14 @@ function choose(kind: DashboardKind) {
   background: var(--sheetcraft-surface-secondary);
 }
 .dashboard.theme-blue {
-  background: #e9f2fc;
+  background: var(--sheetcraft-action-primary-subtle);
 }
 .dashboard.theme-dark {
-  background: #192531;
+  background: var(--sheetcraft-text-primary);
 }
 .theme-dark .board-scroll > h2,
 .theme-dark .empty > h2 {
-  color: #fff;
+  color: var(--sheetcraft-surface-panel);
 }
 .dashboard-bar,
 article header {

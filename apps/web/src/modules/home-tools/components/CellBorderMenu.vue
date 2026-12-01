@@ -204,6 +204,7 @@ function moveFocusFromTrigger(direction: -1 | 1): void {
   void nextTick(() => target?.focus());
 }
 function handleHistoryShortcut(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.repeat) return false;
   const action = getWorkbookHistoryShortcut(event);
   if (!action) return false;
   event.preventDefault();

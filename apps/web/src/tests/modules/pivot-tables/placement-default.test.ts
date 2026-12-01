@@ -218,7 +218,7 @@ describe("Web PivotTable new-worksheet placement", () => {
     ).toBe(true);
     expect(f.sheet.pivotTables![0]!.anchor).toEqual({ row: 0, column: 0 });
     const snapshot = serializeWorkbook(f.workbook);
-    const restored = deserializeWorkbook({ ...snapshot, version: 42 });
+    const restored = deserializeWorkbook(snapshot);
     expect(getActiveSheet(restored).pivotTables![0]!.anchor).toEqual({ row: 0, column: 0 });
     f.selectOutput();
     f.actions.source();

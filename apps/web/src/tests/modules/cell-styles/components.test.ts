@@ -1,10 +1,15 @@
-import { describe, expect, test } from "vitest";
-import { DOMWrapper, mount } from "@vue/test-utils";
+import { beforeAll, describe, expect, test, vi } from "vitest";
+import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
+import { defineAsyncComponent, defineComponent, h } from "vue";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import CellFormatDialog from "../../../modules/cell-format/components/CellFormatDialog.vue";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { createBuiltinCellStyles } from "@sheetcraft/core/cell-styles";
-import { createAppI18n } from "../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../shared/i18n";
+
+beforeAll(async () => {
+  await Promise.all([loadLocaleMessages("en-US"), loadLocaleMessages("zh-CN")]);
+});
 import CellStyleGallery from "../../../modules/cell-styles/components/CellStyleGallery.vue";
 import CellStylesMenu from "../../../modules/cell-styles/components/CellStylesMenu.vue";
 import NewCellStyleDialog from "../../../modules/cell-styles/components/NewCellStyleDialog.vue";
@@ -181,7 +186,7 @@ test("uses explicit style groups when editing and treats legacy styles as all gr
     attachTo: document.body,
     props: {
       existingNames: ["Number only"],
-      style: {
+      styleDefinition: {
         id: "number-only",
         name: "Number only",
         category: "custom",
@@ -205,7 +210,7 @@ test("uses explicit style groups when editing and treats legacy styles as all gr
     attachTo: document.body,
     props: {
       existingNames: ["Legacy"],
-      style: { id: "legacy", name: "Legacy", category: "custom", style: {} },
+      styleDefinition: { id: "legacy", name: "Legacy", category: "custom", style: {} },
       initialStyle: {},
     },
     global: { plugins: [createAppI18n("en-US")] },
@@ -217,5 +222,29 @@ test("uses explicit style groups when editing and treats legacy styles as all gr
     ).toBe(true);
   }
   legacy.unmount();
+  document.body.replaceChildren();
+});
+
+test("mounts NewCellStyleDialog via defineAsyncComponent without coercing undefined styleDefinition", async () => {
+  const AsyncDialog = defineAsyncComponent(() => Promise.resolve(NewCellStyleDialog));
+  const Host = defineComponent({
+    render() {
+      return h(AsyncDialog, {
+        existingNames: [],
+        styleDefinition: undefined,
+        initialStyle: {},
+      });
+    },
+  });
+  const wrapper = mount(Host, {
+    attachTo: document.body,
+    global: { plugins: [createAppI18n("en-US")] },
+  });
+  await flushPromises();
+  await vi.waitFor(() => {
+    expect(wrapper.findComponent(NewCellStyleDialog).exists()).toBe(true);
+  });
+  expect(document.body.querySelector("[data-cell-style-name] input")).not.toBeNull();
+  wrapper.unmount();
   document.body.replaceChildren();
 });

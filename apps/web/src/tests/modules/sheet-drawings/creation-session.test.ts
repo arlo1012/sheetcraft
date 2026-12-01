@@ -104,7 +104,7 @@ describe("owner-bound canvas shape creation", () => {
       expect(f.actions.commit(request, drawing)).toBe(true);
       expect(f.execute).toHaveBeenCalledTimes(1);
       const snapshot = serializeWorkbook(f.session.workbook);
-      expect(snapshot.version).toBe(59);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       expect(undoWorkbookCommand(f.session)).toBe(true);
       expect(f.sheet.value.drawings ?? []).toEqual([]);

@@ -8,7 +8,7 @@ import {
   watch,
   type CSSProperties,
 } from "vue";
-import { Button as TButton } from "tdesign-vue-next";
+import { Button as TButton } from "tdesign-vue-next/es/button";
 import type { SheetGraphicDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { PictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
 import type { PageLayoutProjection } from "@sheetcraft/sheet-engine/page-layout";

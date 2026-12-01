@@ -314,7 +314,11 @@ onBeforeUnmount(() => {
           @custom="emit('openSort')"
         />
       </FilterSortBar>
-      <TTabs v-model="tab" class="filter-column-panel__tabs" size="medium">
+      <TTabs
+        v-model="tab"
+        class="filter-column-panel__tabs sheetcraft-tabs--borderless-operations"
+        size="medium"
+      >
         <template #action>
           <div class="filter-column-panel__actions">
             <FilterConditionMenu

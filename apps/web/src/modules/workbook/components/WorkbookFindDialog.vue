@@ -132,7 +132,7 @@ defineExpose({ focusQuery });
     @closed="emit('closed')"
   >
     <div class="workbook-find-dialog">
-      <Tabs :value="mode" @change="changeMode">
+      <Tabs class="sheetcraft-tabs--fixed-height" :value="mode" @change="changeMode">
         <TabPanel value="find" :label="t('navigation.findTab')" destroy-on-hide>
           <div class="workbook-find-dialog__pane">
             <WorkbookFindCriteria
@@ -152,16 +152,30 @@ defineExpose({ focusQuery });
               @clear-format="emit('clearFormat')"
             />
             <div class="workbook-find-dialog__actions">
-              <Button variant="outline" :disabled="!canFind" @click="emit('findAll')">{{
-                t("navigation.findAll")
-              }}</Button>
-              <Button variant="outline" :disabled="!canFind" @click="find('backward')">{{
-                t("navigation.findPrevious")
-              }}</Button>
+              <Button
+                class="workbook-find-dialog__close"
+                theme="default"
+                variant="base"
+                @click="close"
+                >{{ t("navigation.findClose") }}</Button
+              >
+              <Button
+                theme="default"
+                variant="base"
+                :disabled="!canFind"
+                @click="emit('findAll')"
+                >{{ t("navigation.findAll") }}</Button
+              >
+              <Button
+                theme="default"
+                variant="base"
+                :disabled="!canFind"
+                @click="find('backward')"
+                >{{ t("navigation.findPrevious") }}</Button
+              >
               <Button theme="primary" :disabled="!canFind" @click="find('forward')">{{
                 t("navigation.findNext")
               }}</Button>
-              <Button variant="outline" @click="close">{{ t("navigation.findClose") }}</Button>
             </div>
             <WorkbookFindResults
               v-if="hasSearchedAll"
@@ -204,6 +218,7 @@ defineExpose({ focusQuery });
                     :value="replacement"
                     v-native-control="{ attributes: { 'aria-label': t('navigation.replaceWith') } }"
                     @change="emit('updateReplacement', String($event))"
+                    @enter="canFind && emit('replace')"
                   />
                   <WorkbookFindFormatControl
                     v-if="expanded"
@@ -218,16 +233,30 @@ defineExpose({ focusQuery });
             </WorkbookFindCriteria>
             <p v-if="status" class="workbook-find-dialog__status" role="status">{{ status }}</p>
             <div class="workbook-find-dialog__actions">
-              <Button variant="outline" :disabled="!canFind" @click="emit('replace')">{{
-                t("navigation.replace")
-              }}</Button>
+              <Button
+                class="workbook-find-dialog__close"
+                theme="default"
+                variant="base"
+                @click="close"
+                >{{ t("navigation.findClose") }}</Button
+              >
+              <Button
+                theme="default"
+                variant="base"
+                :disabled="!canFind"
+                @click="emit('replace')"
+                >{{ t("navigation.replace") }}</Button
+              >
+              <Button
+                theme="default"
+                variant="base"
+                :disabled="!canFind"
+                @click="find('forward')"
+                >{{ t("navigation.findNext") }}</Button
+              >
               <Button theme="primary" :disabled="!canFind" @click="emit('replaceAll')">{{
                 t("navigation.replaceAll")
               }}</Button>
-              <Button variant="outline" :disabled="!canFind" @click="find('forward')">{{
-                t("navigation.findNext")
-              }}</Button>
-              <Button variant="outline" @click="close">{{ t("navigation.findClose") }}</Button>
             </div>
           </div>
         </TabPanel>
@@ -285,6 +314,9 @@ defineExpose({ focusQuery });
     gap: var(--sheetcraft-space-3);
     margin-top: auto;
     padding-top: 6px;
+  }
+  &__close {
+    margin-right: auto;
   }
   &__status {
     margin: 0;

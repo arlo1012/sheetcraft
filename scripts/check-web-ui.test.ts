@@ -151,4 +151,142 @@ describe("checkWebUi", () => {
       'InputNumber must set theme="column" and class="sheetcraft-input-number--persistent-controls".',
     ]);
   });
+
+  it("rejects 11px interface font-size in vue templates/styles and stylesheets while ignoring comments", () => {
+    const root = fixture({
+      "apps/web/src/modules/example/BadText.vue": `
+        <template><span style="font-size: 11px">Hi</span></template>
+        <style scoped lang="scss">
+        /* font-size: 11px is allowed in comments */
+        .bad { font-size: 11px; }
+        </style>`,
+      "apps/web/src/modules/example/bad.scss": ".caption { font-size: 11px; }",
+      "apps/web/src/modules/example/Good.vue": `
+        <template><span>Ok</span></template>
+        <style scoped>.ok { font-size: 12px; }</style>`,
+    });
+
+    expect(checkWebUi(root)).toMatchObject([
+      {
+        file: "apps/web/src/modules/example/BadText.vue",
+        rule: "Do not use 11px interface text; use --sheetcraft-font-size-body-small (12px) or product typography tokens.",
+      },
+      {
+        file: "apps/web/src/modules/example/BadText.vue",
+        rule: "Do not use 11px interface text; use --sheetcraft-font-size-body-small (12px) or product typography tokens.",
+      },
+      {
+        file: "apps/web/src/modules/example/bad.scss",
+        rule: "Do not use 11px interface text; use --sheetcraft-font-size-body-small (12px) or product typography tokens.",
+      },
+    ]);
+  });
+
+  it("rejects outline button variants inside dialog files while allowing non-dialog controls", () => {
+    const root = fixture({
+      "apps/web/src/modules/example/ExampleDialog.vue": `
+        <template>
+          <TDialog>
+            <TButton variant="outline">A</TButton>
+            <Button :variant="active ? 'outline' : 'base'">B</Button>
+            <TButton variant="base">C</TButton>
+          </TDialog>
+        </template>`,
+      "apps/web/src/modules/example/InlineModal.vue": `
+        <template>
+          <Dialog>
+            <Button :variant="'outline'">D</Button>
+          </Dialog>
+        </template>`,
+      "apps/web/src/modules/example/SidePanel.vue": `
+        <template>
+          <div><TButton variant="outline">Allowed outside dialogs</TButton></div>
+        </template>`,
+    });
+
+    expect(checkWebUi(root)).toMatchObject([
+      {
+        file: "apps/web/src/modules/example/ExampleDialog.vue",
+        line: 4,
+        rule: 'Use variant="base" instead of variant="outline" on TDesign buttons inside dialogs.',
+      },
+      {
+        file: "apps/web/src/modules/example/ExampleDialog.vue",
+        line: 5,
+        rule: 'Use variant="base" instead of variant="outline" on TDesign buttons inside dialogs.',
+      },
+      {
+        file: "apps/web/src/modules/example/InlineModal.vue",
+        line: 4,
+        rule: 'Use variant="base" instead of variant="outline" on TDesign buttons inside dialogs.',
+      },
+    ]);
+  });
+
+  it("rejects simultaneous v-else and v-if on the same element while allowing v-else-if and sibling tags", () => {
+    const root = fixture({
+      "apps/web/src/modules/example/Conditionals.vue": `
+        <template>
+          <div v-if="a">A</div>
+          <div v-else v-if="b">Broken</div>
+          <div v-if="c">C</div>
+          <div v-else-if="d">D</div>
+          <span v-else data-hint="v-if v-else">E</span>
+          <First v-if="x" /><Second v-else />
+        </template>`,
+    });
+
+    expect(checkWebUi(root)).toEqual([
+      expect.objectContaining({
+        file: "apps/web/src/modules/example/Conditionals.vue",
+        line: 4,
+        rule: "Do not place v-else and v-if on the same element; use v-else-if or separate elements.",
+      }),
+    ]);
+  });
+
+  it("validates --sheetcraft-* CSS variable usages against shared style tokens and formula-reference interpolation", () => {
+    const root = fixture({
+      "apps/web/src/shared/styles/_foundation.scss": ":root { --sheetcraft-space-4: 8px; }",
+      "apps/web/src/shared/styles/_semantic.scss":
+        ":root { --sheetcraft-surface-panel: #fff; --sheetcraft-formula-reference-0: #2f6fed; }",
+      "apps/web/src/shared/styles/_tokens.scss": ":root { --sheetcraft-radius-floating: 14px; }",
+      "apps/web/src/shared/menu/MenuItem.vue": `
+        <style scoped>
+        .item {
+          --sheetcraft-icon-size: 15px;
+          width: var(--sheetcraft-icon-size);
+          padding: var(--sheetcraft-space-4);
+        }
+        </style>`,
+      "apps/web/src/modules/example/TokenConsumer.vue": `
+        <template>
+          <span :style="{ color: \`var(--sheetcraft-formula-reference-\${idx % 8})\` }">Ref</span>
+        </template>
+        <style scoped lang="scss">
+        .good {
+          background: var(--sheetcraft-surface-panel);
+          border-radius: var(--sheetcraft-radius-floating);
+          color: var(--sheetcraft-formula-reference-0);
+        }
+        .bad {
+          background: var(--sheetcraft-surface-subtle);
+          color: var(--sheetcraft-formula-reference-99);
+        }
+        </style>`,
+    });
+
+    expect(checkWebUi(root)).toEqual([
+      expect.objectContaining({
+        file: "apps/web/src/modules/example/TokenConsumer.vue",
+        line: 12,
+        rule: "Undefined CSS variable --sheetcraft-surface-subtle; define it in shared/styles/_{foundation,semantic,tokens}.scss or use an existing token.",
+      }),
+      expect.objectContaining({
+        file: "apps/web/src/modules/example/TokenConsumer.vue",
+        line: 13,
+        rule: "Undefined CSS variable --sheetcraft-formula-reference-99; define it in shared/styles/_{foundation,semantic,tokens}.scss or use an existing token.",
+      }),
+    ]);
+  });
 });

@@ -59,4 +59,23 @@ describe("useCellEditing", () => {
     expect(editing.editingValue.value).toBe("invalid");
     expect(session.state.owner).toEqual({ address: { row: 2, column: 3 } });
   });
+
+  test("distinguishes enter vs edit entry mode and switches to point mode when typing '=' after F2", () => {
+    const editing = useCellEditing({
+      getActiveCell: () => ({ row: 0, column: 0 }),
+      getInputValue: () => "",
+      onClearClipboard: () => undefined,
+      onCommit: () => true,
+      onSelectionChange: () => undefined,
+    });
+
+    editing.beginEdit("replace", "5");
+    expect(editing.editEntryMode.value).toBe("enter");
+    editing.cancelEdit(false);
+
+    editing.beginEdit("append");
+    expect(editing.editEntryMode.value).toBe("edit");
+    editing.onInput("=");
+    expect(editing.editSession.state.mode).toBe("point");
+  });
 });

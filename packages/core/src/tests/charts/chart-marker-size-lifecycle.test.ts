@@ -71,7 +71,7 @@ describe("marker size stable identity and lifecycle", () => {
     (input[0]! as SheetChartDrawing).chart.format!.series![0]!.markerSizePt = 20;
     expect(executeWorkbookCommand(session, command)).toBe(true);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(92);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(serializeWorkbook(session.workbook)).toEqual(before);
     expect(redoWorkbookCommand(session)).toBe(true);
@@ -97,7 +97,7 @@ describe("marker size stable identity and lifecycle", () => {
     expect(executeWorkbookCommand(session, createSetSheetDrawingsCommand(sheet.id, copied))).toBe(
       true,
     );
-    expect(serializeWorkbook(session.workbook).version).toBeLessThan(92);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
 
   test("structural source reference maintenance preserves sizes with exact Undo/Redo", () => {

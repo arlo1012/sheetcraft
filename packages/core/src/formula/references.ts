@@ -640,6 +640,70 @@ export function transformFormulaReferences(
   return applyReplacements(parsed.ast.source, replacements);
 }
 
+/** Rewrites unqualified A1 and full-row references using a batch monotonic row mapping. */
+export function transformFormulaForRowMapper(
+  source: string,
+  mapRow: (row: number) => number | null,
+): string {
+  const parsed = parseFormula(source);
+  if (!parsed.ok) return source;
+  const replacements: Replacement[] = [];
+  const mapRef = (reference: FormulaReference): FormulaAddress | null => {
+    const nextRow = mapRow(reference.row);
+    if (nextRow === null) return null;
+    const address = { row: nextRow, column: reference.column };
+    return isAddressInBounds(address) ? address : null;
+  };
+  walkExpression(parsed.ast.expression, (expression) => {
+    if (
+      (expression.kind === "reference" || expression.kind === "spill") &&
+      !expression.reference.sheetName
+    ) {
+      const address = mapRef(expression.reference);
+      replacements.push({
+        start: expression.reference.start,
+        end: expression.reference.end,
+        text: address ? formatReference(expression.reference, address) : "#REF!",
+      });
+    } else if (expression.kind === "axis-range") {
+      if (expression.range.sheetName || expression.range.axis !== "row") return;
+      const start = mapRow(expression.range.start);
+      const end = mapRow(expression.range.end);
+      replacements.push(
+        start === null || end === null
+          ? { start: expression.range.startOffset, end: expression.range.endOffset, text: "#REF!" }
+          : {
+              start: expression.range.startOffset,
+              end: expression.range.endOffset,
+              text: formatAxisRange(expression.range, start, end),
+            },
+      );
+    } else if (expression.kind === "range" && !expression.range.start.sheetName) {
+      const start = mapRef(expression.range.start);
+      const end = mapRef(expression.range.end);
+      if (!start || !end) {
+        replacements.push({
+          start: expression.range.startOffset,
+          end: expression.range.endOffset,
+          text: "#REF!",
+        });
+      } else {
+        replacements.push({
+          start: expression.range.start.start,
+          end: expression.range.start.end,
+          text: formatReference(expression.range.start, start),
+        });
+        replacements.push({
+          start: expression.range.end.start,
+          end: expression.range.end.end,
+          text: formatReference(expression.range.end, end),
+        });
+      }
+    }
+  });
+  return applyReplacements(parsed.ast.source, replacements);
+}
+
 /**
  * Rewrites references after an entire row or column band is repositioned.
  * `toIndex` is the band's final start index, rather than an insertion cursor.

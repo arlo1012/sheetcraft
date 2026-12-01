@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { useSheetImageActions } from "../../../modules/sheet-images/useSheetImageActions";
 import { usePictureAssetTools } from "../../../modules/sheet-images/usePictureAssetTools";
-import { prepareImageAsset } from "../../../modules/image-assets/prepareImageAsset";
+import { prepareImageAsset } from "../../../shared/image-assets/prepareImageAsset";
 import { convertPictureBlob } from "../../../modules/sheet-images/picture-asset-conversion";
 import { downloadBlob } from "../../../shared/files/download";
 import { fixture, group } from "./group-source-guard-fixture";
 
-vi.mock("../../../modules/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
+vi.mock("../../../shared/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
 vi.mock("../../../modules/sheet-images/picture-asset-conversion", () => ({
   convertPictureBlob: vi.fn(),
 }));

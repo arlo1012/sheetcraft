@@ -80,7 +80,7 @@ describe("live group scene admission", () => {
         sheet.drawings = [sceneGroup(nested, value)];
         const before = serializeWorkbook(workbook),
           metrics = createPictureSheetMetrics(sheet);
-        expect(before.version).toBe(67);
+        expect(before.version).toBe(116);
         expect(serializeWorkbook(deserializeWorkbook(before))).toEqual(before);
         expect(() => assertWorkbookShapeSupport(workbook)).not.toThrow();
         expect(() =>
@@ -142,7 +142,7 @@ describe("live group scene admission", () => {
     delete root.group3d;
     sheet.drawings = [root];
     const before = serializeWorkbook(workbook);
-    expect(before.version).toBe(61);
+    expect(before.version).toBe(116);
     expect(() => assertWorkbookShapeSupport(workbook)).not.toThrow();
     expect(() =>
       assertShapeCommandSupport(createSetSheetDrawingsCommand(sheet.id, [root])),

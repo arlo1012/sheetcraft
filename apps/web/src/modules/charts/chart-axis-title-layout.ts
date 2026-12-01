@@ -1,5 +1,5 @@
 import type { EChartsOption, XAXisComponentOption, YAXisComponentOption } from "echarts";
-import { format } from "echarts/core";
+import { measureChartTextWidth } from "./chart-text-format";
 import type { ChartTextFormat } from "@sheetcraft/core/chart-format";
 import type { SheetChart } from "@sheetcraft/core/sheet-charts";
 import { createChartTextPlan, measureChartText, type ChartFontContext } from "./chart-script-fonts";
@@ -34,7 +34,7 @@ export function chartAxisTitleExtent(
         family,
         context?.resolveFontFamily,
       ),
-      (value, face) => format.getTextRect(value, font(face)).width,
+      (value, face) => measureChartTextWidth(value, font(face)),
     ),
   );
   const height = size * 1.2 * (settings.title?.split(/\r?\n/).length ?? 1);

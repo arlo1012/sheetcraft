@@ -189,17 +189,15 @@ describe("sheet images", () => {
     expect(serializeWorkbook(deserializeWorkbook(serializeWorkbook(session.workbook)))).toEqual(
       serializeWorkbook(session.workbook),
     );
-    const legacyV4 = structuredClone(serializeWorkbook(session.workbook));
-    legacyV4.version = 4 as never;
-    delete requireStandalone(legacyV4.sheets[0]?.floatingImages[0])?.transform;
-    const migrated = serializeWorkbook(deserializeWorkbook(legacyV4));
-    expect(migrated.version).toBe(43);
-    expect(requireStandalone(migrated.sheets[0]?.floatingImages[0])?.transform).toBeUndefined();
-    const v5WithFlips = structuredClone(serializeWorkbook(session.workbook));
-    v5WithFlips.version = 5 as never;
+    const withoutTransform = structuredClone(serializeWorkbook(session.workbook));
+    delete requireStandalone(withoutTransform.sheets[0]?.floatingImages[0])?.transform;
+    const restored = serializeWorkbook(deserializeWorkbook(withoutTransform));
+    expect(restored.version).toBe(116);
+    expect(requireStandalone(restored.sheets[0]?.floatingImages[0])?.transform).toBeUndefined();
+    const withFlips = structuredClone(serializeWorkbook(session.workbook));
     expect(
       requireStandalone(
-        serializeWorkbook(deserializeWorkbook(v5WithFlips)).sheets[0]?.floatingImages[0],
+        serializeWorkbook(deserializeWorkbook(withFlips)).sheets[0]?.floatingImages[0],
       )?.transform,
     ).toEqual(transform);
     expect(() =>
@@ -401,7 +399,7 @@ describe("sheet images", () => {
       ),
     );
     const snapshot = serializeWorkbook(session.workbook);
-    expect(snapshot.version).toBe(43);
+    expect(snapshot.version).toBe(116);
     expect(JSON.stringify(snapshot)).not.toContain("data:");
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
   });
@@ -464,14 +462,19 @@ describe("sheet images", () => {
     expect(session.workbook.sheets.get(sheet.id)?.floatingImages).toEqual([image]);
   });
 
-  test("migrates a V3 formula snapshot to V4 while retaining formula semantics and image references", () => {
+  test("rejects legacy V3 snapshot and preserves formula semantics and image references on current version", () => {
+    const base = serializeWorkbook(createTestWorkbookSession().workbook);
+    expect(() => deserializeWorkbook({ ...base, version: 3 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
     const workbook = deserializeWorkbook({
-      version: 3,
+      ...base,
       id: "formula-v3",
       activeSheetId: "sheet-1",
       dateSystem: "1904",
       sheets: [
         {
+          ...base.sheets[0]!,
           id: "sheet-1",
           name: "Sheet1",
           cells: [
@@ -507,7 +510,7 @@ describe("sheet images", () => {
     applyWorkbookCommand(workbook, createSetFloatingImageCommand(sheet.id, image));
 
     expect(serializeWorkbook(workbook)).toMatchObject({
-      version: 43,
+      version: 116,
       dateSystem: "1904",
       sheets: [
         {

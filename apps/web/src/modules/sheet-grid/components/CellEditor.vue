@@ -26,6 +26,8 @@ const props = defineProps<{
   frameStyle?: CSSProperties;
   editSession?: CellEditSession;
   scale?: number;
+  definedNames?: readonly string[];
+  tableNames?: readonly string[];
 }>();
 
 const emit = defineEmits<{
@@ -60,6 +62,7 @@ const measuredHeight = ref(0);
 const EDITOR_FRAME_BORDER_SIZE = 2;
 const EDITOR_TRAILING_SAFETY_SPACE = 6;
 let measurementSequence = 0;
+let caretMeasureContext: CanvasRenderingContext2D | null | undefined;
 
 const minimumFrameSize = computed(() => ({
   width: props.cellRect.width + 1,
@@ -106,9 +109,9 @@ const formulaAssistActive = computed(
 
 async function measureEditor(): Promise<void> {
   const sequence = ++measurementSequence;
-  measuredWidth.value = minimumFrameSize.value.width;
-  measuredHeight.value = minimumFrameSize.value.height;
   if (!props.editing) {
+    measuredWidth.value = minimumFrameSize.value.width;
+    measuredHeight.value = minimumFrameSize.value.height;
     return;
   }
 
@@ -118,11 +121,27 @@ async function measureEditor(): Promise<void> {
     return;
   }
 
+  // Temporarily probe at minimum size within the same microtask so shrinking
+  // on backspace measures accurately without a shrink-then-grow paint flicker.
+  const prevWidth = input.style.width;
+  const prevHeight = input.style.height;
+  if (!props.wrapText && measuredWidth.value > minimumFrameSize.value.width) {
+    input.style.width = `${Math.max(1, minimumFrameSize.value.width - EDITOR_FRAME_BORDER_SIZE)}px`;
+  }
+  if (measuredHeight.value > minimumFrameSize.value.height) {
+    input.style.height = `${Math.max(1, minimumFrameSize.value.height - EDITOR_FRAME_BORDER_SIZE)}px`;
+  }
+  const scrollWidth = input.scrollWidth;
+  const clientWidth = input.clientWidth;
+  const scrollHeight = input.scrollHeight;
+  input.style.width = prevWidth;
+  input.style.height = prevHeight;
+
   const contentWidth =
-    !props.wrapText && input.scrollWidth > input.clientWidth
-      ? input.scrollWidth + EDITOR_FRAME_BORDER_SIZE + EDITOR_TRAILING_SAFETY_SPACE
+    !props.wrapText && scrollWidth > clientWidth
+      ? scrollWidth + EDITOR_FRAME_BORDER_SIZE + EDITOR_TRAILING_SAFETY_SPACE
       : minimumFrameSize.value.width;
-  const contentHeight = input.scrollHeight + EDITOR_FRAME_BORDER_SIZE;
+  const contentHeight = scrollHeight + EDITOR_FRAME_BORDER_SIZE;
   measuredWidth.value = Math.min(
     maximumFrameSize.value.width,
     Math.max(minimumFrameSize.value.width, contentWidth),
@@ -155,39 +174,72 @@ function readInputValue(event: Event): string {
   return (event.target as HTMLTextAreaElement).value;
 }
 
-function getCaretIndex(clientX: number): number {
+function getCaretMeasureContext(): CanvasRenderingContext2D | null {
+  if (caretMeasureContext === undefined) {
+    caretMeasureContext =
+      typeof document !== "undefined" && typeof CanvasRenderingContext2D !== "undefined"
+        ? document.createElement("canvas").getContext("2d")
+        : null;
+  }
+  return caretMeasureContext;
+}
+
+function getCaretIndex(clientX: number, clientY?: number): number {
   const input = inputRef.value;
   if (!input || typeof document === "undefined") {
     return 0;
   }
 
-  const context = document.createElement("canvas").getContext("2d");
+  const context = getCaretMeasureContext();
   if (!context) {
     return input.value.length;
   }
 
   const style = getComputedStyle(input);
   context.font = style.font || `${style.fontSize} ${style.fontFamily}`;
+  const bounds = input.getBoundingClientRect();
+  const scale = props.scale ?? 1;
   const contentX =
-    (clientX - input.getBoundingClientRect().left) / (props.scale ?? 1) -
+    (clientX - bounds.left) / scale -
     input.clientLeft -
-    parseFloat(style.paddingLeft);
-  let previousWidth = 0;
+    (parseFloat(style.paddingLeft) || 0) +
+    input.scrollLeft;
 
-  for (let index = 1; index <= input.value.length; index += 1) {
-    const width = context.measureText(input.value.slice(0, index)).width;
+  const lines = input.value.split("\n");
+  let targetLineIndex = 0;
+  if (clientY !== undefined && lines.length > 1) {
+    const fontSize = parseFloat(style.fontSize) || 13;
+    const parsedLineHeight = parseFloat(style.lineHeight);
+    const lineHeight = Number.isFinite(parsedLineHeight) ? parsedLineHeight : fontSize * 1.25;
+    const contentY =
+      (clientY - bounds.top) / scale -
+      input.clientTop -
+      (parseFloat(style.paddingTop) || 0) +
+      input.scrollTop;
+    targetLineIndex = Math.max(0, Math.min(lines.length - 1, Math.floor(contentY / lineHeight)));
+  }
+
+  let lineStartOffset = 0;
+  for (let i = 0; i < targetLineIndex; i += 1) {
+    lineStartOffset += (lines[i]?.length ?? 0) + 1;
+  }
+  const line = lines[targetLineIndex] ?? "";
+  let previousWidth = 0;
+  for (let index = 1; index <= line.length; index += 1) {
+    const width = context.measureText(line.slice(0, index)).width;
     if (contentX < (previousWidth + width) / 2) {
-      return index - 1;
+      return lineStartOffset + index - 1;
     }
     previousWidth = width;
   }
 
-  return input.value.length;
+  return lineStartOffset + line.length;
 }
 
 function focus(options?: {
   selectAll?: boolean;
   clientX?: number;
+  clientY?: number;
   selection?: {
     start: number;
     end: number;
@@ -218,13 +270,18 @@ function focus(options?: {
   }
 
   const caretIndex =
-    options?.clientX === undefined ? input.value.length : getCaretIndex(options.clientX);
+    options?.clientX === undefined
+      ? input.value.length
+      : getCaretIndex(options.clientX, options.clientY);
   input.setSelectionRange(caretIndex, caretIndex);
 }
 
-function insertLineBreak(): void {
+function insertText(text: string): void {
+  if (!text) return;
   if (useRichText.value) {
-    richInputRef.value?.insertLineBreak();
+    if (text === "\n") {
+      richInputRef.value?.insertLineBreak();
+    }
     return;
   }
   const input = inputRef.value;
@@ -235,7 +292,7 @@ function insertLineBreak(): void {
     props.modelValue,
     input.selectionStart,
     input.selectionEnd,
-    "\n",
+    text,
   );
   emit("update:modelValue", insertion.value);
   void nextTick(() => {
@@ -243,12 +300,16 @@ function insertLineBreak(): void {
   });
 }
 
+function insertLineBreak(): void {
+  insertText("\n");
+}
+
 function onFrameMousedown(event: MouseEvent): void {
   if (!props.editing || event.target !== event.currentTarget) {
     return;
   }
   event.preventDefault();
-  focus({ clientX: event.clientX });
+  focus({ clientX: event.clientX, clientY: event.clientY });
 }
 
 function onFormulaTextEdit(payload: { value: string; caret: number }): void {
@@ -288,13 +349,17 @@ function onInput(event: Event): void {
 function onBeforeInput(event: Event): void {
   if (!(event instanceof InputEvent) || !props.editing) return;
   if (
-    props.editSession?.state.richTextMode &&
+    props.editSession &&
     (event.inputType === "historyUndo" || event.inputType === "historyRedo")
   ) {
-    event.preventDefault();
-    if (event.inputType === "historyUndo") props.editSession.undoDraft();
-    else props.editSession.redoDraft();
-    void nextTick(() => focus({ selection: props.editSession!.state.selection }));
+    const handled =
+      event.inputType === "historyUndo"
+        ? props.editSession.undoDraft()
+        : props.editSession.redoDraft();
+    if (handled) {
+      event.preventDefault();
+      void nextTick(() => focus({ selection: props.editSession!.state.selection }));
+    }
     return;
   }
   const input = inputRef.value;
@@ -324,6 +389,7 @@ function onKeydown(event: KeyboardEvent): void {
 defineExpose({
   focus,
   insertLineBreak,
+  insertText,
   get formulaReferenceEditor() {
     return formulaAssistRef.value;
   },
@@ -411,6 +477,8 @@ defineExpose({
       :input="inputRef"
       :active="formulaAssistActive"
       :composing="composing"
+      :defined-names="definedNames"
+      :table-names="tableNames"
       @text-edit="onFormulaTextEdit"
     />
   </div>

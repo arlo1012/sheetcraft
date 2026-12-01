@@ -1,5 +1,5 @@
 import { shallowRef, ref } from "vue";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
 import { createSetSheetDrawingsCommand, type WorkbookCommand } from "@sheetcraft/core/commands";
 import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
 import type { SheetAttachmentDrawing } from "@sheetcraft/core/sheet-drawings";

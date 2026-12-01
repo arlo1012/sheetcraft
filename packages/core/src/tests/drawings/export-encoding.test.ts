@@ -126,7 +126,7 @@ test("V89 survives JSON; old payloads cannot hide the feature; clipboard copies 
   const oldVersion = serializeWorkbook(book).version;
   sheet.floatingImages.push({ id: "pic", assetId: "a", altText: "", frame: frame() });
   const snapshot = serializeWorkbook(book);
-  expect(snapshot.version).toBe(89);
+  expect(snapshot.version).toBe(116);
   const restored = deserializeWorkbook(JSON.parse(JSON.stringify(snapshot)));
   expect(serializeWorkbook(restored)).toEqual(snapshot);
   for (const version of [43, 86, 87, 88])
@@ -181,7 +181,7 @@ test("new hints cannot enter relative modes or old snapshots through raw undefin
     const copy = JSON.parse(JSON.stringify(snapshot));
     copy.version = 88;
     copy.sheets[0].floatingImages[0].frame.anchor.exportEncoding = value;
-    expect(() => deserializeWorkbook(copy)).toThrow(/version 89/);
+    expect(() => deserializeWorkbook(copy)).toThrow(/Unsupported workbook snapshot version/);
   }
   const copy = JSON.parse(JSON.stringify(snapshot));
   copy.version = 88;
@@ -192,7 +192,7 @@ test("new hints cannot enter relative modes or old snapshots through raw undefin
       throw Error();
     },
   });
-  expect(() => deserializeWorkbook(copy)).toThrow(/version 89/);
+  expect(() => deserializeWorkbook(copy)).toThrow(/Unsupported workbook snapshot version/);
   expect(called).toBe(false);
 });
 

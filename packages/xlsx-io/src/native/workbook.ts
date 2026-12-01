@@ -1,7 +1,9 @@
 import { parseCellAddress } from "@sheetcraft/core/coordinates";
+import type { OoxmlPackage, OoxmlPackageBuilder } from "../ooxml-package.js";
 import { readNativeWorkbook } from "./reader.js";
-import { writeNativeWorkbook } from "./writer.js";
+import { buildNativeWorkbookPackage, writeNativeWorkbook } from "./writer.js";
 import { assertNativeWorksheetName } from "./writer-names.js";
+import { columnName } from "./reader-formulas.js";
 import type {
   NativeCell,
   NativeColumn,
@@ -39,7 +41,7 @@ class ExchangeRow {
   }
 }
 
-class ExchangeWorksheet {
+export class ExchangeWorksheet {
   constructor(readonly data: NativeSheetData) {}
   get name() {
     return this.data.name;
@@ -66,16 +68,19 @@ class ExchangeWorksheet {
     return [...this.data.columns.values()].sort((a, b) => a.number - b.number);
   }
   get model() {
+    const data = this.data;
     return {
-      merges: this.data.merges,
-      rows: [...this.data.rows.values()]
-        .sort((a, b) => a.number - b.number)
-        .map((row) => ({
-          number: row.number,
-          height: row.height,
-          hidden: row.hidden,
-          cells: [...row.cells.values()].map((cell) => ({ address: cell.address })),
-        })),
+      merges: data.merges,
+      get rows() {
+        return [...data.rows.values()]
+          .sort((a, b) => a.number - b.number)
+          .map((row) => ({
+            number: row.number,
+            height: row.height,
+            hidden: row.hidden,
+            cells: [...row.cells.values()].map((cell) => ({ address: cell.address })),
+          }));
+      },
     };
   }
   getRow(index: number): ExchangeRow {
@@ -98,18 +103,30 @@ class ExchangeWorksheet {
     }
     return column;
   }
+  getCellAt(rowIndex: number, columnIndex: number, address: string): NativeCell {
+    if (
+      !Number.isInteger(rowIndex) ||
+      !Number.isInteger(columnIndex) ||
+      rowIndex < 0 ||
+      rowIndex >= 1_048_576 ||
+      columnIndex < 0 ||
+      columnIndex >= 16_384
+    )
+      throw new RangeError("Invalid XLSX cell address.");
+    const row = this.getRow(rowIndex + 1).data;
+    let cell = row.cells.get(columnIndex + 1);
+    if (!cell) {
+      cell = { address, value: null, style: {} };
+      row.cells.set(columnIndex + 1, cell);
+    }
+    return cell;
+  }
   getCell(reference: string): NativeCell {
     const address = reference.toUpperCase();
     const parsed = parseCellAddress(address);
     if (!parsed || parsed.row >= 1_048_576 || parsed.column >= 16_384)
       throw new RangeError("Invalid XLSX cell address.");
-    const row = this.getRow(parsed.row + 1).data;
-    let cell = row.cells.get(parsed.column + 1);
-    if (!cell) {
-      cell = { address, value: null, style: {} };
-      row.cells.set(parsed.column + 1, cell);
-    }
-    return cell;
+    return this.getCellAt(parsed.row, parsed.column, address);
   }
   eachRow(
     options: { includeEmpty: boolean },
@@ -142,25 +159,27 @@ class ExchangeWorksheet {
     const count = (end.row - start.row + 1) * (end.column - start.column + 1);
     if (count > 200_000)
       throw new RangeError("The XLSX merged range exceeds the sparse cell limit.");
-    const anchor = this.getCell(first!);
+    const anchor = this.getCellAt(start.row, start.column, first!);
     // XLSX stores the merge anchor value once. Border/style cells are physical,
     // matching existing supported merge export behavior without duplicating values.
     for (let rowIndex = start.row; rowIndex <= end.row; rowIndex++) {
       const row = this.getRow(rowIndex + 1).data;
       for (let columnIndex = start.column; columnIndex <= end.column; columnIndex++) {
         if (rowIndex === start.row && columnIndex === start.column) continue;
-        let label = "";
-        let value = columnIndex + 1;
-        while (value) {
-          const digit = (value - 1) % 26;
-          label = String.fromCharCode(65 + digit) + label;
-          value = Math.floor((value - 1) / 26);
+        let cell = row.cells.get(columnIndex + 1);
+        if (!cell) {
+          cell = {
+            address: `${columnName(columnIndex + 1)}${rowIndex + 1}`,
+            value: null,
+            style: anchor.style,
+            ...(anchor.numFmt !== undefined ? { numFmt: anchor.numFmt } : {}),
+          };
+          row.cells.set(columnIndex + 1, cell);
+        } else {
+          cell.value = null;
+          cell.style = anchor.style;
+          cell.numFmt = anchor.numFmt;
         }
-        const cell = this.getCell(`${label}${rowIndex + 1}`);
-        cell.value = null;
-        cell.style = anchor.style;
-        cell.numFmt = anchor.numFmt;
-        row.cells.set(columnIndex + 1, cell);
       }
     }
     this.data.merges.push(reference.toUpperCase());
@@ -214,9 +233,10 @@ export class NativeWorkbook {
     return this.data.images.length - 1;
   }
   readonly xlsx = {
-    load: async (bytes: Uint8Array): Promise<void> => {
-      this.data = readNativeWorkbook(bytes);
+    load: async (source: OoxmlPackage | Uint8Array): Promise<void> => {
+      this.data = readNativeWorkbook(source);
     },
     writeBuffer: async (): Promise<Uint8Array> => writeNativeWorkbook(this.data),
+    writePackage: (): OoxmlPackageBuilder => buildNativeWorkbookPackage(this.data),
   };
 }

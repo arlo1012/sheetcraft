@@ -6,7 +6,7 @@ import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Input as TInput } from "tdesign-vue-next/es/input";
 import { Textarea } from "tdesign-vue-next/es/textarea";
 import { FunctionSquare } from "lucide-vue-next";
-import { useAppI18n } from "../../../shared/i18n";
+import { loadFormulaFunctionMessages, useAppI18n, type AppLocale } from "../../../shared/i18n";
 import FormulaInputAssist from "../../../shared/formula-editing/FormulaInputAssist.vue";
 import FormulaTextOverlay from "../../../shared/formula-editing/FormulaTextOverlay.vue";
 import { completeFormulaForCommit } from "../../../shared/formula-editing/formula-commit";
@@ -44,7 +44,14 @@ const emit = defineEmits<{
   composing: [value: boolean];
 }>();
 
-const { t } = useAppI18n();
+const { t, locale } = useAppI18n();
+watch(
+  () => [props.visible, locale.value] as const,
+  ([visible, currentLocale]) => {
+    if (visible) void loadFormulaFunctionMessages(currentLocale as AppLocale);
+  },
+  { immediate: true },
+);
 const input = ref<HTMLTextAreaElement>();
 const inputAssist = ref<InstanceType<typeof FormulaInputAssist>>();
 const focused = ref(false);
@@ -226,6 +233,7 @@ watch(
       functionBrowserVisible.value = false;
     }
   },
+  { immediate: true },
 );
 </script>
 
@@ -345,9 +353,8 @@ watch(
             }}</code>
             <p>{{ t(`formulaFunctions.${displayedFunction.name}.description`) }}</p>
             <p class="formula-editor-dialog__example">
-              {{ t("formulaTools.example") }}：<code>{{
-                t(`formulaFunctions.${displayedFunction.name}.example`)
-              }}</code>
+              {{ t("formulaTools.example") }}:
+              <code>{{ t(`formulaFunctions.${displayedFunction.name}.example`) }}</code>
             </p>
             <p v-if="currentArgumentLabel" class="formula-editor-dialog__argument">
               {{ currentArgumentLabel }}

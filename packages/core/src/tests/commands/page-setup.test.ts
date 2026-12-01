@@ -169,7 +169,9 @@ describe("sheet page setup", () => {
   test("migrates V13 page setup without header/footer options to canonical defaults", () => {
     const session = createTestWorkbookSession();
     const snapshot = structuredClone(serializeWorkbook(session.workbook));
-    snapshot.version = 13 as never;
+    expect(() => deserializeWorkbook({ ...snapshot, version: 13 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
     delete snapshot.sheets[0]?.pageSetup?.headerFooter;
     const restored = deserializeWorkbook(snapshot);
     expect(

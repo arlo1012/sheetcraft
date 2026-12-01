@@ -1,12 +1,16 @@
-import { hasShapeObjectFrame } from "@sheetcraft/core/sheet-drawings";
-import { isShapeGroupDrawing } from "@sheetcraft/core/shape-group";
+import { hasShapeObjectFrame, type SheetDrawing } from "@sheetcraft/core/sheet-drawings";
+import { isShapeGroupDrawing, type ShapeGroupChild } from "@sheetcraft/core/shape-group";
 import {
   resolveShapeGroup,
   type ResolvedShapeGroupNode,
 } from "@sheetcraft/core/shape-group-layout";
-import { resolveShapeFrame } from "@sheetcraft/core/shape-frame";
-import { resolveSheetShapeConnections } from "@sheetcraft/core/shape-connector-layout";
-import { getShapeObjectOriginCell } from "@sheetcraft/core/shape-object-sheet";
+import {
+  resolveShapeFrame,
+  shapeFrameLocalToWorld,
+  type ResolvedShapeFrame,
+} from "@sheetcraft/core/shape-frame";
+import type { ResolvedSheetShapeConnections } from "@sheetcraft/core/shape-connector-layout";
+import type { ShapeConnector } from "@sheetcraft/core/shape-connector";
 import { isPictureGroup } from "@sheetcraft/core/picture-group";
 import {
   resolvePictureGroup,
@@ -18,6 +22,7 @@ import { resolvePictureFrame } from "@sheetcraft/core/picture-frame";
 import {
   createPictureSheetMetrics,
   locatePictureAxisPoint,
+  type PictureSheetMetrics,
 } from "@sheetcraft/core/picture-axis-metrics";
 import { getPivotTableRange } from "@sheetcraft/core/pivot-tables";
 import {
@@ -55,8 +60,59 @@ export const DEFAULT_GRID_EXTENT_POLICY: GridExtentPolicy = {
   },
 };
 
+export type SheetShapeConnectionResolver = (
+  forest: readonly SheetDrawing[],
+  metrics: PictureSheetMetrics,
+) => ResolvedSheetShapeConnections;
+
+export type GetSheetContentExtentOptions = {
+  resolveShapeConnections?: SheetShapeConnectionResolver;
+};
+
+type ConnectorCandidate = {
+  connector: ShapeConnector;
+  layout: ResolvedShapeFrame | null;
+  flipX?: boolean;
+  flipY?: boolean;
+};
+
+function getDrawingOriginCell(drawing: SheetDrawing, metrics: PictureSheetMetrics): CellAddress {
+  if (!hasShapeObjectFrame(drawing)) return { ...drawing.anchor };
+  const anchor = drawing.shapeFrame.anchor;
+  if (anchor.mode !== "fixed") {
+    const point = anchor.mode === "move-only" ? anchor.origin : anchor.start;
+    return {
+      row: Math.min(MAX_SHEET_ROWS - 1, point.row.index),
+      column: Math.min(MAX_SHEET_COLUMNS - 1, point.column.index),
+    };
+  }
+  return {
+    row: Math.min(MAX_SHEET_ROWS - 1, locatePictureAxisPoint(anchor.y, metrics.rows).index),
+    column: Math.min(
+      MAX_SHEET_COLUMNS - 1,
+      locatePictureAxisPoint(anchor.x, metrics.columns).index,
+    ),
+  };
+}
+
+function getConnectorNode(
+  node: SheetDrawing | ShapeGroupChild,
+): { connector: ShapeConnector; flipX?: boolean; flipY?: boolean } | null {
+  if (node.kind === "shape" && "shapeConnector" in node && node.shapeConnector) {
+    return {
+      connector: node.shapeConnector,
+      flipX: node.shapeFlipX,
+      flipY: node.shapeFlipY,
+    };
+  }
+  return null;
+}
+
 /** The allocated surface may shrink, but document content and metadata must remain reachable. */
-export function getSheetContentExtent(sheet: Sheet): GridExtent {
+export function getSheetContentExtent(
+  sheet: Sheet,
+  options?: GetSheetContentExtentOptions,
+): GridExtent {
   let rowCount = Math.max(1, sheet.freezePanes.rows);
   let columnCount = Math.max(1, sheet.freezePanes.columns);
   const include = (address: CellAddress): void => {
@@ -81,15 +137,18 @@ export function getSheetContentExtent(sheet: Sheet): GridExtent {
   if (sheet.drawings?.length) {
     const metrics = createPictureSheetMetrics(sheet);
     let hasConnector = false;
+    const layoutsById = new Map<string, ResolvedShapeFrame | null>();
+    const connectorCandidates: ConnectorCandidate[] = [];
     const includeShapeEnd = (x: number, y: number) =>
       include({
         row: Math.min(MAX_SHEET_ROWS - 1, locatePictureAxisPoint(y, metrics.rows).index),
         column: Math.min(MAX_SHEET_COLUMNS - 1, locatePictureAxisPoint(x, metrics.columns).index),
       });
     for (const drawing of sheet.drawings) {
-      hasConnector ||= drawing.kind === "shape" && "shapeConnector" in drawing;
+      const rootConnector = getConnectorNode(drawing);
+      hasConnector ||= Boolean(rootConnector);
       if (hasShapeObjectFrame(drawing)) {
-        include(getShapeObjectOriginCell(drawing, sheet));
+        include(getDrawingOriginCell(drawing, metrics));
         const anchor = drawing.shapeFrame.anchor;
         // Hidden/collapsed markers remain reachable for unhide and history.
         if (anchor.mode === "move-and-size")
@@ -97,13 +156,23 @@ export function getSheetContentExtent(sheet: Sheet): GridExtent {
             row: Math.min(MAX_SHEET_ROWS - 1, anchor.end.row.index),
             column: Math.min(MAX_SHEET_COLUMNS - 1, anchor.end.column.index),
           });
-        const bounds = resolveShapeFrame(drawing.shapeFrame, metrics, drawing.rotation).bounds;
+        const layout = resolveShapeFrame(drawing.shapeFrame, metrics, drawing.rotation);
+        layoutsById.set(drawing.id, layout);
+        if (rootConnector) {
+          connectorCandidates.push({ ...rootConnector, layout });
+        }
+        const bounds = layout.bounds;
         includeShapeEnd(bounds.x + bounds.width, bounds.y + bounds.height);
         if (isShapeGroupDrawing(drawing)) {
           const pending: ResolvedShapeGroupNode[] = [resolveShapeGroup(drawing, metrics)];
           while (pending.length) {
             const node = pending.pop()!;
-            hasConnector ||= node.node.kind === "shape" && "shapeConnector" in node.node;
+            layoutsById.set(node.node.id, node.layout);
+            const childConnector = getConnectorNode(node.node);
+            if (childConnector) {
+              hasConnector = true;
+              connectorCandidates.push({ ...childConnector, layout: node.layout });
+            }
             if (node.layout) {
               const childBounds = node.layout.bounds;
               includeShapeEnd(
@@ -122,19 +191,45 @@ export function getSheetContentExtent(sheet: Sheet): GridExtent {
         );
       }
     }
-    // Carrier bounds do not contain live endpoints or preset route controls.
-    // Resolve the complete forest once; connector-free sheets keep their old admission budgets.
     if (hasConnector) {
-      const connections = resolveSheetShapeConnections(sheet.drawings, metrics);
-      for (const connector of connections.connectors) {
-        if (connector.status === "suspended") continue;
-        const route = connector.route;
-        if (route.status === "ready") {
-          const bounds = route.worldBounds;
-          includeShapeEnd(bounds.x + bounds.width, bounds.y + bounds.height);
-        } else {
-          includeShapeEnd(route.begin.x, route.begin.y);
-          includeShapeEnd(route.end.x, route.end.y);
+      if (options?.resolveShapeConnections) {
+        const connections = options.resolveShapeConnections(sheet.drawings, metrics);
+        for (const connector of connections.connectors) {
+          if (connector.status === "suspended") continue;
+          const route = connector.route;
+          if (route.status === "ready") {
+            const bounds = route.worldBounds;
+            includeShapeEnd(bounds.x + bounds.width, bounds.y + bounds.height);
+          } else {
+            includeShapeEnd(route.begin.x, route.begin.y);
+            includeShapeEnd(route.end.x, route.end.y);
+          }
+        }
+      } else {
+        // Compute connector endpoint bounds directly from carrier/target frame geometry
+        // so sheet-engine stays decoupled from preset route definitions.
+        for (const candidate of connectorCandidates) {
+          const { layout, connector, flipX, flipY } = candidate;
+          if (!layout || layout.collapsed) continue;
+          for (const endpoint of [connector.begin, connector.end]) {
+            if (endpoint.kind === "free") {
+              const localX = layout.rect.width * endpoint.xRatio;
+              const localY = layout.rect.height * endpoint.yRatio;
+              const world = shapeFrameLocalToWorld(layout.rect, layout.angleDeg, {
+                x: flipX ? layout.rect.width - localX : localX,
+                y: flipY ? layout.rect.height - localY : localY,
+              });
+              includeShapeEnd(world.x, world.y);
+            } else {
+              const targetLayout = layoutsById.get(endpoint.targetId);
+              if (targetLayout && !targetLayout.collapsed) {
+                includeShapeEnd(
+                  targetLayout.bounds.x + targetLayout.bounds.width,
+                  targetLayout.bounds.y + targetLayout.bounds.height,
+                );
+              }
+            }
+          }
         }
       }
     }

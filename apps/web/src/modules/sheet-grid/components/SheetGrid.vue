@@ -6,7 +6,7 @@ import type {
 import type { PictureContextSourceAction } from "../../sheet-images/picture-context-source-action";
 import { captureCellPictureSourcePresentation } from "../../sheet-images/cell-picture-presentation";
 import { isFramedCellImage } from "@sheetcraft/core/cell-picture-frame";
-import { canEditPictureRoot, canEditPictureSelection } from "@sheetcraft/core/picture-protection";
+import { canEditPictureSelection } from "@sheetcraft/core/picture-protection";
 import { isPictureGroup, type PictureGroupPath } from "@sheetcraft/core/picture-group";
 import { arePictureObjectsEqual, isFramedPictureObject } from "@sheetcraft/core/picture-object";
 import {
@@ -26,13 +26,6 @@ import type { ChartElementSelection } from "../../charts/chart-format-selection"
 import type { ChartFormatTarget } from "../../charts/chart-format-pane";
 import type { ChartLayoutPreview } from "../../charts/chart-layout-preview";
 import type { TextBoxReferenceResolver } from "../../sheet-drawings/textbox-reference-display";
-import SheetDrawingLayer from "../../sheet-drawings/components/SheetDrawingLayer.vue";
-const SheetFreeShapeCreationLayer = defineAsyncComponent(
-  () => import("../../sheet-drawings/components/SheetFreeShapeCreationLayer.vue"),
-);
-const SheetShapeCreationLayer = defineAsyncComponent(
-  () => import("../../sheet-drawings/components/SheetShapeCreationLayer.vue"),
-);
 import type { ShapeCreationRequest } from "../../sheet-drawings/useShapeCreation";
 import type { ShapeCanvasTextEditRequest } from "../../sheet-drawings/shape-canvas-text-edit-contract";
 import type {
@@ -43,7 +36,7 @@ import type {
   SheetGraphicDrawing,
   SheetFramedGraphicDrawing,
 } from "@sheetcraft/core/sheet-drawings";
-import { canEditCell, canEditRange, canUseSheetPermission } from "@sheetcraft/core";
+import { canEditCell, canEditRange, canUseSheetPermission } from "@sheetcraft/core/protection";
 import {
   computed,
   defineAsyncComponent,
@@ -66,9 +59,6 @@ import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { DEFAULT_SHEET_PAGE_SETUP, type SheetPageSetup } from "@sheetcraft/core/page-setup";
 import type { SheetViewMode } from "@sheetcraft/sheet-engine/page-layout";
 import type { PageViewPaintState } from "../../page-layout/page-view-types";
-const PageHeaderFooterOverlay = defineAsyncComponent(
-  () => import("../../page-layout/components/PageHeaderFooterOverlay.vue"),
-);
 import { usePageBreakDrag } from "../../page-layout/usePageBreakDrag";
 import { usePageMarginDrag } from "../../page-layout/usePageMarginDrag";
 import { adjustSheetPageMargin } from "@sheetcraft/sheet-engine/page-layout";
@@ -76,15 +66,6 @@ import {
   PAGE_LAYOUT_RULER_SIZE,
   type PageLayoutRulerUnit,
 } from "../../page-layout/page-layout-ruler";
-const PageLayoutRulers = defineAsyncComponent(
-  () => import("../../page-layout/components/PageLayoutRulers.vue"),
-);
-const PageLayoutMargins = defineAsyncComponent(
-  () => import("../../page-layout/components/PageLayoutMargins.vue"),
-);
-const PageWhiteSpaceControls = defineAsyncComponent(
-  () => import("../../page-layout/components/PageWhiteSpaceControls.vue"),
-);
 import type { HeaderFooterEditTarget } from "../../page-layout/header-footer-editor";
 import { columnIndexToLabel, getCellAddressLabel } from "@sheetcraft/core/coordinates";
 import { useAppI18n, type MessageKey } from "../../../shared/i18n";
@@ -130,7 +111,7 @@ import {
   type SheetEvaluator,
   type SheetDimensionAxis,
 } from "@sheetcraft/core/workbook";
-import { expandSelectionToMergedCellRanges } from "@sheetcraft/core";
+import { expandSelectionToMergedCellRanges } from "@sheetcraft/core/merged-cells";
 import {
   DEFAULT_GRID_EXTENT_POLICY,
   DEFAULT_INITIAL_GRID_EXTENT,
@@ -142,7 +123,7 @@ import {
   extendAxisSelection,
   getSelectionMode,
   getSelectionRange,
-  isSingleCellSelection,
+  isSingleLogicalCellSelection,
   moveActiveCellWithinSelection,
   type CellSelection,
 } from "@sheetcraft/sheet-engine/selection";
@@ -172,29 +153,21 @@ import type { GridFillFeedback, GridFillRequest, GridFillResult } from "../auto-
 import { useSheetViewport } from "../composables/useSheetViewport";
 import type { SheetHorizontalScrollState } from "../horizontal-scroll";
 import type { ImageInsertMode } from "../../sheet-images/useSheetImageActions";
-import SheetFloatingImageLayer from "../../sheet-images/components/SheetFloatingImageLayer.vue";
-const PictureColorPickLayer = defineAsyncComponent(
-  () => import("../../sheet-images/components/PictureColorPickLayer.vue"),
-);
-import SheetOwnedPictureGroupLayer from "../../sheet-images/components/SheetOwnedPictureGroupLayer.vue";
 import type { PictureAlignmentReference } from "../../sheet-images/usePictureTools";
-const SheetPictureAdjustmentHandles = defineAsyncComponent(
-  () => import("../../sheet-images/components/SheetPictureAdjustmentHandles.vue"),
-);
-import type SheetPictureCropOverlayType from "../../sheet-images/components/SheetPictureCropOverlay.vue";
-const SheetPictureCropOverlay = defineAsyncComponent(
-  () => import("../../sheet-images/components/SheetPictureCropOverlay.vue"),
-);
-import type PictureCropToolbarType from "../../sheet-images/components/PictureCropToolbar.vue";
-const PictureCropToolbar = defineAsyncComponent(
-  () => import("../../sheet-images/components/PictureCropToolbar.vue"),
-);
 import { resolveOwnedPictureNode } from "../../sheet-images/picture-group-interaction";
 const SheetImagePreview = defineAsyncComponent(
   () => import("../../sheet-images/components/SheetImagePreview.vue"),
 );
 import type SheetNotePreviewType from "./SheetNotePreview.vue";
 const SheetNotePreview = defineAsyncComponent(() => import("./SheetNotePreview.vue"));
+import SheetGridPageLayoutOverlay from "./SheetGridPageLayoutOverlay.vue";
+import SheetGridObjectsOverlay from "./SheetGridObjectsOverlay.vue";
+import { useSheetGridPermissions } from "../composables/useSheetGridPermissions";
+import { useSheetGridOverlayState } from "../composables/useSheetGridOverlayState";
+import { useSelectionBorderDrag } from "../composables/useSelectionBorderDrag";
+import { getAutoFitColumnWidths, getAutoFitRowHeights } from "../axis-auto-fit";
+import { formatShortcutDateTime } from "../useSheetGridEditorKeydown";
+import { clientPointToElementSurface } from "../../../shared/sheet-input/surface-coordinates";
 import { useFloatingImageClipboard } from "../../sheet-images/useFloatingImageClipboard";
 import { useOwnedPictureClipboard } from "../../sheet-images/useOwnedPictureClipboard";
 import { createBrowserGridClipboardPort } from "../gridClipboardPort";
@@ -224,24 +197,13 @@ import { getDrawingThemeEffects } from "../../sheet-images/drawing-theme-effects
 import { useSheetDisplaySnapshot } from "../canvas/sheet-display-snapshot";
 import { createSheetRenderFrame } from "../rendering/sheet-render-frame";
 import { useSheetRenderEnvironment } from "../rendering/useSheetRenderEnvironment";
-import { useHeaderInteraction } from "../input/useHeaderInteraction";
-import type { HeaderInteractionState } from "../input/useHeaderInteraction";
 import { getOutlineGutterSize } from "../outline-layout";
-import type {
-  FormulaReferenceOverlay as FormulaReferenceOverlayGroup,
-  SheetOverlayState,
-  SheetFreezeDragOverlay,
-  SheetFreezeHandlesOverlay,
-} from "../rendering/overlay-types";
+import type { FormulaReferenceOverlay as FormulaReferenceOverlayGroup } from "../rendering/overlay-types";
 import { getCellEditorFrameStyle, getCellEditorStyle } from "../cell-presentation";
 import {
   formatCellValueForGrid,
   getCellValuePresentationForGrid,
 } from "../cell-value-presentation";
-import {
-  ensureCellFontResource,
-  getCellFontResourceFamilies,
-} from "../../../shared/cell-text/font-resources";
 import { isCellTextWrapped } from "../../../shared/cell-text/text-presentation";
 import { browserCellTextMeasurer } from "../../../shared/cell-text/text-metrics";
 
@@ -377,6 +339,8 @@ const props = withDefaults(
     hiddenNoteKeys?: readonly string[];
     /** Suppresses the selected-cell note preview while a workspace interaction owns focus. */
     notePreviewDisabled?: boolean;
+    definedNames?: readonly string[];
+    tableNames?: readonly string[];
   }>(),
   {
     initialRowCount: DEFAULT_INITIAL_GRID_EXTENT.rowCount,
@@ -472,7 +436,9 @@ const emit = defineEmits<{
   clearCells: [range: CellRange];
   clipboardFeedback: [feedback: GridClipboardFeedback];
   clipboardCopy: [];
-  resizeDimension: [payload: { axis: SheetDimensionAxis; index: number; size: number }];
+  resizeDimension: [
+    payload: { axis: SheetDimensionAxis; index: number; indexes?: number[]; size: number },
+  ];
   insertAxis: [payload: { axis: SheetDimensionAxis; index: number; count: number }];
   deleteAxis: [payload: { axis: SheetDimensionAxis; index: number; count: number }];
   freezeChange: [freezePanes: { rows: number; columns: number }];
@@ -481,6 +447,16 @@ const emit = defineEmits<{
   flashFill: [];
   undo: [];
   redo: [];
+  fillSelectionRange: [payload: { range: CellRange; input: string; asText?: boolean }];
+  moveSelectionRange: [payload: { source: CellRange; target: CellRange; copy: boolean }];
+  autoSum: [];
+  toggleStyle: [style: "bold" | "italic" | "underline" | "strikethrough"];
+  toggleFilter: [];
+  pasteValues: [];
+  recalculate: [];
+  insertSheet: [];
+  switchSheet: [direction: -1 | 1];
+  repeatLastAction: [];
   viewStateChange: [viewState: SheetGridViewState];
   selectionDraggingChange: [dragging: boolean];
   fillFeedback: [feedback: GridFillFeedback];
@@ -671,9 +647,20 @@ watch(selectedImageId, (id) => {
     selectedOwnedPicturePath.value = null;
   }
 });
-watch([selectedImageId, selectedImageIds], ([id, ids]) =>
-  emit("selectedFloatingImageChange", id, [...ids]),
-);
+let lastEmittedImageId: string | null = null;
+let lastEmittedImageIds: string[] = [];
+watch([selectedImageId, selectedImageIds], ([id, ids]) => {
+  if (
+    id === lastEmittedImageId &&
+    ids.length === lastEmittedImageIds.length &&
+    ids.every((entry, index) => entry === lastEmittedImageIds[index])
+  ) {
+    return;
+  }
+  lastEmittedImageId = id;
+  lastEmittedImageIds = [...ids];
+  emit("selectedFloatingImageChange", id, [...ids]);
+});
 const selection = shallowRef<CellSelection>(createCellSelection({ row: 0, column: 0 }));
 const {
   imagePreview,
@@ -719,29 +706,6 @@ const display = useSheetDisplaySnapshot({
   getDateSystem: () => props.dateSystem,
   getTheme: () => props.theme,
 });
-watch(
-  display,
-  (snapshot) => {
-    const families = new Set<string>();
-    for (const family of getCellFontResourceFamilies(
-      snapshot.sheet.pageDecoration?.watermark?.fontFamily ?? "",
-    ))
-      families.add(family);
-    for (const [key, cell] of snapshot.sheet.cells) {
-      const [row, column] = key.split(":").map(Number);
-      const style = snapshot.getCellStyle({ row: row!, column: column! });
-      for (const family of getCellFontResourceFamilies(style?.fontFamily ?? ""))
-        families.add(family);
-      if (cell.content?.kind === "literal" && typeof cell.content.value === "string")
-        for (const run of cell.content.fontRuns ?? [])
-          for (const family of getCellFontResourceFamilies(run.fontFamily)) families.add(family);
-    }
-    // Only actual workbook faces are prepared. Loading completion invalidates the
-    // shared metric cache, including automatic heights of rows outside the viewport.
-    for (const family of families) void ensureCellFontResource(family).catch(() => undefined);
-  },
-  { immediate: true },
-);
 const contentExtent = computed(() => display.value.contentExtent);
 const {
   dimensionResize,
@@ -775,6 +739,7 @@ const {
   restore: restoreViewport,
   rowVisibility,
   navigationRows,
+  navigationColumns,
   scrollPosition,
   scrollHorizontally,
   scrollerRef,
@@ -844,6 +809,7 @@ const pageUiScale = computed(() =>
 const selectionDragging = ref(false);
 const { start: startDragSelection, stop: stopDragSelection } = useDragSelection({
   getScale: () => scale.value,
+  getFrozenOffset: () => ({ x: layout.value.frozenSize.width, y: layout.value.frozenSize.height }),
   getCellAtClientPoint,
   getScroller: () => scrollerRef.value,
   getViewportSize: () => viewportSize,
@@ -905,13 +871,19 @@ const effectiveColumnWidths = computed(() => {
   const columnWidths = new Map(props.sheet.columnWidths);
   const resize = dimensionResize.value;
   if (resize?.axis === "column") {
-    columnWidths.set(resize.index, resize.previewSize);
+    for (const idx of resize.indexes) {
+      columnWidths.set(idx, resize.previewSize);
+    }
   }
   return columnWidths;
 });
 
+let cachedAutoRowHeights: ReadonlyMap<number, number> = new Map();
 const automaticRowHeights = computed(() => {
-  return autoRowHeightCalculator.reconcile({
+  if (dimensionResize.value) {
+    return cachedAutoRowHeights;
+  }
+  cachedAutoRowHeights = autoRowHeightCalculator.reconcile({
     cells: props.sheet.cells,
     getComputedValue: sheetEvaluator.value.getComputedValue,
     formatPresentation: (address, cell, value) =>
@@ -931,6 +903,7 @@ const automaticRowHeights = computed(() => {
     defaultFontFamily: defaultFontFamily.value,
     measurementVersion: fontMetricsVersion.value,
   });
+  return cachedAutoRowHeights;
 });
 
 const effectiveRowHeightSnapshot = computed<{
@@ -943,7 +916,9 @@ const effectiveRowHeightSnapshot = computed<{
   const rowHeights = mergeRowHeightOverrides(automaticRowHeights.value, props.sheet.rowHeights);
   const resize = dimensionResize.value;
   if (resize?.axis === "row") {
-    rowHeights.set(resize.index, resize.previewSize);
+    for (const idx of resize.indexes) {
+      rowHeights.set(idx, resize.previewSize);
+    }
   }
   // Reconciliation can allocate an equal Map after a drawing-only revision.
   // Retain the immutable effective geometry, not the document/evaluator lease.
@@ -964,6 +939,7 @@ const {
   beginEdit,
   cancelEdit: cancelCellEdit,
   deferSelectionWhileComposing,
+  editEntryMode,
   editSession,
   editingValue,
   editorRef,
@@ -975,6 +951,7 @@ const {
   onCompositionEnd,
   onCompositionStart,
   onInput: onEditorInput,
+  setEditEntryMode,
 } = useCellEditing({
   session: props.editSession,
   getSheetId: () => props.sheet.id,
@@ -993,7 +970,9 @@ const selectedRange = computed(() =>
     columnCount: renderExtent.value.columnCount,
   }),
 );
-const shapeDrawingLayerRef = ref<InstanceType<typeof SheetDrawingLayer>>();
+const objectsOverlayRef = ref<InstanceType<typeof SheetGridObjectsOverlay>>();
+const dataControlsRef = ref<InstanceType<typeof SheetDataControls>>();
+const shapeDrawingLayerRef = computed(() => objectsOverlayRef.value?.shapeDrawingLayerRef);
 const selectedShapeDrawingId = ref<string | null>(null);
 watch(selectedShapeDrawingId, (id) => emit("selectedDrawingChange", id), { flush: "sync" });
 watch(
@@ -1025,62 +1004,24 @@ watch(
   },
 );
 
-const objectsReadOnly = computed(
-  () =>
-    props.readOnly &&
-    (!props.sheet.properties.protected || !canUseSheetPermission(props.sheet, "editObjects")),
-);
-const pictureLayerReadOnly = computed(() => props.readOnly && !props.sheet.properties.protected);
-function pictureRootAvailable(root: FloatingImage): boolean {
-  void props.workbookRevision;
-  const live = props.sheet.floatingImages.find((image) => image.id === root.id);
-  return !!live && canEditPictureRoot(props.sheet, live);
-}
-const pictureSelectionReadOnly = computed(
-  () => pictureLayerReadOnly.value || !canEditPictureSelection(props.sheet, selectedImageIds.value),
-);
-const filterReadOnly = computed(
-  () =>
-    props.readOnly &&
-    (!props.sheet.properties.protected || !canUseSheetPermission(props.sheet, "autoFilter")),
-);
-const cellReadOnly = computed(() => {
-  void props.workbookRevision;
-  return (
-    props.readOnly &&
-    (!props.sheet.properties.protected || !canEditCell(props.sheet, activeCell.value))
-  );
+const {
+  objectsReadOnly,
+  pictureLayerReadOnly,
+  pictureRootAvailable,
+  pictureSelectionReadOnly,
+  filterReadOnly,
+  cellReadOnly,
+  selectionReadOnly,
+  axisOperationReadOnly,
+  dimensionReadOnly,
+} = useSheetGridPermissions({
+  getSheet: () => props.sheet,
+  getReadOnly: () => Boolean(props.readOnly),
+  getWorkbookRevision: () => props.workbookRevision,
+  activeCell,
+  selectedRange,
+  selectedImageIds,
 });
-const selectionReadOnly = computed(() => {
-  void props.workbookRevision;
-  return (
-    props.readOnly &&
-    (!props.sheet.properties.protected || !canEditRange(props.sheet, selectedRange.value))
-  );
-});
-function axisOperationReadOnly(axis: SheetDimensionAxis, operation: "insert" | "delete"): boolean {
-  const permission =
-    operation === "insert"
-      ? axis === "row"
-        ? "insertRows"
-        : "insertColumns"
-      : axis === "row"
-        ? "deleteRows"
-        : "deleteColumns";
-  return (
-    props.readOnly &&
-    (!props.sheet.properties.protected || !canUseSheetPermission(props.sheet, permission))
-  );
-}
-function dimensionReadOnly(axis: SheetDimensionAxis): boolean {
-  return (
-    props.readOnly &&
-    (!props.sheet.properties.protected ||
-      !(axis === "row"
-        ? props.sheet.protection?.formatRows
-        : props.sheet.protection?.formatColumns))
-  );
-}
 const quickToolsAvailable = computed(
   () =>
     props.viewMode === "normal" &&
@@ -1272,7 +1213,12 @@ const pageBreakDrag = usePageBreakDrag({
   getMergedCells: () => props.sheet.mergedCells,
   getGeometry: () => baseGeometry.value,
   getRows: () => baseRows.value,
-  getSurfacePoint: (event) => surfacePoint(event),
+  getSurfacePoint: (event) =>
+    clientPointToElementSurface(
+      { x: event.clientX, y: event.clientY },
+      rootRef.value!,
+      scale.value,
+    ),
   isDisabled: () => props.readOnly || isEditing.value || Boolean(getReferenceEditor()),
   onBeforeStart: () => {
     stopDragSelection();
@@ -1291,7 +1237,12 @@ const pageMarginDrag = usePageMarginDrag({
   getState: () => pageView.value,
   getFrame: () => renderFrame.value,
   getSetup: () => pageSetup.value,
-  getSurfacePoint: (event) => surfacePoint(event),
+  getSurfacePoint: (event) =>
+    clientPointToElementSurface(
+      { x: event.clientX, y: event.clientY },
+      rootRef.value!,
+      scale.value,
+    ),
   isDisabled: () =>
     props.readOnly ||
     (!props.showPageMargins && !props.showPageRulers) ||
@@ -1349,8 +1300,8 @@ watch(
 const surfaceRef = ref<InstanceType<typeof SheetSurface>>();
 const emptyImageUrls: ReadonlyMap<string, string> = new Map();
 const resolvedImageUrls = computed(() => props.imageAssetUrls ?? emptyImageUrls);
-const imageLayerRef = ref<InstanceType<typeof SheetFloatingImageLayer>>();
-const ownedImageLayerRef = ref<InstanceType<typeof SheetOwnedPictureGroupLayer>>();
+const imageLayerRef = computed(() => objectsOverlayRef.value?.imageLayerRef);
+const ownedImageLayerRef = computed(() => objectsOverlayRef.value?.ownedImageLayerRef);
 const imagePaintStates = shallowRef<{
   standalone?: FloatingImagePaintState;
   owned?: FloatingImagePaintState;
@@ -1381,8 +1332,14 @@ const pictureFrameContext = computed<PictureFrameLayoutContext | undefined>(() =
     metrics: pictureViewMetrics.value,
   };
 });
-const cropOverlayRef = ref<InstanceType<typeof SheetPictureCropOverlayType>>();
-const cropToolbarRef = ref<InstanceType<typeof PictureCropToolbarType>>();
+const cropOverlayRef = computed({
+  get: () => objectsOverlayRef.value?.cropOverlayRef,
+  set: () => undefined,
+});
+const cropToolbarRef = computed({
+  get: () => objectsOverlayRef.value?.cropToolbarRef,
+  set: () => undefined,
+});
 const {
   pictureCrop,
   stopCropPointer,
@@ -1425,7 +1382,7 @@ const {
 });
 
 watch(
-  [() => props.sheet, () => props.sheet.floatingImages, pictureFrameContext],
+  [() => props.sheet, () => props.sheet.floatingImages, pictureViewMetrics, () => props.viewMode],
   () => {
     imagePaintStates.value = {};
     imagePaintRevision.value++;
@@ -1464,6 +1421,9 @@ const imagePaintState = computed<FloatingImagePaintState>(() => {
   };
 });
 const paintSurfaceImages = computed(() => {
+  if (!props.sheet.floatingImages.length && !pictureCrop.previewRoots.value) {
+    return undefined;
+  }
   const state = imagePaintState.value;
   const currentLayout = layout.value;
   const frameContext = pictureFrameContext.value;
@@ -1493,168 +1453,6 @@ const paintSurfaceImages = computed(() => {
     });
 });
 onBeforeUnmount(() => floatingImageCache.dispose());
-const headerState = shallowRef<HeaderInteractionState>({});
-const headerSelection = computed(() => ({
-  startRow: selectedRange.value.start.row,
-  endRow: selectedRange.value.end.row,
-  startColumn: selectedRange.value.start.column,
-  endColumn: selectedRange.value.end.column,
-  mode: getSelectionMode(selection.value),
-  activeRow: activeCell.value.row,
-  activeColumn: activeCell.value.column,
-}));
-const headerQuickTools = computed(() => ({
-  enabled: headerQuickToolsEnabled.value,
-  gutter: quickToolsGutter.value,
-  rowOutlineGutter: props.showHeaders ? rowOutlineGutter.value : 0,
-  columnOutlineGutter: props.showHeaders ? columnOutlineHeaderHeight.value : 0,
-}));
-const headerInput = useHeaderInteraction({
-  canFocus: () => !getReferenceEditor() && !isComposing.value,
-  getFrame: () => renderFrame.value,
-  getSelection: () => headerSelection.value,
-  getQuickTools: () => headerQuickTools.value,
-  getGeometry: () => geometry.value,
-  onInvalidate: () => {
-    headerState.value = headerInput.state;
-  },
-  callbacks: {
-    selectAxis: (axis, index, shiftKey) =>
-      axis === "row"
-        ? onRowHeaderSelect({ row: index, shiftKey })
-        : onColumnHeaderSelect({ column: index, shiftKey }),
-    selectAll: onCornerClick,
-    resizeStart: (axis, index, event) => onDimensionResizeStart(axis, { index, event }),
-    resize: (axis, index, size) => onDimensionResizeRequest(axis, { index, size }),
-    quickInsert: (axis, index) => onQuickInsert(axis, { index }),
-    quickInsertHover: (axis, index) => onQuickInsertHover(axis, index === null ? null : { index }),
-    axisDragStart: (axis, index, event) => onAxisDragStart(axis, { index, event }),
-    openContextMenu: (axis, index, clientX, clientY, trigger) =>
-      openAxisContextMenu(axis, index, clientX, clientY, trigger),
-  },
-});
-const headerLabel = computed(() => {
-  const focused = headerState.value.focused;
-  if (!focused) return t("grid.worksheet", { name: props.sheet.name });
-  if (focused.axis === "corner") return t("grid.selectAll");
-  return focused.axis === "row"
-    ? t("grid.selectRow", { row: (focused.index ?? 0) + 1 })
-    : t("grid.selectColumn", {
-        column: columnIndexToLabel(focused.index ?? 0),
-      });
-});
-const headerPaintState = computed(() => ({
-  selection: headerSelection.value,
-  quickTools: headerQuickTools.value,
-  ...headerState.value,
-}));
-const freezePreview = shallowRef<SheetFreezeDragOverlay>();
-const freezeHandleState = shallowRef<SheetFreezeHandlesOverlay>();
-const overlayState = computed<SheetOverlayState>(() => {
-  const range = selectedRange.value;
-  const readingRects = !props.highlightEnabled
-    ? []
-    : getSelectionMode(selection.value) !== "cells"
-      ? layout.value.getRangeFragments(range)
-      : [
-          ...layout.value.getRangeFragments({
-            start: { row: range.start.row, column: 0 },
-            end: {
-              row: range.end.row,
-              column: renderExtent.value.columnCount - 1,
-            },
-          }),
-          ...layout.value.getRangeFragments({
-            start: { row: 0, column: range.start.column },
-            end: {
-              row: renderExtent.value.rowCount - 1,
-              column: range.end.column,
-            },
-          }),
-        ];
-  return {
-    activeRects: activeCellOutlineRects.value,
-    rangeRects: selectedRangeRects.value,
-    editing: isEditing.value,
-    referenceGroups: formulaReferenceGroups.value,
-    clipboardRects: clipboardRangeRects.value,
-    clipboardMode: clipboardMode.value,
-    fillPreviewRects: fillPreviewRects.value,
-    readingRects,
-    readingColor: props.highlightColor,
-    axisOperationPreview: axisOperationPreview.value,
-    freezeDrag: freezePreview.value,
-    freezeHandles: {
-      ...freezeHandleState.value,
-      visible: quickToolsAvailable.value,
-      disabled: Boolean(axisMoveDrag.value),
-    },
-  };
-});
-const notePreviewRefs = ref<(InstanceType<typeof SheetNotePreviewType> | null)[]>([]);
-const {
-  hoveredHyperlink,
-  surfaceCursor,
-  surfacePoint,
-  imagePoint,
-  cancelNotePreviewLeave,
-  scheduleNotePreviewLeave,
-  clearHyperlinkPointerGesture,
-  onSurfacePointerDown,
-  onSurfacePointerMove,
-  onSurfacePointerLeave,
-  onSurfaceContextMenu,
-  onSurfaceDoubleClick,
-  onSurfaceKeydown,
-  visibleNotes,
-  onDocumentPointerDown,
-} = useSheetGridSurfaceInteraction({
-  getSheet: () => props.sheet,
-  getWorkbookRevision: () => props.workbookRevision,
-  rootRef,
-  scale,
-  rulerInset,
-  renderFrame,
-  layout,
-  effectiveFreeze,
-  activeCell,
-  headerState,
-  headerInput,
-  getPageMarginDragCursor: () => pageMarginDrag.cursor.value,
-  getPageBreakDragCursor: () => pageBreakDrag.cursor.value,
-  startPageBreakDrag: (event) => pageBreakDrag.start(event),
-  hoverPageBreakDrag: (event) => pageBreakDrag.hover(event),
-  clearPageBreakDragHover: () => pageBreakDrag.clearHover(),
-  getDimensionResizeAxis: () => dimensionResize.value?.axis,
-  isAxisMoveDragActive: () => Boolean(axisMoveDrag.value?.active),
-  getOwnedImageLayer: () => ownedImageLayerRef.value,
-  getImageLayer: () => imageLayerRef.value,
-  isFormatPainterActive: () => Boolean(props.formatPainterActive),
-  getReferenceEditor: () => getReferenceEditor(),
-  hasActiveShapeTextEdit: () =>
-    Boolean(props.shapeTextEditSnapshot && props.shapeTextEditCallbacks?.isActive()),
-  commitShapeTextEdit: () => props.shapeTextEditCallbacks?.commit() ?? true,
-  flushPendingEquationEdit,
-  onCellMouseDown: (address, event) => onCellMouseDown(address, event),
-  onCellDoubleClick,
-  openCellContextMenu: (address, event) => openCellContextMenu(address, event),
-  onEditorKeydown: (event) => onEditorKeydown(event),
-  onOpenHyperlink: (address) => emit("openHyperlink", address),
-  isNotePreviewDisabled: () => Boolean(props.notePreviewDisabled),
-  getShowActiveNote: () => Boolean(props.showActiveNote),
-  getShowAllNotes: () => Boolean(props.showAllNotes),
-  getHiddenNoteKeys: () => props.hiddenNoteKeys,
-  getNoteDraft: () => props.noteDraft,
-  isEditing: () => isEditing.value,
-  isSelectionDragging: () => selectionDragging.value,
-  isFreezeDragging: () => freezeDragging.value,
-  hasContextMenuOpen: () => Boolean(cellContextMenu.value || axisContextMenu.value),
-  isTransparentColorActive: () => Boolean(pictureTransparentColor.session.value),
-  cancelTransparentColor: () => pictureTransparentColor.cancel(),
-  isPictureCropActive: () => pictureCrop.active.value,
-  finishPictureCrop: () => finishPictureCrop(),
-  notePreviewRefs,
-});
 
 const activeCellRect = computed(
   () =>
@@ -1948,6 +1746,7 @@ const {
   getScroller: () => scrollerRef.value,
   getViewportSize: () => viewportSize,
   getScale: () => scale.value,
+  getFrozenOffset: () => ({ x: layout.value.frozenSize.width, y: layout.value.frozenSize.height }),
   getContentRowCount: () => contentExtent.value.rowCount,
   getCellAtClientPoint,
   apply: (request) => props.applyFill?.(request) ?? { ok: false, reason: "failed" },
@@ -2068,7 +1867,8 @@ const {
   finishEdit: (destination, restoreFocus) => finishEdit(destination, restoreFocus),
   onEditorInput,
   focusEditor,
-  onPasteImageFile: (file, mode, address) => emit("pasteImageFile", file, mode, address),
+  onPasteImageFile: (file, mode, address) =>
+    address ? emit("pasteImageFile", file, mode, address) : emit("pasteImageFile", file, mode),
   onImageFeedback: (key) => emit("imageFeedback", key),
   onClipboardFeedback: (message) => emit("clipboardFeedback", message),
 });
@@ -2077,7 +1877,8 @@ watch(
   [
     () => props.sheet,
     () => props.sheet.floatingImages,
-    pictureFrameContext,
+    pictureViewMetrics,
+    () => props.viewMode,
     () => props.workbookRevision,
   ],
   ([sheet], [previousSheet]) => {
@@ -2121,6 +1922,11 @@ const {
   navigateToCell,
   navigateToRange,
   moveSelection,
+  moveToDataEdge,
+  moveToSheetEdge,
+  moveByPage,
+  smartSelectAll,
+  selectAxisSpan,
   onDimensionResizeRequest,
   onDimensionResizeStart,
   onGridKeydown,
@@ -2136,6 +1942,7 @@ const {
   layout,
   geometry,
   navigationRows,
+  navigationColumns,
   outlineHiddenColumnSet,
   selectedImageId,
   clearContextMenus: () => {
@@ -2253,6 +2060,222 @@ function onCornerClick(): void {
   selectAxis("all", { row: 0, column: 0 }, false);
 }
 
+function onAutoFitAxis(axis: SheetDimensionAxis, index: number): void {
+  if (dimensionReadOnly(axis)) return;
+  const mode = getSelectionMode(selection.value);
+  const currentRange = selectedRange.value;
+  const inAxisSelection =
+    mode === (axis === "row" ? "rows" : "columns") &&
+    (axis === "row"
+      ? index >= currentRange.start.row && index <= currentRange.end.row
+      : index >= currentRange.start.column && index <= currentRange.end.column);
+  const startIndex = inAxisSelection
+    ? axis === "row"
+      ? currentRange.start.row
+      : currentRange.start.column
+    : index;
+  const endIndex = inAxisSelection
+    ? axis === "row"
+      ? currentRange.end.row
+      : currentRange.end.column
+    : index;
+  const range: CellRange =
+    axis === "column"
+      ? {
+          start: { row: 0, column: startIndex },
+          end: { row: Math.max(0, contentExtent.value.rowCount - 1), column: endIndex },
+        }
+      : {
+          start: { row: startIndex, column: 0 },
+          end: { row: endIndex, column: Math.max(0, contentExtent.value.columnCount - 1) },
+        };
+  const fitInput = {
+    sheet: props.sheet,
+    range,
+    getComputedValue: sheetEvaluator.value.getComputedValue,
+    formatPresentation: (
+      address: CellAddress,
+      cell: import("@sheetcraft/core/workbook").Cell,
+      value: import("@sheetcraft/core/formula").FormulaValue,
+    ) =>
+      getCellValuePresentationForGrid(
+        value,
+        display.value.getCellStyle(address),
+        locale.value,
+        props.dateSystem,
+        cell.content,
+      ),
+    getCellStyle: (address: CellAddress) => display.value.getCellStyle(address),
+    measurer: browserCellTextMeasurer,
+  };
+  const fitted =
+    axis === "column" ? getAutoFitColumnWidths(fitInput) : getAutoFitRowHeights(fitInput);
+  for (const [targetIndex, size] of fitted) {
+    emit("resizeDimension", { axis, index: targetIndex, size });
+  }
+}
+
+const selectionBorderDrag = useSelectionBorderDrag({
+  getFrame: () => renderFrame.value,
+  getLayout: () => layout.value,
+  getSelectionRange: () => selectedRange.value,
+  getCellAtClientPoint,
+  canMoveSelection: () =>
+    !selectionReadOnly.value &&
+    !props.formatPainterActive &&
+    !getReferenceEditor() &&
+    !selectedImageId.value &&
+    !dimensionResize.value &&
+    !freezeDragging.value &&
+    !axisMoveDrag.value &&
+    getSelectionMode(selection.value) === "cells",
+  hasFillHandle: () => Boolean(fillHandlePoint.value),
+  onBeforeStart: () => {
+    stopDragSelection();
+    stopFormulaReferenceDrag();
+    axisContextMenu.value = undefined;
+    cellContextMenu.value = undefined;
+  },
+  onCommit: (payload) => {
+    clearPendingClipboard();
+    emit("moveSelectionRange", payload);
+    setSelection(
+      {
+        active: { ...payload.target.start },
+        anchor: { ...payload.target.start },
+        focus: { ...payload.target.end },
+        mode: "cells",
+      },
+      payload.target.start,
+    );
+  },
+});
+
+const {
+  headerState,
+  headerInput,
+  headerLabel,
+  headerPaintState,
+  freezePreview,
+  freezeHandleState,
+  overlayState,
+  resizeTooltip,
+} = useSheetGridOverlayState({
+  getSheet: () => props.sheet,
+  t,
+  selection,
+  selectedRange,
+  activeCell,
+  layout,
+  geometry,
+  renderExtent,
+  renderFrame,
+  effectiveFreeze,
+  scale,
+  rootRef,
+  headerQuickToolsEnabled,
+  quickToolsAvailable,
+  quickToolsGutter,
+  rowOutlineGutter,
+  columnOutlineHeaderHeight,
+  showHeaders: () => props.showHeaders,
+  highlightEnabled: () => props.highlightEnabled,
+  highlightColor: () => props.highlightColor,
+  isEditing,
+  isComposing,
+  getReferenceEditor,
+  activeCellOutlineRects,
+  selectedRangeRects,
+  formulaReferenceGroups,
+  clipboardRangeRects,
+  clipboardMode,
+  fillPreviewRects,
+  selectionBorderPreviewRange: selectionBorderDrag.previewRange,
+  axisOperationPreview,
+  axisMoveDrag,
+  dimensionResize,
+  onRowHeaderSelect: (payload) => onRowHeaderSelect(payload),
+  onColumnHeaderSelect: (payload) => onColumnHeaderSelect(payload),
+  onCornerClick: () => onCornerClick(),
+  onDimensionResizeStart: (axis, payload) => onDimensionResizeStart(axis, payload),
+  onDimensionResizeRequest: (axis, payload) => onDimensionResizeRequest(axis, payload),
+  onAutoFitAxis,
+  onQuickInsert: (axis, payload) => onQuickInsert(axis, payload),
+  onQuickInsertHover: (axis, payload) => onQuickInsertHover(axis, payload),
+  onAxisDragStart: (axis, payload) => onAxisDragStart(axis, payload),
+  openAxisContextMenu: (axis, index, clientX, clientY, trigger) =>
+    openAxisContextMenu(axis, index, clientX, clientY, trigger),
+  getSurfacePoint: (event) => surfacePoint(event),
+});
+const notePreviewRefs = ref<(InstanceType<typeof SheetNotePreviewType> | null)[]>([]);
+const {
+  hoveredHyperlink,
+  surfaceCursor,
+  surfacePoint,
+  imagePoint,
+  cancelNotePreviewLeave,
+  scheduleNotePreviewLeave,
+  clearHyperlinkPointerGesture,
+  onSurfacePointerDown,
+  onSurfacePointerMove,
+  onSurfacePointerLeave,
+  onSurfaceContextMenu,
+  onSurfaceDoubleClick,
+  onSurfaceKeydown,
+  visibleNotes,
+  onDocumentPointerDown,
+} = useSheetGridSurfaceInteraction({
+  getSheet: () => props.sheet,
+  getWorkbookRevision: () => props.workbookRevision,
+  rootRef,
+  scale,
+  rulerInset,
+  renderFrame,
+  layout,
+  effectiveFreeze,
+  activeCell,
+  headerState,
+  headerInput,
+  getPageMarginDragCursor: () => pageMarginDrag.cursor.value,
+  getPageBreakDragCursor: () => pageBreakDrag.cursor.value,
+  startPageBreakDrag: (event) => pageBreakDrag.start(event),
+  hoverPageBreakDrag: (event) => pageBreakDrag.hover(event),
+  clearPageBreakDragHover: () => pageBreakDrag.clearHover(),
+  getDimensionResizeAxis: () => dimensionResize.value?.axis,
+  isAxisMoveDragActive: () => Boolean(axisMoveDrag.value?.active),
+  getSelectionBorderCursor: () => selectionBorderDrag.cursor.value,
+  hoverSelectionBorder: (point) => selectionBorderDrag.hoverBorder(point),
+  clearSelectionBorderHover: () => selectionBorderDrag.clearHover(),
+  startSelectionBorderDrag: (point, event) => selectionBorderDrag.onPointerDown(point, event),
+  getOwnedImageLayer: () => ownedImageLayerRef.value,
+  getImageLayer: () => imageLayerRef.value,
+  isFormatPainterActive: () => Boolean(props.formatPainterActive),
+  getReferenceEditor: () => getReferenceEditor(),
+  hasActiveShapeTextEdit: () =>
+    Boolean(props.shapeTextEditSnapshot && props.shapeTextEditCallbacks?.isActive()),
+  commitShapeTextEdit: () => props.shapeTextEditCallbacks?.commit() ?? true,
+  flushPendingEquationEdit,
+  onCellMouseDown: (address, event) => onCellMouseDown(address, event),
+  onCellDoubleClick,
+  openCellContextMenu: (address, event) => openCellContextMenu(address, event),
+  onEditorKeydown: (event) => onEditorKeydown(event),
+  onOpenHyperlink: (address) => emit("openHyperlink", address),
+  isNotePreviewDisabled: () => Boolean(props.notePreviewDisabled),
+  getShowActiveNote: () => Boolean(props.showActiveNote),
+  getShowAllNotes: () => Boolean(props.showAllNotes),
+  getHiddenNoteKeys: () => props.hiddenNoteKeys,
+  getNoteDraft: () => props.noteDraft,
+  isEditing: () => isEditing.value,
+  isSelectionDragging: () => selectionDragging.value,
+  isFreezeDragging: () => freezeDragging.value,
+  hasContextMenuOpen: () => Boolean(cellContextMenu.value || axisContextMenu.value),
+  isTransparentColorActive: () => Boolean(pictureTransparentColor.session.value),
+  cancelTransparentColor: () => pictureTransparentColor.cancel(),
+  isPictureCropActive: () => pictureCrop.active.value,
+  finishPictureCrop: () => finishPictureCrop(),
+  notePreviewRefs,
+});
+
 function onCellDoubleClick(address: CellAddress, event: MouseEvent): void {
   // Formula reference picking owns grid gestures while a formula editor is active.
   if (getReferenceEditor()) return;
@@ -2366,7 +2389,7 @@ function traverseSelection(
   commitEdit: boolean,
   finishOptions: CellEditFinishOptions = {},
 ): void {
-  if (!isSingleCellSelection(selection.value)) {
+  if (!isSingleLogicalCellSelection(selection.value, props.sheet.mergedCells)) {
     const direction =
       key === "Tab"
         ? reverse
@@ -2379,7 +2402,7 @@ function traverseSelection(
       isRowVisible: (row) => navigationRows.value.isRowVisible(row),
       getNextVisibleRow: (row) => navigationRows.value.getNextVisibleRow(row),
       getPreviousVisibleRow: (row) => navigationRows.value.getPreviousVisibleRow(row),
-      isColumnVisible: (column) => !outlineHiddenColumnSet.value.has(column),
+      isColumnVisible: (column) => navigationColumns.value.isColumnVisible(column),
       getNextVisibleColumn: (column) => getNextVisibleColumn(column, 1),
       getPreviousVisibleColumn: (column) => getNextVisibleColumn(column, -1),
     });
@@ -2427,6 +2450,15 @@ function requestTableExpansion(commitEdit: boolean, finishOptions: CellEditFinis
   return true;
 }
 
+const editorDefinedNames = computed(
+  () =>
+    props.definedNames ??
+    [...(props.workbook?.definedNames.values() ?? [])].map((definition) => definition.name),
+);
+const editorTableNames = computed(
+  () => props.tableNames ?? (props.sheet.tables ?? []).map((table) => table.name),
+);
+
 const onEditorKeydown = createSheetGridEditorKeydownHandler({
   rowHeaderWidth: ROW_HEADER_WIDTH,
   getSheet: () => props.sheet,
@@ -2438,6 +2470,8 @@ const onEditorKeydown = createSheetGridEditorKeydownHandler({
   getRootElement: () => rootRef.value,
   getScale: () => scale.value,
   isEditing: () => isEditing.value,
+  getEditEntryMode: () => editEntryMode.value,
+  setEditEntryMode,
   isComposing: () => isComposing.value,
   isReadOnly: () => Boolean(props.readOnly),
   isCellReadOnly: () => cellReadOnly.value,
@@ -2458,6 +2492,9 @@ const onEditorKeydown = createSheetGridEditorKeydownHandler({
   insertEditorLineBreak: () => {
     editorRef.value?.insertLineBreak();
   },
+  insertEditorText: (text) => {
+    editorRef.value?.insertText(text);
+  },
   handleHistoryShortcut,
   handleReferenceKeydown,
   openActiveCellContextMenu,
@@ -2466,17 +2503,56 @@ const onEditorKeydown = createSheetGridEditorKeydownHandler({
   cancelEdit,
   traverseSelection,
   moveSelection,
+  moveToDataEdge,
+  moveToSheetEdge,
+  moveByPage,
+  smartSelectAll,
+  selectAxisSpan,
   selectAxis,
   fillSelection,
   clearPendingClipboard,
   onOpenHyperlink: (address) => emit("openHyperlink", address),
   onChooseFromColumn: (range) =>
     emit("contextAction", { action: { type: "chooseFromColumn" }, range }),
+  hasValidationDropdown: () => Boolean(props.validationInfo?.values.length),
+  openValidationDropdown: () => dataControlsRef.value?.openValidationDropdown() ?? false,
+  openFilterDropdownAtActiveCell: () =>
+    dataControlsRef.value?.openFilterDropdownAtActiveCell() ?? false,
   onFormatPainterTarget: (range) => emit("formatPainterTarget", range),
   onUnlockRange: (range) => emit("unlockRange", range),
   onFlashFill: () => emit("flashFill"),
   onClearCells: (range) => emit("clearCells", range),
   onEditNote: (address) => emit("editNote", address),
+  onFillSelectionRange: () => {
+    const input = editingValue.value;
+    const asText = editSession.state.asText;
+    const targetRange = selectedRange.value;
+    const single = isSingleLogicalCellSelection(selection.value, props.sheet.mergedCells);
+    if (!finishEdit(selection.value, true)) return;
+    if (!single) {
+      emit("fillSelectionRange", { range: targetRange, input, asText });
+    }
+  },
+  onInsertDateTime: (kind) => {
+    const text = formatShortcutDateTime(kind);
+    clearPendingClipboard();
+    emit("commitCell", {
+      sheetId: props.sheet.id,
+      address: { ...activeCell.value },
+      input: text,
+    });
+  },
+  onAutoSum: () => emit("autoSum"),
+  onToggleStyle: (style) => emit("toggleStyle", style),
+  onToggleFilter: () => emit("toggleFilter"),
+  onPasteValues: () => {
+    void pasteValuesSelection();
+    emit("pasteValues");
+  },
+  onRecalculate: () => emit("recalculate"),
+  onInsertSheet: () => emit("insertSheet"),
+  onSwitchSheet: (direction) => emit("switchSheet", direction),
+  onRepeatLastAction: () => emit("repeatLastAction"),
 });
 
 function restoreViewState(viewState?: SheetGridViewState): void {
@@ -2726,12 +2802,12 @@ defineExpose({
     @paste.capture="onImagePaste"
   >
     <SheetFreezeHandles
-      v-if="quickToolsAvailable"
+      v-if="quickToolsAvailable || effectiveFreeze.rows > 0 || effectiveFreeze.columns > 0"
       :key="`${sheet.id}:${scale}`"
       :layout="layout"
       :header-size="headerSize"
       :root-element="rootRef"
-      :disabled="Boolean(axisMoveDrag)"
+      :disabled="Boolean(axisMoveDrag) || !quickToolsAvailable"
       @freeze-change="emit('freezeChange', $event)"
       @drag-change="freezeDragging = $event"
       @preview-change="freezePreview = $event"
@@ -2797,6 +2873,8 @@ defineExpose({
           :viewport-size="viewportSize"
           :style="activeCellEditorStyle"
           :frame-style="activeCellEditorFrameStyle"
+          :defined-names="editorDefinedNames"
+          :table-names="editorTableNames"
           @keydown="onEditorKeydown"
           @blur="onEditorBlur"
           @composition-start="onCompositionStart"
@@ -2808,55 +2886,28 @@ defineExpose({
         />
       </template>
     </SheetSurface>
-    <PageHeaderFooterOverlay
-      v-if="viewMode === 'page-layout' && pageView && showPageWhiteSpace"
-      :state="pageView"
-      :frame="renderFrame"
-      :setup="pageSetup"
+    <SheetGridPageLayoutOverlay
+      :view-mode="viewMode"
+      :page-view="pageView"
+      :render-frame="renderFrame"
+      :page-setup="pageSetup"
       :sheet-name="sheet.name"
-      :disabled="readOnly"
+      :read-only="readOnly"
       :page-count="pagination?.pageCount ?? 0"
       :file-name="fileName ?? t('pageLayout.unnamedWorkbook')"
-      @open="emit('openHeaderFooter', $event)"
-    />
-    <PageLayoutRulers
-      v-if="viewMode === 'page-layout' && pageView && showPageRulers"
-      :state="pageView"
-      :frame="renderFrame"
-      :unit="pageRulerUnit"
-      :setup="pageSetup"
-      :selection="selectedRange"
+      :show-page-white-space="showPageWhiteSpace"
+      :show-page-rulers="showPageRulers"
+      :show-page-margins="showPageMargins"
+      :page-ruler-unit="pageRulerUnit"
+      :selected-range="selectedRange"
       :active-margin="pageMarginDrag.activeMargin.value"
       :drag-point="pageMarginDrag.pointerPosition.value"
-      :disabled="readOnly"
-      :print-scale="pageUiScale"
-      :label="t('pageLayout.rulers')"
-      @margin-start="pageMarginDrag.start"
+      :page-ui-scale="pageUiScale"
+      :rulers-label="t('pageLayout.rulers')"
+      @open-header-footer="emit('openHeaderFooter', $event)"
+      @margin-start="pageMarginDrag.start($event)"
       @margin-adjust="adjustPageMargin"
-    />
-    <PageLayoutMargins
-      v-if="
-        viewMode === 'page-layout' &&
-        pageView &&
-        (showPageMargins || pageMarginDrag.activeMargin.value)
-      "
-      :state="pageView"
-      :frame="renderFrame"
-      :setup="pageSetup"
-      :disabled="readOnly"
-      :active-margin="pageMarginDrag.activeMargin.value"
-      :drag-point="pageMarginDrag.pointerPosition.value"
-      :unit="pageRulerUnit"
-      :show-handles="showPageMargins"
-      :show-drag-value="!showPageRulers"
-      @start="pageMarginDrag.start"
-      @adjust="adjustPageMargin"
-    />
-    <PageWhiteSpaceControls
-      v-if="viewMode === 'page-layout' && pageView"
-      :state="pageView"
-      :frame="renderFrame"
-      @toggle="emit('update:showPageWhiteSpace', !showPageWhiteSpace)"
+      @toggle-white-space="emit('update:showPageWhiteSpace', !showPageWhiteSpace)"
     />
     <PivotReportFilters
       v-if="workbook && (sheet.pivotTables?.length ?? 0) > 0"
@@ -2923,6 +2974,7 @@ defineExpose({
       @options="emit('errorCheckOptions')"
     />
     <SheetDataControls
+      ref="dataControlsRef"
       :frame="renderFrame"
       :filter-range="sheet.filter?.advanced ? undefined : sheet.filter?.range"
       :filtered-columns="sheet.filter?.columns.map((entry) => entry.column)"
@@ -2972,234 +3024,133 @@ defineExpose({
     <span v-if="fillPreviewLabel" class="ui-visually-hidden" role="status">{{
       fillPreviewLabel
     }}</span>
-    <div
-      v-if="shapeCreationRequest && shapeCreationCommit && shapeCreationCancel"
-      class="sheet-grid__shape-creation-controls"
-      :style="{
-        left: `${headerSize.width}px`,
-        top: `${headerSize.height}px`,
-        width: `${viewportSize.width}px`,
-        height: `${viewportSize.height}px`,
-      }"
-    >
-      <SheetFreeShapeCreationLayer
-        v-if="shapeCreationRequest.choice.kind === 'drawingTool'"
-        :request="shapeCreationRequest"
-        :commit="shapeCreationCommit"
-        :cancel="shapeCreationCancel"
-        :layout="layout"
-        :metrics="pictureViewMetrics"
-        :page-projection="pageProjection"
-        :scale="scale"
-        :revision="workbookRevision"
-        :read-only="objectsReadOnly"
-        :locale="locale"
-      />
-      <SheetShapeCreationLayer
-        v-else
-        :request="shapeCreationRequest"
-        :commit="shapeCreationCommit"
-        :cancel="shapeCreationCancel"
-        :layout="layout"
-        :metrics="pictureViewMetrics"
-        :page-projection="pageProjection"
-        :scale="scale"
-        :revision="workbookRevision"
-        :read-only="objectsReadOnly"
-        :locale="locale"
-      />
-    </div>
-    <div
-      class="sheet-grid__image-controls"
-      :style="{
-        left: `${headerSize.width}px`,
-        top: `${headerSize.height}px`,
-        width: `${viewportSize.width}px`,
-        height: `${viewportSize.height}px`,
-      }"
-    >
-      <SheetDrawingLayer
-        ref="shapeDrawingLayerRef"
-        @clipboard-copy="emit('clipboardCopy')"
-        :copy-objects="copyShapeObjects"
-        :cut-objects="cutShapeObjects"
-        :paste-objects="pasteShapeObjects"
-        :can-paste-objects="canPasteShapeObjects"
-        :equation-placeholders-hidden="equationPlaceholdersHidden"
-        :equation-edit-snapshot="equationEditSnapshot"
-        :chart-layout-preview="chartLayoutPreview"
-        :chart-element-selection="chartElementSelection"
-        :equation-edit-callbacks="equationEditCallbacks"
-        :owns-selected-shape-field-target="ownsSelectedShapeFieldTarget"
-        :text-edit-snapshot="shapeTextEditSnapshot"
-        :text-edit-callbacks="shapeTextEditCallbacks"
-        :start-text-edit="shapeTextEditStart"
-        :text-edit-selection="shapeTextEditSelection"
-        :text-box-reference-resolver="textBoxReferenceResolver"
-        :open-text-box-reference="openTextBoxReference"
-        @selection-change="selectedShapeDrawingId = $event"
-        @format="emit('formatDrawing', $event)"
-        @background-pointer="onSurfacePointerDown"
-        @control-change="(id, value) => emit('changeControl', id, value)"
-        @chart-element-select="
-          (drawing, target, openPane) => emit('selectChartElement', drawing, target, openPane)
-        "
-        :key="sheet.id"
-        :drawings="sheet.drawings ?? []"
-        :metrics="pictureViewMetrics"
-        :page-projection="pageProjection"
-        :selected-drawing-id="selectedShapeDrawingId"
-        :theme="theme"
-        :image-asset-urls="imageAssetUrls"
-        :loading-image-asset-ids="loadingImageAssetIds"
-        :missing-image-asset-ids="missingImageAssetIds"
-        :locale="locale"
-        :date-system="dateSystem"
-        :sheet="sheet"
-        :evaluator="sheetEvaluator"
-        :resolve-sheet="resolveChartSheet"
-        :revision="workbookRevision"
-        :layout="layout"
-        :scale="scale"
-        :read-only="pictureLayerReadOnly"
-        :apply-update="applyDrawingUpdate"
-        :apply-collection="applyDrawingCollection"
-        @select="selectFloatingImage(null)"
-        @update="emit('updateDrawing', $event)"
-        @delete="emit('deleteDrawing', $event)"
-        @edit="emit('editDrawing', $event)"
-        @edit-owned="(root, path) => emit('editOwnedShape', root, path)"
-        @format-group="(root, path) => emit('formatShapeGroup', root, path)"
-        @group-selection-change="(id, path) => emit('selectedShapeGroupChange', id, path)"
-        @object-selection-change="(paths) => emit('selectedShapeObjectsChange', paths, sheet)"
-      />
-      <SheetFloatingImageLayer
-        :source-tools-disabled="pictureSourceBusy"
-        :restore-original-handler="restorePictureOriginal"
-        :can-restore-original="canRestorePictureOriginal"
-        :alignment-reference="pictureAlignmentReference"
-        @reference="emit('pictureAlignmentReference', $event)"
-        :preview-on-double-click="imagePreviewOnDoubleClick ?? true"
-        :crop-handler="startPictureCrop"
-        :cropping-externally="pictureCrop.active.value"
-        ref="imageLayerRef"
-        @paint-state-change="acceptPicturePaintState('standalone', $event)"
-        :scale="scale"
-        :images="standalonePictures"
-        :selection-roots="sheet.floatingImages"
-        :owner="sheet"
-        :apply-update-many="applyFloatingImageMove"
-        :effects="drawingThemeEffects"
-        :layout="layout"
-        :frame-context="pictureFrameContext"
-        :asset-urls="resolvedImageUrls"
-        :loading-asset-ids="loadingImageAssetIds"
-        :missing-asset-ids="missingImageAssetIds"
-        :selected-image-id="selectedImageId"
-        :selected-image-ids="selectedImageIds"
-        @update-many="emit('updateFloatingImages', $event)"
-        @group="emit('groupFloatingImages', $event)"
-        @feedback="emit('imageFeedback', $event)"
-        :can-convert-to-cell="(id) => props.canConvertPictureToCell?.(id) ?? false"
-        :read-only="pictureLayerReadOnly"
-        :can-edit-root="pictureRootAvailable"
-        :can-group="canUseSheetPermission(sheet, 'editObjects')"
-        @select="selectFloatingImage"
-        @update="emit('updateFloatingImage', $event)"
-        @delete="deleteSelectedFloatingImage"
-        @convert-to-cell="convertSelectedFloatingImageToCell"
-        @preview="openFloatingImagePreview"
-        @copy="requestFloatingImageCopy($event, 'copy')"
-        @cut="requestFloatingImageCopy($event, 'cut')"
-        @paste="requestFloatingImagePaste"
-        @source-action="requestPictureSourceAction"
-      />
-      <SheetOwnedPictureGroupLayer
-        :source-tools-disabled="pictureSourceBusy"
-        :alignment-reference="pictureAlignmentReference"
-        @reference="emit('pictureAlignmentReference', $event)"
-        v-if="pictureFrameContext"
-        ref="ownedImageLayerRef"
-        :roots="sheet.floatingImages"
-        :asset-urls="resolvedImageUrls"
-        @source-action="requestPictureSourceAction"
-        :cropping-externally="pictureCrop.active.value"
-        :owner="sheet"
-        :revision="workbookRevision ?? 0"
-        :layout="layout"
-        :frame-context="pictureFrameContext"
-        :scale="scale"
-        :selected-root-id="selectedImageId"
-        :selected-root-ids="selectedImageIds"
-        :selected-path="selectedOwnedPicturePath"
-        :read-only="pictureLayerReadOnly"
-        :can-convert-to-cell="(path) => props.canConvertPictureToCell?.(path[0]!, path) ?? false"
-        :can-edit-root="pictureRootAvailable"
-        :can-group="canUseSheetPermission(sheet, 'editObjects')"
-        :apply-update-many="applyPictureCollectionChange"
-        @paint-state-change="acceptPicturePaintState('owned', $event)"
-        @select="selectFloatingImage"
-        @select-path="selectOwnedPicturePath"
-        @feedback="emit('imageFeedback', $event)"
-        @ungroup="ungroupOwnedPicture"
-        @group="emit('groupFloatingImages', $event)"
-        @convert-to-cell="
-          (path, owner) => {
-            if (owner === props.sheet) convertSelectedFloatingImageToCell(path[0]!, path);
-          }
-        "
-        @format="formatOwnedPicture"
-        @delete="deleteOwnedPicture"
-        @copy="(path, owner) => requestOwnedPictureCopy(path, 'copy', owner)"
-        @cut="(path, owner) => requestOwnedPictureCopy(path, 'cut', owner)"
-        @paste="requestOwnedPicturePaste"
-      />
-      <PictureColorPickLayer
-        v-if="pictureTransparentColor.session.value"
-        @pick="
-          pictureTransparentColor.pick(imagePoint($event));
+    <SheetGridObjectsOverlay
+      ref="objectsOverlayRef"
+      :sheet="sheet"
+      :sheet-evaluator="sheetEvaluator"
+      :resolve-chart-sheet="resolveChartSheet"
+      :header-size="headerSize"
+      :viewport-size="viewportSize"
+      :layout="layout"
+      :picture-view-metrics="pictureViewMetrics"
+      :page-projection="pageProjection"
+      :picture-frame-context="pictureFrameContext"
+      :scale="scale"
+      :workbook-revision="workbookRevision"
+      :objects-read-only="objectsReadOnly"
+      :picture-layer-read-only="pictureLayerReadOnly"
+      :picture-selection-read-only="pictureSelectionReadOnly"
+      :locale="locale"
+      :date-system="dateSystem"
+      :theme="theme"
+      :drawing-theme-effects="drawingThemeEffects"
+      :resolved-image-urls="resolvedImageUrls"
+      :loading-image-asset-ids="loadingImageAssetIds"
+      :missing-image-asset-ids="missingImageAssetIds"
+      :standalone-pictures="standalonePictures"
+      :selected-image-id="selectedImageId"
+      :selected-image-ids="selectedImageIds"
+      :selected-owned-picture-path="selectedOwnedPicturePath"
+      :selected-shape-drawing-id="selectedShapeDrawingId"
+      :picture-source-busy="pictureSourceBusy"
+      :restore-picture-original="restorePictureOriginal"
+      :can-restore-picture-original="canRestorePictureOriginal"
+      :picture-alignment-reference="pictureAlignmentReference"
+      :image-preview-on-double-click="imagePreviewOnDoubleClick"
+      :picture-cropping-externally="pictureCrop.active.value"
+      :can-convert-picture-to-cell="canConvertPictureToCell"
+      :picture-root-available="pictureRootAvailable"
+      :apply-floating-image-move="applyFloatingImageMove"
+      :apply-picture-collection-change="applyPictureCollectionChange"
+      :apply-drawing-update="applyDrawingUpdate"
+      :apply-drawing-collection="applyDrawingCollection"
+      :shape-creation-request="shapeCreationRequest"
+      :shape-creation-commit="shapeCreationCommit"
+      :shape-creation-cancel="shapeCreationCancel"
+      :copy-shape-objects="copyShapeObjects"
+      :cut-shape-objects="cutShapeObjects"
+      :paste-shape-objects="pasteShapeObjects"
+      :can-paste-shape-objects="canPasteShapeObjects"
+      :equation-placeholders-hidden="equationPlaceholdersHidden"
+      :equation-edit-snapshot="equationEditSnapshot"
+      :chart-layout-preview="chartLayoutPreview"
+      :chart-element-selection="chartElementSelection"
+      :equation-edit-callbacks="equationEditCallbacks"
+      :owns-selected-shape-field-target="ownsSelectedShapeFieldTarget"
+      :shape-text-edit-snapshot="shapeTextEditSnapshot"
+      :shape-text-edit-callbacks="shapeTextEditCallbacks"
+      :shape-text-edit-start="shapeTextEditStart"
+      :shape-text-edit-selection="shapeTextEditSelection"
+      :text-box-reference-resolver="textBoxReferenceResolver"
+      :open-text-box-reference="openTextBoxReference"
+      :picture-transparent-color-active="Boolean(pictureTransparentColor.session.value)"
+      :picture-crop-view="pictureCrop.view.value"
+      :picture-adjustment-view="pictureAdjustmentView"
+      :crop-toolbar-anchor="cropToolbarAnchor"
+      :crop-controls="cropControls"
+      :start-picture-crop="startPictureCrop"
+      :image-point="imagePoint"
+      :pick-transparent-color="
+        (point) => {
+          pictureTransparentColor.pick(point);
           if (!pictureTransparentColor.session.value) focusEditor();
-        "
-        @cancel="
+        }
+      "
+      :cancel-transparent-color="
+        () => {
           pictureTransparentColor.cancel();
           focusEditor();
-        "
-      />
-      <SheetPictureCropOverlay
-        v-if="pictureCrop.view.value"
-        ref="cropOverlayRef"
-        :key="pictureCrop.view.value.id"
-        :picture="pictureCrop.view.value.picture"
-        :geometry="pictureCrop.view.value.geometry"
-        :layout="layout"
-        :scale="scale"
-        :asset-url="resolvedImageUrls.get(pictureCrop.view.value.picture.assetId)"
-        @start="startPictureCropGesture"
-        @keydown="onPictureCropKeydown"
-        @contextmenu="openCropContextMenu"
-      />
-      <SheetPictureAdjustmentHandles
-        v-if="pictureAdjustmentView?.picture.frame.cropShape"
-        :shape="pictureAdjustmentView.picture.frame.cropShape"
-        :geometry="pictureAdjustmentView.geometry"
-        :layout="layout"
-        :disabled="pictureSelectionReadOnly"
-        @start="startPictureShapeAdjustment"
-        @nudge="nudgePictureShapeAdjustment"
-      />
-      <PictureCropToolbar
-        v-if="cropToolbarAnchor && cropControls"
-        ref="cropToolbarRef"
-        :key="cropControls.id"
-        :anchor="cropToolbarAnchor"
-        :owner-id="cropControls.id"
-        :apply="cropControls.apply"
-        :cancel="cropControls.cancel"
-        :set-ratio="cropControls.setRatio"
-        :set-shape="cropControls.setShape"
-        :reset-shape-and-crop="cropControls.resetShapeAndCrop"
-        :shape="pictureCrop.view.value?.picture.frame.cropShape"
-      />
+        }
+      "
+      :start-picture-crop-gesture="startPictureCropGesture"
+      :on-picture-crop-keydown="onPictureCropKeydown"
+      :open-crop-context-menu="openCropContextMenu"
+      :start-picture-shape-adjustment="startPictureShapeAdjustment"
+      :nudge-picture-shape-adjustment="nudgePictureShapeAdjustment"
+      @clipboard-copy="emit('clipboardCopy')"
+      @selected-drawing-id-change="selectedShapeDrawingId = $event"
+      @format-drawing="emit('formatDrawing', $event)"
+      @background-pointer="onSurfacePointerDown"
+      @change-control="(id, value) => emit('changeControl', id, value)"
+      @select-chart-element="
+        (drawing, target, openPane) => emit('selectChartElement', drawing, target, openPane)
+      "
+      @update-drawing="emit('updateDrawing', $event)"
+      @delete-drawing="emit('deleteDrawing', $event)"
+      @edit-drawing="emit('editDrawing', $event)"
+      @edit-owned-shape="(root, path) => emit('editOwnedShape', root, path)"
+      @format-shape-group="(root, path) => emit('formatShapeGroup', root, path)"
+      @selected-shape-group-change="(id, path) => emit('selectedShapeGroupChange', id, path)"
+      @selected-shape-objects-change="
+        (paths, owner) => emit('selectedShapeObjectsChange', paths, owner)
+      "
+      @picture-alignment-reference="emit('pictureAlignmentReference', $event)"
+      @paint-state-change="acceptPicturePaintState"
+      @select-floating-image="selectFloatingImage"
+      @select-owned-picture-path="selectOwnedPicturePath"
+      @update-floating-images="emit('updateFloatingImages', $event)"
+      @update-floating-image="emit('updateFloatingImage', $event)"
+      @group-floating-images="emit('groupFloatingImages', $event)"
+      @image-feedback="emit('imageFeedback', $event)"
+      @delete-floating-image="deleteSelectedFloatingImage"
+      @convert-floating-image-to-cell="convertSelectedFloatingImageToCell"
+      @preview-floating-image="openFloatingImagePreview"
+      @copy-floating-image="requestFloatingImageCopy"
+      @paste-floating-image="requestFloatingImagePaste"
+      @source-action="requestPictureSourceAction"
+      @ungroup-owned-picture="ungroupOwnedPicture"
+      @format-owned-picture="formatOwnedPicture"
+      @delete-owned-picture="deleteOwnedPicture"
+      @copy-owned-picture="requestOwnedPictureCopy"
+      @paste-owned-picture="requestOwnedPicturePaste"
+    />
+    <div
+      v-if="resizeTooltip"
+      class="sheet-grid__resize-tooltip"
+      :style="resizeTooltip.style"
+      aria-hidden="true"
+    >
+      {{ resizeTooltip.text }}
     </div>
     <SheetAxisContextMenu
       v-if="axisContextMenu"
@@ -3399,15 +3350,17 @@ defineExpose({
     position: relative;
   }
 
-  &__shape-creation-controls {
+  &__resize-tooltip {
     position: absolute;
-    z-index: 20;
-    pointer-events: none;
-  }
-
-  &__image-controls {
-    position: absolute;
-    z-index: 6;
+    z-index: 22;
+    padding: 2px 6px;
+    border-radius: var(--sheetcraft-radius-small);
+    background: var(--sheetcraft-text-primary);
+    color: var(--sheetcraft-text-inverse);
+    font-size: var(--sheetcraft-font-size-body-small);
+    font-weight: var(--sheetcraft-font-weight-medium);
+    line-height: var(--sheetcraft-line-height-body-small);
+    white-space: nowrap;
     pointer-events: none;
   }
 

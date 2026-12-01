@@ -141,7 +141,7 @@ describe("cross-sheet sparkline date references", () => {
   test("snapshot version 101 restores cross-sheet dates and rejects an earlier version or missing live target", () => {
     const f = fixture();
     const snapshot = serializeWorkbook(f.session.workbook);
-    expect(snapshot.version).toBe(101);
+    expect(snapshot.version).toBe(116);
     const loaded = deserializeWorkbook(snapshot);
     const owner = loaded.sheets.get(f.owner.id)!;
     const restored = getCellSparkline(owner, position)!;

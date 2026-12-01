@@ -1,9 +1,15 @@
 import { isRef, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import ViewToolbar from "../../../../../modules/view-tools/components/ViewToolbar.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+let zhMessages!: Awaited<ReturnType<typeof loadLocaleMessages>>;
+
+beforeAll(async () => {
+  [, zhMessages] = await Promise.all([loadLocaleMessages("en-US"), loadLocaleMessages("zh-CN")]);
+});
 
 function mountToolbar(overrides = {}, i18n = createAppI18n("en-US")) {
   return mount(ViewToolbar, {
@@ -35,6 +41,7 @@ describe("ViewToolbar", () => {
       const input = wrapper.get<HTMLInputElement>('[data-page-layout-option="ruler-unit"] input');
       expect(input.element.value).toBe("Centimetres");
       const locale = i18n.global.locale;
+      i18n.global.setLocaleMessage("zh-CN", { ...zhMessages } as never);
       if (isRef(locale)) locale.value = "zh-CN";
       else i18n.global.locale = "zh-CN";
       await nextTick();
@@ -57,12 +64,10 @@ describe("ViewToolbar", () => {
     expect(wrapper.find('[data-view-tool="page-setup"]').exists()).toBe(false);
   });
 
-  test("keeps custom views and task pane unavailable", () => {
+  test("omits unavailable task pane and custom views placeholders", () => {
     const wrapper = mountToolbar();
-    expect(
-      wrapper.get('[data-view-option="task-pane"] input').attributes("disabled"),
-    ).toBeDefined();
-    expect(wrapper.get('[data-view-tool="custom-views"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-view-option="task-pane"]').exists()).toBe(false);
+    expect(wrapper.find('[data-view-tool="custom-views"]').exists()).toBe(false);
   });
   test("shows page-layout ruler controls only in page layout and emits their settings", async () => {
     const normal = mountToolbar();

@@ -1,7 +1,20 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { createAppI18n } from "../../../shared/i18n";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import {
+  createAppI18n,
+  loadFormulaFunctionMessages,
+  loadLocaleMessages,
+} from "../../../shared/i18n";
+
+beforeAll(async () => {
+  await Promise.all([
+    loadLocaleMessages("en-US"),
+    loadLocaleMessages("zh-CN"),
+    loadFormulaFunctionMessages("en-US"),
+    loadFormulaFunctionMessages("zh-CN"),
+  ]);
+});
 import {
   evaluateFormula,
   getFormulaFunctionMetadata,
@@ -201,7 +214,7 @@ describe("NamedRangesDialog", () => {
     await wrapper.get('[data-name-action="new"]').trigger("click");
     await wrapper.get("[data-formula-name] input").setValue("Revenue");
     await wrapper.get("[data-formula-reference] input").setValue("Budget!A1:A5");
-    await wrapper.find("form").trigger("submit");
+    await wrapper.get(".named-range-editor-dialog form").trigger("submit");
     await flushPromises();
     const save = wrapper.emitted("save");
     expect(save).toHaveLength(1);
@@ -214,6 +227,6 @@ describe("NamedRangesDialog", () => {
     expect(onSaved).toBeTypeOf("function");
     (onSaved as (id: string) => void)("range-1");
     await nextTick();
-    expect(wrapper.find("form").exists()).toBe(false);
+    expect(wrapper.find(".named-range-editor-dialog form").exists()).toBe(false);
   });
 });

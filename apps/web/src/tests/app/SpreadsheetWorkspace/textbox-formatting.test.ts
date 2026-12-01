@@ -208,12 +208,12 @@ async function openFormat(
   owned = false,
 ) {
   expect(current.sheetGridRef.selectShapeObjects([owned ? ["group", "box"] : ["box"]])).toBe(true);
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.find('[data-shape-control="format"]').exists()).toBe(true));
   const button = wrapper.get('[data-shape-control="format"]');
   expect(button.isVisible()).toBe(true);
   expect(button.attributes("disabled")).toBeUndefined();
   await button.trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const pane = wrapper.getComponent(ShapeFormatPane);
   expect(pane.isVisible()).toBe(true);
   expect(pane.props("snapshot")!.drawing.kind).toBe("textBox");
@@ -340,6 +340,7 @@ async function editAlpha(wrapper: VueWrapper) {
   expect(drawingTools.attributes("data-shape-text-edit-session")).toBe(String(sessionId));
   assertEditUnchanged();
   expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(false);
+  await vi.waitFor(() => expect(wrapper.find('[data-shape-control="format"]').exists()).toBe(true));
   const format = wrapper.get<HTMLElement>('[data-shape-control="format"]');
   expect(format.isVisible()).toBe(true);
   expect(format.attributes("aria-disabled")).not.toBe("true");
@@ -349,6 +350,7 @@ async function editAlpha(wrapper: VueWrapper) {
       ?.getAttribute("data-shape-text-edit-session"),
   ).toBe(String(sessionId));
   await activate(format.element);
+  await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const pane = wrapper.getComponent(ShapeFormatPane);
   expect(pane.isVisible()).toBe(true);
   expect(pane.attributes("data-shape-text-edit-session")).toBe(String(sessionId));
@@ -400,7 +402,7 @@ test.each([false, true])(
     expect(target(current).shapeStyle?.shadow).toEqual(
       getPictureEffectPreset("shadow", "outer-top-left"),
     );
-    expect(serializeWorkbook(current.session.workbook).version).toBe(73);
+    expect(serializeWorkbook(current.session.workbook).version).toBe(116);
     expect(geometry(target(current))).toEqual(originalGeometry);
     expect(target(current).shapeText).toEqual(originalText);
     expect(target(current).text).toBe("alpha beta");
@@ -789,7 +791,7 @@ test("retired native fill popup and callback cannot edit a replacement shape or 
   const { select, option } = await openNativeFillMode(pane);
   const change = select.vm.$.vnode.props!.onChange as (value: unknown) => void;
   expect(current.sheetGridRef.selectShapeObjects([["sibling"]])).toBe(true);
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.find('[data-shape-control="format"]').exists()).toBe(true));
   await wrapper.get('[data-shape-control="format"]').trigger("click");
   await flushPromises();
   const replacement = serializeWorkbook(current.session.workbook);
@@ -824,6 +826,7 @@ test("pending native fill choice focus cannot follow a replacement owner or over
   await flushPromises();
   expect(oldFocus).not.toHaveBeenCalled();
   expect(document.activeElement?.hasAttribute("data-format-pane-history-control")).not.toBe(true);
+  await vi.waitFor(() => expect(wrapper.find('[data-shape-control="format"]').exists()).toBe(true));
   await wrapper.get('[data-shape-control="format"]').trigger("click");
   await flushPromises();
   const second = await openNativeFillMode(wrapper.getComponent(ShapeFormatPane));
@@ -859,7 +862,7 @@ test.each([false, true])(
     sections()[0]!.vm.$emit("update:open", false);
     sections()[1]!.vm.$emit("update:open", false);
     sections()[2]!.vm.$emit("update:open", true);
-    const body = pane.get<HTMLElement>(".shape-format-pane__body");
+    const body = pane.get<HTMLElement>(".format-pane-shell__body");
     body.element.scrollTop = 73;
     await body.trigger("scroll");
     await flushPromises();
@@ -883,7 +886,7 @@ test.each([false, true])(
     expect(pane.vm).not.toBe(originalPane);
     expect(pane.props("presentationState")).toBe(presentation);
     expect(sections().map((section) => section.props("open"))).toEqual([false, false, true]);
-    expect(pane.get<HTMLElement>(".shape-format-pane__body").element.scrollTop).toBe(73);
+    expect(pane.get<HTMLElement>(".format-pane-shell__body").element.scrollTop).toBe(73);
     const editor = wrapper
       .getComponent(ShapeCanvasTextEditor)
       .get<HTMLElement>("[data-shape-rich-text-input]");

@@ -124,10 +124,10 @@ describe("source-free canonical shape contract", () => {
     const session = createTestWorkbookSession(),
       sheet = getActiveSheet(session.workbook);
     sheet.drawings = [textDrawing()];
-    expect(serializeWorkbook(session.workbook).version).toBe(59);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     sheet.drawings = [framedShapeDrawing()];
     const snapshot = serializeWorkbook(session.workbook);
-    expect(snapshot.version).toBe(60);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     const { dateSystem, ...withoutDateSystem } = snapshot;
     for (let version = 1; version < 60; version++)
@@ -137,7 +137,7 @@ describe("source-free canonical shape contract", () => {
           ...(version >= 3 ? { dateSystem } : {}),
           version,
         }),
-      ).toThrow(/version 60/);
+      ).toThrow(/Unsupported workbook snapshot version/);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     expect(() =>
       deserializeWorkbook({
@@ -145,7 +145,7 @@ describe("source-free canonical shape contract", () => {
         version: 59,
         sheets: [{ ...snapshot.sheets[0], drawings: [{ ...textDrawing(), shapeProperties: {} }] }],
       }),
-    ).toThrow(/version 60/);
+    ).toThrow(/Unsupported workbook snapshot version/);
   });
   test("one command and history restore exact authoritative placement and metadata", () => {
     const session = createTestWorkbookSession(),

@@ -1,5 +1,5 @@
 import type { PieGalleryFormat } from "@sheetcraft/core/chart-presentation";
-import { color } from "echarts/core";
+import { lerpCssColor, parseCssColor } from "./chart-color";
 
 export function pieOutsideLabels(format?: PieGalleryFormat) {
   return format?.pieLabelPlacement === "outside" || format?.pieLabelPlacement === "boxedOutside";
@@ -28,13 +28,13 @@ export function pieSectorPaint(base: string, format?: PieGalleryFormat) {
           x2: 1,
           y2: 1,
           colorStops: [
-            { offset: 0, color: color.lerp(0.47, [base, "#ffffff"])! },
+            { offset: 0, color: lerpCssColor(0.47, [base, "#ffffff"])! },
             { offset: 0.5, color: base },
-            { offset: 1, color: color.lerp(0.22, [base, "#000000"])! },
+            { offset: 1, color: lerpCssColor(0.22, [base, "#000000"])! },
           ],
         }
       : fill === "outline"
-        ? color.lerp(0.93, [base, "#ffffff"])!
+        ? lerpCssColor(0.93, [base, "#ffffff"])!
         : base,
     ...(border ? { borderColor: border, borderWidth: fill === "outline" ? 1.6 : 1 } : {}),
     ...(texture
@@ -74,7 +74,7 @@ export function pieLabelPaint(base: string, format?: PieGalleryFormat) {
       padding: [2, 3] as [number, number],
     };
   if (pieOutsideLabels(format) || format?.pieFill === "outline") return { color: "#273243" };
-  const rgb = color.parse(base);
+  const rgb = parseCssColor(base);
   return {
     color: rgb && rgb[0]! * 0.299 + rgb[1]! * 0.587 + rgb[2]! * 0.114 > 155 ? "#242833" : "#ffffff",
   };

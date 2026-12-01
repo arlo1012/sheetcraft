@@ -1,11 +1,15 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { nextTick } from "vue";
 import ConditionalFormatEditorDialog from "../../../modules/conditional-formatting/components/ConditionalFormatEditorDialog.vue";
 import ConditionalFormatManagerDialog from "../../../modules/conditional-formatting/components/ConditionalFormatManagerDialog.vue";
 import ConditionalFormatContainingCriteria from "../../../modules/conditional-formatting/components/ConditionalFormatContainingCriteria.vue";
 import ConditionalFormatStyleDialog from "../../../modules/conditional-formatting/components/ConditionalFormatStyleDialog.vue";
-import { createAppI18n } from "../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import type { SheetConditionalFormatRule } from "@sheetcraft/core/conditional-formatting";
 

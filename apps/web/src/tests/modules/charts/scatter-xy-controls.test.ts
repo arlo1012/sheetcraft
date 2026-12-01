@@ -113,7 +113,7 @@ describe("XY scatter insertion choices", () => {
   });
 });
 
-function insertedEditor(style: ScatterStyle) {
+async function insertedEditor(style: ScatterStyle) {
   const workbook = createWorkbook({ id: "scatter-edit", sheetId: "sheet" });
   const sheet = getActiveSheet(workbook);
   [
@@ -141,7 +141,7 @@ function insertedEditor(style: ScatterStyle) {
   });
   actions.insert({ type: "scatter", scatterStyle: style, accent: 2, followTheme: true });
   const insert = actions.dialog.value!;
-  insert.confirm(insert.initial, "A1:B4");
+  await insert.confirm(insert.initial, "A1:B4");
   expect(execute).toHaveBeenCalledTimes(1);
   const saved = sheet.drawings![0] as SheetChartDrawing;
   actions.edit(saved);
@@ -171,7 +171,7 @@ describe("inserted XY scatter subtype editing", () => {
   test.each(scatterStyles)(
     "reopening inserted %s reflects its subtype and commits a changed variant",
     async (style) => {
-      const f = insertedEditor(style);
+      const f = await insertedEditor(style);
       expect(
         f.wrapper
           .findAll("[data-scatter-variant]")
@@ -187,8 +187,7 @@ describe("inserted XY scatter subtype editing", () => {
       );
       expect(f.execute).toHaveBeenCalledTimes(1);
       f.wrapper.getComponent(Dialog).vm.$emit("confirm");
-      await nextTick();
-      expect(f.execute).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(f.execute).toHaveBeenCalledTimes(2));
       expect((f.sheet.drawings![0] as SheetChartDrawing).chart.presentation).toMatchObject({
         scatterStyle: next,
         themeAccent: 2,
@@ -199,7 +198,7 @@ describe("inserted XY scatter subtype editing", () => {
   );
 
   test("changing the inserted chart away from scatter and back reflects marker-only and retires the old subtype", async () => {
-    const f = insertedEditor("smoothMarker");
+    const f = await insertedEditor("smoothMarker");
     f.wrapper.getComponent(ChartTypeNavigation).vm.$emit("select", "column");
     await nextTick();
     expect(f.wrapper.find("[data-scatter-variant]").exists()).toBe(false);
@@ -209,7 +208,7 @@ describe("inserted XY scatter subtype editing", () => {
       "true",
     );
     f.wrapper.getComponent(Dialog).vm.$emit("confirm");
-    await nextTick();
+    await vi.waitFor(() => expect(f.execute).toHaveBeenCalledTimes(2));
     const final = (f.sheet.drawings![0] as SheetChartDrawing).chart;
     expect(final.type).toBe("scatter");
     expect(final.presentation?.scatterStyle).toBeUndefined();

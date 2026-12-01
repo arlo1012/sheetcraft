@@ -14,7 +14,7 @@ import {
 } from "./equation/equation-source-ownership";
 import { createGraphicDrawing } from "./drawing-defaults";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
 import { createSetSheetDrawingsCommand, type WorkbookCommand } from "@sheetcraft/core/commands";
 import { prepareFormRadioDrawings } from "@sheetcraft/core/form-radio-groups";
 import {
@@ -341,9 +341,12 @@ export function useDrawingActions(options: {
     if (replacing) return false;
     replacing = true;
     try {
+      const sheetProtected = () =>
+        !!binding.sheet.properties.protected && !binding.sheet.protection?.editObjects;
       if (
         !currentCollection(binding) ||
-        !canEditSheetDrawingCollection(binding.sheet, next) ||
+        ((sheetProtected() || !!options.prepareDrawing) &&
+          !canEditSheetDrawingCollection(binding.sheet, next)) ||
         !currentCollection(binding)
       )
         return false;
@@ -374,21 +377,33 @@ export function useDrawingActions(options: {
           return false;
       }
 
+      const currentDrawings = binding.sheet.drawings ?? [];
       if (
-        JSON.stringify(normalizeSheetDrawings(proposed)) ===
-        JSON.stringify(binding.sheet.drawings ?? [])
+        proposed.length === currentDrawings.length &&
+        proposed.every((drawing, index) => drawing === currentDrawings[index])
       )
         return currentCollection(binding);
-      const owners = new Map(binding.expected.map((drawing) => [drawing.id, drawing]));
-      const canonicalOwners = new Map(
-        normalizeSheetDrawings([...binding.expected]).map((drawing) => [
-          drawing.id,
-          JSON.stringify(drawing),
-        ]),
-      );
+      if (
+        proposed.length === currentDrawings.length &&
+        JSON.stringify(normalizeSheetDrawings(proposed)) === JSON.stringify(currentDrawings)
+      )
+        return currentCollection(binding);
+      const owners = new Map<string, SheetDrawing>();
+      for (const drawing of binding.expected) owners.set(drawing.id, drawing);
+      let canonicalOwners: Map<string, string> | undefined;
+      const getCanonicalOwner = (id: string) => {
+        if (!canonicalOwners) {
+          canonicalOwners = new Map(
+            normalizeSheetDrawings([...binding.expected]).map((drawing) => [
+              drawing.id,
+              JSON.stringify(drawing),
+            ]),
+          );
+        }
+        return canonicalOwners.get(id);
+      };
       const prepared: SheetDrawing[] = visibilityOnly ? [...proposed] : [];
       for (const drawing of visibilityOnly ? [] : proposed) {
-        if (!currentCollection(binding)) return false;
         const id = drawing.id,
           kind = drawing.kind;
         const owner = owners.get(id);
@@ -397,21 +412,25 @@ export function useDrawingActions(options: {
         const unchanged =
           !!owner &&
           (drawing === owner ||
-            canonicalOwners.get(id) === JSON.stringify(normalizeSheetDrawing(drawing)));
+            getCanonicalOwner(id) === JSON.stringify(normalizeSheetDrawing(drawing)));
         const preparationOwner = owner?.kind === "chart" ? normalizeSheetDrawing(owner) : owner;
-        const candidate = unchanged
-          ? owner
-          : ((preparationMode
-              ? options.prepareDrawing?.(drawing, preparationOwner, proposed, preparationMode)
-              : options.prepareDrawing?.(drawing, preparationOwner, proposed)) ?? drawing);
-        if (candidate.id !== id || candidate.kind !== kind || !currentCollection(binding))
-          return false;
+        let candidate = drawing;
+        if (unchanged) {
+          candidate = owner;
+        } else if (options.prepareDrawing) {
+          candidate =
+            (preparationMode
+              ? options.prepareDrawing(drawing, preparationOwner, proposed, preparationMode)
+              : options.prepareDrawing(drawing, preparationOwner, proposed)) ?? drawing;
+          if (!currentCollection(binding)) return false;
+        }
+        if (candidate.id !== id || candidate.kind !== kind) return false;
         assertEquationGeometryPreserved(drawing, candidate);
         assertChartDrawingPreserved(drawing, candidate);
         prepared.push(candidate);
       }
       assertEquationForestGeometryPreserved(proposed, prepared);
-      assertChartForestPreserved(capturedCharts, prepared);
+      if (capturedCharts.length) assertChartForestPreserved(capturedCharts, prepared);
       const command = createSetSheetDrawingsCommand(
         binding.sheet.id,
         prepareFormRadioDrawings(binding.sheet, prepared),
@@ -432,22 +451,34 @@ export function useDrawingActions(options: {
       }
       if (
         !currentCollection(binding) ||
-        !canEditSheetDrawingCollection(binding.sheet, command.drawings) ||
+        (sheetProtected() && !canEditSheetDrawingCollection(binding.sheet, command.drawings)) ||
         !currentCollection(binding)
       )
         return false;
-      assertChartForestPreserved(capturedCharts, command.drawings);
-      const appliedData = JSON.stringify(command.drawings);
-      const applied = () =>
-        options.getWorkbook() === binding.workbook &&
-        options.getSheet() === binding.sheet &&
-        binding.workbook.sheets.get(binding.sheet.id) === binding.sheet &&
-        options.getGeneration?.() === binding.generation &&
-        JSON.stringify(binding.sheet.drawings ?? []) === appliedData;
+      if (capturedCharts.length) assertChartForestPreserved(capturedCharts, command.drawings);
+      let appliedData: string | undefined;
+      const applied = () => {
+        if (
+          options.getWorkbook() !== binding.workbook ||
+          options.getSheet() !== binding.sheet ||
+          binding.workbook.sheets.get(binding.sheet.id) !== binding.sheet ||
+          options.getGeneration?.() !== binding.generation
+        )
+          return false;
+        const drawings = binding.sheet.drawings ?? [];
+        if (drawings.length !== command.drawings.length) return false;
+        if (
+          drawings === command.drawings ||
+          drawings.every((drawing, index) => drawing === command.drawings[index])
+        )
+          return true;
+        appliedData ??= JSON.stringify(command.drawings);
+        return JSON.stringify(drawings) === appliedData;
+      };
       if (applied()) return true;
       // Recheck the complete lease immediately before the single atomic command.
       if (!currentCollection(binding)) return false;
-      assertChartForestPreserved(capturedCharts, command.drawings);
+      if (capturedCharts.length) assertChartForestPreserved(capturedCharts, command.drawings);
       try {
         options.execute(command);
       } catch {

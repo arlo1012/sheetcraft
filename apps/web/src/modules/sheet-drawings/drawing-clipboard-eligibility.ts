@@ -7,10 +7,13 @@ import {
   type ShapeGroupEligibleRoot,
 } from "@sheetcraft/core/shape-group-planning";
 import type {
-  SheetDrawing,
-  SheetGraphicDrawing,
+  SheetAttachmentDrawing,
+  SheetCameraDrawing,
   SheetChartDrawing,
   SheetControlDrawing,
+  SheetDrawing,
+  SheetGraphicDrawing,
+  SheetSlicerDrawing,
 } from "@sheetcraft/core/sheet-drawings";
 import {
   isFramedEquationDrawing,
@@ -22,38 +25,51 @@ export type DrawingClipboardEligibleRoot =
   | ShapeGroupEligibleRoot
   | SheetChartDrawing
   | SheetControlDrawing
+  | SheetSlicerDrawing
+  | SheetCameraDrawing
+  | SheetAttachmentDrawing
   | SheetFramedEquationDrawing
   | (SheetGraphicDrawing & { kind: "equation" });
 
-/** Clipboard admission preserves Chart and Equation source across independent and owned objects. */
+const WIDGET_CLIPBOARD_KINDS = new Set([
+  "equation",
+  "chart",
+  "control",
+  "slicer",
+  "camera",
+  "attachment",
+]);
+
+/** Clipboard admission preserves Chart, Slicer, Camera, Attachment, Control, and Equation sources. */
 export function isDrawingClipboardEligibleRoot(
   value: SheetDrawing,
 ): value is DrawingClipboardEligibleRoot {
-  return (
-    isShapeGroupEligibleRoot(value) ||
-    value.kind === "equation" ||
-    value.kind === "chart" ||
-    value.kind === "control"
-  );
+  return isShapeGroupEligibleRoot(value) || WIDGET_CLIPBOARD_KINDS.has(value.kind);
 }
 
-/** Legacy equation/chart placement is resolved without promoting it into a shape frame or member. */
+/** Legacy widget/equation placement is resolved without promoting it into a shape frame or member. */
 export function resolveDrawingClipboardRootLayout(
   value: DrawingClipboardEligibleRoot,
   metrics: PictureSheetMetrics,
 ): ResolvedShapeFrame {
-  if (value.kind !== "equation" && value.kind !== "chart" && value.kind !== "control")
-    return resolveShapeRootLayout(value, metrics);
-  if (value.kind === "equation" && isFramedEquationDrawing(value))
+  if (!WIDGET_CLIPBOARD_KINDS.has(value.kind)) {
+    return resolveShapeRootLayout(value as ShapeGroupEligibleRoot, metrics);
+  }
+  if (value.kind === "equation" && isFramedEquationDrawing(value)) {
     return resolveShapeFrame(value.shapeFrame, metrics, value.rotation);
+  }
+  const legacy = value as Exclude<
+    DrawingClipboardEligibleRoot,
+    ShapeGroupEligibleRoot | SheetFramedEquationDrawing
+  >;
   return resolvePictureLayout(
     {
-      x: metrics.columns.visiblePrefix(value.anchor.column) + value.offsetX,
-      y: metrics.rows.visiblePrefix(value.anchor.row) + value.offsetY,
-      width: value.width,
-      height: value.height,
+      x: metrics.columns.visiblePrefix(legacy.anchor.column) + legacy.offsetX,
+      y: metrics.rows.visiblePrefix(legacy.anchor.row) + legacy.offsetY,
+      width: legacy.width,
+      height: legacy.height,
     },
-    value.rotation,
+    legacy.rotation,
   );
 }
 
@@ -62,6 +78,7 @@ export function assertDrawingClipboardForestLayouts(
   values: readonly SheetDrawing[],
   metrics: PictureSheetMetrics,
 ): void {
-  for (const value of values)
+  for (const value of values) {
     if (isDrawingClipboardEligibleRoot(value)) resolveDrawingClipboardRootLayout(value, metrics);
+  }
 }

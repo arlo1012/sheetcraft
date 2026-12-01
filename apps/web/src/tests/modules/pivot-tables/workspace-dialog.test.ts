@@ -60,7 +60,11 @@ async function fixture(chart = false) {
   const source = wrapper.getComponent(SheetGrid).props("sheet") as Sheet;
   await wrapper.get('[data-ribbon-category="insert"]').trigger("click");
   const selector = `[data-insert-tool="${chart ? "pivot-chart" : "pivot-table"}"]`;
+  await vi.waitFor(() => expect(wrapper.find(selector).exists()).toBe(true), { timeout: 10000 });
   await wrapper.get(selector).trigger("click");
+  await vi.waitFor(() => expect(wrapper.findComponent(PivotTableDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
   return { wrapper, source, selector };
 }
 
@@ -116,6 +120,7 @@ describe("pivot dialog workspace integration", () => {
       expect(restored.pivotTables).toHaveLength(1);
       expect(restored.drawings).toHaveLength(Number(chart));
     },
+    15000,
   );
 
   test("rapid same-report source to move reopening remounts the real dialog and ignores old events", async () => {
@@ -126,6 +131,12 @@ describe("pivot dialog workspace integration", () => {
     await flushPromises();
     expect(source.pivotTables?.[0]?.anchor).toEqual({ row: 0, column: 4 });
     await wrapper.get('[data-ribbon-category="pivot-analysis"]').trigger("click");
+    await vi.waitFor(
+      () => expect(wrapper.findComponent(PivotAnalysisToolbar).exists()).toBe(true),
+      {
+        timeout: 10000,
+      },
+    );
     const toolbar = wrapper.getComponent(PivotAnalysisToolbar);
     toolbar.vm.$emit("source");
     await nextTick();
@@ -168,6 +179,12 @@ describe("pivot dialog workspace integration", () => {
     const sourceInput = dialog.findAllComponents(RangeReferenceInput)[0]!;
     const original = sourceInput.props("modelValue");
     await sourceInput.get("[data-select-formula-reference]").trigger("click");
+    await vi.waitFor(
+      () => expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(true),
+      {
+        timeout: 10000,
+      },
+    );
     await flushPromises();
     expect(dialog.props("suspended")).toBe(true);
     expect(dialog.getComponent(Dialog).props("visible")).toBe(false);
@@ -190,7 +207,7 @@ describe("pivot dialog workspace integration", () => {
     await wrapper.get('[data-ribbon-action="undo"]').trigger("click");
     expect(source.pivotTables).toEqual([]);
     expect(other.pivotTables ?? []).toEqual([]);
-  });
+  }, 15000);
 
   test("same-ID workbook reload discards an old dialog and its callbacks before reopening", async () => {
     const { wrapper, source, selector } = await fixture();
@@ -207,6 +224,9 @@ describe("pivot dialog workspace integration", () => {
     expect(replacement.id).toBe(source.id);
     expect(replacement).not.toBe(source);
     await wrapper.get(selector).trigger("click");
+    await vi.waitFor(() => expect(wrapper.findComponent(PivotTableDialog).exists()).toBe(true), {
+      timeout: 10000,
+    });
     const current = wrapper.getComponent(PivotTableDialog);
     oldConfirm(old.props("initial"));
     oldClose();

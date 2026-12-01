@@ -1,5 +1,5 @@
 import { readonly, ref } from "vue";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
 import type { PictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
 import { normalizeShapeDrawingForest } from "@sheetcraft/core/shape-group-planning";
 import {

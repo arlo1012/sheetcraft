@@ -42,7 +42,7 @@ describe("one leased attributed shape draft", () => {
       expect(f.editor.snapshot.value!.draftText).toBe("alpha beta");
       expect(callbacks.commit()).toBe(true);
       const after = serializeWorkbook(f.workbook);
-      expect(after.version).toBe(66);
+      expect(after.version).toBe(116);
       expect(f.core.history.undoStack).toHaveLength(1);
       const node = f.sheet.drawings![0]!;
       const leaf =

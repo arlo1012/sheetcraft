@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { createRowVisibilityIndex } from "../../visibility.js";
+import { createColumnVisibilityIndex, createRowVisibilityIndex } from "../../visibility.js";
 
 describe("row visibility index", () => {
   test("maps visible rows, indexes, and offsets across normalized hidden intervals", () => {
@@ -264,5 +264,80 @@ describe("row visibility index", () => {
     expect(index.getVisibleRowsInViewport(0, Number.POSITIVE_INFINITY)).toEqual([]);
     expect(index.getVisibleRowsInViewport(0, -1)).toEqual([]);
     expect(index.getVisibleRowsInViewport(20, 20, -1).map((row) => row.logicalRow)).toEqual([1]);
+  });
+});
+
+describe("column visibility index", () => {
+  test("maps visible columns, indexes, and offsets across normalized hidden intervals", () => {
+    const index = createColumnVisibilityIndex({
+      columnCount: 16_384,
+      defaultColumnWidth: 80,
+      columnWidths: new Map([
+        [1, 150],
+        [5, 120],
+        [6, 40],
+      ]),
+      hiddenColumns: [1],
+      hiddenIntervals: [
+        { start: 3, end: 4 },
+        { start: 7, end: 15_006 },
+      ],
+    });
+
+    expect(index.columnCount).toBe(16_384);
+    expect(index.visibleColumnCount).toBe(1_381);
+    expect(index.getVisibleColumn(0)).toEqual({
+      logicalColumn: 0,
+      visibleIndex: 0,
+      offset: 0,
+      width: 80,
+    });
+    expect(index.getVisibleColumn(2)).toEqual({
+      logicalColumn: 2,
+      visibleIndex: 1,
+      offset: 80,
+      width: 80,
+    });
+    expect(index.getVisibleColumn(5)).toEqual({
+      logicalColumn: 5,
+      visibleIndex: 2,
+      offset: 160,
+      width: 120,
+    });
+    expect(index.getVisibleColumn(6)).toEqual({
+      logicalColumn: 6,
+      visibleIndex: 3,
+      offset: 280,
+      width: 40,
+    });
+    expect(index.getNextVisibleColumn(6)).toBe(15_007);
+    expect(index.getPreviousVisibleColumn(15_007)).toBe(6);
+    expect(index.getLogicalColumnAtOffset(159)).toBe(2);
+    expect(index.getLogicalColumnAtOffset(160)).toBe(5);
+    expect(index.getLogicalColumnAtOffset(279)).toBe(5);
+    expect(index.getLogicalColumnAtOffset(280)).toBe(6);
+    expect(index.getLogicalColumnAtOffset(320)).toBe(15_007);
+    expect(index.getVisibleColumnsInViewport(200, 160, 1).map((col) => col.logicalColumn)).toEqual([
+      2, 5, 6, 15_007, 15_008,
+    ]);
+  });
+
+  test("rejects malformed column dimensions", () => {
+    expect(() => createColumnVisibilityIndex({ columnCount: -1, defaultColumnWidth: 80 })).toThrow(
+      "Column count",
+    );
+    expect(() => createColumnVisibilityIndex({ columnCount: 1, defaultColumnWidth: 0 })).toThrow(
+      "Default column width",
+    );
+    expect(() =>
+      createColumnVisibilityIndex({ columnCount: 1, defaultColumnWidth: 80, hiddenColumns: [-1] }),
+    ).toThrow("Hidden column");
+    expect(() =>
+      createColumnVisibilityIndex({
+        columnCount: 1,
+        defaultColumnWidth: 80,
+        columnWidths: new Map([[0, 0]]),
+      }),
+    ).toThrow("Column width");
   });
 });

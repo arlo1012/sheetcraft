@@ -1,9 +1,13 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import DataComparisonDialog from "../../../../../modules/data-tools/components/DataComparisonDialog.vue";
 import DataComparisonTool from "../../../../../modules/data-tools/components/DataComparisonTool.vue";
 import type { DataComparisonDraft } from "../../../../../modules/data-tools/data-comparison-types";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const initial: DataComparisonDraft = {
   scope: "single",
@@ -62,15 +66,15 @@ describe("DataComparisonDialog", () => {
       { ...initial, comparisonMode: "rows", columns: [0, 1] },
     ]);
 
-    await dialog().get('[aria-label="Range 1"] input').setValue("D1:E4");
-    await dialog().get('[aria-label="Select range：Range 1"]').trigger("click");
+    await dialog().get('input[aria-label="Range 1"]').setValue("D1:E4");
+    await dialog().get('[aria-label="Select range: Range 1"]').trigger("click");
     expect(wrapper.emitted("pickRange")).toEqual([["firstRange"]]);
     await wrapper.setProps({ picking: true });
     await wrapper.setProps({
       initial: { ...initial, firstRange: "D1:E4", comparisonMode: "rows", columns: [0, 1] },
       picking: false,
     });
-    expect((dialog().get('[aria-label="Range 1"] input').element as HTMLInputElement).value).toBe(
+    expect((dialog().get('input[aria-label="Range 1"]').element as HTMLInputElement).value).toBe(
       "D1:E4",
     );
     expect((dialog().get('input[value="rows"]').element as HTMLInputElement).checked).toBe(true);
@@ -114,6 +118,6 @@ describe("DataComparisonTool", () => {
     }
 
     await wrapper.setProps({ disabled: true });
-    expect((trigger.element as HTMLButtonElement).disabled).toBe(true);
+    expect(trigger.attributes("aria-disabled")).toBe("true");
   });
 });

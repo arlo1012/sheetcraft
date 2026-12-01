@@ -29,7 +29,7 @@ import type { SheetDrawing } from "@sheetcraft/core/sheet-drawings";
 import { useDrawingActions } from "../../../../modules/sheet-drawings/useDrawingActions";
 import { useShapeDrawingTransfer } from "../../../../modules/sheet-drawings/useShapeDrawingTransfer";
 import { useShapeClipboard } from "../../../../modules/sheet-drawings/useShapeClipboard";
-import { collectWorkbookImageAssetIds } from "../../../../modules/image-assets/useImageAssetUrls";
+import { collectWorkbookImageAssetIds } from "../../../../shared/image-assets/useImageAssetUrls";
 import { shape, group, wordArt } from "./fixture";
 
 function connections() {

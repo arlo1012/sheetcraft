@@ -5,7 +5,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV84,
 } from "../../serialization.js";
 import type { SheetChartDrawing } from "../../sheet-drawings.js";
 import { createSheet, createWorkbook, getActiveSheet, insertSheet } from "../../workbook.js";
@@ -15,7 +14,7 @@ import { layoutDrawing } from "./chart-layout-fixture.js";
 import { presentationDrawing } from "./chart-presentation-fixture.js";
 import { sourceDrawing } from "./chart-source-fixture.js";
 
-function raw(drawing: unknown, version = 84) {
+function raw(drawing: unknown, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "owner" }));
   const result = {
     ...snapshot,
@@ -49,7 +48,7 @@ function filteredDrawing(
 
 describe("conditional sparse chart series-filter snapshot84", () => {
   test("writes84 only for filter presence, including empty and dormant source-owned choices", () => {
-    expectTypeOf<WorkbookSnapshotV84>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     const broken = elementDrawing(),
       unsupported = elementDrawing(),
       noSeries = sourceDrawing("owner");
@@ -73,7 +72,7 @@ describe("conditional sparse chart series-filter snapshot84", () => {
       const workbook = deserializeWorkbook(raw(input)),
         saved = serializeWorkbook(workbook),
         sheet = getActiveSheet(workbook);
-      expect(saved.version).toBe(84);
+      expect(saved.version).toBe(116);
       expect(saved.sheets[0]!.drawings).toEqual([input]);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       const standalone = serializeSheet(sheet);
@@ -94,25 +93,25 @@ describe("conditional sparse chart series-filter snapshot84", () => {
   test("reading84 without filters adds no defaults and preserves exact43/78–83 write envelopes", () => {
     const workbook = createWorkbook({ id: "workbook", sheetId: "owner" }),
       sheet = getActiveSheet(workbook);
-    for (const [drawing, version] of [
-      [elementDrawing(), 43],
-      [elementDrawing({}), 78],
-      [sourceDrawing("owner"), 79],
-      [formatDrawing({ valueAxis: { title: "Sales" } }), 80],
-      [presentationDrawing({}), 81],
-      [layoutDrawing(), 82],
-      [rectangleDrawing(), 83],
+    for (const [drawing] of [
+      [elementDrawing()],
+      [elementDrawing({})],
+      [sourceDrawing("owner")],
+      [formatDrawing({ valueAxis: { title: "Sales" } })],
+      [presentationDrawing({})],
+      [layoutDrawing()],
+      [rectangleDrawing()],
     ] as const) {
       sheet.drawings = [drawing];
       const before = serializeWorkbook(workbook);
-      expect(before.version).toBe(version);
+      expect(before.version).toBe(116);
       const restored = deserializeWorkbook(raw(drawing));
       expect(serializeWorkbook(restored)).toEqual(before);
       expect(
         (getActiveSheet(restored).drawings![0]! as SheetChartDrawing).chart,
       ).not.toHaveProperty("seriesFilter");
       sheet.drawings = [filteredDrawing(drawing, [])];
-      expect(serializeWorkbook(workbook).version).toBe(84);
+      expect(serializeWorkbook(workbook).version).toBe(116);
       sheet.drawings = [drawing];
       expect(JSON.stringify(serializeWorkbook(workbook))).toBe(JSON.stringify(before));
     }
@@ -161,7 +160,9 @@ describe("conditional sparse chart series-filter snapshot84", () => {
       });
     for (let version = 1; version <= 83; version++)
       for (const input of inputs)
-        expect(() => deserializeWorkbook(raw(input, version))).toThrow(/version 84/);
+        expect(() => deserializeWorkbook(raw(input, version))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
     expect(reads).toBe(0);
   });
 
@@ -284,7 +285,7 @@ describe("conditional sparse chart series-filter snapshot84", () => {
     hiddenSeriesIds[0] = "x".repeat(128);
     const input = filteredDrawing(elementDrawing(), hiddenSeriesIds),
       saved = serializeWorkbook(deserializeWorkbook(raw(input)));
-    expect(saved.version).toBe(84);
+    expect(saved.version).toBe(116);
     expect((saved.sheets[0]!.drawings![0]! as SheetChartDrawing).chart.seriesFilter).toEqual({
       hiddenSeriesIds,
     });
@@ -298,19 +299,19 @@ describe("conditional sparse chart series-filter snapshot84", () => {
     first.drawings = [filteredDrawing(rectangleDrawing(), [])];
     second.drawings = [layoutDrawing()];
     const saved = serializeWorkbook(workbook);
-    expect(saved.version).toBe(84);
+    expect(saved.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
     const restored = deserializeSheet(serializeSheet(first)),
       standaloneWorkbook = createWorkbook({ id: "standalone", sheetId: restored.id });
     standaloneWorkbook.sheets.set(restored.id, restored);
-    expect(serializeWorkbook(standaloneWorkbook).version).toBe(84);
+    expect(serializeWorkbook(standaloneWorkbook).version).toBe(116);
     first.drawings = [rectangleDrawing()];
-    expect(serializeWorkbook(workbook).version).toBe(83);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     first.drawings = [];
-    expect(serializeWorkbook(workbook).version).toBe(82);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     second.drawings = [sourceDrawing(second.id)];
-    expect(serializeWorkbook(workbook).version).toBe(79);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     second.drawings = [];
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 });

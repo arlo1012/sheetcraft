@@ -375,6 +375,50 @@ function* rangeEntries(
   yield* resolver.resolveRangeEntries?.(bounds) ?? [];
 }
 
+function lazyRangeValues(
+  bounds: FormulaRangeBounds & { sheetName?: string },
+  resolver: FormulaEvaluationResolver,
+): Iterable<FormulaValue> {
+  let materialized: Iterable<FormulaValue> | undefined;
+  return {
+    *[Symbol.iterator]() {
+      materialized ??= resolver.resolveRange(bounds);
+      yield* materialized;
+    },
+  };
+}
+
+function createRangeArgument(
+  bounds: FormulaRangeBounds,
+  sheetName: string | undefined,
+  resolver: FormulaEvaluationResolver,
+): FormulaFunctionArgument {
+  const scopedBounds = sheetName ? { ...bounds, sheetName } : bounds;
+  let cachedUsedBounds: FormulaRangeBounds | undefined;
+  let usedBoundsResolved = false;
+  return {
+    kind: "range",
+    values: lazyRangeValues(scopedBounds, resolver),
+    ...(resolver.resolveRangeEntries ? { entries: rangeEntries(scopedBounds, resolver) } : {}),
+    bounds,
+    get usedBounds() {
+      if (!usedBoundsResolved) {
+        usedBoundsResolved = true;
+        cachedUsedBounds = resolver.getRangeUsedBounds?.(scopedBounds);
+      }
+      return cachedUsedBounds;
+    },
+    getValue: (row, column) =>
+      resolver.resolveCell({ row, column, ...(sheetName ? { sheetName } : {}) }),
+    ...(resolver.getRangeLookupIndex
+      ? {
+          getExactLookupIndex: (direction: "column" | "row", reverse: boolean) =>
+            resolver.getRangeLookupIndex!(scopedBounds, direction, reverse),
+        }
+      : {}),
+  };
+}
+
 function functionArgument(
   expression: FormulaExpression,
   resolver: FormulaEvaluationResolver,
@@ -387,36 +431,15 @@ function functionArgument(
   if (expression.kind === "identifier") {
     const named = resolver.resolveName?.(expression.name);
     if (typeof named === "object" && named !== null && "start" in named) {
-      return {
-        kind: "range" as const,
-        values: resolver.resolveRange(named),
-        ...(resolver.resolveRangeEntries ? { entries: rangeEntries(named, resolver) } : {}),
-        bounds: named,
-        getValue: (row, column) =>
-          resolver.resolveCell({
-            row,
-            column,
-            ...(named.sheetName ? { sheetName: named.sheetName } : {}),
-          }),
-      };
+      return createRangeArgument({ start: named.start, end: named.end }, named.sheetName, resolver);
     }
   }
   if (expression.kind === "range") {
-    const bounds = rangeBounds(expression.range);
-    const sheetName = expression.range.start.sheetName;
-    return {
-      kind: "range" as const,
-      values: resolver.resolveRange({
-        ...bounds,
-        ...(sheetName ? { sheetName } : {}),
-      }),
-      ...(resolver.resolveRangeEntries
-        ? { entries: rangeEntries({ ...bounds, ...(sheetName ? { sheetName } : {}) }, resolver) }
-        : {}),
-      bounds,
-      getValue: (row, column) =>
-        resolver.resolveCell({ row, column, ...(sheetName ? { sheetName } : {}) }),
-    };
+    return createRangeArgument(
+      rangeBounds(expression.range),
+      expression.range.start.sheetName,
+      resolver,
+    );
   }
   if (expression.kind === "axis-range") {
     const bounds =
@@ -429,17 +452,7 @@ function functionArgument(
             start: { row: Math.min(expression.range.start, expression.range.end), column: 0 },
             end: { row: Math.max(expression.range.start, expression.range.end), column: 16_383 },
           };
-    const sheetName = expression.range.sheetName;
-    return {
-      kind: "range",
-      values: resolver.resolveRange({ ...bounds, ...(sheetName ? { sheetName } : {}) }),
-      ...(resolver.resolveRangeEntries
-        ? { entries: rangeEntries({ ...bounds, ...(sheetName ? { sheetName } : {}) }, resolver) }
-        : {}),
-      bounds,
-      getValue: (row, column) =>
-        resolver.resolveCell({ row, column, ...(sheetName ? { sheetName } : {}) }),
-    };
+    return createRangeArgument(bounds, expression.range.sheetName, resolver);
   }
   if (expression.kind === "structured-reference") {
     const resolved = resolver.resolveStructuredReference?.(expression.reference, options?.address);

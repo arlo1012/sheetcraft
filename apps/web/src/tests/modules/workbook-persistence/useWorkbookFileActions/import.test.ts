@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { createWorkbook, getActiveSheet } from "@sheetcraft/core/workbook";
-import { framedPicture } from "../../sheet-images/framed-picture-fixture";
+import type { ShapeGroupDrawing } from "@sheetcraft/core/shape-group";
+import { framedShape } from "../../sheet-drawings/framed-shape-fixture";
 import { createWorkbookFile, deferred, mountFileActions } from "./fixture";
 
 const wrappers: Array<{ unmount(): void }> = [];
@@ -87,7 +88,45 @@ describe("useWorkbookFileActions import", () => {
   test("rejects unsupported geometry before flushing the current cell draft", async () => {
     const fixture = mountActions();
     const candidate = createWorkbook({ id: "candidate", sheetId: "candidate-sheet" });
-    getActiveSheet(candidate).floatingImages = [framedPicture()];
+    const { shapeFrame, ...appearance } = framedShape();
+    const group: ShapeGroupDrawing = {
+      kind: "shapeGroup",
+      id: "root",
+      name: "Group",
+      rotation: 0,
+      shapeFrame,
+      group3d: {
+        rotation3d: {
+          kind: "value",
+          value: {
+            projection: "parallel",
+            xDeg: 30,
+            yDeg: 0,
+            zDeg: 0,
+            distanceFromGroundPt: 0,
+          },
+        },
+      },
+      members: [
+        {
+          ...appearance,
+          groupFrame: {
+            kind: "shape-group-local-v1",
+            rect: { xRatio: 0, yRatio: 0, widthRatio: 1, heightRatio: 1 },
+          },
+        },
+      ],
+    };
+    const connector = framedShape();
+    connector.id = "related-connector";
+    connector.text = "";
+    connector.shapeGeometry = { preset: "bentConnector3" };
+    connector.shapeConnector = {
+      kind: "shape-connector-v1",
+      begin: { kind: "site", targetId: appearance.id, preset: "rect", siteIndex: 1 },
+      end: { kind: "free", xRatio: 1, yRatio: 1 },
+    };
+    getActiveSheet(candidate).drawings = [group, connector];
     await fixture.actions.importJson(
       createWorkbookFile(async () => JSON.stringify(serializeWorkbook(candidate))),
     );
@@ -95,7 +134,7 @@ describe("useWorkbookFileActions import", () => {
     expect(fixture.persistence.replaceDocument).not.toHaveBeenCalled();
     expect(fixture.actions.confirmation.value).toBeUndefined();
     expect(fixture.actions.feedback.value).toEqual({
-      key: "persistence.unsupportedPictures",
+      key: "persistence.unsupportedShapes",
       error: true,
     });
   });

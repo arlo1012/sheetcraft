@@ -184,7 +184,7 @@ describe("table slicers", () => {
     f.sheet.drawings = [slicer(f.source)];
     f.click("North");
     const snapshot = serializeWorkbook(f.workbook);
-    expect(snapshot.version).toBe(112);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(() => deserializeWorkbook({ ...snapshot, version: 111 })).toThrow();
   });
@@ -277,7 +277,7 @@ describe("table slicers", () => {
     ]);
     f.sheet.drawings = [slicer(descSource)];
     const snapshot = serializeWorkbook(f.workbook);
-    expect(snapshot.version).toBe(113);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(() => deserializeWorkbook({ ...snapshot, version: 112 })).toThrow();
   });
@@ -352,7 +352,7 @@ describe("table slicers", () => {
     // V114 serialization & V113 rejection
     sheet.drawings = [slicer(regionSource), { ...slicer(channelSource), id: "slicer-2" }];
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(114);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(() => deserializeWorkbook({ ...snapshot, version: 113 })).toThrow();
 

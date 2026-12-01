@@ -51,7 +51,7 @@ describe("free shape internal durability", () => {
     expect(sheet.drawings).toEqual([expected]);
     const after = serializeWorkbook(session.workbook),
       sheetSnapshot = serializeSheet(sheet);
-    expect(after.version).toBe(57);
+    expect(after.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
     expect(serializeSheet(deserializeSheet(sheetSnapshot))).toEqual(sheetSnapshot);
     (command.drawings[0] as SheetGraphicDrawing).shapePath!.viewBox.height = 1;
@@ -117,7 +117,7 @@ describe("free shape internal durability", () => {
     expect(sheet.drawings).toEqual([changed]);
     expect(session.history.undoStack).toHaveLength(1);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(57);
+    expect(after.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     expect(undoWorkbookCommand(session)).toBe(true);
@@ -149,14 +149,14 @@ describe("free shape internal durability", () => {
     ];
     const snapshot = serializeWorkbook(workbook),
       sheetSnapshot = serializeSheet(sheet);
-    expect(snapshot.version).toBe(57);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(serializeSheet(deserializeSheet(sheetSnapshot))).toEqual(sheetSnapshot);
     sheet.drawings = sheet.drawings.slice(1);
-    expect(serializeWorkbook(workbook).version).toBe(56);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     sheet.drawings = [];
-    expect(serializeWorkbook(workbook).version).toBe(53);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 
   test("versions 1 through 56 reject path presence before parsing or canonicalization", () => {
@@ -184,7 +184,7 @@ describe("free shape internal durability", () => {
             version,
             sheets: [{ ...raw.sheets[0], drawings: [drawing] }],
           }),
-        ).toThrow(/version 57/);
+        ).toThrow(/Unsupported workbook snapshot version/);
     expect(reads).toBe(0);
   });
 
@@ -209,7 +209,7 @@ describe("free shape internal durability", () => {
       "0": "smooth",
     });
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(57);
+    expect(after.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     expect(undoWorkbookCommand(session)).toBe(true);
@@ -255,13 +255,14 @@ describe("free shape internal durability", () => {
       expect(normalizeSheetDrawing(drawing)).toEqual(drawing);
       sheet.drawings = [drawing];
       const snapshot = serializeWorkbook(session.workbook);
-      expect(snapshot.version).toBe(43);
-      expect(serializeWorkbook(deserializeWorkbook({ ...snapshot, version: 57 }))).toEqual(
-        snapshot,
+      expect(snapshot.version).toBe(116);
+      expect(() => deserializeWorkbook({ ...snapshot, version: 57 })).toThrow(
+        /Unsupported workbook snapshot version/,
       );
+      expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     }
     sheet.drawings = [{ ...legacy, shapeGeometry: { preset: "rect" } }];
-    expect(serializeWorkbook(session.workbook).version).toBe(54);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     sheet.drawings = [
       {
         ...legacy,
@@ -269,9 +270,9 @@ describe("free shape internal durability", () => {
         shapeLineEnds: { end: { kind: "triangle" } },
       },
     ];
-    expect(serializeWorkbook(session.workbook).version).toBe(55);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     sheet.drawings = [{ ...legacy, shapeGeometry: { preset: "ellipse" }, shapeFlipY: true }];
-    expect(serializeWorkbook(session.workbook).version).toBe(56);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
 
   test.each([

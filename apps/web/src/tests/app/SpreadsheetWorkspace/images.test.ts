@@ -33,11 +33,11 @@ import SheetGrid from "../../../modules/sheet-grid/components/SheetGrid.vue";
 import SheetSurface from "../../../modules/sheet-grid/components/SheetSurface.vue";
 import type { SheetRenderFrame } from "../../../modules/sheet-grid/rendering/sheet-render-frame";
 import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
-import { prepareImageAsset } from "../../../modules/image-assets/prepareImageAsset";
+import { prepareImageAsset } from "../../../shared/image-assets/prepareImageAsset";
 import { createAppI18n } from "../../../shared/i18n";
 import { triggerCanvasCell } from "../canvas-interaction";
 
-vi.mock("../../../modules/image-assets/prepareImageAsset", async (original) => ({
+vi.mock("../../../shared/image-assets/prepareImageAsset", async (original) => ({
   ...(await original<object>()),
   prepareImageAsset: vi.fn(),
 }));
@@ -64,6 +64,9 @@ test("local cell insertion presents overwrite confirmation and cancels without l
   setCellContent(sheet, { row: 0, column: 0 }, { kind: "literal", value: "original" });
   await triggerCanvasCell(wrapper, { row: 0, column: 0 }, "mousedown", { button: 0 });
   await requestLocalCellPicture(wrapper);
+  await vi.waitFor(() =>
+    expect(wrapper.findComponent(PictureCellOverwriteDialog).exists()).toBe(true),
+  );
   const confirmation = wrapper.getComponent(PictureCellOverwriteDialog).props("confirmation");
   expect(confirmation.insertionTargets).toEqual([
     { start: { row: 0, column: 0 }, end: { row: 0, column: 0 } },
@@ -95,7 +98,9 @@ test("selects every newly inserted floating batch picture without selecting pre-
     ),
   });
   await input.trigger("change");
-  await flushPromises();
+  await vi.waitFor(() =>
+    expect(wrapper.findComponent(PictureBatchInsertDialog).exists()).toBe(true),
+  );
   wrapper
     .getComponent(PictureBatchInsertDialog)
     .vm.$emit("confirm", { order: [0, 1], arrangement: "cascade" });
@@ -117,11 +122,18 @@ test("a local insertion dialog supersedes conversion without accepting its stale
   document
     .querySelector<HTMLButtonElement>('[data-floating-image-action="convert-to-cell"]')!
     .click();
-  await flushPromises();
+  await vi.waitFor(() =>
+    expect(wrapper.findComponent(PictureCellOverwriteDialog).exists()).toBe(true),
+  );
   const old = wrapper.getComponent(PictureCellOverwriteDialog).props("confirmation");
   setCellContent(sheet, { row: 0, column: 0 }, { kind: "literal", value: "original" });
   await triggerCanvasCell(wrapper, { row: 0, column: 0 }, "mousedown", { button: 0 });
   await requestLocalCellPicture(wrapper);
+  await vi.waitFor(() =>
+    expect(
+      wrapper.findComponent(PictureCellOverwriteDialog).props("confirmation")?.insertionTargets,
+    ).toBeDefined(),
+  );
   const current = wrapper.getComponent(PictureCellOverwriteDialog).props("confirmation");
   expect(current.insertionTargets).toBeDefined();
   expect(old.confirm()).toBe(false);
@@ -323,7 +335,11 @@ describe("workspace cell image entry points", () => {
   test("converts a cell image to floating with its asset geometry and restores it through undo", async () => {
     const { wrapper, sheet } = await fixture(true);
     await triggerCanvasCell(wrapper, { row: 0, column: 0 }, "contextmenu");
-    await flushPromises();
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector('[data-cell-action="convert-image-to-floating"]'),
+      ).not.toBeNull(),
+    );
     document
       .querySelector<HTMLButtonElement>('[data-cell-action="convert-image-to-floating"]')!
       .click();
@@ -524,7 +540,9 @@ describe("workspace cell image entry points", () => {
     );
     expect(action).not.toBeNull();
     action!.click();
-    await flushPromises();
+    await vi.waitFor(() =>
+      expect(wrapper.findComponent(PictureCellOverwriteDialog).exists()).toBe(true),
+    );
     expect(sheet.floatingImages).toHaveLength(1);
     expect(getCellContent(sheet, { row: 2, column: 2 })).toEqual({
       kind: "literal",
@@ -560,7 +578,7 @@ test("group floating Fill/Outline shortcuts open the actual member pane at the r
   await flushPromises();
   const layer = wrapper.getComponent(SheetOwnedPictureGroupLayer);
   layer.vm.$emit("format", [root.id], sheet, "fill");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(PictureFormatPane).exists()).toBe(true));
   const pane = wrapper.getComponent(PictureFormatPane);
   expect(pane.props("snapshot")).toMatchObject({
     paintScope: "group-leaves",
@@ -575,7 +593,7 @@ test("group floating Fill/Outline shortcuts open the actual member pane at the r
   ).toBe("true");
   expect(
     pane
-      .findAll(".picture-format-section__heading")
+      .findAll(".format-section__heading")
       .find((button) => button.text() === "Fill")!
       .attributes("aria-expanded"),
   ).toBe("true");
@@ -584,7 +602,7 @@ test("group floating Fill/Outline shortcuts open the actual member pane at the r
   expect(wrapper.getComponent(PictureFormatPane).vm.$.uid).toBe(pane.vm.$.uid);
   expect(
     pane
-      .findAll(".picture-format-section__heading")
+      .findAll(".format-section__heading")
       .find((button) => button.text() === "Line")!
       .attributes("aria-expanded"),
   ).toBe("true");
@@ -686,7 +704,7 @@ test("root context format keeps the standalone source owner usable for replaceme
   await flushPromises();
   const layer = wrapper.getComponent(SheetOwnedPictureGroupLayer);
   layer.vm.$emit("format", [root.id], sheet);
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(PictureFormatPane).exists()).toBe(true));
   expect(wrapper.getComponent(PictureFormatPane).props("snapshot")?.owner.pictureId).toBe(root.id);
   const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
   const before = sheet.floatingImages.map(cloneFloatingImage);

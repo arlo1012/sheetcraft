@@ -1,9 +1,13 @@
 import { mount } from "@vue/test-utils";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, beforeAll, expect, test } from "vitest";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import LookupFieldMappingTable from "../../../../../modules/data-tools/components/LookupFieldMappingTable.vue";
 import LookupFillDialog from "../../../../../modules/data-tools/components/LookupFillDialog.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 let wrapper: ReturnType<typeof mount> | undefined;
 afterEach(() => {

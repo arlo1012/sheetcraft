@@ -1,5 +1,6 @@
+import { flushPromises } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   cloneSheetPageSetup,
   DEFAULT_SHEET_PAGE_SETUP,
@@ -30,6 +31,15 @@ async function mountLayout(): Promise<Grid> {
       executeWorkbookCommand(grid.session, createSetSheetPageSetupCommand(grid.sheet.id, setup));
     },
   });
+  await vi.waitFor(
+    async () => {
+      await flushPromises();
+      expect(grid.wrapper.find('[data-page-margin="left"]').exists()).toBe(true);
+      expect(grid.wrapper.find('[data-page-ruler-margin="left"]').exists()).toBe(true);
+      expect(grid.wrapper.find("[data-page-header-footer]").exists()).toBe(true);
+    },
+    { timeout: 8000 },
+  );
   return grid;
 }
 function state(grid: Grid): PageViewPaintState {

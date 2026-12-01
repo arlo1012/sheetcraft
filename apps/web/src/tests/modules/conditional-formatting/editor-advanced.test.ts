@@ -1,5 +1,5 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { nextTick } from "vue";
 import { FormItem } from "tdesign-vue-next/es/form";
 import { Select } from "tdesign-vue-next/es/select";
@@ -13,7 +13,11 @@ import ConditionalFormatContainingCriteria from "../../../modules/conditional-fo
 import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import ColorPaletteSelect from "../../../shared/color/ColorPaletteSelect.vue";
 import type { ConditionalFormatQuickRule } from "../../../modules/conditional-formatting/components/ConditionalFormattingMenu.vue";
-import { createAppI18n } from "../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const mounted: Array<{ unmount(): void }> = [];
 afterEach(() => {

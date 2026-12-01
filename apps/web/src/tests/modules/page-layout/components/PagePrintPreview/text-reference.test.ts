@@ -1,12 +1,16 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { createWorkbook, createWorkbookEvaluator, getActiveSheet } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { DEFAULT_SHEET_PAGE_SETUP } from "@sheetcraft/core/page-setup";
 import { createGraphicDrawing } from "../../../../../modules/sheet-drawings/drawing-defaults";
 import PagePrintPreview from "../../../../../modules/page-layout/components/PagePrintPreview.vue";
 import { createTextBoxReferenceResolver } from "../../../../../modules/sheet-drawings/textbox-reference-display";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const renderer = vi.hoisted(() => ({
   render: vi.fn(),

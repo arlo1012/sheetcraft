@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
-import { DOMWrapper, mount } from "@vue/test-utils";
+import { describe, expect, test, vi } from "vitest";
+import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
+import { defineAsyncComponent, defineComponent, h } from "vue";
 import { createBuiltinTableStyles, createThemedTableStyles } from "@sheetcraft/core/table-styles";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
@@ -297,7 +298,7 @@ describe("table style gallery", () => {
   });
 
   test("edits the complete PivotTable element list and emits the PivotTable payload", async () => {
-    const wrapper = mountStyleDialog({ kind: "pivot", style: editablePivotStyle });
+    const wrapper = mountStyleDialog({ kind: "pivot", styleDefinition: editablePivotStyle });
     expect(wrapper.findAll('[role="option"]')).toHaveLength(25);
     await wrapper.get('[data-table-style-element="pageFieldLabels"]').trigger("click");
     await wrapper.get('[data-table-style-action="clear"]').trigger("click");
@@ -312,7 +313,7 @@ describe("table style gallery", () => {
   });
 
   test("clears only the selected element and keeps the rest of the draft", async () => {
-    const wrapper = mountStyleDialog({ style: editableStyle });
+    const wrapper = mountStyleDialog({ styleDefinition: editableStyle });
     await wrapper.get('[data-table-style-element="headerRow"]').trigger("click");
     await wrapper.get('[data-table-style-action="clear"]').trigger("click");
     await wrapper.findComponent(Dialog).vm.$emit("confirm");
@@ -354,7 +355,7 @@ describe("table style gallery", () => {
   });
 
   test("keeps the draft on format cancel and only updates the active element on confirmation", async () => {
-    const wrapper = mountStyleDialog({ style: editableStyle });
+    const wrapper = mountStyleDialog({ styleDefinition: editableStyle });
     await wrapper.get('[data-table-style-element="headerRow"]').trigger("click");
     await wrapper.get('[data-table-style-action="format"]').trigger("click");
     const format = wrapper.findComponent(CellFormatDialog);
@@ -367,7 +368,7 @@ describe("table style gallery", () => {
     wrapper.unmount();
     document.body.replaceChildren();
 
-    const confirmed = mountStyleDialog({ style: editableStyle });
+    const confirmed = mountStyleDialog({ styleDefinition: editableStyle });
     await confirmed.get('[data-table-style-element="headerRow"]').trigger("click");
     await confirmed.get('[data-table-style-action="format"]').trigger("click");
     await confirmed.findComponent(CellFormatDialog).vm.$emit("confirm", {
@@ -388,7 +389,7 @@ describe("table style gallery", () => {
 
   test("updates the selected column stripe preview after formatting and preserves its stripe size", async () => {
     const wrapper = mountStyleDialog({
-      style: {
+      styleDefinition: {
         ...editableStyle,
         elements: {
           ...editableStyle.elements,
@@ -434,7 +435,10 @@ describe("table style gallery", () => {
   });
 
   test("restores the default designation when editing an existing default style", () => {
-    const wrapper = mountStyleDialog({ style: editableStyle, defaultStyleId: editableStyle.id });
+    const wrapper = mountStyleDialog({
+      styleDefinition: editableStyle,
+      defaultStyleId: editableStyle.id,
+    });
     expect(wrapper.findComponent(TCheckbox).props("modelValue")).toBe(true);
     wrapper.unmount();
     document.body.replaceChildren();
@@ -452,5 +456,28 @@ describe("table style gallery", () => {
     expect(cleared.innerHorizontal).toBeNull();
     expect(cleared.innerVertical).toBeNull();
     expect(cleared.style.borderTop).toBeNull();
+  });
+
+  test("mounts NewTableStyleDialog via defineAsyncComponent without coercing undefined styleDefinition", async () => {
+    const AsyncDialog = defineAsyncComponent(() => Promise.resolve(NewTableStyleDialog));
+    const Host = defineComponent({
+      render() {
+        return h(AsyncDialog, {
+          existingNames: [],
+          styleDefinition: undefined,
+        });
+      },
+    });
+    const wrapper = mount(Host, {
+      attachTo: document.body,
+      global: { plugins: [createAppI18n("en-US")] },
+    });
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(wrapper.findComponent(NewTableStyleDialog).exists()).toBe(true);
+    });
+    expect(document.body.querySelector("[data-table-style-name] input")).not.toBeNull();
+    wrapper.unmount();
+    document.body.replaceChildren();
   });
 });

@@ -1,7 +1,11 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import FilterPanelActions from "../../../../shared/filter/components/FilterPanelActions.vue";
-import { createAppI18n } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 describe("shared filter panel actions", () => {
   test("formats ordinary, search and record summaries and emits the existing actions", async () => {

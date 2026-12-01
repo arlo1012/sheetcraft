@@ -7,6 +7,7 @@ import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { File, MapPin, Mail, Link as LinkIcon } from "lucide-vue-next";
 import OptionList from "../../../shared/option-list/OptionList.vue";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import { useAppI18n } from "../../../shared/i18n";
 import { vNativeControl } from "../../../shared/tdesign/native-control";
 import type { HyperlinkDraft, HyperlinkInput } from "../useHyperlinksController";
@@ -270,27 +271,23 @@ function onDialogKeydown(event: KeyboardEvent): void {
       </Form>
     </div>
     <template #footer>
-      <div class="hyperlink-footer">
-        <TButton
-          v-if="draft.hasLink"
-          class="hyperlink-footer__remove"
-          theme="danger"
-          variant="text"
-          @click="emit('remove')"
-          >{{ t("hyperlinks.remove") }}</TButton
-        >
-        <div class="hyperlink-footer__actions">
+      <DialogFooter>
+        <template v-if="draft.hasLink" #leading>
           <TButton
-            theme="default"
-            variant="base"
-            @click="tipDraft === undefined && emit('cancel')"
-            >{{ t("hyperlinks.cancel") }}</TButton
+            class="hyperlink-footer__remove"
+            theme="danger"
+            variant="text"
+            @click="emit('remove')"
+            >{{ t("hyperlinks.remove") }}</TButton
           >
-          <TButton theme="primary" variant="base" :disabled="!confirmEnabled" @click="confirm">{{
-            t("hyperlinks.confirm")
-          }}</TButton>
-        </div>
-      </div>
+        </template>
+        <TButton theme="default" variant="base" @click="tipDraft === undefined && emit('cancel')">{{
+          t("hyperlinks.cancel")
+        }}</TButton>
+        <TButton theme="primary" variant="base" :disabled="!confirmEnabled" @click="confirm">{{
+          t("hyperlinks.confirm")
+        }}</TButton>
+      </DialogFooter>
     </template>
   </Dialog>
   <Dialog
@@ -380,19 +377,6 @@ function onDialogKeydown(event: KeyboardEvent): void {
   }
   &__error {
     color: var(--sheetcraft-status-error);
-  }
-}
-.hyperlink-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sheetcraft-space-4);
-
-  &__actions {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sheetcraft-space-3);
-    margin-left: auto;
   }
 }
 @media (max-width: 560px) {

@@ -6,12 +6,27 @@ import {
   type FormulaReferenceRangeKind,
 } from "./formula-reference-tokens";
 
-export type FormulaFunctionCandidate = FormulaFunctionMetadata & Readonly<{ id: string }>;
+export type FormulaFunctionCandidate = FormulaFunctionMetadata &
+  Readonly<{ id: string; kind?: "function" }>;
+
+export type FormulaSymbolCandidate = Readonly<{
+  id: string;
+  name: string;
+  kind: "defined-name" | "table";
+}>;
+
+export type FormulaCompletionCandidate = FormulaFunctionCandidate | FormulaSymbolCandidate;
+
+export type FormulaCompletionOptions = Readonly<{
+  definedNames?: readonly string[];
+  tableNames?: readonly string[];
+}>;
 
 const SUPPORTED_FORMULA_FUNCTIONS: readonly FormulaFunctionCandidate[] =
   getFormulaFunctionMetadata().map((metadata) => ({
     ...metadata,
     id: metadata.name,
+    kind: "function",
   }));
 
 export type FormulaCompletionContext = {
@@ -29,7 +44,7 @@ export type FormulaReferenceEditContext = {
 type Range = { start: number; end: number };
 
 const IDENTIFIER = /[A-Za-z_]/;
-const IDENTIFIER_PART = /[A-Za-z0-9_]/;
+const IDENTIFIER_PART = /[A-Za-z0-9_.]/;
 
 export function getFormulaCompletionContext(
   value: string,
@@ -59,10 +74,33 @@ export function getFormulaCompletionContext(
   };
 }
 
-export function getSupportedFormulaCandidates(context: FormulaCompletionContext | null) {
+export function getSupportedFormulaCandidates(
+  context: FormulaCompletionContext | null,
+  options?: FormulaCompletionOptions,
+): FormulaCompletionCandidate[] {
   if (!context) return [];
   const prefix = context.query.toUpperCase();
-  return SUPPORTED_FORMULA_FUNCTIONS.filter((candidate) => candidate.id.startsWith(prefix));
+  const functions: FormulaCompletionCandidate[] = SUPPORTED_FORMULA_FUNCTIONS.filter((candidate) =>
+    candidate.id.startsWith(prefix),
+  );
+  if (!options?.definedNames?.length && !options?.tableNames?.length) {
+    return functions;
+  }
+  const seen = new Set(functions.map((item) => item.name.toUpperCase()));
+  const extras: FormulaCompletionCandidate[] = [];
+  for (const name of options.definedNames ?? []) {
+    const upper = name.toUpperCase();
+    if (!upper.startsWith(prefix) || seen.has(upper)) continue;
+    seen.add(upper);
+    extras.push({ id: `name:${name}`, name, kind: "defined-name" });
+  }
+  for (const name of options.tableNames ?? []) {
+    const upper = name.toUpperCase();
+    if (!upper.startsWith(prefix) || seen.has(upper)) continue;
+    seen.add(upper);
+    extras.push({ id: `table:${name}`, name, kind: "table" });
+  }
+  return [...functions, ...extras];
 }
 
 export function getSupportedFormulaFunction(name: string): FormulaFunctionCandidate | undefined {
@@ -77,6 +115,35 @@ export function applyFunctionCompletion(
   const after = value.slice(context.replaceEnd);
   const insertion = /^\s*\(/.test(after) ? functionName : `${functionName}(`;
   return replaceRange(value, context.replaceStart, context.replaceEnd, insertion);
+}
+
+export function applyFormulaCompletionCandidate(
+  value: string,
+  context: FormulaCompletionContext,
+  candidate: Pick<FormulaCompletionCandidate, "name" | "kind">,
+): { value: string; caret: number } {
+  if (candidate.kind === "defined-name" || candidate.kind === "table") {
+    return replaceRange(value, context.replaceStart, context.replaceEnd, candidate.name);
+  }
+  return applyFunctionCompletion(value, context, candidate.name);
+}
+
+export type FormulaSignatureParts = Readonly<{
+  prefix: string;
+  params: readonly string[];
+  suffix: string;
+}>;
+
+export function splitFormulaSignature(signature: string): FormulaSignatureParts | null {
+  const openIndex = signature.indexOf("(");
+  const closeIndex = signature.lastIndexOf(")");
+  if (openIndex < 0 || closeIndex <= openIndex) return null;
+  const prefix = signature.slice(0, openIndex + 1);
+  const body = signature.slice(openIndex + 1, closeIndex);
+  const suffix = signature.slice(closeIndex);
+  if (!body.trim()) return { prefix, params: [], suffix };
+  const params = body.split(",").map((part) => part.trim());
+  return { prefix, params, suffix };
 }
 
 export function getFormulaReferenceEditContext(
@@ -261,7 +328,7 @@ export function getFormulaArgumentContext(
     }
     if (character === "(") {
       const before = value.slice(0, index).replace(/\s+$/, "");
-      const name = /([A-Za-z_][A-Za-z0-9_]*)$/.exec(before)?.[1];
+      const name = /([A-Za-z_][A-Za-z0-9_.]*)$/.exec(before)?.[1];
       calls.push({ functionName: name?.toUpperCase() ?? "", index: 0 });
     } else if (character === ")") {
       calls.pop();

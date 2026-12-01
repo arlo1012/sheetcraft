@@ -77,7 +77,7 @@ describe("marker symbol stable identity and lifecycle", () => {
     (input[0]! as SheetChartDrawing).chart.format!.series![0]!.markerSymbol = "circle";
     expect(executeWorkbookCommand(session, command)).toBe(true);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(93);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(serializeWorkbook(session.workbook)).toEqual(before);
     expect(redoWorkbookCommand(session)).toBe(true);
@@ -116,7 +116,7 @@ describe("marker symbol stable identity and lifecycle", () => {
       { id: "apple", markerSizePt: 9, color: "#abcdef", markers: false },
       { id: "dormant", markerSymbol: "circle" },
     ]);
-    expect(serializeWorkbook(session.workbook).version).toBe(93);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(serializeWorkbook(session.workbook)).toEqual(hidden);
     expect(redoWorkbookCommand(session)).toBe(true);
@@ -124,7 +124,7 @@ describe("marker symbol stable identity and lifecycle", () => {
     expect(executeWorkbookCommand(session, createSetSheetDrawingsCommand(sheet.id, copied))).toBe(
       true,
     );
-    expect(serializeWorkbook(session.workbook).version).toBe(92);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
 
   test("structural source maintenance preserves shapes and sizes with exact Undo/Redo", () => {

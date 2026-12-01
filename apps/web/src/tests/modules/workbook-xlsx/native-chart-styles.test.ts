@@ -85,7 +85,17 @@ describe("native chart style Web preparation", () => {
         (d) => d.kind === "chart",
       );
       if (!chart || chart.kind !== "chart") throw new Error("No native chart");
-      expect(chart.chart.format).toEqual(f.drawing.chart.format);
+      expect(chart.chart.format).toEqual({
+        ...f.drawing.chart.format,
+        ...(type === "line"
+          ? {
+              series: [
+                { id: "range-series-1", strokeWidth: 3, markers: true, markerSizePt: 5 },
+                { id: "range-series-2", strokeWidth: 3, markers: true, markerSizePt: 5 },
+              ],
+            }
+          : {}),
+      });
       expect(chart.chart.presentation).toEqual(f.drawing.chart.presentation);
       expect(serializeWorkbook(f.workbook)).toEqual(before);
       const option = createChartOption(

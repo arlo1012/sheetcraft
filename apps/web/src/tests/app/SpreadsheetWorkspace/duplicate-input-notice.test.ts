@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import {
@@ -277,10 +277,12 @@ describe("duplicate input rejection notice", () => {
       { surface: "grid", mode: "replace", initialValue: "12" },
     );
     expect(session.finish()).toBe(false);
-    await nextTick();
+    await vi.waitFor(
+      () => expect(workspace.findComponent(DataValidationFeedbackDialog).exists()).toBe(true),
+      { timeout: 10000 },
+    );
 
     expect(grid(workspace).props("inputError")).toBeUndefined();
-    expect(workspace.findComponent(DataValidationFeedbackDialog).exists()).toBe(true);
     expect(workspace.get(".spreadsheet-workspace__grid").attributes("inert")).toBe("");
   });
 });

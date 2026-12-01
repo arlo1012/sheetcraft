@@ -11,11 +11,11 @@ import {
   type FloatingImage,
 } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
-import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
-import { prepareImageAsset } from "../../../modules/image-assets/prepareImageAsset";
+import { createMemoryImageAssetStore } from "../../../shared/image-assets/imageAssetStore";
+import { prepareImageAsset } from "../../../shared/image-assets/prepareImageAsset";
 import { convertPictureBlob } from "../../../modules/sheet-images/picture-asset-conversion";
 import { usePictureAssetTools } from "../../../modules/sheet-images/usePictureAssetTools";
-vi.mock("../../../modules/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
+vi.mock("../../../shared/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
 vi.mock("../../../modules/sheet-images/picture-asset-conversion", () => ({
   convertPictureBlob: vi.fn(),
 }));

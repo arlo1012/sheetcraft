@@ -1,11 +1,17 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
-import { afterEach, expect, test } from "vitest";
-import { PrimaryTable } from "tdesign-vue-next/es/table";
+import { afterEach, beforeAll, expect, test } from "vitest";
+import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Dialog } from "tdesign-vue-next/es/dialog";
+import { PrimaryTable } from "tdesign-vue-next/es/table";
 import { Select } from "tdesign-vue-next/es/select";
 import type { SheetConditionalFormatRule } from "@sheetcraft/core/conditional-formatting";
 import ConditionalFormatManagerDialog from "../../../modules/conditional-formatting/components/ConditionalFormatManagerDialog.vue";
-import { createAppI18n } from "../../../shared/i18n";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
+import { createAppI18n, loadLocaleMessages } from "../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const mounted: Array<{ unmount(): void }> = [];
 
@@ -87,7 +93,11 @@ function mountManager(
 }
 
 function saveManager(wrapper: ReturnType<typeof mount>): void {
-  wrapper.getComponent(Dialog).vm.$emit("confirm");
+  const button = wrapper
+    .getComponent(DialogFooter)
+    .findAllComponents(TButton)
+    .find((candidate) => candidate.props("theme") === "primary")!;
+  (button.element as HTMLButtonElement).click();
 }
 
 test("selects the first displayed rule when the manager opens", () => {
@@ -312,7 +322,9 @@ test("dragging sheet rules saves the changed priority only on confirmation", asy
   expect(rules.map((rule) => rule.id)).toEqual(["text-rule", "second-rule"]);
   saveManager(wrapper);
   expect(
-    (wrapper.emitted("save")?.[0]?.[0] as SheetConditionalFormatRule[]).map((rule) => rule.id),
+    (wrapper.emitted("save")?.[0]?.[0] as SheetConditionalFormatRule[] | undefined)?.map(
+      (rule) => rule.id,
+    ),
   ).toEqual(["second-rule", "text-rule"]);
 });
 
@@ -328,7 +340,9 @@ test("cancelling dragged priorities restores the sheet rules on reopening", asyn
   await wrapper.setProps({ visible: true });
   saveManager(wrapper);
   expect(
-    (wrapper.emitted("save")?.[0]?.[0] as SheetConditionalFormatRule[]).map((rule) => rule.id),
+    (wrapper.emitted("save")?.[0]?.[0] as SheetConditionalFormatRule[] | undefined)?.map(
+      (rule) => rule.id,
+    ),
   ).toEqual(["text-rule", "second-rule"]);
 });
 
@@ -339,7 +353,9 @@ test("filtered selection and protected sheets reject dragged priorities", async 
   await wrapper.vm.$nextTick();
   saveManager(wrapper);
   expect(
-    (wrapper.emitted("save")?.[0]?.[0] as SheetConditionalFormatRule[]).map((rule) => rule.id),
+    (wrapper.emitted("save")?.[0]?.[0] as SheetConditionalFormatRule[] | undefined)?.map(
+      (rule) => rule.id,
+    ),
   ).toEqual(["text-rule", "second-rule", "visible-second"]);
   const locked = mountManager([], undefined, {
     sheets: [{ ...summarySheet, id: "locked", protected: true, rules: [textRule, visibleSecond] }],

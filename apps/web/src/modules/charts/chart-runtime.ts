@@ -1,4 +1,5 @@
-import { init, use, type EChartsType } from "echarts/core";
+import { format, init, use, type EChartsType } from "echarts/core";
+import { registerChartRuntimeInit, registerChartRuntimeMeasureText } from "./chart-runtime-bridge";
 import {
   CustomChart,
   FunnelChart,
@@ -43,4 +44,6 @@ use([
   GraphicComponent,
   SVGRenderer,
 ]);
+registerChartRuntimeInit(init);
+registerChartRuntimeMeasureText((text, font) => format.getTextRect(text, font).width);
 export { init, type EChartsType };

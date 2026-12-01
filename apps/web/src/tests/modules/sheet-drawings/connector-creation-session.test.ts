@@ -83,7 +83,7 @@ describe("owner-bound canonical connector transactions", () => {
     expect(f.execute).toHaveBeenCalledOnce();
     expect(f.actions.request.value).toBeUndefined();
     const after = serializeWorkbook(f.workbook);
-    expect(after.version).toBe(63);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(serializeWorkbook(f.workbook)).toEqual(before);
     expect(redoWorkbookCommand(f.session)).toBe(true);

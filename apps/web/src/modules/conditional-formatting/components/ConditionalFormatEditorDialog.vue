@@ -350,12 +350,7 @@ watch(() => [props.visible, props.rule, props.ranges], resetDraft, {
     @confirm="save"
     @close="emit('close')"
   >
-    <TForm
-      class="conditional-format-editor sheetcraft-form-grid"
-      layout="vertical"
-      label-align="left"
-      :label-width="88"
-    >
+    <TForm class="conditional-format-editor sheetcraft-form-grid" label-align="top">
       <section class="conditional-format-editor__section">
         <h3>{{ t("conditionalFormatting.selectRuleType") }}</h3>
         <OptionList
@@ -366,11 +361,7 @@ watch(() => [props.visible, props.rule, props.ranges], resetDraft, {
           @select="selectCategory"
         />
       </section>
-      <TFormItem
-        :label="t('conditionalFormatting.appliesTo')"
-        :tips="error.ranges"
-        label-align="left"
-      >
+      <TFormItem :label="t('conditionalFormatting.appliesTo')" :tips="error.ranges">
         <RangeReferenceInput
           v-model="draft.ranges"
           :label="t('conditionalFormatting.appliesTo')"
@@ -449,7 +440,7 @@ watch(() => [props.visible, props.rule, props.ranges], resetDraft, {
             :format="format"
             :text="Object.keys(format).length ? undefined : t('conditionalFormatting.noFormat')"
           />
-          <TButton variant="outline" @click="customVisible = true">{{
+          <TButton theme="default" variant="base" @click="customVisible = true">{{
             t("conditionalFormatting.editFormat")
           }}</TButton>
         </div>

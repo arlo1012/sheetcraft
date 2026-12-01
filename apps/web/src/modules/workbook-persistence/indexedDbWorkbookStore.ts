@@ -10,6 +10,23 @@ const DATABASE_NAME = "sheetcraft-workbook";
 const DATABASE_VERSION = 1;
 const STORE_NAME = "workbooks";
 const CURRENT_WORKBOOK_KEY = "current";
+const CURRENT_WORKBOOK_META_KEY = "current:meta";
+
+type PersistedWorkbookMeta = {
+  revision: number;
+  savedAt: number;
+};
+
+function isPersistedWorkbookMeta(value: unknown): value is PersistedWorkbookMeta {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    Number.isSafeInteger(record.revision) &&
+    (record.revision as number) >= 1 &&
+    typeof record.savedAt === "number" &&
+    Number.isFinite(record.savedAt)
+  );
+}
 
 function createUnavailableError(cause?: unknown): WorkbookStoreError {
   return new WorkbookStoreError("unavailable", { cause });
@@ -166,15 +183,8 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
         }
       };
 
-      const getRequest = transaction.objectStore(STORE_NAME).get(CURRENT_WORKBOOK_KEY);
-      getRequest.onerror = () => settle(() => reject(createTransactionError(getRequest.error)));
-      getRequest.onsuccess = () => {
-        const existing = getRequest.result;
-        if (existing !== undefined && !isPersistedWorkbook(existing)) {
-          fail(new WorkbookStoreError("invalid-record"));
-          return;
-        }
-        const existingRevision = existing?.revision;
+      const store = transaction.objectStore(STORE_NAME);
+      const writeSnapshot = (existingRevision: number | undefined): void => {
         if (existingRevision === Number.MAX_SAFE_INTEGER) {
           fail(new WorkbookStoreError("invalid-record"));
           return;
@@ -185,10 +195,37 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
         }
         const savedAt = Date.now();
         receipt = { revision: (existingRevision ?? 0) + 1, savedAt };
-        const putRequest = transaction
-          .objectStore(STORE_NAME)
-          .put({ ...receipt, snapshot }, CURRENT_WORKBOOK_KEY);
-        putRequest.onerror = () => settle(() => reject(createTransactionError(putRequest.error)));
+        const putSnapshotRequest = store.put({ ...receipt, snapshot }, CURRENT_WORKBOOK_KEY);
+        putSnapshotRequest.onerror = () =>
+          settle(() => reject(createTransactionError(putSnapshotRequest.error)));
+        const putMetaRequest = store.put({ ...receipt }, CURRENT_WORKBOOK_META_KEY);
+        putMetaRequest.onerror = () =>
+          settle(() => reject(createTransactionError(putMetaRequest.error)));
+      };
+
+      const metaRequest = store.get(CURRENT_WORKBOOK_META_KEY);
+      metaRequest.onerror = () => settle(() => reject(createTransactionError(metaRequest.error)));
+      metaRequest.onsuccess = () => {
+        const meta = metaRequest.result;
+        if (meta !== undefined) {
+          if (!isPersistedWorkbookMeta(meta)) {
+            fail(new WorkbookStoreError("invalid-record"));
+            return;
+          }
+          writeSnapshot(meta.revision);
+          return;
+        }
+        // Fallback once when upgrading from stores that only wrote "current".
+        const getRequest = store.get(CURRENT_WORKBOOK_KEY);
+        getRequest.onerror = () => settle(() => reject(createTransactionError(getRequest.error)));
+        getRequest.onsuccess = () => {
+          const existing = getRequest.result;
+          if (existing !== undefined && !isPersistedWorkbook(existing)) {
+            fail(new WorkbookStoreError("invalid-record"));
+            return;
+          }
+          writeSnapshot(existing?.revision);
+        };
       };
     });
   }
@@ -221,18 +258,39 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
       };
 
       const store = transaction.objectStore(STORE_NAME);
-      const getRequest = store.get(CURRENT_WORKBOOK_KEY);
-      getRequest.onerror = () => settle(() => reject(createTransactionError(getRequest.error)));
-      getRequest.onsuccess = () => {
-        const existing = getRequest.result;
-        const existingRevision =
-          isPersistedWorkbook(existing) && existing.revision < Number.MAX_SAFE_INTEGER
-            ? existing.revision
-            : 0;
+      const writeReplacement = (existingRevision: number): void => {
         const savedAt = Date.now();
         receipt = { revision: existingRevision + 1, savedAt };
-        const putRequest = store.put({ ...receipt, snapshot }, CURRENT_WORKBOOK_KEY);
-        putRequest.onerror = () => settle(() => reject(createTransactionError(putRequest.error)));
+        const putSnapshotRequest = store.put({ ...receipt, snapshot }, CURRENT_WORKBOOK_KEY);
+        putSnapshotRequest.onerror = () =>
+          settle(() => reject(createTransactionError(putSnapshotRequest.error)));
+        const putMetaRequest = store.put({ ...receipt }, CURRENT_WORKBOOK_META_KEY);
+        putMetaRequest.onerror = () =>
+          settle(() => reject(createTransactionError(putMetaRequest.error)));
+      };
+
+      const metaRequest = store.get(CURRENT_WORKBOOK_META_KEY);
+      metaRequest.onerror = () => settle(() => reject(createTransactionError(metaRequest.error)));
+      metaRequest.onsuccess = () => {
+        const meta = metaRequest.result;
+        if (meta !== undefined) {
+          const existingRevision =
+            isPersistedWorkbookMeta(meta) && meta.revision < Number.MAX_SAFE_INTEGER
+              ? meta.revision
+              : 0;
+          writeReplacement(existingRevision);
+          return;
+        }
+        const getRequest = store.get(CURRENT_WORKBOOK_KEY);
+        getRequest.onerror = () => settle(() => reject(createTransactionError(getRequest.error)));
+        getRequest.onsuccess = () => {
+          const existing = getRequest.result;
+          const existingRevision =
+            isPersistedWorkbook(existing) && existing.revision < Number.MAX_SAFE_INTEGER
+              ? existing.revision
+              : 0;
+          writeReplacement(existingRevision);
+        };
       };
     });
   }

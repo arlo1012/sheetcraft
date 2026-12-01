@@ -14,10 +14,10 @@ import {
 import { findPictureGroupNode, isPictureGroup } from "@sheetcraft/core/picture-group";
 import { resolvePictureFrame } from "@sheetcraft/core/picture-frame";
 import { resolvePictureGroup } from "@sheetcraft/core/picture-group-layout";
-import { prepareImageAsset } from "../../../../modules/image-assets/prepareImageAsset";
+import { prepareImageAsset } from "../../../../shared/image-assets/prepareImageAsset";
 import { asset, deferred, file, fixture, metadata, oldAsset } from "./replacement-fixture";
 
-vi.mock("../../../../modules/image-assets/prepareImageAsset", () => ({
+vi.mock("../../../../shared/image-assets/prepareImageAsset", () => ({
   prepareImageAsset: vi.fn(),
 }));
 beforeEach(() => {

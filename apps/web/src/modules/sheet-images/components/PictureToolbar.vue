@@ -10,7 +10,7 @@ import {
   type ImageAppearance,
 } from "@sheetcraft/core/workbook";
 import { isFramedPictureObject } from "@sheetcraft/core/picture-object";
-import { isPictureGroup } from "@sheetcraft/core";
+import { isPictureGroup } from "@sheetcraft/core/picture-group";
 import { useAppI18n } from "../../../shared/i18n";
 import NumericField from "../../../shared/numeric-field/NumericField.vue";
 import type {
@@ -449,7 +449,7 @@ const restoreCallback = computed(() => {
         <RibbonButton
           :label="
             canRestore === false && restoreUnavailableReason
-              ? `${t('image.restoreOriginal')}：${restoreUnavailableReason}`
+              ? `${t('image.restoreOriginal')}: ${restoreUnavailableReason}`
               : t('image.restoreOriginal')
           "
           :text="t('image.restoreOriginal')"

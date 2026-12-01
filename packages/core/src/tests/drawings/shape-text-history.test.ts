@@ -70,7 +70,7 @@ describe("shape text transactions and history durability", () => {
       expect(sheet.drawings).toEqual([expected]);
       expect(session.history.undoStack).toHaveLength(1);
       const after = serializeWorkbook(session.workbook);
-      expect(after.version).toBe(59);
+      expect(after.version).toBe(116);
       mutate((command.drawings[0] as SheetGraphicDrawing).shapeText!);
       expect(sheet.drawings).toEqual([expected]);
       expect(undoWorkbookCommand(session)).toBe(true);
@@ -126,7 +126,7 @@ describe("shape text transactions and history durability", () => {
       executeWorkbookCommand(session, createSetSheetDrawingsCommand(sheet.id, [textDrawing()])),
     ).toBe(true);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(59);
+    expect(after.version).toBe(116);
     expect(
       executeWorkbookCommand(
         session,

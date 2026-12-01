@@ -80,7 +80,7 @@ describe("shape controls model history and clipboard", () => {
       expect(executeWorkbookCommand(session, command)).toBe(true);
       expect(sheet.drawings).toEqual([expected]);
       const after = serializeWorkbook(session.workbook);
-      expect(after.version).toBe(64);
+      expect(after.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
       Object.defineProperty(command.drawings[0]!, "hidden", { value: false });
       expect(sheet.drawings).toEqual([expected]);

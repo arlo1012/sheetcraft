@@ -5,12 +5,11 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV74,
 } from "../../serialization.js";
 import { createWorkbook, getActiveSheet } from "../../workbook.js";
 import { linkedBox, framedBox, ownedBox, target } from "./fixtures.js";
 
-function raw(drawing: unknown, version = 74) {
+function raw(drawing: unknown, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "owner" }));
   const result = {
     ...snapshot,
@@ -23,7 +22,7 @@ function raw(drawing: unknown, version = 74) {
 
 describe("conditional V74 TextBox reference snapshots", () => {
   test("root, canonical and hidden nested owners roundtrip complete source identity and tombstones", () => {
-    expectTypeOf<WorkbookSnapshotV74>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     for (const drawing of [
       linkedBox(),
       framedBox(),
@@ -32,7 +31,7 @@ describe("conditional V74 TextBox reference snapshots", () => {
     ]) {
       const workbook = deserializeWorkbook(raw(drawing));
       const saved = serializeWorkbook(workbook);
-      expect(saved.version).toBe(74);
+      expect(saved.version).toBe(116);
       expect(saved.sheets[0]!.drawings).toEqual([drawing]);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       const sheet = getActiveSheet(workbook);
@@ -46,16 +45,16 @@ describe("conditional V74 TextBox reference snapshots", () => {
   });
   test("ordinary literals retain their existing protocol", () => {
     const workbook = createWorkbook({ id: "workbook", sheetId: "owner" });
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     const literal = linkedBox();
     delete literal.textReference;
     literal.text = "literal";
     getActiveSheet(workbook).drawings = [literal];
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     const { textReference: _reference, ...canonical } = framedBox();
     canonical.text = "literal";
     getActiveSheet(workbook).drawings = [canonical];
-    expect(serializeWorkbook(workbook).version).toBe(73);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
   test("every <=73 envelope rejects field presence before malformed/accessor payloads can be read", () => {
     let hits = 0;
@@ -73,7 +72,9 @@ describe("conditional V74 TextBox reference snapshots", () => {
         { ...linkedBox(), textReference: undefined },
         Object.defineProperty(linkedBox(), "textReference", getter),
       ]) {
-        expect(() => deserializeWorkbook(raw(drawing, version))).toThrow(/version 74/);
+        expect(() => deserializeWorkbook(raw(drawing, version))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
       }
     const literal = linkedBox();
     delete literal.textReference;
@@ -81,7 +82,9 @@ describe("conditional V74 TextBox reference snapshots", () => {
       Object.create(Object.defineProperty({}, "textReference", getter)),
       literal,
     );
-    expect(() => deserializeWorkbook(raw(inherited, 73))).toThrow(/version 74/);
+    expect(() => deserializeWorkbook(raw(inherited, 73))).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
     expect(hits).toBe(0);
   });
   test("V74 still rejects malformed references and forbidden literal/run coexistence", () => {

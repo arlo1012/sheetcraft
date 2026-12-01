@@ -16,6 +16,7 @@ import type {
   TableRowData,
 } from "tdesign-vue-next/es/table/type";
 import TableHeightWrapper from "../../../shared/table/TableHeightWrapper.vue";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import { useAppI18n } from "../../../shared/i18n";
 import { vIconAction } from "../../../shared/focus/icon-action";
@@ -378,19 +379,24 @@ async function selectRange(current: string): Promise<string | undefined> {
       <TAlert v-if="error" theme="error" :message="error" role="alert" />
     </div>
     <template #footer>
-      <div class="dropdown-list-dialog__footer">
-        <TButton theme="default" data-dropdown-clear @click="clearAll">{{
-          t("dataTools.dropdown.clearAll")
+      <DialogFooter>
+        <template #leading>
+          <TButton theme="default" variant="base" data-dropdown-clear @click="clearAll">{{
+            t("dataTools.dropdown.clearAll")
+          }}</TButton>
+        </template>
+        <TButton theme="default" variant="base" data-dropdown-cancel @click="emit('close')">{{
+          t("dataTools.dropdown.cancel")
         }}</TButton>
-        <div>
-          <TButton theme="default" data-dropdown-cancel @click="emit('close')">{{
-            t("dataTools.dropdown.cancel")
-          }}</TButton>
-          <TButton theme="primary" :disabled="!canConfirm" data-dropdown-confirm @click="apply">{{
-            t("dataTools.dropdown.confirm")
-          }}</TButton>
-        </div>
-      </div>
+        <TButton
+          theme="primary"
+          variant="base"
+          :disabled="!canConfirm"
+          data-dropdown-confirm
+          @click="apply"
+          >{{ t("dataTools.dropdown.confirm") }}</TButton
+        >
+      </DialogFooter>
     </template>
   </Dialog>
 </template>
@@ -439,10 +445,5 @@ async function selectRange(current: string): Promise<string | undefined> {
 .dropdown-list-dialog__error {
   margin: 0;
   color: var(--sheetcraft-status-error);
-}
-.dropdown-list-dialog__footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
 }
 </style>

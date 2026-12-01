@@ -29,10 +29,8 @@ import type { ShapeTextPreparationMode } from "../../modules/sheet-drawings/prep
 import { prepareTextBoxReferenceUpdate } from "../../modules/sheet-drawings/prepare-textbox-reference-update";
 import type { ShapeCanvasTextEditRequest } from "../../modules/sheet-drawings/shape-canvas-text-edit-contract";
 import { preflightShapeConnectorPaint } from "../../modules/sheet-drawings/shape-connector-paint-preflight";
-import {
-  shapeFormatOwnerKey,
-  type ShapeFormatTab,
-} from "../../modules/sheet-drawings/shape-format-pane-model";
+import { shapeFormatOwnerKey } from "../../modules/sheet-drawings/shape-format-owner-key";
+import type { ShapeFormatTab } from "../../modules/sheet-drawings/shape-format-pane-model";
 import { createShapePaintAssetSource } from "../../modules/sheet-drawings/shape-paint-asset-source";
 import {
   createShapeTextFieldDrafts,
@@ -809,6 +807,17 @@ export function useWorkspaceShapeFormat(options: WorkspaceShapeFormatOptions) {
     replaceCollection: drawingActions.replaceCollection,
     replaceVisibilityCollection: drawingActions.replaceVisibilityCollection,
   });
+
+  runtime.coordinator.registerPane("shapeSelection", () => {
+    shapeObjectControls.paneVisible.value = false;
+  });
+  watch(
+    () => shapeObjectControls.paneVisible.value,
+    (visible) => {
+      if (visible) runtime.coordinator.notifyPaneOpened("shapeSelection");
+    },
+    { flush: "sync" },
+  );
 
   const shapeRibbonObjectTools = computed(() => {
     const tools = shapeObjectControls.snapshot.value;

@@ -11,7 +11,7 @@ import {
   createPictureSoftEdges,
   createPictureFormat3d,
   createPictureRotation3d,
-} from "../../../sheet-images/picture-effect-edit";
+} from "../../../../shared/drawing-format/picture-effect-edit";
 import type { ShapeFormatMode, ShapeFormatStyleCategory } from "../../shape-format-pane-model";
 import type { ShapeFormatController } from "./useShapeFormatPane";
 

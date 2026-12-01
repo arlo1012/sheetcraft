@@ -24,15 +24,41 @@ export function assertEquationSourcePreserved(
     throw new TypeError("An equation geometry view must preserve its exact mathematical source.");
 }
 
+function collectEquationForest(forest: readonly SheetDrawing[]): {
+  ids: Set<string>;
+  equations: EquationSourceCarrier[];
+} {
+  const ids = new Set<string>();
+  const equations: EquationSourceCarrier[] = [];
+  for (const root of forest) {
+    if (root.kind === "shapeGroup") {
+      for (const { node } of traverseShapeGroup(root)) {
+        if (ids.has(node.id)) throw new TypeError("Duplicate drawing identity.");
+        ids.add(node.id);
+        if (node.kind === "equation") equations.push(node);
+      }
+      continue;
+    }
+    if (ids.has(root.id)) throw new TypeError("Duplicate drawing identity.");
+    ids.add(root.id);
+    if (root.kind === "equation") equations.push(root);
+  }
+  return { ids, equations };
+}
+
 function equationForestNodes(forest: readonly SheetDrawing[]) {
   const result = new Map<string, EquationSourceCarrier>();
-  for (const root of forest)
-    for (const node of root.kind === "shapeGroup"
-      ? traverseShapeGroup(root).map((visit) => visit.node)
-      : [root]) {
-      if (result.has(node.id)) throw new TypeError("Duplicate drawing identity.");
-      result.set(node.id, node);
+  for (const root of forest) {
+    if (root.kind === "shapeGroup") {
+      for (const { node } of traverseShapeGroup(root)) {
+        if (result.has(node.id)) throw new TypeError("Duplicate drawing identity.");
+        result.set(node.id, node);
+      }
+      continue;
     }
+    if (result.has(root.id)) throw new TypeError("Duplicate drawing identity.");
+    result.set(root.id, root);
+  }
   return result;
 }
 
@@ -43,11 +69,15 @@ export function assertEquationForestSourcesPreserved(
   after: readonly SheetDrawing[],
   deliberateSourceOwner?: EquationSourceCarrier,
 ): void {
+  const { equations } = collectEquationForest(before);
+  if (equations.length === 0) {
+    collectEquationForest(after);
+    return;
+  }
   const next = equationForestNodes(after);
-  for (const [id, source] of equationForestNodes(before)) {
-    const current = next.get(id);
-    if (current && source.kind === "equation" && source !== deliberateSourceOwner)
-      assertEquationSourcePreserved(source, current);
+  for (const source of equations) {
+    const current = next.get(source.id);
+    if (current && source !== deliberateSourceOwner) assertEquationSourcePreserved(source, current);
   }
 }
 
@@ -70,9 +100,14 @@ export function assertEquationForestGeometryPreserved(
   before: readonly SheetDrawing[],
   after: readonly SheetDrawing[],
 ): void {
+  const { equations } = collectEquationForest(before);
+  if (equations.length === 0) {
+    collectEquationForest(after);
+    return;
+  }
   const next = equationForestNodes(after);
-  for (const [id, source] of equationForestNodes(before)) {
-    const current = next.get(id);
-    if (current && source.kind === "equation") assertEquationGeometryPreserved(source, current);
+  for (const source of equations) {
+    const current = next.get(source.id);
+    if (current) assertEquationGeometryPreserved(source, current);
   }
 }

@@ -1,5 +1,5 @@
 import { computed, getCurrentScope, onScopeDispose, ref } from "vue";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
 import { createSetSheetDrawingsCommand, type WorkbookCommand } from "@sheetcraft/core/commands";
 import {
   getSheetChartData,

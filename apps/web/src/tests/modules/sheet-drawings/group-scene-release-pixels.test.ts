@@ -347,7 +347,7 @@ describe("real group scene release pixels and history", () => {
     ).toBe(true);
     const groupedSnapshot = serializeWorkbook(f.session.workbook),
       activeRoot = f.sheet.drawings![0] as ShapeGroupDrawing;
-    expect(groupedSnapshot.version).toBe(68);
+    expect(groupedSnapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(groupedSnapshot))).toEqual(groupedSnapshot);
     const active = leafOptions(f.sheet.drawings!, f.metrics, "first"),
       activePlan = planShapeLeafPixels(active),
@@ -389,7 +389,7 @@ describe("real group scene release pixels and history", () => {
       own = leafOptions(f.sheet.drawings!, f.metrics, "first"),
       ownPlan = planShapeLeafPixels(own),
       ownPixels = pixels(own);
-    expect(releasedSnapshot.version).toBe(68);
+    expect(releasedSnapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(releasedSnapshot))).toEqual(releasedSnapshot);
     expect(own.groupScene).toBeUndefined();
     expect(own.drawing.shapeText).toBeUndefined();
@@ -428,7 +428,7 @@ describe("real group scene release pixels and history", () => {
       original = leafOptions(f.sheet.drawings!, f.metrics, "first"),
       originalPixels = pixels(original),
       before = serializeWorkbook(f.session.workbook);
-    expect(before.version).toBe(60);
+    expect(before.version).toBe(116);
     const plan = planShapeLeafPixels(original);
     expect(plan.bodyPlan.isProjected).toBe(false);
     expect(plan.textFollowsBodyProjection).toBe(false);
@@ -454,7 +454,7 @@ describe("real group scene release pixels and history", () => {
       ),
     ).toBe(true);
     const grouped = serializeWorkbook(f.session.workbook);
-    expect(grouped.version).toBe(61);
+    expect(grouped.version).toBe(116);
     expect(pixels(leafOptions(f.sheet.drawings!, f.metrics, "first"))).toEqual(originalPixels);
     expect(
       executeWorkbookCommand(
@@ -466,7 +466,7 @@ describe("real group scene release pixels and history", () => {
       ),
     ).toBe(true);
     const released = serializeWorkbook(f.session.workbook);
-    expect(released.version).toBe(60);
+    expect(released.version).toBe(116);
     expect(pixels(leafOptions(f.sheet.drawings!, f.metrics, "first"))).toEqual(originalPixels);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(serializeWorkbook(f.session.workbook)).toEqual(grouped);

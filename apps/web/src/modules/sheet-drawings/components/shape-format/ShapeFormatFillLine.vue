@@ -2,8 +2,8 @@
 import { computed, ref } from "vue";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import FormatSection from "../../../../shared/format-pane/FormatSection.vue";
-import PicturePaintEditor from "../../../sheet-images/components/format-pane/PicturePaintEditor.vue";
-import PictureLineEditor from "../../../sheet-images/components/format-pane/PictureLineEditor.vue";
+import PicturePaintEditor from "../../../../shared/drawing-format/PicturePaintEditor.vue";
+import PictureLineEditor from "../../../../shared/drawing-format/PictureLineEditor.vue";
 import ShapeLineEndsControls from "../ShapeLineEndsControls.vue";
 import WordArtStyleGallery from "../WordArtStyleGallery.vue";
 import {

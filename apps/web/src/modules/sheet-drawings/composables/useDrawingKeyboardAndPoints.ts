@@ -94,6 +94,7 @@ type DrawingKeyboardAndPointsOptions<TFragment extends KeyboardAndPointsFragment
   rotateRootSelection: (degrees: number) => readonly SourceSheetDrawing[];
   runSelectionPlan: (plan: () => readonly SourceSheetDrawing[]) => boolean;
   deleteSelected: () => void;
+  duplicateSelected?: () => void;
   formatConnector: (drawing: SheetDrawing) => boolean;
   beginCanvasText: (drawing: SheetDrawing, selection: "all" | "end", text?: string) => boolean;
   shapeContext: (fragment: TFragment, event: MouseEvent | KeyboardEvent) => void;
@@ -407,6 +408,20 @@ export function useDrawingKeyboardAndPoints<TFragment extends KeyboardAndPointsF
 
   function keydown(drawing: SheetDrawing, event: KeyboardEvent): void {
     if (options.legacyDrawings.value.find((item) => item.id === drawing.id) !== drawing) return;
+    if (
+      !event.defaultPrevented &&
+      !event.isComposing &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      event.key.toLowerCase() === "d"
+    ) {
+      if (options.canChange(drawing)) {
+        event.preventDefault();
+        event.stopPropagation();
+        options.duplicateSelected?.();
+      }
+      return;
+    }
     if (
       event.defaultPrevented ||
       event.isComposing ||

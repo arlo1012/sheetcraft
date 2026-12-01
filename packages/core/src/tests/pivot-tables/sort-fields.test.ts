@@ -174,19 +174,18 @@ describe("V38 pivot metadata protocol", () => {
           }),
         })),
       };
-      expect(snapshot.version).toBe(43);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       expect(() => deserializeWorkbook({ ...snapshot, version: 37 })).toThrow();
     },
   );
 
-  test("accepts a V37 pivot after omitting V38-only cached field indices", () => {
+  test("accepts omitted dataCache and resultLayout fields at current version and rejects V37", () => {
     const f = fixture();
     executeWorkbookCommand(f.session, createSetPivotTableCommand(f.destination.id, f.table));
     const current = serializeWorkbook(f.workbook);
     const historical = {
       ...current,
-      version: 37,
       sheets: current.sheets.map((sheet) => ({
         ...sheet,
         pivotTables: sheet.pivotTables?.map((pivot) => {
@@ -200,6 +199,9 @@ describe("V38 pivot metadata protocol", () => {
         }),
       })),
     };
-    expect(serializeWorkbook(deserializeWorkbook(historical)).version).toBe(43);
+    expect(() => deserializeWorkbook({ ...historical, version: 37 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    expect(serializeWorkbook(deserializeWorkbook(historical)).version).toBe(116);
   });
 });

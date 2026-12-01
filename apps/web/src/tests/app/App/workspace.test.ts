@@ -1,4 +1,4 @@
-import { DOMWrapper, mount } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import App from "../../../app/App.vue";
@@ -33,10 +33,6 @@ function getAddressInput(wrapper: ReturnType<typeof mountApp>) {
 
 function getFormulaInput(wrapper: ReturnType<typeof mountApp>) {
   return wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
-}
-
-function getSearchInput(wrapper: ReturnType<typeof mountApp>) {
-  return wrapper.get<HTMLInputElement>("[data-search-input]");
 }
 
 const mountedWrappers: Array<{ unmount(): void }> = [];
@@ -81,7 +77,7 @@ describe("App", () => {
     await sheetMenu.trigger("keydown", { key: "Escape" });
 
     await wrapper.get('[aria-label="Add sheet"]').trigger("click");
-    expect(wrapper.findAll('[role="tab"]')).toHaveLength(2);
+    expect(wrapper.findAll('.workbook-sheet-tabs__list [role="tab"]')).toHaveLength(2);
     expect(wrapper.get('[role="grid"]').attributes("aria-label")).toBe("Sheet2 worksheet");
 
     const sheetTab = wrapper.get('[title="Sheet2 (double-click to rename)"]');
@@ -96,7 +92,7 @@ describe("App", () => {
       .trigger("contextmenu");
     sheetMenu = new DOMWrapper(document.body).get('[role="menu"]');
     await sheetMenu.get('[data-sheet-tab-action="delete"]').trigger("click");
-    expect(wrapper.findAll('[role="tab"]')).toHaveLength(1);
+    expect(wrapper.findAll('.workbook-sheet-tabs__list [role="tab"]')).toHaveLength(1);
     expect(wrapper.get('[role="grid"]').attributes("aria-label")).toBe("Sheet1 worksheet");
   });
 
@@ -105,16 +101,18 @@ describe("App", () => {
     await wrapper.get('[aria-label="Add sheet"]').trigger("click");
     await wrapper.get('[aria-label="Add sheet"]').trigger("click");
 
-    await wrapper.get('[role="tab"][aria-selected="true"]').trigger("keydown", { key: "Home" });
-    expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe("Sheet1");
+    const activeSheetTab = () =>
+      wrapper.get('.workbook-sheet-tabs__list [role="tab"][aria-selected="true"]');
+    await activeSheetTab().trigger("keydown", { key: "Home" });
+    expect(activeSheetTab().text()).toBe("Sheet1");
 
-    await wrapper.get('[role="tab"][aria-selected="true"]').trigger("keydown", {
+    await activeSheetTab().trigger("keydown", {
       key: "ArrowLeft",
     });
-    expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe("Sheet3");
+    expect(activeSheetTab().text()).toBe("Sheet3");
 
-    await wrapper.get('[role="tab"][aria-selected="true"]').trigger("keydown", { key: "End" });
-    expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe("Sheet3");
+    await activeSheetTab().trigger("keydown", { key: "End" });
+    expect(activeSheetTab().text()).toBe("Sheet3");
   });
 
   test("restores each sheet's selection and scroll position after switching tabs", async () => {
@@ -171,12 +169,21 @@ describe("App", () => {
     await getAddressInput(wrapper).setValue("A1");
     await wrapper.get('[aria-label="Go to cell"]').trigger("submit");
 
-    await getSearchInput(wrapper).setValue("needle");
-    await wrapper.get('[aria-label="Find next"]').trigger("click");
+    await wrapper.get("[data-search-trigger]").trigger("click");
+    const searchDialog = new DOMWrapper(document.body);
+    await vi.waitFor(
+      () => expect(searchDialog.find("[data-search-input] input").exists()).toBe(true),
+      { timeout: 10000 },
+    );
+    await searchDialog.get<HTMLInputElement>("[data-search-input] input").setValue("needle");
+    await searchDialog
+      .findAll("button")
+      .find((button) => button.text() === "Find next")!
+      .trigger("click");
 
     expect(activeCellAddress(wrapper)).toBe("A1");
     expect(wrapper.find(".workbook-status-bar__status").exists()).toBe(false);
-  });
+  }, 15000);
 
   test("rejects invalid addresses without moving or showing an operation notice", async () => {
     const wrapper = mountApp();
@@ -185,7 +192,7 @@ describe("App", () => {
     await wrapper.get('[aria-label="Go to cell"]').trigger("submit");
     expect(activeCellAddress(wrapper)).toBe("A1");
     expect(wrapper.find(".workbook-status-bar__status").exists()).toBe(false);
-  });
+  }, 15000);
 
   test("defers address navigation until IME composition commits to its source cell", async () => {
     const wrapper = mountApp();
@@ -232,7 +239,7 @@ describe("App", () => {
 
     const localeSelect = wrapper.findComponent(LocaleSwitcher).findComponent(TSelect);
     localeSelect.vm.$emit("change", "zh-CN");
-    await wrapper.vm.$nextTick();
+    await flushPromises();
 
     expect(wrapper.get("[data-app-root]").attributes("aria-label")).toBe("Sheetcraft 工作区");
     expect(wrapper.get("section.sheet-grid").attributes("aria-label")).toBe("Sheet1 工作表");
@@ -249,10 +256,11 @@ describe("App", () => {
       clientX: 16,
       clientY: 72,
     });
+    await vi.waitFor(() => expect(document.body.querySelector('[role="menu"]')).not.toBeNull());
     const menu = new DOMWrapper(document.body).get('[role="menu"]');
     expect(menu.attributes("aria-label")).toBe("行操作");
-    expect(menu.get('[data-axis-action="insert-after"]').attributes("aria-label")).toBe(
-      "向下插入 1 行",
+    expect(menu.get('[data-axis-insert-count="insert-below"]').attributes("aria-label")).toBe(
+      "在下方插入行 · 插入数量",
     );
     expect(menu.text()).toContain("在下方插入");
     expect(document.documentElement.lang).toBe("zh-CN");
@@ -299,12 +307,14 @@ describe("App", () => {
     await enterValue("20");
 
     await triggerCanvasHeader(wrapper, "row", 0, "mousedown", { button: 0 });
+    await triggerCanvasHeader(wrapper, "row", 0, "mouseup", { button: 0 });
     await vi.advanceTimersByTimeAsync(120);
     expect(wrapper.get("[data-selection-summary]").text()).toContain("Average=15");
     expect(wrapper.get("[data-selection-summary]").text()).toContain("Count=2");
     expect(wrapper.get("[data-selection-summary]").text()).toContain("Sum=30");
 
     await triggerCanvasHeader(wrapper, "column", 0, "mousedown", { button: 0 });
+    await triggerCanvasHeader(wrapper, "column", 0, "mouseup", { button: 0 });
     await vi.advanceTimersByTimeAsync(120);
     expect(wrapper.get("[data-selection-summary]").text()).toContain("Average=54.5");
     expect(wrapper.get("[data-selection-summary]").text()).toContain("Count=2");
@@ -347,12 +357,25 @@ describe("App", () => {
 
   test("arms format painter and cancels it with Escape before a target is selected", async () => {
     const wrapper = mountApp();
+    await vi.waitFor(() =>
+      expect(wrapper.get(".spreadsheet-ribbon").attributes("inert")).toBeUndefined(),
+    );
     const formatPainter = wrapper.get('[data-ribbon-action="format-painter"]');
 
     await formatPainter.trigger("click");
     expect(formatPainter.attributes("aria-pressed")).toBe("true");
 
-    await formatPainter.trigger("keydown", { key: "Escape" });
+    const escapeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    formatPainter.element.dispatchEvent(escapeEvent);
+    await flushPromises();
+    expect(escapeEvent.defaultPrevented).toBe(true);
+    expect(wrapper.getComponent({ name: "SpreadsheetRibbon" }).props("formatPainterActive")).toBe(
+      false,
+    );
     expect(formatPainter.attributes("aria-pressed")).toBe("false");
   });
 
@@ -389,25 +412,26 @@ describe("App", () => {
 
   test("reapplies the remembered ribbon color to a new selection and undoes only that edit", async () => {
     const wrapper = mountApp();
+    await flushPromises();
     const sheet = () => wrapper.getComponent(SheetGrid).props("sheet");
     const textTool = wrapper.get('[data-cell-color-control="text"]');
 
     await textTool.get("[data-ribbon-split-menu]").trigger("click");
     expect(getCellStyle(sheet(), { row: 0, column: 0 })?.textColor).toBeUndefined();
-    await new DOMWrapper(document.body).get('[data-color-swatch="#4472c4"]').trigger("click");
-    expect(getCellStyle(sheet(), { row: 0, column: 0 })?.textColor).toBe("#4472c4");
+    await new DOMWrapper(document.body).get('[data-color-swatch="#4f81bd"]').trigger("click");
+    expect(getCellStyle(sheet(), { row: 0, column: 0 })?.textColor).toBe("#4f81bd");
 
     await triggerCanvasCell(wrapper, { row: 1, column: 1 }, "mousedown", { button: 0 });
     expect(activeCellAddress(wrapper)).toBe("B2");
     await textTool.get("[data-ribbon-split-main]").trigger("click");
-    expect(getCellStyle(sheet(), { row: 1, column: 1 })?.textColor).toBe("#4472c4");
+    expect(getCellStyle(sheet(), { row: 1, column: 1 })?.textColor).toBe("#4f81bd");
     expect(textTool.get("[data-ribbon-split-menu]").attributes("aria-expanded")).toBe("false");
 
     await wrapper.get('[data-ribbon-action="undo"]').trigger("click");
     expect(getCellStyle(sheet(), { row: 1, column: 1 })?.textColor).toBeUndefined();
-    expect(getCellStyle(sheet(), { row: 0, column: 0 })?.textColor).toBe("#4472c4");
+    expect(getCellStyle(sheet(), { row: 0, column: 0 })?.textColor).toBe("#4f81bd");
     await textTool.get("[data-ribbon-split-main]").trigger("click");
-    expect(getCellStyle(sheet(), { row: 1, column: 1 })?.textColor).toBe("#4472c4");
+    expect(getCellStyle(sheet(), { row: 1, column: 1 })?.textColor).toBe("#4f81bd");
   });
 
   test("toggles wrapped content and its derived row height through workbook history", async () => {
@@ -460,14 +484,19 @@ describe("App", () => {
   test("disables formatting when a whole-column selection exceeds the command limit", async () => {
     const wrapper = mountApp();
     await triggerCanvasHeader(wrapper, "column", 0, "mousedown", { button: 0 });
+    await triggerCanvasHeader(wrapper, "column", 0, "mouseup", { button: 0 });
 
     const formatGroup = wrapper.get('[data-ribbon-group="cell"]');
     expect(formatGroup.attributes("aria-disabled")).toBe("true");
     expect(formatGroup.attributes("title")).toBe(
       "This selection is too large to format in one action.",
     );
-    expect(wrapper.get('[aria-label="Bold"]').attributes("disabled")).toBe("");
-    expect(wrapper.get('[data-ribbon-action="wrap-text"]').attributes("disabled")).toBe("");
-    expect(wrapper.get('[data-ribbon-action="clear-formatting"]').attributes("disabled")).toBe("");
+    expect(wrapper.get('[aria-label="Bold"]').attributes("aria-disabled")).toBe("true");
+    expect(wrapper.get('[data-ribbon-action="wrap-text"]').attributes("aria-disabled")).toBe(
+      "true",
+    );
+    expect(wrapper.get('[data-ribbon-action="clear-formatting"]').attributes("aria-disabled")).toBe(
+      "true",
+    );
   });
 });

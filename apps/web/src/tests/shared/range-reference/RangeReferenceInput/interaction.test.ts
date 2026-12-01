@@ -1,8 +1,12 @@
 // 未执行：按用户要求仅编写测试，不运行检查。
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import RangeReferenceInput from "../../../../shared/range-reference/RangeReferenceInput.vue";
-import { createAppI18n } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const mounted: Array<{ unmount(): void }> = [];
 
@@ -35,7 +39,7 @@ describe("RangeReferenceInput", () => {
   });
 
   test.each([
-    { label: undefined, expected: "Reference" },
+    { label: undefined, expected: "Refers to" },
     { label: "Data range", expected: "Data range" },
   ])("names the native input $expected", async ({ label, expected }) => {
     const wrapper = mountInput("A1:C3", async () => undefined, true, label);
@@ -55,7 +59,7 @@ describe("RangeReferenceInput", () => {
 
     await wrapper.setProps({ label: undefined });
     await flushPromises();
-    expect(wrapper.get("input").attributes("aria-label")).toBe("Reference");
+    expect(wrapper.get("input").attributes("aria-label")).toBe("Refers to");
   });
 
   test("inserts the selected range at the saved caret inside a formula", async () => {

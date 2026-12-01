@@ -1,6 +1,6 @@
 import type { PieGalleryFormat } from "@sheetcraft/core/chart-presentation";
 import { pieLabelPaint, piePathPaint, pieOutsideLabels } from "./chart-pie-appearance";
-import { color } from "echarts/core";
+import { lerpCssColor } from "./chart-color";
 import type { CustomSeriesOption } from "echarts";
 
 export type PieSector = {
@@ -90,9 +90,9 @@ export function perspectivePie(
                 y2: 0,
                 global: true,
                 colorStops: [
-                  { offset: 0, color: color.lerp(0.45, [s.color, "#000000"])! },
+                  { offset: 0, color: lerpCssColor(0.45, [s.color, "#000000"])! },
                   { offset: 0.4, color: s.color },
-                  { offset: 1, color: color.lerp(0.6, [s.color, "#000000"])! },
+                  { offset: 1, color: lerpCssColor(0.6, [s.color, "#000000"])! },
                 ],
               },
             },

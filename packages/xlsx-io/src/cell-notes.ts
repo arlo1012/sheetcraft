@@ -1,4 +1,4 @@
-import { strFromU8, strToU8, type Unzipped } from "fflate/browser";
+import { strFromU8, strToU8 } from "fflate/browser";
 import {
   getColumnWidth,
   getRowHeight,
@@ -6,6 +6,7 @@ import {
   type CellNote,
   type Sheet,
 } from "@sheetcraft/core/workbook";
+import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import { readXlsxWorksheetPartTargets } from "./raw-cell-values.js";
 import { decodeSpreadsheetText } from "./native/reader-xml.js";
 import { xlsxText } from "./native/writer-text.js";
@@ -125,15 +126,15 @@ function readComments(
 
 /** Reads classic XLSX cell notes, including author identity, through relationship targets. */
 export function readXlsxCellNotes(
-  entries: Record<string, Uint8Array>,
+  source: OoxmlPackage | ArchiveEntries,
   onMalformedNote?: (sheetIndex: number, reference: string) => void,
 ): RawCellNotes {
-  return readXlsxWorksheetPartTargets(entries).map((worksheetPart, sheetIndex) => {
-    const commentPart = commentPartForWorksheet(entries, worksheetPart);
-    return commentPart
-      ? readComments(strFromU8(entries[commentPart]!), (reference) =>
-          onMalformedNote?.(sheetIndex, reference),
-        )
+  const pkg = OoxmlPackage.resolve(source);
+  return pkg.worksheetTargets.map((worksheetPart, sheetIndex) => {
+    const commentPart = commentPartForWorksheet(pkg.entries, worksheetPart);
+    const xml = commentPart ? pkg.getText(commentPart) : undefined;
+    return xml !== undefined
+      ? readComments(xml, (reference) => onMalformedNote?.(sheetIndex, reference))
       : new Map<string, CellNote>();
   });
 }
@@ -177,13 +178,14 @@ function noteReference(row: string | undefined, column: string | undefined): str
 
 /** Reads the rendered VML rectangle of each classic note in CSS pixels. */
 export function readXlsxCellNoteVmlBoxes(
-  entries: Record<string, Uint8Array>,
+  source: OoxmlPackage | ArchiveEntries,
 ): Array<Map<string, XlsxVmlNoteBox>> {
-  return readXlsxWorksheetPartTargets(entries).map((worksheetPart) => {
-    const vmlPart = relationshipPartForWorksheet(entries, worksheetPart, "vmlDrawing");
-    if (!vmlPart) return new Map<string, XlsxVmlNoteBox>();
+  const pkg = OoxmlPackage.resolve(source);
+  return pkg.worksheetTargets.map((worksheetPart) => {
+    const vmlPart = relationshipPartForWorksheet(pkg.entries, worksheetPart, "vmlDrawing");
+    const xml = vmlPart ? pkg.getText(vmlPart) : undefined;
+    if (xml === undefined) return new Map<string, XlsxVmlNoteBox>();
     const result = new Map<string, XlsxVmlNoteBox>();
-    const xml = strFromU8(entries[vmlPart]!);
     for (const shape of xml.matchAll(
       /<(?:\w+:)?shape\b([^>]*)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?shape>)/gi,
     )) {
@@ -235,7 +237,7 @@ function cellAddress(key: string): string | undefined {
 }
 
 /** Replaces ExcelJS's fixed \"Author\" table with the Core note authors it cannot serialize itself. */
-export function writeXlsxCellNotes(entries: Unzipped, sheets: readonly Sheet[]): void {
+export function writeXlsxCellNotes(entries: ArchiveEntries, sheets: readonly Sheet[]): void {
   const worksheetParts = readXlsxWorksheetPartTargets(entries);
   for (const [sheetIndex, sheet] of sheets.entries()) {
     const worksheetPart = worksheetParts[sheetIndex];
@@ -337,7 +339,7 @@ function noteBoxPosition(sheet: Sheet, row: number, column: number, note: CellNo
 }
 
 /** Writes Core note rectangles into the generated classic-comment VML drawing. */
-export function writeXlsxCellNoteVmlBoxes(entries: Unzipped, sheets: readonly Sheet[]): void {
+export function writeXlsxCellNoteVmlBoxes(entries: ArchiveEntries, sheets: readonly Sheet[]): void {
   const worksheetParts = readXlsxWorksheetPartTargets(entries);
   for (const [sheetIndex, sheet] of sheets.entries()) {
     const worksheetPart = worksheetParts[sheetIndex];

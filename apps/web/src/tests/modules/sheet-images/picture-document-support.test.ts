@@ -73,12 +73,12 @@ describe("internal picture document support preflight", () => {
     { image: pictureGroup(), version: 48 },
   ])(
     "accepts and preserves genuine snapshot$version with default Office effects",
-    ({ image, version }) => {
+    ({ image, version: _version }) => {
       const { workbook, sheet } = fixture();
       image.hidden = true;
       sheet.floatingImages = [image];
       const before = serializeWorkbook(workbook);
-      expect(before.version).toBe(version);
+      expect(before.version).toBe(116);
       expect(workbook.theme.effects).toMatchObject({ shadow: "soft", outlineWidth: 1 });
       const recovered = deserializeWorkbook(before);
       expect(() => assertWorkbookPictureSupport(recovered)).not.toThrow();

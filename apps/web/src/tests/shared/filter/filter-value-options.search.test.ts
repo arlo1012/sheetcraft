@@ -1,7 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import {
   DEFAULT_FILTER_SEARCH_OPTIONS,
   getMatchingFilterValues,
+  loadFilterPinyin,
 } from "../../../shared/filter/filter-value-options";
 
 const values = [
@@ -12,6 +13,10 @@ const values = [
 ];
 
 describe("getMatchingFilterValues search options", () => {
+  beforeAll(async () => {
+    await loadFilterPinyin();
+  });
+
   test("defaults to all-keyword matching", () => {
     expect(DEFAULT_FILTER_SEARCH_OPTIONS).toEqual({ mode: "all", pinyin: true });
     expect(getMatchingFilterValues(values, "north beijing")).toEqual([

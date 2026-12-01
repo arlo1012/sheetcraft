@@ -205,7 +205,7 @@ const callbacks = computed(() => {
       variant="tall"
       :label="
         canRestore === false && restoreUnavailableReason
-          ? `${t('image.restoreOriginal')}：${restoreUnavailableReason}`
+          ? `${t('image.restoreOriginal')}: ${restoreUnavailableReason}`
           : t('image.restoreOriginal')
       "
       :text="t('image.restoreOriginal')"

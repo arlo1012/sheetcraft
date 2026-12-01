@@ -31,7 +31,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV83,
 } from "../../serialization.js";
 import {
   createSheet,
@@ -313,11 +312,14 @@ describe("read and explicit source lifecycles preserve rectangle authority", () 
         createSheetEvaluator(sheet),
       ),
     ).toEqual({ categories: [], series: [], records: [] });
-    const loaded = deserializeWorkbook(raw(elementDrawing(), 82));
+    expect(() => deserializeWorkbook(raw(elementDrawing(), 82))).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    const loaded = deserializeWorkbook(raw(elementDrawing(), 116));
     const drawing = getActiveSheet(loaded).drawings![0]! as SheetChartDrawing;
     getSheetChartData(getActiveSheet(loaded), drawing.chart, createSheetEvaluator(sheet));
     expect(drawing.chart.rectangleSeries).toBeUndefined();
-    expect(serializeWorkbook(loaded).version).toBe(43);
+    expect(serializeWorkbook(loaded).version).toBe(116);
   });
 });
 
@@ -521,12 +523,12 @@ describe("physical band structural planning and exact Undo/Redo", () => {
 
 describe("conditional snapshot83 and protection zero effects", () => {
   test("uses83 only on metadata presence and roundtrips standalone/workbook with final mixed-feature precedence", () => {
-    expectTypeOf<WorkbookSnapshotV83>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     for (const rectangleSeries of [boundChart().rectangleSeries, { rows: [], columns: [] }]) {
       const input = { ...drawing(), chart: { ...boundChart(), rectangleSeries } };
-      const workbook = deserializeWorkbook(raw(input, 83)),
+      const workbook = deserializeWorkbook(raw(input, 116)),
         saved = serializeWorkbook(workbook);
-      expect(saved.version).toBe(83);
+      expect(saved.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       const standalone = serializeSheet(getActiveSheet(workbook));
       expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
@@ -536,9 +538,12 @@ describe("conditional snapshot83 and protection zero effects", () => {
       const older = createSheet("Older", "older");
       older.drawings = [sourceDrawing("older")];
       workbook.sheets.set(older.id, older);
-      expect(serializeWorkbook(workbook).version).toBe(83);
+      expect(serializeWorkbook(workbook).version).toBe(116);
     }
-    expect(serializeWorkbook(deserializeWorkbook(raw(elementDrawing(), 82))).version).toBe(43);
+    expect(() => deserializeWorkbook(raw(elementDrawing(), 82))).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    expect(serializeWorkbook(deserializeWorkbook(raw(elementDrawing(), 116))).version).toBe(116);
   });
 
   test.each([43, 78, 79, 80, 81, 82])(
@@ -557,7 +562,7 @@ describe("conditional snapshot83 and protection zero effects", () => {
           },
         );
         expect(() => deserializeWorkbook(raw({ ...drawing(), chart }, version))).toThrow(
-          /version 83/,
+          /Unsupported workbook snapshot version/,
         );
       }
       const accessor = Object.defineProperty(elementChart(), "rectangleSeries", {
@@ -567,14 +572,14 @@ describe("conditional snapshot83 and protection zero effects", () => {
         },
       });
       expect(() => deserializeWorkbook(raw({ ...drawing(), chart: accessor }, version))).toThrow(
-        /version 83/,
+        /Unsupported workbook snapshot version/,
       );
       const inherited = Object.assign(
         Object.create({ rectangleSeries: boundChart().rectangleSeries }) as SheetChart,
         elementChart(),
       );
       expect(() => deserializeWorkbook(raw({ ...drawing(), chart: inherited }, version))).toThrow(
-        /version 83/,
+        /Unsupported workbook snapshot version/,
       );
       expect(calls).toBe(0);
     },
@@ -608,7 +613,7 @@ describe("conditional snapshot83 and protection zero effects", () => {
     expect(executeWorkbookCommand(session, command)).toBe(true);
     expect(session.history.undoStack).toHaveLength(1);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(83);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(serializeWorkbook(session.workbook)).toEqual(before);
     expect(redoWorkbookCommand(session)).toBe(true);

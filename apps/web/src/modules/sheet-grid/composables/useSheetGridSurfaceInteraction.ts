@@ -28,6 +28,7 @@ type HeaderInputController = {
   onPointerDown: (point: Point, event: PointerEvent, element: HTMLElement) => unknown;
   onPointerMove: (point: Point) => unknown;
   onPointerLeave: () => void;
+  onDoubleClick?: (point: Point, event: MouseEvent) => unknown;
   onContextMenu: (point: Point, event: MouseEvent, element: HTMLElement) => unknown;
   onKeyDown: (event: KeyboardEvent, element: HTMLElement) => boolean;
   focus: (target: undefined) => void;
@@ -59,6 +60,10 @@ type SheetGridSurfaceInteractionOptions = {
   clearPageBreakDragHover: () => void;
   getDimensionResizeAxis: () => "row" | "column" | undefined;
   isAxisMoveDragActive: () => boolean;
+  getSelectionBorderCursor?: () => string | undefined;
+  hoverSelectionBorder?: (point: Point) => boolean;
+  clearSelectionBorderHover?: () => void;
+  startSelectionBorderDrag?: (point: Point, event: PointerEvent) => boolean;
   getOwnedImageLayer: () => ImageLayerSurfaceTarget | undefined;
   getImageLayer: () => ImageLayerSurfaceTarget | undefined;
   isFormatPainterActive: () => boolean;
@@ -92,6 +97,7 @@ export function useSheetGridSurfaceInteraction(options: SheetGridSurfaceInteract
   const imageHoverCursor = ref<string>();
   const hoveredHyperlink = shallowRef<{ address: CellAddress; title: string }>();
   const hoveredNoteAddress = shallowRef<CellAddress>();
+  let lastHoverLookupKey: string | undefined;
   let notePreviewLeaveTimer: number | undefined;
 
   function cancelNotePreviewLeave(): void {
@@ -127,9 +133,12 @@ export function useSheetGridSurfaceInteraction(options: SheetGridSurfaceInteract
     if (options.isAxisMoveDragActive()) return "grabbing";
     if (hit?.action === "resize") return hit.axis === "row" ? "row-resize" : "col-resize";
     if (hit?.action === "grip") return "grab";
-    return hit
-      ? "pointer"
-      : (imageHoverCursor.value ?? (hoveredHyperlink.value ? "pointer" : "cell"));
+    if (hit) return "pointer";
+    return (
+      options.getSelectionBorderCursor?.() ??
+      imageHoverCursor.value ??
+      (hoveredHyperlink.value ? "pointer" : "cell")
+    );
   });
 
   function surfacePoint(event: MouseEvent): Point {
@@ -209,6 +218,10 @@ export function useSheetGridSurfaceInteraction(options: SheetGridSurfaceInteract
     const bodyPoint = toImagePoint(point);
     if (options.getOwnedImageLayer()?.handleSurfacePointerDown(event, bodyPoint)) return;
     if (options.getImageLayer()?.handleSurfacePointerDown(event, bodyPoint)) return;
+    if (options.startSelectionBorderDrag?.(point, event)) {
+      options.headerInput.focus(undefined);
+      return;
+    }
     if (event.button !== 0) return;
     const address = getSurfaceCell(options.renderFrame.value, point);
     if (address) {
@@ -242,15 +255,27 @@ export function useSheetGridSurfaceInteraction(options: SheetGridSurfaceInteract
     const point = surfacePoint(event);
     if (isRulerPoint(point)) {
       options.headerInput.onPointerLeave();
+      options.clearSelectionBorderHover?.();
+      lastHoverLookupKey = undefined;
       return;
     }
     options.headerInput.onPointerMove(point);
     const bodyPoint = toImagePoint(point);
-    imageHoverCursor.value =
-      options.getOwnedImageLayer()?.getSurfaceCursor(bodyPoint) ??
-      options.getImageLayer()?.getSurfaceCursor(bodyPoint);
+    const ownedCursor = options.getOwnedImageLayer()?.getSurfaceCursor(bodyPoint);
+    const floatingCursor = ownedCursor ?? options.getImageLayer()?.getSurfaceCursor(bodyPoint);
+    imageHoverCursor.value = floatingCursor;
+    if (!options.headerState.value.hovered && !floatingCursor) {
+      options.hoverSelectionBorder?.(point);
+    } else {
+      options.clearSelectionBorderHover?.();
+    }
     const address = getSurfaceCell(options.renderFrame.value, point);
     const sheet = options.getSheet();
+    const lookupKey = address
+      ? `${sheet.id}|${options.getWorkbookRevision() ?? 0}|${address.row}:${address.column}`
+      : "";
+    if (lookupKey === lastHoverLookupKey) return;
+    lastHoverLookupKey = lookupKey;
     const hyperlink = address && getCellHyperlink(sheet, address);
     hoveredHyperlink.value = hyperlink
       ? { address, title: hyperlink.tooltip || hyperlink.target }
@@ -265,6 +290,8 @@ export function useSheetGridSurfaceInteraction(options: SheetGridSurfaceInteract
   function onSurfacePointerLeave(): void {
     options.clearPageBreakDragHover();
     options.headerInput.onPointerLeave();
+    options.clearSelectionBorderHover?.();
+    lastHoverLookupKey = undefined;
     imageHoverCursor.value = undefined;
     hoveredHyperlink.value = undefined;
     scheduleNotePreviewLeave();
@@ -283,6 +310,7 @@ export function useSheetGridSurfaceInteraction(options: SheetGridSurfaceInteract
 
   function onSurfaceDoubleClick(event: MouseEvent): void {
     const point = surfacePoint(event);
+    if (isRulerPoint(point) || options.headerInput.onDoubleClick?.(point, event)) return;
     const bodyPoint = toImagePoint(point);
     if (options.getOwnedImageLayer()?.handleSurfaceDoubleClick(event, bodyPoint)) return;
     if (options.getImageLayer()?.handleSurfaceDoubleClick(event, bodyPoint)) return;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_SHEET_PAGE_SETUP } from "@sheetcraft/core";
+import { DEFAULT_SHEET_PAGE_SETUP } from "@sheetcraft/core/page-setup";
 import { MAX_SHEET_ROWS, createSheet, getDefaultRowHeight } from "@sheetcraft/core/workbook";
 import { createSheetGeometry } from "../../geometry.js";
 import { createRowVisibilityIndex } from "../../visibility.js";

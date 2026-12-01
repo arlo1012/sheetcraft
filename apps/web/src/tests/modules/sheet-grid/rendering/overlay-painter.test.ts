@@ -75,7 +75,8 @@ describe("overlay painter", () => {
       0,
     );
 
-    expect(context.stroke).toHaveBeenCalledTimes(4);
+    expect(context.stroke).toHaveBeenCalledTimes(1);
+    expect(context.moveTo).toHaveBeenCalledTimes(4);
     expect(context.lineWidth).toBe(1);
     expect(context.moveTo).toHaveBeenNthCalledWith(1, 79.5, 39.5);
     expect(context.lineTo).toHaveBeenNthCalledWith(1, 119.5, 39.5);
@@ -146,7 +147,8 @@ describe("overlay painter", () => {
     });
     paintSheetForeground(context, frame, { rangeRects: fragments }, palette, 0);
     expect(context.lineWidth * density).toBeCloseTo(physicalWidth);
-    expect(context.stroke).toHaveBeenCalledTimes(8);
+    expect(context.stroke).toHaveBeenCalledTimes(4);
+    expect(context.moveTo).toHaveBeenCalledTimes(8);
     for (const [x, y, width, height] of vi.mocked(context.rect).mock.calls) {
       for (const edge of [
         x * density + 0.3,
@@ -174,9 +176,10 @@ describe("overlay painter", () => {
 
     paintSheetForeground(context, frame, { rangeRects: fragments }, palette, 0);
 
-    // Four frozen fragments contribute their outer edges only (eight segments),
-    // rather than each fragment outlining all four of its sides (sixteen).
-    expect(context.stroke).toHaveBeenCalledTimes(8);
+    // Four frozen fragments contribute their outer edges only (eight segments,
+    // batched into one stroke per fragment), rather than outlining all four sides (sixteen).
+    expect(context.stroke).toHaveBeenCalledTimes(4);
+    expect(context.moveTo).toHaveBeenCalledTimes(8);
   });
 
   test("uses the shared clock for clipboard dashes and paints reference fills after borders", () => {

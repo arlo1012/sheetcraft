@@ -1,11 +1,5 @@
-import {
-  MAX_SHEET_COLUMNS,
-  MAX_SHEET_ROWS,
-  type CellAddress,
-  type CellRange,
-  type CellValue,
-  type SheetEvaluator,
-} from "./workbook.js";
+import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from "./sheet-limits.js";
+import type { CellAddress, CellRange, CellValue, SheetEvaluator } from "./workbook.js";
 export type FormControlType =
   | "checkbox"
   | "radio"

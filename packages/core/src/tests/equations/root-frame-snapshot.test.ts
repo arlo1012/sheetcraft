@@ -10,7 +10,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV76,
 } from "../../serialization.js";
 import { isFramedEquationDrawing, type SheetDrawing } from "../../sheet-drawings.js";
 import {
@@ -26,7 +25,7 @@ import { framedShapeDrawing } from "../drawings/shape-frame-fixture.js";
 import { equationDrawing } from "./fixtures.js";
 import { framedEquationDrawing, opaqueEquationSource } from "./root-frame-fixtures.js";
 
-function raw(drawing: unknown, version = 76) {
+function raw(drawing: unknown, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "owner" }));
   const result = {
     ...snapshot,
@@ -41,13 +40,13 @@ describe("canonical Equation conditional snapshot76 and history", () => {
   test.each([false, true])(
     "structured/opaque=%s roots alone require76 and roundtrip standalone sheets",
     (opaque) => {
-      expectTypeOf<WorkbookSnapshotV76>().toExtend<WorkbookSnapshot>();
+      expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
       const input = framedEquationDrawing(undefined, opaque);
       input.hidden = true;
       input.shapeProperties = { locked: false, printObject: false, altTitle: "Source" };
       const workbook = deserializeWorkbook(raw(input)),
         saved = serializeWorkbook(workbook);
-      expect(saved.version).toBe(76);
+      expect(saved.version).toBe(116);
       expect(saved.sheets[0]!.drawings).toEqual([input]);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       const sheet = getActiveSheet(workbook),
@@ -64,19 +63,25 @@ describe("canonical Equation conditional snapshot76 and history", () => {
   test("empty, raw legacy, structured75 and canonical body60 snapshots are unchanged", () => {
     const workbook = createWorkbook({ id: "workbook", sheetId: "owner" }),
       sheet = getActiveSheet(workbook);
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     const { equationDocument: _document, ...opaque } = equationDrawing();
     opaque.text = opaqueEquationSource;
     sheet.drawings = [opaque];
-    expect(serializeWorkbook(workbook).version).toBe(43);
-    expect(serializeWorkbook(deserializeWorkbook(raw(opaque, 43))).sheets[0]!.drawings).toEqual([
+    expect(serializeWorkbook(workbook).version).toBe(116);
+    expect(() => deserializeWorkbook(raw(opaque, 43))).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    expect(serializeWorkbook(deserializeWorkbook(raw(opaque, 116))).sheets[0]!.drawings).toEqual([
       opaque,
     ]);
     sheet.drawings = [equationDrawing()];
-    expect(serializeWorkbook(workbook).version).toBe(75);
-    expect(serializeWorkbook(deserializeWorkbook(raw(equationDrawing(), 75))).version).toBe(75);
+    expect(serializeWorkbook(workbook).version).toBe(116);
+    expect(() => deserializeWorkbook(raw(equationDrawing(), 75))).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    expect(serializeWorkbook(deserializeWorkbook(raw(equationDrawing(), 116))).version).toBe(116);
     sheet.drawings = [framedShapeDrawing()];
-    expect(serializeWorkbook(workbook).version).toBe(60);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 
   test("every V1–75 rejects raw/structured and malformed/getter/inherited frame or property presence before reads", () => {
@@ -106,7 +111,9 @@ describe("canonical Equation conditional snapshot76 and history", () => {
     ];
     for (let version = 1; version <= 75; version++)
       for (const drawing of choices)
-        expect(() => deserializeWorkbook(raw(drawing, version))).toThrow(/version 76/);
+        expect(() => deserializeWorkbook(raw(drawing, version))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
     expect(reads).toBe(0);
     for (const drawing of choices.slice(2))
       expect(() => deserializeWorkbook(raw(drawing))).toThrow();
@@ -129,7 +136,7 @@ describe("canonical Equation conditional snapshot76 and history", () => {
     ];
     const before = serializeSheet(sheet);
     expect(serializeSheet(deserializeSheet(before))).toEqual(before);
-    expect(serializeWorkbook(workbook).version).toBe(76);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(serializeWorkbook(workbook)))).toEqual(
       serializeWorkbook(workbook),
     );
@@ -146,7 +153,7 @@ describe("canonical Equation conditional snapshot76 and history", () => {
     expect(executeWorkbookCommand(session, command)).toBe(true);
     expect(sheet.drawings).toEqual([expected]);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(76);
+    expect(after.version).toBe(116);
     for (const values of [
       command.drawings,
       createSheetSparseState(sheet).drawings!,

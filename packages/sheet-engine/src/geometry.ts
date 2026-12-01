@@ -76,6 +76,20 @@ function lowerBound(values: readonly number[], target: number): number {
   return low;
 }
 
+function upperBound(values: readonly number[], target: number): number {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2);
+    if (values[middle]! <= target) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
 function assertPositiveInteger(value: number, name: string): void {
   if (!Number.isInteger(value) || value <= 0) {
     throw new RangeError(`${name} must be a positive integer.`);
@@ -113,10 +127,12 @@ function createSparseAxisMetrics(
     .sort(([left], [right]) => left - right);
   const indexes: number[] = [];
   const sizes: number[] = [];
+  const overrideOffsets: number[] = [];
   const cumulativeDeltas: number[] = [];
   let cumulativeDelta = 0;
 
   for (const [index, size] of entries) {
+    overrideOffsets.push(index * defaultSize + cumulativeDelta);
     indexes.push(index);
     sizes.push(size);
     cumulativeDelta += size - defaultSize;
@@ -149,28 +165,22 @@ function createSparseAxisMetrics(
     getOffset,
     getTotalSize: () => totalSize,
     getIndexAt(offset) {
-      if (offset < 0 || offset >= totalSize) {
+      if (!Number.isFinite(offset) || offset < 0 || offset >= totalSize) {
         return null;
       }
       if (!hasOverrides) {
         return Math.floor(offset / defaultSize);
       }
 
-      let low = 0;
-      let high = count - 1;
-      while (low <= high) {
-        const index = low + Math.floor((high - low) / 2);
-        const start = getOffset(index);
-        const end = start + getSize(index);
-        if (offset < start) {
-          high = index - 1;
-        } else if (offset >= end) {
-          low = index + 1;
-        } else {
-          return index;
-        }
+      const position = upperBound(overrideOffsets, offset) - 1;
+      if (position < 0) {
+        return Math.floor(offset / defaultSize);
       }
-      return null;
+      const overrideEnd = overrideOffsets[position]! + sizes[position]!;
+      if (offset < overrideEnd) {
+        return indexes[position]!;
+      }
+      return indexes[position]! + 1 + Math.floor((offset - overrideEnd) / defaultSize);
     },
   };
 }

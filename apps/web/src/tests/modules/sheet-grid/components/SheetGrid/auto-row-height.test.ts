@@ -47,6 +47,10 @@ describe("SheetGrid automatic row height", () => {
 
     setCellStyle(sheet, { row: 0, column: 0 }, { fontSize: 24 });
     await nextTick();
+    expect(renderedRowHeight(wrapper, 0)).toBeGreaterThan(DEFAULT_ROW_HEIGHT);
+
+    setCellStyle(sheet, { row: 0, column: 0 }, undefined);
+    await nextTick();
     expect(renderedRowHeight(wrapper, 0)).toBe(DEFAULT_ROW_HEIGHT);
   });
 

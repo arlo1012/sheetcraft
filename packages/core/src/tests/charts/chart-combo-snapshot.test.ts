@@ -19,19 +19,21 @@ describe("conditional combo snapshot85 and history", () => {
       original = elementDrawing();
     sheet.drawings = [original];
     const old = serializeWorkbook(book);
-    expect(old.version).toBe(43);
+    expect(old.version).toBe(116);
     for (const chart of [
       { ...original.chart, type: "combo" as const },
       { ...original.chart, format: { series: [{ id: "retired", drawType: "line" as const }] } },
     ]) {
       sheet.drawings = [{ ...original, chart }];
       const saved = serializeWorkbook(book);
-      expect(saved.version).toBe(85);
+      expect(saved.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(
         serializeSheet(sheet),
       );
-      expect(() => deserializeWorkbook({ ...saved, version: 84 })).toThrow(/85/);
+      expect(() => deserializeWorkbook({ ...saved, version: 84 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
     }
     sheet.drawings = [original];
     expect(serializeWorkbook(book)).toEqual(old);
@@ -57,7 +59,7 @@ describe("conditional combo snapshot85 and history", () => {
       ),
     ).toBe(true);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(85);
+    expect(after.version).toBe(116);
     expect(session.history.undoStack).toHaveLength(1);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(serializeWorkbook(session.workbook)).toEqual(before);
@@ -81,7 +83,7 @@ describe("conditional combo snapshot85 and history", () => {
           version,
           sheets: [{ ...snapshot.sheets[0]!, drawings: [drawing] }],
         }),
-      ).toThrow(/85/);
+      ).toThrow(/Unsupported workbook snapshot version/);
       expect(getter).not.toHaveBeenCalled();
     },
   );

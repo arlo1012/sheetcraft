@@ -5,8 +5,8 @@ import {
   assertImagePixelBudget,
   ImageAssetError,
   MAX_IMAGE_PIXELS,
-} from "../image-assets/imageAssetValidation";
-import { readEncodedImageSource } from "../image-assets/readEncodedImageSource";
+} from "../../shared/image-assets/imageAssetValidation";
+import { readEncodedImageSource } from "../../shared/image-assets/readEncodedImageSource";
 import {
   createPictureSourcePresentationCanvas,
   capturePictureSourcePresentation,

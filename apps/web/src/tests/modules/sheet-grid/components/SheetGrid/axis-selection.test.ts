@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { flushPromises } from "@vue/test-utils";
+import { describe, expect, test, vi } from "vitest";
 import { undoWorkbookCommand } from "@sheetcraft/core/history";
 import { getCellValue, setCellValue } from "@sheetcraft/core/workbook";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
@@ -125,6 +126,12 @@ describe("SheetGrid axis selection", () => {
   test("opens axis context actions from the Canvas header", async () => {
     const { wrapper } = mountSheetGrid();
     await triggerAxisHeader(wrapper, "row", 2, "contextmenu", { button: 2 });
-    expect(getFloatingMenu().attributes("aria-label")).toBe("Row actions");
+    await vi.waitFor(
+      async () => {
+        await flushPromises();
+        expect(getFloatingMenu().attributes("aria-label")).toBe("Row actions");
+      },
+      { timeout: 8000 },
+    );
   });
 });

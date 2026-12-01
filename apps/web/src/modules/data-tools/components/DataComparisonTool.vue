@@ -8,7 +8,9 @@ import { useMenu } from "../../../shared/menu/useMenu";
 import RibbonMenuButton from "../../../shared/ribbon/RibbonMenuButton.vue";
 import type { DataComparisonAction } from "../data-comparison-types";
 
-const props = defineProps<{ disabled: boolean }>();
+const props = withDefaults(defineProps<{ disabled: boolean; variant?: "compact" | "tall" }>(), {
+  variant: "tall",
+});
 const emit = defineEmits<{ open: [action: DataComparisonAction] }>();
 const { t } = useAppI18n();
 const trigger = ref<InstanceType<typeof RibbonMenuButton> | null>(null);
@@ -31,7 +33,7 @@ function choose(action: DataComparisonAction): void {
   <div class="data-comparison-tool">
     <RibbonMenuButton
       ref="trigger"
-      variant="tall"
+      :variant="variant"
       :disabled="disabled"
       :label="t('dataTools.comparison.title')"
       :text="t('dataTools.comparison.title')"

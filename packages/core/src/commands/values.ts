@@ -1,11 +1,14 @@
-import { mapDrawingSource } from "../sheet-drawings.js";
+import { mapDrawingSource, normalizeSheetDrawings } from "../sheet-drawings.js";
 import { mapChartSourceVectorCells } from "../chart-source-references.js";
 import {
   planExternalTextReferenceChanges,
+  prepareExternalDrawingCollections,
   commitExternalDrawingCollections,
   mapLocalTextReferences,
+  readExternalDrawingCollections,
+  readTextReferenceTransform,
 } from "./text-references.js";
-import { assertShapeObjectsForSheet } from "../shape-object-sheet.js";
+import { assertShapeObjectsWithConnectorsForSheet } from "../shape-connector-layout.js";
 import { normalizeCellTextCaption } from "../text-font-runs.js";
 import {
   capturePivotTables,
@@ -26,6 +29,7 @@ import {
 } from "../conditional-formatting-move.js";
 import {
   getConditionalFormatFormulaSources,
+  restoreConditionalFormatFormulaSources,
   rewriteConditionalFormatQualifiedReferencesForSheet,
 } from "../formula/workbook-references.js";
 import {
@@ -36,6 +40,8 @@ import {
   type CellStylePatch,
 } from "../style.js";
 import {
+  areCellContentsEqual,
+  createSheetSparseState,
   getCellStyle,
   getCellHyperlink,
   getCellNote,
@@ -47,9 +53,9 @@ import {
   setCellNote,
   setCellNamedStyle,
   getCellContent,
+  normalizeCellContent,
   setCellStyle,
   setCellContent,
-  createSheetSparseState,
   type CellAddress,
   type CellRange,
   type Sheet,
@@ -76,7 +82,8 @@ import type {
   CellContentChange,
   ClearCellRangeCommand,
   MoveCellRangeCommand,
-  RestoreFullSheetStateCommand,
+  MoveCellRangeDeltaCell,
+  RestoreMoveCellRangeCommand,
   SetCellContentsCommand,
   WorkbookCommand,
 } from "./contracts.js";
@@ -91,23 +98,9 @@ import {
 } from "./helpers.js";
 
 export function normalizeCommandCellContent(value: unknown, field: string): CellContent | null {
-  if (value === null) return null;
+  if (value === null || value === undefined) return null;
   try {
-    // Validates and deep-clones through the sheet model's public contract.
-    const temporary = {
-      id: "validation",
-      name: "Validation",
-      properties: { pinned: false, hidden: false, protected: false },
-      cells: new Map(),
-      rowHeights: new Map(),
-      columnWidths: new Map(),
-      freezePanes: { rows: 0, columns: 0 },
-      filter: null,
-      mergedCells: [],
-      floatingImages: [],
-    };
-    setCellContent(temporary, { row: 0, column: 0 }, value as CellContent);
-    return getCellContent(temporary, { row: 0, column: 0 });
+    return normalizeCellContent(value as CellContent) ?? null;
   } catch {
     throw invalidCommandPayload(field, value);
   }
@@ -275,15 +268,8 @@ export function createPasteCellContentsCommand(
     });
   };
 
-  if (options?.clearRange) {
-    const clearRange = normalizeRange(options.clearRange);
-    assertCellRange(clearRange);
-    for (let row = clearRange.start.row; row <= clearRange.end.row; row += 1) {
-      for (let column = clearRange.start.column; column <= clearRange.end.column; column += 1) {
-        setChange({ row, column }, null, null);
-      }
-    }
-  }
+  const clearRange = options?.clearRange ? normalizeRange(options.clearRange) : undefined;
+  if (clearRange) assertCellRange(clearRange);
   for (let row = 0; row < size.rowCount; row += 1) {
     for (let column = 0; column < size.columnCount; column += 1) {
       const address = { row: anchor.row + row, column: anchor.column + column };
@@ -299,9 +285,12 @@ export function createPasteCellContentsCommand(
       );
     }
   }
-  return createBatchSetCellContentsCommand([...changes.values()], {
-    reconcileBorders: Boolean(options?.styles),
-  });
+  return {
+    ...createBatchSetCellContentsCommand([...changes.values()], {
+      reconcileBorders: Boolean(options?.styles),
+    }),
+    ...(clearRange ? { clearRange: { sheetId, range: clearRange } } : {}),
+  };
 }
 
 type TableMetadataEdit =
@@ -540,7 +529,7 @@ export function applySetCellContentsCommand(
     } satisfies CellContentChange;
   });
   const tableMetadataEdit =
-    normalizedChanges.length === 1 || command.inputIntent === "manual"
+    !command.clearRange && (normalizedChanges.length === 1 || command.inputIntent === "manual")
       ? getTableMetadataEdit(
           getSheetOrThrow(workbook, normalizedChanges[0]!.sheetId),
           normalizedChanges[0]!,
@@ -561,6 +550,58 @@ export function applySetCellContentsCommand(
   const tableTransactionState =
     tableMetadataEdit || calculatedColumnUpdate ? createTableTransactionState(workbook) : undefined;
 
+  const getChangeKey = (sheetId: string, address: CellAddress) =>
+    `${sheetId}:${address.row}:${address.column}`;
+  const explicitTargetKeys = new Set(
+    normalizedChanges.map((change) => getChangeKey(change.sheetId, change.address)),
+  );
+  const clearChanges: CellContentChange[] = [];
+  if (command.clearRange) {
+    const clearRange = validateCommandPayload("clearRange.range", command.clearRange.range, () => {
+      const normalized = normalizeRange(command.clearRange!.range);
+      assertCellRange(normalized);
+      return normalized;
+    });
+    const clearSheet = getSheetOrThrow(workbook, command.clearRange.sheetId);
+    const clearResolver = getResolver(clearSheet.id);
+    const queuedClearKeys = new Set<string>();
+    const enqueueClear = (address: CellAddress) => {
+      const anchor = clearResolver.getAnchor(address) ?? address;
+      const key = getChangeKey(clearSheet.id, anchor);
+      if (explicitTargetKeys.has(key) || queuedClearKeys.has(key)) return;
+      queuedClearKeys.add(key);
+      clearChanges.push({
+        sheetId: clearSheet.id,
+        address: { ...anchor },
+        content: null,
+        style: null,
+      });
+    };
+    for (const [key] of clearSheet.cells) {
+      const address = parseCellKey(key);
+      if (
+        address.row < clearRange.start.row ||
+        address.row > clearRange.end.row ||
+        address.column < clearRange.start.column ||
+        address.column > clearRange.end.column
+      ) {
+        continue;
+      }
+      enqueueClear(address);
+    }
+    for (const merged of clearSheet.mergedCells) {
+      if (
+        rangesIntersect(merged, clearRange) &&
+        clearSheet.cells.has(`${merged.start.row}:${merged.start.column}`)
+      ) {
+        enqueueClear(merged.start);
+      }
+    }
+  }
+  const effectiveChanges = clearChanges.length
+    ? [...clearChanges, ...normalizedChanges]
+    : normalizedChanges;
+
   const reverseChanges: CellContentChange[] = [];
   const reverseChangesByAddress = new Map<string, CellContentChange>();
   const initialStates = new Map<
@@ -576,13 +617,11 @@ export function applySetCellContentsCommand(
       sparkline: CellSparkline | undefined;
     }
   >();
-  const getChangeKey = (sheetId: string, address: CellAddress) =>
-    `${sheetId}:${address.row}:${address.column}`;
   const normalizedChangesByAddress = new Map(
-    normalizedChanges.map((change) => [getChangeKey(change.sheetId, change.address), change]),
+    effectiveChanges.map((change) => [getChangeKey(change.sheetId, change.address), change]),
   );
 
-  for (const change of normalizedChanges) {
+  for (const change of effectiveChanges) {
     const sheet = getSheetOrThrow(workbook, change.sheetId);
     const key = getChangeKey(change.sheetId, change.address);
     if (initialStates.has(key)) continue;
@@ -640,11 +679,11 @@ export function applySetCellContentsCommand(
         : {}),
       ...(originalChange && "note" in originalChange ? { note: previous.note ?? null } : {}),
     };
-    reverseChanges.unshift(reverseChange);
+    reverseChanges.push(reverseChange);
     reverseChangesByAddress.set(key, reverseChange);
   };
 
-  for (const change of normalizedChanges) {
+  for (const change of effectiveChanges) {
     const sheet = getSheetOrThrow(workbook, change.sheetId);
     const valueChanged = setCellContent(sheet, change.address, change.content);
     const styleChanged =
@@ -685,7 +724,7 @@ export function applySetCellContentsCommand(
       string,
       Map<string, { address: CellAddress; patch: CellBorderPatch }>
     >();
-    for (const change of normalizedChanges) {
+    for (const change of effectiveChanges) {
       if (!("style" in change)) continue;
       const targets = targetsBySheet.get(change.sheetId) ?? new Map();
       targets.set(getCellBorderTargetKey(change.address), {
@@ -854,6 +893,7 @@ export function applySetCellContentsCommand(
     return { type: "restoreTableTransaction", ...tableTransactionState! };
   }
   if (!reverseChanges.length && !previousRules.length) return null;
+  reverseChanges.reverse();
   return {
     ...createBatchSetCellContentsCommand(reverseChanges),
     ...(previousRules.length ? { conditionalFormats: previousRules } : {}),
@@ -889,10 +929,44 @@ export function applyClearCellRangeCommand(
   return reverseChanges.length > 0 ? createBatchSetCellContentsCommand(reverseChanges) : null;
 }
 
+function captureMoveDeltaCell(sheet: Sheet, address: CellAddress): MoveCellRangeDeltaCell {
+  return {
+    address: { ...address },
+    content: getCellContent(sheet, address),
+    style: cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined) ?? null,
+    namedStyle: cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address)) ?? null,
+    hyperlink: cloneCellHyperlink(getCellHyperlink(sheet, address)) ?? null,
+    note: cloneCellNote(getCellNote(sheet, address)) ?? null,
+    sparkline: cloneCellSparkline(getCellSparkline(sheet, address)) ?? null,
+  };
+}
+
+function isMoveDeltaCellMatchingSheet(sheet: Sheet, entry: MoveCellRangeDeltaCell): boolean {
+  const cell = sheet.cells.get(`${entry.address.row}:${entry.address.column}`);
+  return (
+    areCellContentsEqual(cell?.content, entry.content ?? undefined) &&
+    JSON.stringify(cell?.style ?? null) === JSON.stringify(entry.style) &&
+    JSON.stringify(cell?.namedStyle ?? null) === JSON.stringify(entry.namedStyle) &&
+    JSON.stringify(cell?.hyperlink ?? null) === JSON.stringify(entry.hyperlink) &&
+    JSON.stringify(cell?.note ?? null) === JSON.stringify(entry.note) &&
+    JSON.stringify(cell?.sparkline ?? null) === JSON.stringify(entry.sparkline)
+  );
+}
+
+function applyMoveDeltaCell(sheet: Sheet, entry: MoveCellRangeDeltaCell): boolean {
+  let changed = false;
+  if (setCellContent(sheet, entry.address, entry.content)) changed = true;
+  if (setCellNamedStyle(sheet, entry.address, entry.style, entry.namedStyle)) changed = true;
+  if (setCellHyperlink(sheet, entry.address, entry.hyperlink)) changed = true;
+  if (setCellNote(sheet, entry.address, entry.note)) changed = true;
+  if (setCellSparkline(sheet, entry.address, entry.sparkline ?? undefined)) changed = true;
+  return changed;
+}
+
 export function applyMoveCellRangeCommand(
   workbook: Workbook,
   command: MoveCellRangeCommand,
-): RestoreFullSheetStateCommand | null {
+): RestoreMoveCellRangeCommand | null {
   const source = normalizeRange(command.source);
   assertCellRange(source);
   assertCellAddress(command.destination);
@@ -921,7 +995,6 @@ export function applyMoveCellRangeCommand(
     source.start.column === command.destination.column
   )
     return null;
-  const previous = createSheetSparseState(sheet);
   const pivotTables = capturePivotTables(workbook);
   const contains = (range: CellRange, address: CellAddress) =>
     address.row >= range.start.row &&
@@ -942,11 +1015,16 @@ export function applyMoveCellRangeCommand(
   });
   assertConditionalFormatCrossSheetMoveSupported(workbook, sheet.id);
   const conditionalFormatFormulaSources = getConditionalFormatFormulaSources(workbook, sheet.id);
+  const previousConditionalFormats = (sheet.conditionalFormats ?? []).map(
+    cloneConditionalFormatRule,
+  );
   const conditionalFormats = moveConditionalFormatRules(
     sheet.conditionalFormats ?? [],
     source,
     command.destination,
   );
+  const conditionalFormatsChanged =
+    JSON.stringify(conditionalFormats) !== JSON.stringify(previousConditionalFormats);
   const captured = [...sheet.cells].flatMap(([key, cell]) => {
     const address = parseCellKey(key);
     return address.row >= source.start.row &&
@@ -984,7 +1062,8 @@ export function applyMoveCellRangeCommand(
       : contains(destination, address)
         ? null
         : { ...address };
-  const nextDrawings = mapLocalTextReferences(previous.drawings, sheet.id, moveAddress).map(
+  const previousDrawings = normalizeSheetDrawings(sheet.drawings ?? []);
+  const nextDrawings = mapLocalTextReferences(previousDrawings, sheet.id, moveAddress).map(
     (drawing) =>
       drawing.kind === "chart" && drawing.chart.rectangleSeries !== undefined
         ? mapDrawingSource(
@@ -995,9 +1074,26 @@ export function applyMoveCellRangeCommand(
         : drawing,
   );
   const localDrawingReferencesChanged =
-    JSON.stringify(nextDrawings) !== JSON.stringify(previous.drawings ?? []);
-  assertShapeObjectsForSheet(nextDrawings, sheet);
+    JSON.stringify(nextDrawings) !== JSON.stringify(previousDrawings);
+  assertShapeObjectsWithConnectorsForSheet(nextDrawings, sheet);
   const externalDrawings = planExternalTextReferenceChanges(workbook, sheet.id, moveAddress);
+
+  const deltaCells = new Map<string, MoveCellRangeDeltaCell>();
+  for (const [key, address] of affected) {
+    deltaCells.set(key, captureMoveDeltaCell(sheet, address));
+  }
+  for (const cell of captured) {
+    const address = {
+      row: command.destination.row + cell.address.row - source.start.row,
+      column: command.destination.column + cell.address.column - source.start.column,
+    };
+    const key = `${address.row}:${address.column}`;
+    affected.set(key, address);
+    if (!deltaCells.has(key)) {
+      deltaCells.set(key, captureMoveDeltaCell(sheet, address));
+    }
+  }
+
   // Sparse clear gives blank source cells overwrite semantics without iterating the rectangle.
   for (const address of affected.values()) {
     setCellContent(sheet, address, null);
@@ -1017,28 +1113,46 @@ export function applyMoveCellRangeCommand(
     setCellHyperlink(sheet, address, cell.hyperlink ?? null);
     setCellNote(sheet, address, cell.note ?? null);
     setCellSparkline(sheet, address, cell.sparkline);
-    affected.set(`${address.row}:${address.column}`, address);
   }
+  const formulaSources: Array<{ address: CellAddress; source: string }> = [];
+  const sparklineSources: Array<{ address: CellAddress; sparkline: CellSparkline }> = [];
   for (const [key, cell] of sheet.cells) {
+    let nextCell = cell;
     if (cell.sparkline) {
       const sparkline = mapSparklineRanges(
         cell.sparkline,
         (range) => mapChartSourceVectorCells(range, moveAddress),
         sheet.id,
       );
-      sheet.cells.set(key, { ...cell, sparkline });
+      if (JSON.stringify(sparkline) !== JSON.stringify(cell.sparkline)) {
+        if (!deltaCells.has(key)) {
+          sparklineSources.push({
+            address: parseCellKey(key),
+            sparkline: cloneCellSparkline(cell.sparkline)!,
+          });
+        }
+        nextCell = { ...nextCell, sparkline };
+        sheet.cells.set(key, nextCell);
+      }
     }
-    if (cell.content?.kind === "formula") {
+    if (nextCell.content?.kind === "formula") {
       const next = transformFormulaForMove(
-        cell.content.formula.source,
+        nextCell.content.formula.source,
         source,
         command.destination,
       );
-      if (next !== cell.content.formula.source)
+      if (next !== nextCell.content.formula.source) {
+        if (!deltaCells.has(key)) {
+          formulaSources.push({
+            address: parseCellKey(key),
+            source: nextCell.content.formula.source,
+          });
+        }
         sheet.cells.set(key, {
-          ...sheet.cells.get(key)!,
+          ...nextCell,
           content: { kind: "formula", formula: { source: next } },
         });
+      }
     }
   }
   const targets = new Map<string, { address: CellAddress; patch: CellBorderPatch }>();
@@ -1047,14 +1161,18 @@ export function applyMoveCellRangeCommand(
       address,
       patch: getExactCellBorderPatch(getCellStyle(sheet, address)),
     });
-  reconcileCellBorderTargets(targets, (address, patch) =>
-    setCellNamedStyle(
+  reconcileCellBorderTargets(targets, (address, patch) => {
+    const key = `${address.row}:${address.column}`;
+    if (!deltaCells.has(key)) {
+      deltaCells.set(key, captureMoveDeltaCell(sheet, address));
+    }
+    return setCellNamedStyle(
       sheet,
       address,
       mergeCellStyle(getCellStyle(sheet, address), patch),
       getCellNamedStyle(sheet, address),
-    ),
-  );
+    );
+  });
   if (localDrawingReferencesChanged) sheet.drawings = nextDrawings;
   const drawingReferencesChanged = commitExternalDrawingCollections(workbook, externalDrawings);
   sheet.conditionalFormats = conditionalFormats;
@@ -1064,19 +1182,34 @@ export function applyMoveCellRangeCommand(
     createConditionalFormatMoveReferenceTransform(source, command.destination),
   );
   const pivotsChanged = restorePivotTables(workbook, nextPivots);
-  const current = createSheetSparseState(sheet);
+  const cfFormulaSourcesChanged =
+    JSON.stringify(getConditionalFormatFormulaSources(workbook, sheet.id)) !==
+    JSON.stringify(conditionalFormatFormulaSources);
+  const cellsChanged = [...deltaCells.values()].some(
+    (entry) => !isMoveDeltaCellMatchingSheet(sheet, entry),
+  );
   if (
-    !pivotsChanged &&
+    !cellsChanged &&
+    formulaSources.length === 0 &&
+    sparklineSources.length === 0 &&
+    !localDrawingReferencesChanged &&
+    !conditionalFormatsChanged &&
+    !cfFormulaSourcesChanged &&
     !drawingReferencesChanged &&
-    JSON.stringify(current) === JSON.stringify(previous) &&
-    JSON.stringify(getConditionalFormatFormulaSources(workbook, sheet.id)) ===
-      JSON.stringify(conditionalFormatFormulaSources)
+    !pivotsChanged
   )
     return null;
   return {
-    type: "restoreSheetState",
+    type: "restoreMoveCellRange",
     sheetId: command.sheetId,
-    state: previous,
+    cells: [...deltaCells.values()],
+    ...(formulaSources.length ? { formulaSources } : {}),
+    ...(sparklineSources.length ? { sparklineSources } : {}),
+    ...(localDrawingReferencesChanged ? { drawings: previousDrawings } : {}),
+    ...(conditionalFormatsChanged ? { conditionalFormats: previousConditionalFormats } : {}),
+    ...(cfFormulaSourcesChanged && conditionalFormatFormulaSources.length
+      ? { conditionalFormatFormulaSources }
+      : {}),
     ...(externalDrawings.previous.length
       ? {
           textReferenceTransform: {
@@ -1093,7 +1226,146 @@ export function applyMoveCellRangeCommand(
     ...(externalDrawings.previous.length
       ? { externalDrawingCollections: externalDrawings.previous }
       : {}),
-    pivotTables,
-    ...(conditionalFormatFormulaSources.length ? { conditionalFormatFormulaSources } : {}),
+    ...(pivotsChanged ? { pivotTables } : {}),
+  };
+}
+
+export function applyRestoreMoveCellRangeCommand(
+  workbook: Workbook,
+  command: RestoreMoveCellRangeCommand,
+): RestoreMoveCellRangeCommand | null {
+  const sheet = getSheetOrThrow(workbook, command.sheetId);
+  if (!Array.isArray(command.cells)) throw invalidCommandPayload("cells", command.cells);
+  for (const [index, entry] of command.cells.entries()) {
+    if (!entry || typeof entry !== "object" || !entry.address)
+      throw invalidCommandPayload(`cells.${index}`, entry);
+    assertCellAddress(entry.address);
+  }
+  const referenceTransform = readTextReferenceTransform(command, sheet.id);
+  const externalDrawings = prepareExternalDrawingCollections(
+    workbook,
+    sheet.id,
+    readExternalDrawingCollections(command),
+    referenceTransform
+      ? {
+          mapCell: referenceTransform.mapCell,
+          direction: referenceTransform.transform.direction,
+        }
+      : undefined,
+  );
+  if (!referenceTransform && externalDrawings.next.length)
+    throw invalidCommandPayload(
+      "textReferenceTransform",
+      undefined,
+      "Changed external references require an associated movement inverse.",
+    );
+  if (command.drawings !== undefined) {
+    validateCommandPayload("drawings", command.drawings, () => {
+      const normalized = normalizeSheetDrawings(command.drawings!);
+      assertShapeObjectsWithConnectorsForSheet(normalized, sheet);
+      return normalized;
+    });
+  }
+  const redoCells = command.cells.map((entry) => captureMoveDeltaCell(sheet, entry.address));
+  const redoFormulaSources: Array<{ address: CellAddress; source: string }> = [];
+  for (const formula of command.formulaSources ?? []) {
+    assertCellAddress(formula.address);
+    const cell = sheet.cells.get(`${formula.address.row}:${formula.address.column}`);
+    if (cell?.content?.kind === "formula") {
+      redoFormulaSources.push({
+        address: { ...formula.address },
+        source: cell.content.formula.source,
+      });
+    }
+  }
+  const redoSparklineSources: Array<{ address: CellAddress; sparkline: CellSparkline }> = [];
+  for (const spark of command.sparklineSources ?? []) {
+    assertCellAddress(spark.address);
+    const current = getCellSparkline(sheet, spark.address);
+    if (current) {
+      redoSparklineSources.push({
+        address: { ...spark.address },
+        sparkline: cloneCellSparkline(current)!,
+      });
+    }
+  }
+  const redoDrawings =
+    command.drawings !== undefined ? normalizeSheetDrawings(sheet.drawings ?? []) : undefined;
+  const redoConditionalFormats =
+    command.conditionalFormats !== undefined
+      ? (sheet.conditionalFormats ?? []).map(cloneConditionalFormatRule)
+      : undefined;
+  const redoCfFormulaSources = command.conditionalFormatFormulaSources
+    ? getConditionalFormatFormulaSources(workbook, sheet.id)
+    : undefined;
+  const redoPivotTables = command.pivotTables ? capturePivotTables(workbook) : undefined;
+
+  let changed = false;
+  for (const entry of command.cells) {
+    if (applyMoveDeltaCell(sheet, entry)) changed = true;
+  }
+  for (const formula of command.formulaSources ?? []) {
+    const key = `${formula.address.row}:${formula.address.column}`;
+    const cell = sheet.cells.get(key);
+    if (cell?.content?.kind === "formula" && cell.content.formula.source !== formula.source) {
+      sheet.cells.set(key, {
+        ...cell,
+        content: { kind: "formula", formula: { source: formula.source } },
+      });
+      changed = true;
+    }
+  }
+  for (const spark of command.sparklineSources ?? []) {
+    if (setCellSparkline(sheet, spark.address, spark.sparkline)) changed = true;
+  }
+  if (command.drawings !== undefined) {
+    const nextDrawings = normalizeSheetDrawings(command.drawings);
+    if (JSON.stringify(sheet.drawings ?? []) !== JSON.stringify(nextDrawings)) {
+      sheet.drawings = nextDrawings;
+      changed = true;
+    }
+  }
+  if (command.conditionalFormats !== undefined) {
+    const nextRules = normalizeConditionalFormatRules(command.conditionalFormats);
+    if (JSON.stringify(sheet.conditionalFormats ?? []) !== JSON.stringify(nextRules)) {
+      sheet.conditionalFormats = nextRules;
+      changed = true;
+    }
+  }
+  if (command.conditionalFormatFormulaSources) {
+    restoreConditionalFormatFormulaSources(workbook, command.conditionalFormatFormulaSources);
+    changed = true;
+  }
+  const pivotsChanged = command.pivotTables
+    ? restorePivotTables(workbook, command.pivotTables)
+    : false;
+  const externalChanged = commitExternalDrawingCollections(workbook, externalDrawings);
+  if (!changed && !pivotsChanged && !externalChanged) return null;
+  return {
+    type: "restoreMoveCellRange",
+    sheetId: command.sheetId,
+    cells: redoCells,
+    ...(redoFormulaSources.length ? { formulaSources: redoFormulaSources } : {}),
+    ...(redoSparklineSources.length ? { sparklineSources: redoSparklineSources } : {}),
+    ...(redoDrawings !== undefined ? { drawings: redoDrawings } : {}),
+    ...(redoConditionalFormats !== undefined ? { conditionalFormats: redoConditionalFormats } : {}),
+    ...(redoCfFormulaSources?.length
+      ? { conditionalFormatFormulaSources: redoCfFormulaSources }
+      : {}),
+    ...(referenceTransform
+      ? {
+          textReferenceTransform: {
+            ...referenceTransform.transform,
+            direction:
+              referenceTransform.transform.direction === "restore"
+                ? ("reapply" as const)
+                : ("restore" as const),
+          },
+        }
+      : {}),
+    ...(externalDrawings.previous.length
+      ? { externalDrawingCollections: externalDrawings.previous }
+      : {}),
+    ...(redoPivotTables ? { pivotTables: redoPivotTables } : {}),
   };
 }

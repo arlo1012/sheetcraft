@@ -132,8 +132,7 @@ describe("same-lease canvas text and shape draft bridge", () => {
         expect(draft.shapeText?.characterRuns?.length).toBeGreaterThan(0);
         expect(draft.shapeText?.warp).toBeUndefined();
         const committed = serializeWorkbook(f.workbook);
-        expected.version = kind === "textBox" ? 73 : 66;
-        expect(committed.version).toBe(expected.version);
+        expect(committed.version).toBe(116);
         expect(committed).toEqual(expected);
         expect(undoWorkbookCommand(f.core)).toBe(true);
         expect(serializeWorkbook(f.workbook)).toEqual(before);

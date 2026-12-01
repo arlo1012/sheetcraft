@@ -10,6 +10,7 @@ import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { createSheet, getActiveSheet, type Workbook } from "@sheetcraft/core/workbook";
 import type { ChartData } from "@sheetcraft/core/sheet-charts";
 import type { SheetChartDrawing } from "@sheetcraft/core/sheet-drawings";
+import "../../../modules/charts/chart-runtime";
 import { useChartObjectControls } from "../../../modules/charts/useChartObjectControls";
 
 function drawing(id = "chart-one"): SheetChartDrawing {

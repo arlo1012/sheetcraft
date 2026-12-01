@@ -589,7 +589,7 @@ onBeforeUnmount(() => {
     position: absolute;
     pointer-events: none;
     box-sizing: border-box;
-    outline: 1px solid var(--sheetcraft-action-primary, #2563eb);
+    outline: 1px solid var(--sheetcraft-action-primary);
     outline-offset: 2px;
   }
   @media (prefers-reduced-motion: no-preference) {
@@ -610,8 +610,8 @@ onBeforeUnmount(() => {
     inset: 0;
     display: grid;
     place-items: center;
-    color: #b91c1c;
-    background: white;
+    color: var(--sheetcraft-status-error);
+    background: var(--sheetcraft-surface-panel);
     padding: 16px;
     text-align: center;
   }

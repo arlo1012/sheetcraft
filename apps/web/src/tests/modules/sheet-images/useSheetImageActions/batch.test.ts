@@ -17,10 +17,10 @@ import { useSheetImageActions } from "../../../../modules/sheet-images/useSheetI
 import {
   prepareImageAsset,
   ImageAssetError,
-} from "../../../../modules/image-assets/prepareImageAsset";
-import { createMemoryImageAssetStore } from "../../../../modules/image-assets/imageAssetStore";
+} from "../../../../shared/image-assets/prepareImageAsset";
+import { createMemoryImageAssetStore } from "../../../../shared/image-assets/imageAssetStore";
 
-vi.mock("../../../../modules/image-assets/prepareImageAsset", async (original) => ({
+vi.mock("../../../../shared/image-assets/prepareImageAsset", async (original) => ({
   ...(await original<object>()),
   prepareImageAsset: vi.fn(),
 }));

@@ -4,7 +4,7 @@ import { nextTick, toRaw } from "vue";
 import { Dialog as TDialog } from "tdesign-vue-next/es/dialog";
 import DrawingEditorDialog from "../../../modules/sheet-drawings/components/DrawingEditorDialog.vue";
 import ShapeGallery from "../../../modules/sheet-drawings/components/ShapeGallery.vue";
-import ShapeToolsToolbar from "../../../modules/sheet-drawings/components/ShapeToolsToolbar.vue";
+import ShapeObjectToolControls from "../../../modules/sheet-drawings/components/ShapeObjectToolControls.vue";
 import ShapeSelectionPane from "../../../modules/sheet-drawings/components/ShapeSelectionPane.vue";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import { resolveSheetShapeConnections } from "@sheetcraft/core/shape-connector-layout";
@@ -26,8 +26,8 @@ import ShapeFormatPane from "../../../modules/sheet-drawings/components/shape-fo
 import ShapeFormatEffects from "../../../modules/sheet-drawings/components/shape-format/ShapeFormatEffects.vue";
 import PictureGlowEditor from "../../../modules/sheet-images/components/format-pane/PictureGlowEditor.vue";
 import ShapeFormatNumberField from "../../../modules/sheet-drawings/components/shape-format/ShapeFormatNumberField.vue";
+import NumericField from "../../../shared/numeric-field/NumericField.vue";
 import PicturePaintNumber from "../../../modules/sheet-images/components/format-pane/PicturePaintNumber.vue";
-import { Input as TInput } from "tdesign-vue-next/es/input";
 import ShapeLineEndsControls from "../../../modules/sheet-drawings/components/ShapeLineEndsControls.vue";
 import { isFramedShapeDrawing } from "@sheetcraft/core/sheet-drawings";
 import { normalizeSheetDrawings } from "@sheetcraft/core/sheet-drawings";
@@ -225,7 +225,7 @@ describe("Workspace shape startup", () => {
     ).toBe(true);
     const source = getActiveSheet(state.session.workbook).drawings?.[0];
     expect(isFramedShapeDrawing(source!)).toBe(true);
-    expect(serializeWorkbook(state.session.workbook).version).toBe(60);
+    expect(serializeWorkbook(state.session.workbook).version).toBe(116);
   });
 });
 
@@ -250,7 +250,7 @@ test("saved group starts in real Workspace and its collection command port perfo
     createPictureSheetMetrics(sheet),
   );
   const snapshot = serializeWorkbook(workbook);
-  expect(snapshot.version).toBe(61);
+  expect(snapshot.version).toBe(116);
   const wrapper = fixture(async () => ({ revision: 1, savedAt: 1, snapshot }));
   await flushPromises();
   const state = setupState(wrapper),
@@ -275,7 +275,7 @@ test("saved group starts in real Workspace and its collection command port perfo
   expect(layer.props("applyCollection")!(next, expected, metrics!)).toBe(true);
   await flushPromises();
   expect(getActiveSheet(state.session.workbook).drawings!.map((d) => d.id)).toEqual(["a", "b"]);
-  expect(serializeWorkbook(state.session.workbook).version).toBe(60);
+  expect(serializeWorkbook(state.session.workbook).version).toBe(116);
 });
 
 test("opening a nested pane warms sibling glyph assets required by whole-root preflight without changing edit scope", async () => {
@@ -413,7 +413,7 @@ test("snapshot62 container Shadow starts the real Workspace and the pane clears 
   };
   sheet.drawings = roots;
   const snapshot = serializeWorkbook(workbook);
-  expect(snapshot.version).toBe(62);
+  expect(snapshot.version).toBe(116);
   const wrapper = fixture(async () => ({ revision: 1, savedAt: 1, snapshot }));
   await flushPromises();
   const state = setupState(wrapper),
@@ -448,7 +448,7 @@ test("snapshot62 container Shadow starts the real Workspace and the pane clears 
   if (!isShapeGroupDrawing(updated)) throw Error("Expected owner retained");
   expect(updated.members).toEqual(beforeLeaves);
   expect(layer.findAll('[data-shape-group-paint="group"]')).toHaveLength(0);
-  expect(serializeWorkbook(state.session.workbook).version).toBe(62);
+  expect(serializeWorkbook(state.session.workbook).version).toBe(116);
 });
 
 function savedConnectorFixture(group = false, preset: "line" | "bentConnector3" = "line") {
@@ -500,16 +500,18 @@ test.each(["flip-horizontal", "flip-vertical"] as const)(
     await flushPromises();
     const state = setupState(wrapper);
     expect(state.sheetGridRef.selectShapeObjects([["group"]])).toBe(true);
-    await flushPromises();
-    expect(wrapper.getComponent(ShapeToolsToolbar).props("canFlip")).toBe(true);
+    await vi.waitFor(
+      () => expect(wrapper.findComponent(ShapeObjectToolControls).exists()).toBe(true),
+      {
+        timeout: 5000,
+      },
+    );
+    expect(wrapper.getComponent(ShapeObjectToolControls).props("canFlip")).toBe(true);
     const before = serializeWorkbook(state.session.workbook),
       sheet = getActiveSheet(state.session.workbook),
       metrics = createPictureSheetMetrics(sheet),
       old = resolveSheetShapeConnections(sheet.drawings!, metrics).getConnector("connector")!;
-    await wrapper
-      .getComponent(ShapeToolsToolbar)
-      .get('[data-shape-control="rotation"]')
-      .trigger("click");
+    await wrapper.get('[data-shape-control="rotation"]').trigger("click");
     await flushPromises();
     const button = document.querySelector<HTMLElement>(`[data-shape-control-action="${action}"]`)!;
     expect(button.getAttribute("aria-disabled")).not.toBe("true");
@@ -537,7 +539,7 @@ test.each(["flip-horizontal", "flip-vertical"] as const)(
     expect(serializeWorkbook(state.session.workbook)).toEqual(after);
     expect(state.sheetGridRef.selectShapeObjects([["group", "connector"]])).toBe(true);
     await flushPromises();
-    expect(wrapper.getComponent(ShapeToolsToolbar).props("canFlip")).toBe(false);
+    expect(wrapper.getComponent(ShapeObjectToolControls).props("canFlip")).toBe(false);
   },
 );
 test("snapshot65 group effects and connected group endpoint formatting use the real Workspace startup and history", async () => {
@@ -547,7 +549,7 @@ test("snapshot65 group effects and connected group endpoint formatting use the r
   if (!isShapeGroupDrawing(owner)) throw Error("Expected real group");
   owner.groupEffects = { reflection: { kind: "none" }, glow: { kind: "none" } };
   const snapshot = serializeWorkbook(initial);
-  expect(snapshot.version).toBe(65);
+  expect(snapshot.version).toBe(116);
   const wrapper = fixture(async () => ({ revision: 1, savedAt: 1, snapshot }));
   await flushPromises();
   const state = setupState(wrapper),
@@ -560,6 +562,7 @@ test("snapshot65 group effects and connected group endpoint formatting use the r
   expect(control.capabilities.value.styles?.shape?.glow?.enabled).toBe(true);
   expect(control.capabilities.value.lineEnds?.enabled).toBe(true);
   await nextTick();
+  await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const pane = wrapper.getComponent(ShapeFormatPane),
     ends = pane.getComponent(ShapeLineEndsControls);
   expect(ends.props("disabled")).toBe(false);
@@ -635,7 +638,7 @@ test.each([false, true])(
   async (group) => {
     const initial = savedConnectorFixture(group),
       snapshot = serializeWorkbook(initial);
-    expect(snapshot.version).toBe(63);
+    expect(snapshot.version).toBe(116);
     const wrapper = fixture(async () => ({ revision: 1, savedAt: 1, snapshot }));
     await flushPromises();
     const state = setupState(wrapper),
@@ -746,7 +749,7 @@ test.each([false, true])(
       await nextTick();
     }
     await layer.get("[data-shape-format-trigger]").trigger("click");
-    await flushPromises();
+    await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
     const pane = wrapper.getComponent(ShapeFormatPane),
       control = state.shapeConnectorFormatPane,
       canonical = control.drawing.value!;
@@ -754,7 +757,7 @@ test.each([false, true])(
     expect(pane.props("snapshot")?.drawing).toBe(canonical);
     expect(pane.find("[data-shape-connector-size-limit]").text()).toContain("endpoint span");
     expect(pane.find("[data-shape-format-units]").exists()).toBe(true);
-    expect(pane.findAll(".shape-format-pane__modes button")).toHaveLength(1);
+    expect(pane.findAll(".shape-format-pane__modes .t-radio-button")).toHaveLength(1);
     expect(pane.find('[id$="-text-box-panel"]').exists()).toBe(false);
     const before = serializeWorkbook(state.session.workbook);
     const tabs = pane.findAll('[role="tab"]');
@@ -841,7 +844,7 @@ test.each([false, true])(
       pane
         .findAllComponents(ShapeFormatNumberField)
         .find((c) => c.props("field") === field)!
-        .getComponent(PicturePaintNumber);
+        .getComponent(NumericField);
     expect(pane.get("[data-shape-connector-bindings]").findAll("li")).toHaveLength(2);
     expect(numeric("sizeWidthPt").props("disabled")).toBe(true);
     expect(numeric("rotationDeg").props("disabled")).toBe(true);
@@ -854,9 +857,9 @@ test.each([false, true])(
     expect(control.path.value).toEqual(path);
     expect(numeric("sizeWidthPt").props("disabled")).toBe(false);
     const detached = serializeWorkbook(state.session.workbook);
-    const widthInput = numeric("sizeWidthPt").getComponent(TInput);
-    widthInput.vm.$emit("change", String(actualWidth * 1.25));
-    widthInput.vm.$emit("enter");
+    const widthInput = numeric("sizeWidthPt").get("input");
+    await widthInput.setValue(String(actualWidth * 1.25));
+    await widthInput.trigger("keydown", { key: "Enter" });
     await flushPromises();
     expect(control.snapshot.value!.values.sizeWidthPt).toBeCloseTo(actualWidth * 1.25, 9);
     expect(control.snapshot.value!.values.scaleWidthPercent).toBeCloseTo(125, 9);
@@ -1131,20 +1134,22 @@ test("real Workspace group Text Glow controls update actual member glyph styles 
   await flushPromises();
   const state = setupState(wrapper);
   expect(state.sheetGridRef.selectShapeObjects([["text-group"]])).toBe(true);
-  await flushPromises();
-  await wrapper
-    .getComponent(ShapeToolsToolbar)
-    .get('[data-shape-control="format"]')
-    .trigger("click");
-  await flushPromises();
+  await vi.waitFor(
+    () => expect(wrapper.find('[data-shape-control="format"]').exists()).toBe(true),
+    {
+      timeout: 5000,
+    },
+  );
+  await wrapper.get('[data-shape-control="format"]').trigger("click");
+  await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const pane = wrapper.getComponent(ShapeFormatPane);
-  await pane.get(".shape-format-pane__modes").findAll("button")[1]!.trigger("click");
+  await pane.get(".shape-format-pane__modes").findAll(".t-radio-button")[1]!.trigger("click");
   await pane.get(".shape-format-pane__tabs").findAll("button")[1]!.trigger("click");
   const textEffects = pane
     .findAllComponents(ShapeFormatEffects)
     .find((entry) => entry.props("target") === "text")!;
   const heading = textEffects
-    .findAll(".picture-format-section__heading")
+    .findAll(".format-section__heading")
     .find((entry) => entry.text() === "Glow")!;
   await heading.trigger("click");
   const glow = textEffects.getComponent(PictureGlowEditor);
@@ -1155,22 +1160,18 @@ test("real Workspace group Text Glow controls update actual member glyph styles 
   const size = glow
     .findAllComponents(PicturePaintNumber)
     .find((entry) => entry.props("unit") === "pt")!;
-  size.getComponent(TInput).vm.$emit("change", "11");
-  await nextTick();
-  expect(size.getComponent(TInput).props("modelValue")).toBe("11");
-  size
-    .getComponent(TInput)
-    .vm.$emit("enter", "11", { e: new KeyboardEvent("keydown", { key: "Enter" }) });
+  const sizeInput = size.get<HTMLInputElement>("input");
+  await sizeInput.setValue("11");
+  expect(sizeInput.element.value).toBe("11");
+  await sizeInput.trigger("keydown", { key: "Enter" });
   await flushPromises();
   const opacity = glow
     .findAllComponents(PicturePaintNumber)
     .find((entry) => entry.props("unit") === "%")!;
-  opacity.getComponent(TInput).vm.$emit("change", "60");
-  await nextTick();
-  expect(opacity.getComponent(TInput).props("modelValue")).toBe("60");
-  opacity
-    .getComponent(TInput)
-    .vm.$emit("enter", "60", { e: new KeyboardEvent("keydown", { key: "Enter" }) });
+  const opacityInput = opacity.get<HTMLInputElement>("input");
+  await opacityInput.setValue("60");
+  expect(opacityInput.element.value).toBe("60");
+  await opacityInput.trigger("keydown", { key: "Enter" });
   await flushPromises();
   const owner = getActiveSheet(state.session.workbook).drawings!.find(isShapeGroupDrawing)!;
   for (const leaf of owner.members) {
@@ -1323,7 +1324,7 @@ test("real Workspace typing appends, explicit Cancel keeps history clean, and an
   expect(state.cellFormatSelection).toBeUndefined();
   expect(state.cellEditSession.state.active).toBe(false);
   expect(serializeWorkbook(state.session.workbook)).toEqual(before);
-  document.querySelector<HTMLElement>('[data-shape-text-action="cancel"]')!.click();
+  wrapper.getComponent(ShapeCanvasTextEditor).props("cancel")();
   await flushPromises();
   expect(state.shapeTextEdit.snapshot.value).toBeUndefined();
   expect(serializeWorkbook(state.session.workbook)).toEqual(before);
@@ -1470,6 +1471,15 @@ test("retired canvas toolbar DOM cannot apply or cancel a newer real Workspace t
     layer = wrapper.getComponent(SheetDrawingLayer);
   await layer.get('[data-sheet-drawing-id="text-target"]').trigger("keydown", { key: "F2" });
   await flushPromises();
+  const input = wrapper.getComponent(ShapeCanvasTextEditor).get("[data-shape-rich-text-input]");
+  await replaceShapeInput(input, "Retained failure draft");
+  const fail = vi.spyOn(shapeMeasure, "getBrowserShapeTextMeasurement").mockImplementation(() => {
+    throw Error("Synthetic native metrics unavailable");
+  });
+  expect(wrapper.getComponent(SheetGrid).vm.flushPendingEdit()).toBe(false);
+  await flushPromises();
+  fail.mockRestore();
+  installNativeTextMeasurement();
   const oldCancel = document.querySelector<HTMLElement>('[data-shape-text-action="cancel"]')!,
     oldApply = document.querySelector<HTMLElement>('[data-shape-text-action="apply"]')!;
   oldCancel.click();
@@ -1728,9 +1738,12 @@ test.each([false, true])(
     const state = setupState(wrapper),
       path = owned ? ["text-group", "text-target"] : ["text-target"];
     expect(state.sheetGridRef.selectShapeObjects([path])).toBe(true);
-    await flushPromises();
+    await vi.waitFor(
+      () => expect(wrapper.findComponent(ShapeObjectToolControls).exists()).toBe(true),
+      { timeout: 5000 },
+    );
     const before = serializeWorkbook(state.session.workbook);
-    const rotation = wrapper.getComponent(ShapeToolsToolbar).get('[data-shape-control="rotation"]');
+    const rotation = wrapper.get('[data-shape-control="rotation"]');
     await rotation.trigger("pointerdown", { button: 0 });
     await flushPromises();
     await rotation.trigger("click");
@@ -1751,10 +1764,7 @@ test.each([false, true])(
     state.redo();
     await flushPromises();
     expect(serializeWorkbook(state.session.workbook)).toEqual(after);
-    await wrapper
-      .getComponent(ShapeToolsToolbar)
-      .get('[data-shape-control="rotation"]')
-      .trigger("click");
+    await wrapper.get('[data-shape-control="rotation"]').trigger("click");
     await flushPromises();
     document.querySelector<HTMLElement>('[data-shape-control-action="rotate-right"]')!.click();
     await flushPromises();
@@ -1790,14 +1800,15 @@ test.each([false, true])(
     const state = setupState(wrapper),
       path = owned ? ["text-group", "text-target"] : ["text-target"];
     expect(state.sheetGridRef.selectShapeObjects([path])).toBe(true);
-    await flushPromises();
-    const button = wrapper
-      .getComponent(ShapeToolsToolbar)
-      .get('[data-shape-control="selection-pane"]');
+    await vi.waitFor(
+      () => expect(wrapper.find('[data-shape-control="selection-pane"]').exists()).toBe(true),
+      { timeout: 5000 },
+    );
+    const button = wrapper.get('[data-shape-control="selection-pane"]');
     await button.trigger("pointerdown", { button: 0 });
     await flushPromises();
     await button.trigger("click");
-    await flushPromises();
+    await vi.waitFor(() => expect(wrapper.findComponent(ShapeSelectionPane).exists()).toBe(true));
     const pane = wrapper.getComponent(ShapeSelectionPane);
     const row = pane
       .findAll("[data-shape-pane-path]")
@@ -1850,21 +1861,24 @@ test("real Workspace clears unavailable selection on sheet switch and can resele
   await flushPromises();
   const state = setupState(wrapper);
   state.sheetGridRef.selectDrawing("text-target");
-  await flushPromises();
-  expect(wrapper.getComponent(ShapeToolsToolbar).props("canFlip")).toBe(true);
+  await vi.waitFor(
+    () => expect(wrapper.findComponent(ShapeObjectToolControls).exists()).toBe(true),
+    { timeout: 5000 },
+  );
+  expect(wrapper.getComponent(ShapeObjectToolControls).props("canFlip")).toBe(true);
   state.onSelectSheet(other.id);
   await flushPromises();
-  expect(wrapper.findComponent(ShapeToolsToolbar).exists()).toBe(false);
+  expect(wrapper.findComponent(ShapeObjectToolControls).exists()).toBe(false);
   state.onSelectSheet("text-sheet");
   await flushPromises();
-  expect(wrapper.findComponent(ShapeToolsToolbar).exists()).toBe(false);
+  expect(wrapper.findComponent(ShapeObjectToolControls).exists()).toBe(false);
   state.sheetGridRef.selectDrawing("text-target");
-  await flushPromises();
-  expect(wrapper.getComponent(ShapeToolsToolbar).props("canFlip")).toBe(true);
-  await wrapper
-    .getComponent(ShapeToolsToolbar)
-    .get('[data-shape-control="rotation"]')
-    .trigger("click");
+  await vi.waitFor(
+    () => expect(wrapper.findComponent(ShapeObjectToolControls).exists()).toBe(true),
+    { timeout: 5000 },
+  );
+  expect(wrapper.getComponent(ShapeObjectToolControls).props("canFlip")).toBe(true);
+  await wrapper.get('[data-shape-control="rotation"]').trigger("click");
   await flushPromises();
   document.querySelector<HTMLElement>('[data-shape-control-action="flip-vertical"]')!.click();
   await flushPromises();
@@ -1909,12 +1923,12 @@ test.each([false, true])(
     const state = setupState(wrapper),
       path = owned ? ["text-group", "text-target"] : ["text-target"];
     expect(state.sheetGridRef.selectShapeObjects([path])).toBe(true);
-    await flushPromises();
-    await wrapper
-      .getComponent(ShapeToolsToolbar)
-      .get('[data-shape-control="selection-pane"]')
-      .trigger("click");
-    await flushPromises();
+    await vi.waitFor(
+      () => expect(wrapper.find('[data-shape-control="selection-pane"]').exists()).toBe(true),
+      { timeout: 5000 },
+    );
+    await wrapper.get('[data-shape-control="selection-pane"]').trigger("click");
+    await vi.waitFor(() => expect(wrapper.findComponent(ShapeSelectionPane).exists()).toBe(true));
     const before = serializeWorkbook(state.session.workbook),
       original = structuredClone(toRaw(directSource(state)));
     const row = () =>
@@ -1937,7 +1951,7 @@ test.each([false, true])(
       "Show object",
     );
     const after = serializeWorkbook(state.session.workbook);
-    expect(after.version).toBe(64);
+    expect(after.version).toBe(116);
     const reopened = fixture(async () => ({ revision: 1, savedAt: 1, snapshot: after }));
     await flushPromises();
     expect(directSource(setupState(reopened))).toEqual({ ...original, hidden: true });
@@ -2013,12 +2027,14 @@ test("real Workspace can Hide All and Show All when a group text texture is unav
   const state = setupState(wrapper),
     before = serializeWorkbook(state.session.workbook);
   expect(state.sheetGridRef.selectShapeObjects([["text-group"]])).toBe(true);
-  await flushPromises();
-  await wrapper
-    .getComponent(ShapeToolsToolbar)
-    .get('[data-shape-control="selection-pane"]')
-    .trigger("click");
-  await flushPromises();
+  await vi.waitFor(
+    () => expect(wrapper.find('[data-shape-control="selection-pane"]').exists()).toBe(true),
+    {
+      timeout: 5000,
+    },
+  );
+  await wrapper.get('[data-shape-control="selection-pane"]').trigger("click");
+  await vi.waitFor(() => expect(wrapper.findComponent(ShapeSelectionPane).exists()).toBe(true));
   await wrapper.getComponent(ShapeSelectionPane).get("[data-shape-pane-hide-all]").trigger("click");
   await flushPromises();
   const hidden = getActiveSheet(state.session.workbook).drawings![0]!;
@@ -2141,11 +2157,13 @@ test.each([false, true])(
     await input.trigger("keydown", { key: "Enter", ctrlKey: true });
     await flushPromises();
     expect(state.shapeTextEdit.snapshot.value?.composing).toBe(true);
-    await wrapper
-      .getComponent(ShapeToolsToolbar)
-      .get('[data-shape-control="format"]')
-      .trigger("click");
-    await flushPromises();
+    await wrapper.get('[data-ribbon-category="shape"]').trigger("click");
+    await vi.waitFor(
+      () => expect(wrapper.find('[data-shape-control="format"]').exists()).toBe(true),
+      { timeout: 5000 },
+    );
+    await wrapper.get('[data-shape-control="format"]').trigger("click");
+    await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
     expect(state.shapeTextEdit.snapshot.value?.composing).toBe(true);
     expect(wrapper.getComponent(ShapeFormatPane).attributes("data-shape-text-edit-session")).toBe(
       String(state.shapeTextEdit.snapshot.value!.sessionId),
@@ -2162,8 +2180,8 @@ test.each([false, true])(
     expect(pane.attributes("data-shape-text-edit-session")).toBe(
       String(state.shapeTextEdit.snapshot.value!.sessionId),
     );
-    expect(pane.props("capabilities").fields.textWrap?.enabled).toBe(false);
-    expect(pane.props("capabilities").fields.paragraphAlignment?.enabled).toBe(false);
+    expect(pane.props("capabilities").fields.textWrap?.enabled).toBe(true);
+    expect(pane.props("capabilities").fields.paragraphAlignment?.enabled).toBe(true);
     await pane.get('[data-shape-format-field="textBold"]').trigger("click");
     await flushPromises();
     expect(state.shapeTextEdit.snapshot.value!.draftView.shapeText!.characterRuns).toEqual([
@@ -2188,20 +2206,24 @@ test.each([false, true])(
     await flushPromises();
     expect(state.shapeTextEdit.snapshot.value).toBeUndefined();
     const after = serializeWorkbook(state.session.workbook);
-    expect(after.version).toBe(66);
+    expect(after.version).toBe(116);
     expect(directSource(state).shapeText!.characterRuns).toEqual([
       { start: 0, end: 6, bold: true, italic: true },
     ]);
-    await wrapper
-      .getComponent(ShapeToolsToolbar)
-      .get('[data-shape-control="format"]')
-      .trigger("click");
-    await flushPromises();
+    await vi.waitFor(
+      () => expect(wrapper.find('[data-shape-control="format"]').exists()).toBe(true),
+      { timeout: 5000 },
+    );
+    await wrapper.get('[data-shape-control="format"]').trigger("click");
+    await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
     const objectPane = wrapper.getComponent(ShapeFormatPane);
     expect(objectPane.attributes("data-shape-text-edit-session")).toBeUndefined();
     expect(objectPane.props("capabilities").fields.textWrap?.enabled).toBe(true);
     expect(objectPane.props("capabilities").fields.paragraphAlignment?.enabled).toBe(true);
-    await objectPane.get(".shape-format-pane__modes").findAll("button")[1]!.trigger("click");
+    await objectPane
+      .get(".shape-format-pane__modes")
+      .findAll(".t-radio-button")[1]!
+      .trigger("click");
     await objectPane.findAll('[role="tab"]')[2]!.trigger("click");
     await objectPane
       .get('[data-shape-format-field="paragraphAlignment"] [data-text-alignment-option="right"]')
@@ -2299,7 +2321,7 @@ test.each([false, true])(
     expect(target).toHaveProperty("shapePath.openArea", true);
     expect(target).toHaveProperty("text", source.text);
     expect(target).toHaveProperty("shapePath.viewBox", source.shapePath.viewBox);
-    expect(after.version).toBe(69);
+    expect(after.version).toBe(116);
     if (target.kind !== "shape") throw Error("Expected retained area shape");
     expect(target.shapePath?.commands).toEqual([
       ["M", 180, 0],

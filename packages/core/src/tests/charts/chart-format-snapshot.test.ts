@@ -7,7 +7,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV80,
 } from "../../serialization.js";
 import type { ChartFormatSettings } from "../../chart-format.js";
 import type { SheetChart } from "../../sheet-charts.js";
@@ -25,7 +24,7 @@ import { chartFormat, formatDrawing } from "./chart-format-fixture.js";
 import { elementDrawing } from "./chart-elements-fixture.js";
 import { sourceDrawing } from "./chart-source-fixture.js";
 
-function raw(drawing: unknown, version = 80) {
+function raw(drawing: unknown, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "owner" }));
   const result = {
     ...snapshot,
@@ -43,11 +42,11 @@ describe("conditional chart-format snapshot80 and isolated history", () => {
     { plot: { fill: "transparent" } },
     { series: [] },
   ])("roundtrips workbook and standalone sheet sparse settings %j", (format) => {
-    expectTypeOf<WorkbookSnapshotV80>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     const input = formatDrawing(format),
       workbook = deserializeWorkbook(raw(input));
     const saved = serializeWorkbook(workbook);
-    expect(saved.version).toBe(80);
+    expect(saved.version).toBe(116);
     expect(saved.sheets[0]!.drawings).toEqual([input]);
     expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
     const standalone = serializeSheet(getActiveSheet(workbook));
@@ -63,19 +62,22 @@ describe("conditional chart-format snapshot80 and isolated history", () => {
     sheet.drawings = [formatDrawing()];
     const old = serializeWorkbook(workbook),
       before = JSON.stringify(old);
-    expect(old.version).toBe(43);
+    expect(old.version).toBe(116);
     for (const version of [26, 43, 78, 79, 80])
-      expect(
-        JSON.stringify(serializeWorkbook(deserializeWorkbook(raw(formatDrawing(), version)))),
-      ).toBe(before);
+      expect(() => deserializeWorkbook(raw(formatDrawing(), version))).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
+    expect(JSON.stringify(serializeWorkbook(deserializeWorkbook(raw(formatDrawing(), 116))))).toBe(
+      before,
+    );
     sheet.drawings = [elementDrawing({})];
-    expect(serializeWorkbook(workbook).version).toBe(78);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.drawings = [sourceDrawing()];
-    expect(serializeWorkbook(workbook).version).toBe(79);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     (sheet.drawings[0]! as SheetChartDrawing).chart.format = {};
-    expect(serializeWorkbook(workbook).version).toBe(80);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     delete (sheet.drawings[0]! as SheetChartDrawing).chart.format;
-    expect(serializeWorkbook(workbook).version).toBe(79);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.drawings = [formatDrawing()];
     expect(JSON.stringify(serializeWorkbook(workbook))).toBe(before);
     sheet.drawings = [];
@@ -116,7 +118,9 @@ describe("conditional chart-format snapshot80 and isolated history", () => {
     ];
     for (let version = 1; version <= 79; version++)
       for (const input of inputs)
-        expect(() => deserializeWorkbook(raw(input, version))).toThrow(/version 80/);
+        expect(() => deserializeWorkbook(raw(input, version))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
     expect(reads).toBe(0);
     for (const input of inputs.slice(2)) expect(() => deserializeWorkbook(raw(input))).toThrow();
     expect(reads).toBe(0);
@@ -166,12 +170,12 @@ describe("conditional chart-format snapshot80 and isolated history", () => {
     first.drawings = [sourceDrawing()];
     second.drawings = [formatDrawing(chartFormat())];
     const saved = serializeWorkbook(workbook);
-    expect(saved.version).toBe(80);
+    expect(saved.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
     const standalone = serializeSheet(second);
     expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
     second.drawings = [elementDrawing({})];
-    expect(serializeWorkbook(workbook).version).toBe(79);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 
   test("one accepted format change is one undo; reset restores absence; equivalent key orders are no-op", () => {

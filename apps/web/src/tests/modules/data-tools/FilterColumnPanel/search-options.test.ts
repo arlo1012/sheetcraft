@@ -1,9 +1,13 @@
 import { nextTick } from "vue";
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { SheetFilterCondition } from "@sheetcraft/core/workbook";
 import FilterColumnPanel from "../../../../modules/data-tools/components/FilterColumnPanel.vue";
-import { createAppI18n } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 let wrapper: ReturnType<typeof mount> | undefined;
 afterEach(() => {
@@ -103,7 +107,9 @@ describe("filter search options", () => {
   test("toggles pinyin matching, keeps menu choices checked, and closes only the menu on Escape", async () => {
     const w = panel();
     await search().setValue("bj");
-    expect(visible()).toEqual(["北京 North"]);
+    await vi.waitFor(() => {
+      expect(visible()).toEqual(["北京 North"]);
+    });
     await choose("Disable pinyin search");
     expect(visible()).toEqual([]);
     await options().trigger("click");

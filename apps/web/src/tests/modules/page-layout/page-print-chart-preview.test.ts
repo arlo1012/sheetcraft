@@ -1,5 +1,5 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ChartData } from "@sheetcraft/core/sheet-charts";
 import type { SheetChartDrawing } from "@sheetcraft/core/sheet-drawings";
 import {
@@ -18,7 +18,11 @@ import { createPrintPreviewDocument } from "../../../modules/page-layout/page-pr
 import * as chartFonts from "../../../modules/charts/chart-print-fonts";
 import * as chartPresentation from "../../../modules/charts/chart-print-presentation";
 import { createGraphicDrawing } from "../../../modules/sheet-drawings/drawing-defaults";
-import { createAppI18n } from "../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const messageError = vi.hoisted(() => vi.fn());
 vi.mock("tdesign-vue-next/es/message", () => ({ MessagePlugin: { error: messageError } }));

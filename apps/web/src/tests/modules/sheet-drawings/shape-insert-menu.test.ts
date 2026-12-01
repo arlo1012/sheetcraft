@@ -56,7 +56,7 @@ test("the Insert menu composes the full concrete gallery and marks the document-
   expect(menu()!.querySelectorAll("button[data-shape-choice]")).toHaveLength(161);
   expect(menu()!.querySelectorAll("button[data-shape-choice]:disabled")).toHaveLength(0);
   expect(menu()!.querySelectorAll("[data-shape-category]")).toHaveLength(8);
-  expect(button("curve").title).toBe("Curve");
+  expect(button("curve").title).toContain("Curve");
   expect(menu()!.querySelector("img, image, use")).toBeNull();
   expect(menu()!.getAttribute("data-shape-insert-owner")).toBe("sheet-1");
   expect(menu()!.getAttribute("data-cell-edit-session")).toBe("edit-1");

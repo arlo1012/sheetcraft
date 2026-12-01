@@ -327,17 +327,21 @@ const previewText = computed(() =>
   &__preview-content {
     display: flex;
     flex: none;
-    align-items: baseline;
+    align-items: center;
     gap: 12px;
     width: max-content;
     min-width: 100%;
   }
   &__preview-text {
+    position: relative;
+    z-index: 1;
     flex: none;
   }
   &__preview-rule {
     flex: 1 0 16px;
-    border-top: 1px solid var(--sheetcraft-text-primary);
+    align-self: center;
+    height: 1px;
+    background: var(--sheetcraft-border-strong);
   }
 }
 @media (max-width: 480px) {

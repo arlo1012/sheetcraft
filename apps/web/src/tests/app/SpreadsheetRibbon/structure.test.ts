@@ -59,7 +59,7 @@ describe("SpreadsheetRibbon", () => {
     ).toEqual(["1", "2"]);
     const cellGroup = wrapper.get('[data-ribbon-group="cell"]');
     expect(cellGroup.get(':scope > [data-ribbon-row="1"] [data-font-format-control]')).toBeTruthy();
-    expect(cellGroup.get(':scope > [data-ribbon-row="1"] [data-cell-border-control]')).toBeTruthy();
+    expect(cellGroup.get(':scope > [data-ribbon-row="2"] [data-cell-border-control]')).toBeTruthy();
     expect(cellGroup.get(':scope > [data-ribbon-row="2"] .text-format-controls')).toBeTruthy();
     expect(
       cellGroup.get(':scope > [data-ribbon-row="2"] [data-cell-color-control="text"]'),
@@ -76,10 +76,10 @@ describe("SpreadsheetRibbon", () => {
 
     const autoSum = wrapper.get('[data-ribbon-action="auto-sum"]');
     expect(autoSum.attributes()).toMatchObject({
-      type: "button",
+      role: "button",
       "aria-label": "AutoSum",
+      "aria-disabled": "false",
     });
-    expect((autoSum.element as HTMLButtonElement).disabled).toBe(false);
     await autoSum.trigger("click");
     expect(wrapper.emitted("autoSum")).toEqual([[]]);
 
@@ -108,17 +108,17 @@ describe("SpreadsheetRibbon", () => {
     const wrapper = mountRibbon();
     await wrapper.setProps({ disabled: true, readOnly: false });
     const convert = wrapper.get('[data-ribbon-action="convert-number"]');
-    expect(convert.attributes("disabled")).toBeUndefined();
+    expect(convert.attributes("aria-disabled")).toBe("false");
     await convert.trigger("click");
     await new DOMWrapper(document.body)
       .get('[data-number-conversion="text-to-number"]')
       .trigger("click");
     expect(wrapper.emitted("convertNumberType")).toEqual([["text-to-number"]]);
     await wrapper.setProps({ readOnly: true });
-    expect(convert.attributes("disabled")).toBe("");
+    expect(convert.attributes("aria-disabled")).toBe("true");
   });
 
-  test("keeps concrete history actions and unavailable placeholders in the ribbon", async () => {
+  test("keeps concrete history actions and no unavailable placeholders in the ribbon", async () => {
     const wrapper = mountRibbon();
 
     await wrapper.get('[data-ribbon-action="undo"]').trigger("click");
@@ -128,39 +128,32 @@ describe("SpreadsheetRibbon", () => {
     expect(wrapper.emitted("redo")).toHaveLength(1);
     expect(wrapper.findAll("[data-vertical-alignment-action]")).toHaveLength(3);
     const clearFormatting = wrapper.get('[data-ribbon-action="clear-formatting"]');
-    expect(clearFormatting.element).toBeInstanceOf(HTMLButtonElement);
-    expect(clearFormatting.attributes("type")).toBe("button");
-    expect(clearFormatting.attributes("disabled")).toBeUndefined();
+    expect(clearFormatting.element).toBeInstanceOf(HTMLSpanElement);
+    expect(clearFormatting.attributes("role")).toBe("button");
+    expect(clearFormatting.attributes("aria-disabled")).toBe("false");
     expect(wrapper.get('[data-ribbon-action="wrap-text"]').attributes("aria-pressed")).toBe(
       "false",
     );
-    expect(wrapper.findAll("[data-ribbon-placeholder]")).toHaveLength(9);
+    expect(wrapper.findAll("[data-ribbon-placeholder]")).toHaveLength(0);
     expect(
-      wrapper.get('[data-ribbon-action="conditional-formatting"]').attributes("disabled"),
-    ).toBeUndefined();
-    for (const placeholder of wrapper.findAll("[data-ribbon-placeholder]")) {
-      expect(placeholder.element).toBeInstanceOf(HTMLButtonElement);
-      expect(placeholder.attributes()).toMatchObject({
-        type: "button",
-        disabled: "",
-      });
-    }
+      wrapper.get('[data-ribbon-action="conditional-formatting"]').attributes("aria-disabled"),
+    ).toBe("false");
   });
 
   test("keeps AutoSum available when formatting is disabled for a large selection", async () => {
     const wrapper = mountRibbon();
     await wrapper.setProps({ disabled: true });
 
-    expect((wrapper.get('[aria-label="Bold"]').element as HTMLButtonElement).disabled).toBe(true);
+    expect(wrapper.get('[aria-label="Bold"]').attributes("aria-disabled")).toBe("true");
     const formatLaunchers = wrapper.findAll("[data-ribbon-dialog-launcher]");
     expect(formatLaunchers).toHaveLength(3);
     for (const launcher of formatLaunchers) {
-      expect((launcher.element as HTMLButtonElement).disabled).toBe(true);
+      expect(launcher.attributes("aria-disabled")).toBe("true");
       await launcher.trigger("click");
     }
     expect(wrapper.emitted("openCellFormat")).toBeUndefined();
     const autoSum = wrapper.get('[data-ribbon-action="auto-sum"]');
-    expect((autoSum.element as HTMLButtonElement).disabled).toBe(false);
+    expect(autoSum.attributes("aria-disabled")).toBe("false");
     await autoSum.trigger("click");
     expect(wrapper.emitted("autoSum")).toEqual([[]]);
   });

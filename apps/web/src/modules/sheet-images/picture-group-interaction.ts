@@ -250,6 +250,7 @@ export function planPictureGroupInteraction(
   mode: PictureGroupInteractionMode,
   delta: Point,
   angleDelta = 0,
+  options: { preserveCornerRatio?: boolean } = {},
 ): FloatingImage[] {
   const { context, path, roots, rootIds } = snapshot;
   if (mode === "rotate" && rootIds.length > 1)
@@ -265,7 +266,7 @@ export function planPictureGroupInteraction(
           : resizePictureLayoutBy(snapshot.world, mode, delta, {
               minSize: 24,
               maxSize: MAX_FLOATING_IMAGE_SIZE,
-              preserveCornerRatio: snapshot.lockAspectRatio,
+              preserveCornerRatio: options.preserveCornerRatio ?? snapshot.lockAspectRatio,
             });
     if (!world) throw new TypeError("The owned picture target is collapsed.");
     const next = applyPictureGroupChildWorldEdit(
@@ -294,6 +295,7 @@ export function planPictureGroupInteraction(
             context.layout,
             context.frameContext,
             24,
+            options.preserveCornerRatio,
           );
   if (!next || next.some((root) => root === null))
     throw new TypeError("A selected picture root cannot resolve this transform.");

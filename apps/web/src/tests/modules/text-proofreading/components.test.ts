@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
 import {
   createWorkbook,
@@ -9,7 +9,11 @@ import {
 } from "@sheetcraft/core/workbook";
 import { createWorkbookSession, executeWorkbookCommand } from "@sheetcraft/core/history";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
-import { createAppI18n } from "../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../shared/i18n";
+
+beforeAll(async () => {
+  await Promise.all([loadLocaleMessages("en-US"), loadLocaleMessages("zh-CN")]);
+});
 import { useWordProofreading } from "../../../modules/text-proofreading/useWordProofreading";
 import WordReviewDialog from "../../../modules/text-proofreading/components/WordReviewDialog.vue";
 import WordDictionaryDialog from "../../../modules/text-proofreading/components/WordDictionaryDialog.vue";
@@ -58,7 +62,7 @@ function fixture() {
   return { controller, sheet };
 }
 async function click(text: string) {
-  const button = [...document.body.querySelectorAll("button")].find(
+  const button = [...document.body.querySelectorAll<HTMLElement>('button, [role="button"]')].find(
     (b) => b.textContent?.trim() === text,
   );
   expect(button).toBeDefined();

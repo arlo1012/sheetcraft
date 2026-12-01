@@ -1,11 +1,13 @@
 import { mount } from "@vue/test-utils";
 import { defineComponent, h, nextTick } from "vue";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { Button } from "tdesign-vue-next/es/button";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Input } from "tdesign-vue-next/es/input";
 import { applyWorkbookCommand, type WorkbookCommand } from "@sheetcraft/core/commands";
 import { createWorkbook, getActiveSheet, createSheetEvaluator } from "@sheetcraft/core/workbook";
 import type { SheetControlDrawing } from "@sheetcraft/core/sheet-drawings";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import FormControlDialog from "../../../modules/form-controls/components/FormControlDialog.vue";
 import { useFormControlActions } from "../../../modules/form-controls/useFormControlActions";
 import { createAppI18n } from "../../../shared/i18n";
@@ -64,6 +66,9 @@ function fixture() {
     },
   };
 }
+function confirmButton(wrapper: ReturnType<typeof mount>) {
+  return wrapper.getComponent(DialogFooter).findAllComponents(Button).at(-1)!;
+}
 describe("form-controls concrete editor confirmation lifecycle", () => {
   test("execute=false keeps edited fields and the same mounted editor for retry", async () => {
     const f = fixture();
@@ -73,7 +78,7 @@ describe("form-controls concrete editor confirmation lifecycle", () => {
       .find((input) => input.props("modelValue") === "Control")!;
     name.vm.$emit("update:modelValue", "Unsaved name");
     await nextTick();
-    f.wrapper.getComponent(Dialog).vm.$emit("confirm");
+    await confirmButton(f.wrapper).trigger("click");
     await nextTick();
     expect(f.execute).toHaveBeenCalledTimes(1);
     expect(f.sheet.drawings ?? []).toEqual([]);
@@ -84,7 +89,7 @@ describe("form-controls concrete editor confirmation lifecycle", () => {
         .some((input) => input.props("modelValue") === "Unsaved name"),
     ).toBe(true);
     f.accept();
-    f.wrapper.getComponent(Dialog).vm.$emit("confirm");
+    await confirmButton(f.wrapper).trigger("click");
     await nextTick();
     expect(f.sheet.drawings![0]!.name).toBe("Unsaved name");
     expect(f.actions.dialog.value).toBeUndefined();
@@ -109,7 +114,7 @@ describe("form-controls concrete editor confirmation lifecycle", () => {
   test("same-ID reopen mounts a fresh editor without carrying the prior local fields", async () => {
     const f = fixture();
     f.accept();
-    f.wrapper.getComponent(Dialog).vm.$emit("confirm");
+    await confirmButton(f.wrapper).trigger("click");
     await nextTick();
     const saved = f.sheet.drawings![0] as SheetControlDrawing;
     f.actions.open(saved);

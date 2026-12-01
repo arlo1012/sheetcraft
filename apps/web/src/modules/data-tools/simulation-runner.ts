@@ -1,4 +1,4 @@
-import type { DataTableRequest } from "@sheetcraft/core";
+import type { DataTableRequest } from "@sheetcraft/core/data-table";
 import type { GoalSeekRequest } from "@sheetcraft/core/goal-seek";
 import type { PlanningRequest } from "@sheetcraft/core/planning-solver";
 import { serializeWorkbook, type WorkbookSnapshot } from "@sheetcraft/core/serialization";

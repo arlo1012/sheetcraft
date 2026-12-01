@@ -147,7 +147,8 @@ describe("chart format right pane", () => {
       "series:pears",
     ]);
     expect(options.at(-1)?.label).toBe("Series: Pears");
-    expect(wrapper.text()).not.toMatch(/Logarithmic|Crosses|Shadow|Glow|Display units/);
+    expect(wrapper.text()).not.toMatch(/Logarithmic|Crosses|Shadow|Glow/);
+    expect(wrapper.text()).toContain("Display units");
   });
   test("typing keeps the actual input node and complete draft until Enter; blur does not repeat the edit", async () => {
     const { wrapper, apply } = fixture();

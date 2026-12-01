@@ -2,7 +2,7 @@ import {
   cloneCellStyleDefinition as cloneDefinition,
   type CellStyleDefinition,
 } from "@sheetcraft/core/cell-styles";
-import type { Workbook } from "@sheetcraft/core/workbook";
+import { createWorkbookXlsxWorker, runXlsxWorker } from "../workbook-xlsx/workbookXlsxWorker";
 import { readWorkbookFile } from "../workbook-persistence/workbookJsonTransfer";
 
 export function cloneCellStyleDefinition(style: CellStyleDefinition): CellStyleDefinition {
@@ -55,13 +55,25 @@ function isXlsx(file: Pick<File, "name" | "type">): boolean {
 export async function readCellStylesFile(
   file: Pick<File, "name" | "type" | "text" | "arrayBuffer">,
 ): Promise<CellStyleDefinition[]> {
-  const workbook = isXlsx(file) ? await readXlsxCellStyles(file) : await readWorkbookFile(file);
+  if (isXlsx(file)) {
+    return (await readXlsxCellStyles(file)).map(cloneCellStyleDefinition);
+  }
+  const workbook = await readWorkbookFile(file);
   return (workbook.cellStyles ?? []).map(cloneCellStyleDefinition);
 }
 
-async function readXlsxCellStyles(file: Pick<File, "arrayBuffer">): Promise<Workbook> {
-  // This import remains asynchronous so the XLSX codec stays outside normal cell-style UI loading.
-  const codec = await import("@sheetcraft/xlsx-io");
-  const result = await codec.decodeXlsx(new Uint8Array(await file.arrayBuffer()));
-  return result.workbook;
+let nextWorkerRequestId = 0;
+
+async function readXlsxCellStyles(
+  file: Pick<File, "arrayBuffer">,
+): Promise<readonly CellStyleDefinition[]> {
+  // Decode XLSX files inside the dedicated XLSX worker so @sheetcraft/xlsx-io stays out of the main bundle.
+  const bytes = await file.arrayBuffer();
+  const response = await runXlsxWorker(
+    createWorkbookXlsxWorker,
+    { id: `cell-styles-${++nextWorkerRequestId}`, type: "decode", bytes },
+    { timeoutMs: 60_000 },
+  );
+  if (response.type !== "decode") return [];
+  return response.snapshot.cellStyles ?? [];
 }

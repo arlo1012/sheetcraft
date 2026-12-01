@@ -147,10 +147,16 @@ function save(protect = false): void {
           {{ t(readOnly ? "review.unlockRangesHint" : "review.editableRangesHint") }}
         </p>
         <div class="editable-ranges__actions">
-          <TButton v-if="!readOnly" variant="outline" @click="save(true)">{{
+          <TButton v-if="!readOnly" theme="default" variant="base" @click="save(true)">{{
             t("review.protectSheet")
           }}</TButton>
-          <TButton variant="outline" :disabled="readOnly" data-range-action="add" @click="add">
+          <TButton
+            theme="default"
+            variant="base"
+            :disabled="readOnly"
+            data-range-action="add"
+            @click="add"
+          >
             {{ t("review.addRange") }}
           </TButton>
         </div>

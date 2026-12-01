@@ -1,9 +1,13 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import { createDefaultSelectionCellStyleState } from "@sheetcraft/core/style-state";
 import type { CellStylePatch } from "@sheetcraft/core/style";
 import CellFormatNumberPanel from "../../../../../modules/cell-format/components/CellFormatNumberPanel.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await Promise.all([loadLocaleMessages("en-US"), loadLocaleMessages("zh-CN")]);
+});
 
 describe("CellFormatNumberPanel special formats", () => {
   test("selects, previews and reopens the distinct Chinese uppercase variants", async () => {

@@ -28,7 +28,7 @@ import {
   getPivotTableSource,
   type SheetPivotTable,
 } from "@sheetcraft/core/pivot-tables";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 
 export type TableSlicerOptionsPatch = Partial<

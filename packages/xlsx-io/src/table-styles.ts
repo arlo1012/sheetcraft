@@ -1,4 +1,5 @@
-import { strFromU8, strToU8, unzipSync } from "fflate/browser";
+import { strFromU8, strToU8 } from "fflate/browser";
+import { OoxmlPackage } from "./ooxml-package.js";
 import {
   createBuiltinTableStyles,
   TABLE_STYLE_ELEMENTS,
@@ -30,7 +31,6 @@ import {
   readCalculatedColumnFormula,
 } from "./table-calculated-columns.js";
 
-type WorksheetPart = { path: string; xml: string };
 type ImportedTable = SheetTable;
 const SHARED_TABLE_STYLE_ELEMENTS = TABLE_STYLE_ELEMENTS.filter((element) =>
   (PIVOT_TABLE_STYLE_ELEMENTS as readonly string[]).includes(element),
@@ -183,54 +183,10 @@ export function projectXlsxTableFilterOwnership(
   });
 }
 
-function normalizePath(base: string, target: string): string {
-  const source = target.startsWith("/") ? target.slice(1) : `${base}/${target}`;
-  return source
-    .split("/")
-    .reduce<string[]>((segments, part) => {
-      if (!part || part === ".") return segments;
-      if (part === "..") segments.pop();
-      else segments.push(part);
-      return segments;
-    }, [])
-    .join("/");
-}
-
-function worksheetParts(entries: Record<string, Uint8Array>): WorksheetPart[] {
-  const workbook = entries["xl/workbook.xml"];
-  const relationships = entries["xl/_rels/workbook.xml.rels"];
-  if (!workbook || !relationships) return [];
+function tableRelationshipTargets(pkg: OoxmlPackage, sheetPath: string): Map<string, string> {
   const targets = new Map<string, string>();
-  for (const relation of strFromU8(relationships).matchAll(/<Relationship\b([^>]*)\/?\s*>/gi)) {
-    const attrs = relation[1] ?? "";
-    const id = attribute(attrs, "Id");
-    const target = attribute(attrs, "Target");
-    if (id && target && /\/worksheet$/i.test(attribute(attrs, "Type") ?? ""))
-      targets.set(id, normalizePath("xl", target));
-  }
-  return [...strFromU8(workbook).matchAll(/<sheet\b([^>]*)\/?\s*>/gi)].flatMap((sheet) => {
-    const path = targets.get(attribute(sheet[1] ?? "", "r:id") ?? "");
-    const bytes = path ? entries[path] : undefined;
-    return path && bytes ? [{ path, xml: strFromU8(bytes) }] : [];
-  });
-}
-
-function relationshipTargets(
-  entries: Record<string, Uint8Array>,
-  sheetPath: string,
-): Map<string, string> {
-  const file = sheetPath.slice(sheetPath.lastIndexOf("/") + 1);
-  const relsPath = `${sheetPath.slice(0, sheetPath.lastIndexOf("/"))}/_rels/${file}.rels`;
-  const rels = entries[relsPath];
-  const targets = new Map<string, string>();
-  if (!rels) return targets;
-  const base = sheetPath.slice(0, sheetPath.lastIndexOf("/"));
-  for (const relation of strFromU8(rels).matchAll(/<Relationship\b([^>]*)\/?\s*>/gi)) {
-    const attrs = relation[1] ?? "";
-    const id = attribute(attrs, "Id");
-    const target = attribute(attrs, "Target");
-    if (id && target && /\/table$/i.test(attribute(attrs, "Type") ?? ""))
-      targets.set(id, normalizePath(base, target));
+  for (const [id, relation] of pkg.relationships(sheetPath)) {
+    if (/\/table$/i.test(relation.type)) targets.set(id, relation.target);
   }
   return targets;
 }
@@ -511,7 +467,7 @@ function readTable(
 }
 
 export function readXlsxTableMetadata(
-  bytes: Uint8Array,
+  source: OoxmlPackage | Uint8Array,
   report?: CompatibilityReportBuilder,
 ): {
   sheets: ImportedTable[][];
@@ -520,22 +476,21 @@ export function readXlsxTableMetadata(
   pivotTableStyles: PivotTableStyleDefinition[];
   defaultPivotTableStyleName?: string;
 } {
-  const entries = unzipSync(bytes);
-  const stylesXml = strFromU8(entries["xl/styles.xml"] ?? new Uint8Array());
+  const pkg = OoxmlPackage.resolve(source);
+  const stylesXml = pkg.stylesText ?? "";
   const dxfs = readXlsxDxfEntries(stylesXml);
-  const themeXml = entries["xl/theme/theme1.xml"];
+  const themeXml = pkg.themeText;
   // Table-style DXFs currently store resolved colors in Core. Resolve their
   // actual workbook palette/tint without changing live cell-theme bindings.
-  const styleDxfs = dxfs.map((dxf) =>
-    materializeXlsxStyleColors(dxf, themeXml ? strFromU8(themeXml) : undefined),
-  );
+  const styleDxfs = dxfs.map((dxf) => materializeXlsxStyleColors(dxf, themeXml));
   const styles = customStyles(stylesXml, styleDxfs);
   const pivotStyles = customPivotStyles(stylesXml, styleDxfs);
-  const sheets = worksheetParts(entries).map(({ path, xml }) => {
-    const targets = relationshipTargets(entries, path);
+  const sheets = pkg.worksheetParts.map(({ path, xml }) => {
+    const targets = tableRelationshipTargets(pkg, path);
     return [...xml.matchAll(/<tablePart\b([^>]*)\/?\s*>/gi)].flatMap((part) => {
-      const table = entries[targets.get(attribute(part[1] ?? "", "r:id") ?? "") ?? ""];
-      const parsed = table ? readTable(strFromU8(table), styles.definitions, dxfs, report) : null;
+      const table = pkg.getText(targets.get(attribute(part[1] ?? "", "r:id") ?? "") ?? "");
+      const parsed =
+        table !== undefined ? readTable(table, styles.definitions, dxfs, report) : null;
       return parsed ? [parsed] : [];
     });
   });

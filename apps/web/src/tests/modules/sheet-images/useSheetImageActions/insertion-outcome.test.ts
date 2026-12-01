@@ -2,10 +2,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createSheet } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
-import { prepareImageAsset } from "../../../../modules/image-assets/prepareImageAsset";
+import { prepareImageAsset } from "../../../../shared/image-assets/prepareImageAsset";
 import { asset, deferred, file, fixture } from "./replacement-fixture";
 
-vi.mock("../../../../modules/image-assets/prepareImageAsset", () => ({
+vi.mock("../../../../shared/image-assets/prepareImageAsset", () => ({
   prepareImageAsset: vi.fn(),
 }));
 

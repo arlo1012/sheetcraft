@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import {
@@ -62,7 +62,7 @@ async function setup(style: "warning" | "stop" = "warning", surface: CellEditSur
     { surface, mode: "replace", initialValue: "12" },
   );
   expect(session.finish()).toBe(false);
-  await flushPromises();
+  await vi.waitFor(() => expect(actions().length).toBeGreaterThan(0), { timeout: 10000 });
   return { session, sheet };
 }
 

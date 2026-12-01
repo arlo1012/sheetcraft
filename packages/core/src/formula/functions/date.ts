@@ -652,7 +652,15 @@ export const DATE_FUNCTIONS = [
     },
   ),
   defineFunction(
-    { name: "TODAY", category: "Date", minArgs: 0, maxArgs: 0, arguments: [], lazy: false },
+    {
+      name: "TODAY",
+      category: "Date",
+      minArgs: 0,
+      maxArgs: 0,
+      arguments: [],
+      lazy: false,
+      volatile: true,
+    },
     (context) => {
       const now = clock(context);
       return isFormulaError(now)
@@ -661,7 +669,15 @@ export const DATE_FUNCTIONS = [
     },
   ),
   defineFunction(
-    { name: "NOW", category: "Date", minArgs: 0, maxArgs: 0, arguments: [], lazy: false },
+    {
+      name: "NOW",
+      category: "Date",
+      minArgs: 0,
+      maxArgs: 0,
+      arguments: [],
+      lazy: false,
+      volatile: true,
+    },
     (context) => {
       const now = clock(context);
       return isFormulaError(now) ? now : serial(now, context);

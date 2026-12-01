@@ -13,7 +13,7 @@ import {
 } from "../../../modules/charts/chart-data-table";
 import { createChartOption } from "../../../modules/charts/chart-option";
 import { init } from "../../../modules/charts/chart-runtime";
-import * as chartRuntime from "../../../modules/charts/chart-runtime";
+import { chartRuntimeBridge, type ChartInitFn } from "../../../modules/charts/chart-runtime-bridge";
 import { preflightChartDataTable } from "../../../modules/charts/chart-data-table-preflight";
 
 use([GraphicComponent, CanvasRenderer]);
@@ -787,20 +787,25 @@ describe("complete table native preflight", () => {
     const before = structuredClone(source);
     expect(createChartDataTablePlan(chart, source, dimensions)).toBeDefined();
     const engines: EChartsType[] = [];
-    const actual = chartRuntime.init;
-    vi.spyOn(chartRuntime, "init").mockImplementation((...args: Parameters<typeof actual>) => {
+    const actual: ChartInitFn = init;
+    const previousInit = chartRuntimeBridge.init;
+    chartRuntimeBridge.init = ((...args: Parameters<ChartInitFn>) => {
       const engine = actual(...args);
       engines.push(engine);
       return engine;
-    });
-    expect(() => preflightChartDataTable(chart, source, dimensions)).toThrow(
-      /numeric text does not fit/,
-    );
-    expect(engines).toHaveLength(1);
-    expect(engines[0]!.isDisposed()).toBe(true);
-    expect(source).toEqual(before);
-    preflightChartDataTable(chart, data, dimensions);
-    expect(engines).toHaveLength(2);
-    expect(engines.every((engine) => engine.isDisposed())).toBe(true);
+    }) as ChartInitFn;
+    try {
+      expect(() => preflightChartDataTable(chart, source, dimensions)).toThrow(
+        /numeric text does not fit/,
+      );
+      expect(engines).toHaveLength(1);
+      expect(engines[0]!.isDisposed()).toBe(true);
+      expect(source).toEqual(before);
+      preflightChartDataTable(chart, data, dimensions);
+      expect(engines).toHaveLength(2);
+      expect(engines.every((engine) => engine.isDisposed())).toBe(true);
+    } finally {
+      chartRuntimeBridge.init = previousInit;
+    }
   });
 });

@@ -98,7 +98,7 @@ test("structured private undo does not alter source; commit is one reversible co
   expect(session.history.undoStack).toHaveLength(1);
   expect(sheet.drawings![0]).toMatchObject({ text: "x+y" });
   const snapshot = serializeWorkbook(session.workbook);
-  expect(snapshot.version).toBe(75);
+  expect(snapshot.version).toBe(116);
   expect(getActiveSheet(deserializeWorkbook(snapshot)).drawings).toEqual(sheet.drawings);
   expect(undoWorkbookCommand(session)).toBe(true);
   expect(sheet.drawings![0]).toEqual(source);

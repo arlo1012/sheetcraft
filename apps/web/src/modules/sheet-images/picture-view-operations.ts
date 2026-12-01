@@ -176,6 +176,7 @@ export function resizePictureViewBy(
   minSize: number,
   maxSize: number,
   context?: PictureFrameLayoutContext,
+  preserveAspectRatio?: boolean,
 ): StandalonePictureObject | null;
 export function resizePictureViewBy(
   root: PictureGroup,
@@ -185,6 +186,7 @@ export function resizePictureViewBy(
   minSize: number,
   maxSize: number,
   context?: PictureFrameLayoutContext,
+  preserveAspectRatio?: boolean,
 ): PictureGroup | null;
 export function resizePictureViewBy(
   root: FloatingImage,
@@ -194,6 +196,7 @@ export function resizePictureViewBy(
   minSize: number,
   maxSize: number,
   context?: PictureFrameLayoutContext,
+  preserveAspectRatio?: boolean,
 ): FloatingImage | null;
 export function resizePictureViewBy(
   root: FloatingImage,
@@ -203,24 +206,26 @@ export function resizePictureViewBy(
   minSize: number,
   maxSize: number,
   context?: PictureFrameLayoutContext,
+  preserveAspectRatio?: boolean,
 ): FloatingImage | null {
   if (isPictureGroup(root))
     return resizePictureGroupBy(root, direction, delta, frameContext(layout, context).metrics, {
       minSize,
       maxSize,
-      preserveCornerRatio: root.lockAspectRatio ?? false,
+      preserveCornerRatio: preserveAspectRatio ?? root.lockAspectRatio ?? false,
     });
   const image = requireStandalonePicture(root);
   return isFramedPictureObject(image)
     ? resizeFramedPictureBy(image, direction, delta, frameContext(layout, context).metrics, {
         minSize,
         maxSize,
-        preserveCornerRatio: image.lockAspectRatio ?? true,
+        preserveCornerRatio: preserveAspectRatio ?? image.lockAspectRatio ?? true,
       })
     : resizeFloatingImageBy(image, direction, delta, layout, {
         minSize,
         maxSize,
-        preserveAspectRatio: direction.length === 2 && (image.lockAspectRatio ?? true),
+        preserveAspectRatio:
+          direction.length === 2 && (preserveAspectRatio ?? image.lockAspectRatio ?? true),
       });
 }
 export function rotatePictureViewBy(

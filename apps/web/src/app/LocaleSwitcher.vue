@@ -13,9 +13,9 @@ const localeOptions = computed(() => [
   { label: t("app.localeEnglish"), value: "en-US" },
 ]);
 
-function onLocaleChange(value: SelectValue): void {
+async function onLocaleChange(value: SelectValue): Promise<void> {
   if (typeof value === "string" && isAppLocale(value)) {
-    setLocale(value);
+    await setLocale(value);
   }
 }
 </script>

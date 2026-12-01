@@ -5,7 +5,7 @@ import { Input as TInput } from "tdesign-vue-next/es/input";
 import { CELL_FILL_PATTERNS, type CellFillPatternStyle } from "@sheetcraft/core/style";
 import { getCellFillStyle } from "../../../shared/cell-fill/fill-presentation";
 import { useAppI18n } from "../../../shared/i18n";
-import CellFormatPanelSelect from "./CellFormatPanelSelect.vue";
+import PanelSelect from "../../../shared/panel-select/PanelSelect.vue";
 
 type PatternValue = CellFillPatternStyle | "none";
 const props = defineProps<{
@@ -80,7 +80,7 @@ function onKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <CellFormatPanelSelect
+  <PanelSelect
     class="cell-format-pattern-control"
     :model-value="modelValue"
     :label="t('cellFormat.patternStyle')"
@@ -137,10 +137,12 @@ function onKeydown(event: KeyboardEvent): void {
         </p>
       </div>
     </template>
-  </CellFormatPanelSelect>
+  </PanelSelect>
 </template>
 
 <style scoped lang="scss">
+@use "../../../shared/gallery/gallery-choice";
+
 .cell-format-pattern-control {
   min-width: 0;
   &__label {
@@ -173,19 +175,14 @@ function onKeydown(event: KeyboardEvent): void {
     overflow-y: auto;
   }
   &__option {
+    @include gallery-choice.choice(4px);
+
     display: grid;
     gap: 2px;
     min-width: 0;
-    padding: 4px;
     border: 1px solid transparent;
     border-radius: var(--sheetcraft-radius-default);
-    background: transparent;
-    color: inherit;
     font: inherit;
-    cursor: pointer;
-    &:hover {
-      background: var(--sheetcraft-surface-hover);
-    }
     &[aria-pressed="true"] {
       border-color: var(--sheetcraft-action-primary);
       background: var(--sheetcraft-surface-selected);

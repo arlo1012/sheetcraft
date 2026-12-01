@@ -49,12 +49,19 @@ const emit = defineEmits<{
 const { t } = useAppI18n();
 const tableNameInputId = `table-tools-name-${useId()}`;
 const name = ref(props.table.name);
+let lastSubmittedName: string | undefined;
 watch(
   () => [props.table.id, props.table.name],
   () => {
     name.value = props.table.name;
+    lastSubmittedName = undefined;
   },
 );
+watch(name, (value) => {
+  if (lastSubmittedName !== undefined && value.trim() !== lastSubmittedName) {
+    lastSubmittedName = undefined;
+  }
+});
 const quickStyles = computed(() => {
   const styles = createThemedTableStyles(props.table.style.accentColor);
   const quick = [styles[0]!, styles[3]!, styles[8]!, styles[12]!, styles[20]!, styles[27]!];
@@ -63,20 +70,27 @@ const quickStyles = computed(() => {
   return quick;
 });
 function rename(): void {
-  if (name.value.trim() !== props.table.name) emit("rename", name.value.trim());
+  const nextName = name.value.trim();
+  if (nextName !== props.table.name && nextName !== lastSubmittedName) {
+    lastSubmittedName = nextName;
+    emit("rename", nextName);
+  }
   void nextTick(() => {
     name.value = props.table.name;
   });
 }
+function onNameEnter(_value: string | number, context: { e: KeyboardEvent }): void {
+  if (context.e.isComposing) return;
+  context.e.preventDefault();
+  context.e.stopPropagation();
+  rename();
+}
 function onNameKeydown(_value: string | number, context: { e: KeyboardEvent }): void {
   if (context.e.isComposing) return;
-  if (context.e.key === "Enter") {
+  if (context.e.key === "Escape") {
     context.e.preventDefault();
     context.e.stopPropagation();
-    rename();
-  } else if (context.e.key === "Escape") {
-    context.e.preventDefault();
-    context.e.stopPropagation();
+    lastSubmittedName = undefined;
     name.value = props.table.name;
   }
 }
@@ -104,7 +118,7 @@ function onNameKeydown(_value: string | number, context: { e: KeyboardEvent }): 
           size="small"
           :disabled="disabled"
           data-table-name
-          @enter="onNameKeydown"
+          @enter="onNameEnter"
           @blur="rename"
           @keydown="onNameKeydown"
         />
@@ -144,15 +158,16 @@ function onNameKeydown(_value: string | number, context: { e: KeyboardEvent }): 
           @activate="emit('removeDuplicates')"
           ><ListMinus
         /></RibbonButton>
-        <RibbonButton
-          :disabled="disabled"
-          :label="t('tables.convertToRange')"
-          :text="t('tables.convertToRange')"
-          data-table-action="convert"
-          @activate="emit('convert')"
-          ><Table2
-        /></RibbonButton>
       </div>
+      <RibbonButton
+        variant="tall"
+        :disabled="disabled"
+        :label="t('tables.convertToRange')"
+        :text="t('tables.convertToRange')"
+        data-table-action="convert"
+        @activate="emit('convert')"
+        ><Table2
+      /></RibbonButton>
     </section>
     <section
       class="table-tools-toolbar__group"

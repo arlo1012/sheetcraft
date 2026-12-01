@@ -1,21 +1,23 @@
 <script setup lang="ts">
 import { Baseline, PaintBucket, TableCellsMerge, TextWrap } from "lucide-vue-next";
 import { computed, ref } from "vue";
-import {
-  DEFAULT_CELL_FILL_COLOR,
-  DEFAULT_CELL_TEXT_COLOR,
-  type CellBorderAction,
-  type CellStylePatch,
+import type {
+  CellBorderAction,
+  CellStylePatch,
+  HorizontalCellAlignment,
 } from "@sheetcraft/core/style";
+import { DEFAULT_CELL_FILL_COLOR, DEFAULT_CELL_TEXT_COLOR } from "@sheetcraft/core/style";
 import type { CellMergeMode } from "@sheetcraft/core/commands";
 import { useAppI18n } from "../../../shared/i18n";
 import FloatingPanelSurface from "../../../shared/floating/FloatingPanelSurface.vue";
 import CellBorderPresetIcon from "../../../shared/borders/CellBorderPresetIcon.vue";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
 import ColorPalette from "../../../shared/color/ColorPalette.vue";
+import TextAlignmentToggleGroup, {
+  type TextAlignmentOption,
+} from "../../../shared/text-format/TextAlignmentToggleGroup.vue";
 import BorderPresetGrid from "../../home-tools/components/BorderPresetGrid.vue";
 import FontFormatControls from "../../home-tools/components/FontFormatControls.vue";
-import HorizontalAlignmentControls from "../../home-tools/components/HorizontalAlignmentControls.vue";
 import TextFormatControls from "../../home-tools/components/TextFormatControls.vue";
 import VerticalAlignmentControls from "../../home-tools/components/VerticalAlignmentControls.vue";
 import type { SheetContextAction, SheetContextMenuState } from "../context-menu-contracts";
@@ -45,6 +47,24 @@ const canMerge = computed(
 const mergeLabel = computed(() =>
   props.state.merge.canUnmerge ? t("ribbon.unmergeCells") : t("ribbon.mergeCells"),
 );
+const horizontalAlignmentLabel = computed(() =>
+  t(
+    props.state.format.horizontalAlign.mixed
+      ? "format.horizontalAlignmentMixed"
+      : "format.horizontalAlignment",
+  ),
+);
+const horizontalAlignmentOptions = computed<
+  readonly TextAlignmentOption<HorizontalCellAlignment>[]
+>(() => [
+  { value: "left", label: t("format.alignLeft"), icon: "left" },
+  { value: "center", label: t("format.alignCenter"), icon: "center" },
+  { value: "right", label: t("format.alignRight"), icon: "right" },
+]);
+
+function selectHorizontalAlignment(alignment: string): void {
+  applyStyle({ horizontalAlign: alignment as HorizontalCellAlignment });
+}
 
 function applyStyle(patch: CellStylePatch): void {
   if (disabled.value) return;
@@ -126,11 +146,15 @@ function getPopupAttach(): HTMLElement {
         :disabled="disabled"
         @apply-style="applyStyle"
       />
-      <HorizontalAlignmentControls
+      <TextAlignmentToggleGroup
         class="sheet-context-format-toolbar__horizontal"
-        :state="state.format"
+        variant="ribbon"
+        :options="horizontalAlignmentOptions"
+        :model-value="state.format.horizontalAlign.value ?? 'general'"
+        :mixed="state.format.horizontalAlign.mixed"
         :disabled="disabled"
-        @apply-style="applyStyle"
+        :label="horizontalAlignmentLabel"
+        @select="selectHorizontalAlignment"
       />
       <RibbonButton
         :label="t('ribbon.wrapText')"
@@ -275,10 +299,6 @@ function getPopupAttach(): HTMLElement {
   &__vertical,
   &__horizontal {
     grid-column: span 3;
-  }
-
-  &__horizontal :deep(.horizontal-alignment-controls__button:nth-child(n + 4)) {
-    display: none;
   }
 
   &__color-control {

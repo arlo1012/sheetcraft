@@ -1,0 +1,331 @@
+import {
+  normalizeWorkbookCalculationSettings,
+  type WorkbookCalculationSettings,
+} from "../calculation.js";
+import {
+  cloneCellStyleDefinition,
+  normalizeWorkbookCellStyles,
+  type CellStyleDefinition,
+} from "../cell-styles.js";
+import { normalizeDashboard } from "../dashboard.js";
+import { WorkbookDomainError } from "../errors.js";
+import { normalizeExcelDateSystem, type ExcelDateSystem } from "../formula/date-system.js";
+import { parseA1FormulaReference } from "../formula/reference-model.js";
+import { cloneWatermarkPresets, normalizeWatermarkPresets } from "../page-decoration.js";
+import {
+  clonePivotTableStyleDefinition,
+  type PivotTableStyleDefinition,
+} from "../pivot-table-styles.js";
+import { normalizeProtectionPassword, type ProtectionPassword } from "../protection-password.js";
+import { cloneTableStyleDefinition, type TableStyleDefinition } from "../table-styles.js";
+import {
+  createSheetSparseState,
+  DEFAULT_COLUMN_WIDTH,
+  DEFAULT_ROW_HEIGHT,
+  getWorkbookSheets,
+  normalizePivotTableStyleDefinition,
+  normalizeTableStyleDefinition,
+  type DefinedName,
+  type Sheet,
+  type Workbook,
+} from "../workbook.js";
+import {
+  cloneWorkbookTheme,
+  normalizeWorkbookTheme,
+  type WorkbookTheme,
+} from "../workbook-theme.js";
+import { parseSheetSnapshot } from "./metadata.js";
+import {
+  asArray,
+  asIdentifier,
+  asRecord,
+  CURRENT_SNAPSHOT_VERSION,
+  failSnapshot,
+  parseAddress,
+  type SheetSnapshot,
+  type WorkbookSnapshot,
+} from "./schema.js";
+
+function isSnapshotDefinedName(name: string): boolean {
+  return (
+    /^[\p{L}_][\p{L}\p{N}_]*$/u.test(name) &&
+    !parseA1FormulaReference(name) &&
+    !/^R\d+C\d+$/i.test(name) &&
+    !/^(TRUE|FALSE)$/i.test(name)
+  );
+}
+
+function parseDefinedNames(value: unknown, sheetIds: Set<string>): Map<string, DefinedName> {
+  const names = new Map<string, DefinedName>();
+  const keys = new Set<string>();
+  for (const [index, candidate] of asArray(value, "$.definedNames").entries()) {
+    const path = `$.definedNames[${index}]`;
+    const record = asRecord(candidate, path);
+    const id = asIdentifier(record.id, `${path}.id`);
+    const name = asIdentifier(record.name, `${path}.name`);
+    if (!isSnapshotDefinedName(name)) return failSnapshot(`${path}.name`, "Invalid name.");
+    const scopeSheetId =
+      record.scopeSheetId === undefined
+        ? undefined
+        : asIdentifier(record.scopeSheetId, `${path}.scopeSheetId`);
+    if (scopeSheetId && !sheetIds.has(scopeSheetId)) {
+      return failSnapshot(`${path}.scopeSheetId`, "Sheet does not exist.");
+    }
+    const comment = record.comment;
+    if (comment !== undefined && (typeof comment !== "string" || comment.length > 255)) {
+      return failSnapshot(`${path}.comment`, "Expected a string no longer than 255 characters.");
+    }
+    const reference = asRecord(record.reference, `${path}.reference`);
+    const referenceSheetId = asIdentifier(reference.sheetId, `${path}.reference.sheetId`);
+    if (!sheetIds.has(referenceSheetId)) {
+      return failSnapshot(`${path}.reference.sheetId`, "Sheet does not exist.");
+    }
+    const definition: DefinedName = {
+      id,
+      name,
+      ...(scopeSheetId ? { scopeSheetId } : {}),
+      ...(comment !== undefined ? { comment } : {}),
+      reference: {
+        sheetId: referenceSheetId,
+        start: parseAddress(reference.start, `${path}.reference.start`),
+        end: parseAddress(reference.end, `${path}.reference.end`),
+      },
+    };
+    const key = `${scopeSheetId ?? "workbook"}:${name.toUpperCase()}`;
+    if (names.has(id) || keys.has(key)) return failSnapshot(path, "Duplicate defined name.");
+    names.set(id, definition);
+    keys.add(key);
+  }
+  return names;
+}
+
+export function serializeSheet(sheet: Sheet): SheetSnapshot {
+  const { drawings, pivotTables, defaultRowHeight, ...state } = createSheetSparseState(sheet);
+  return {
+    ...(sheet.dashboard ? { dashboard: normalizeDashboard(sheet.dashboard) } : {}),
+    ...(drawings?.length ? { drawings } : {}),
+    ...(pivotTables?.length ? { pivotTables } : {}),
+    id: sheet.id,
+    name: sheet.name,
+    properties: { ...sheet.properties },
+    ...state,
+    ...(defaultRowHeight !== undefined && defaultRowHeight !== DEFAULT_ROW_HEIGHT
+      ? { defaultRowHeight }
+      : {}),
+    hiddenRows: state.hiddenRows ?? [],
+    hiddenColumns: state.hiddenColumns ?? [],
+    defaultColumnWidth: state.defaultColumnWidth ?? DEFAULT_COLUMN_WIDTH,
+  };
+}
+
+export function deserializeSheet(value: unknown): Sheet {
+  return parseSheetSnapshot(value, "$");
+}
+
+export function serializeWorkbook(workbook: Workbook): WorkbookSnapshot {
+  const sheets = getWorkbookSheets(workbook).map(serializeSheet);
+  return {
+    version: CURRENT_SNAPSHOT_VERSION,
+    ...(workbook.structureProtected ? { structureProtected: true } : {}),
+    ...(workbook.structurePassword
+      ? { structurePassword: normalizeProtectionPassword(workbook.structurePassword) }
+      : {}),
+    calculation: normalizeWorkbookCalculationSettings(workbook.calculation),
+    theme: cloneWorkbookTheme(workbook.theme),
+    dateSystem: normalizeExcelDateSystem(workbook.dateSystem),
+    id: workbook.id,
+    activeSheetId: workbook.activeSheetId,
+    sheets,
+    definedNames: [...workbook.definedNames.values()].map((definition) => ({
+      ...definition,
+      reference: {
+        sheetId: definition.reference.sheetId,
+        start: { ...definition.reference.start },
+        end: { ...definition.reference.end },
+      },
+    })),
+    tableStyles: (workbook.tableStyles ?? []).map(cloneTableStyleDefinition),
+    ...(workbook.defaultTableStyleId ? { defaultTableStyleId: workbook.defaultTableStyleId } : {}),
+    pivotTableStyles: (workbook.pivotTableStyles ?? []).map(clonePivotTableStyleDefinition),
+    ...(workbook.defaultPivotTableStyleId
+      ? { defaultPivotTableStyleId: workbook.defaultPivotTableStyleId }
+      : {}),
+    cellStyles: (workbook.cellStyles ?? []).map(cloneCellStyleDefinition),
+    watermarkPresets: cloneWatermarkPresets(workbook.watermarkPresets),
+  };
+}
+
+export function deserializeWorkbook(value: unknown): Workbook {
+  const record = asRecord(value, "$.");
+  if (record.version !== CURRENT_SNAPSHOT_VERSION) {
+    throw new WorkbookDomainError(
+      {
+        code: "unsupported_snapshot_version",
+        details: {
+          version:
+            typeof record.version === "string" || typeof record.version === "number"
+              ? record.version
+              : null,
+        },
+      },
+      `Unsupported workbook snapshot version ${String(record.version)}.`,
+    );
+  }
+
+  const id = asIdentifier(record.id, "$.id");
+  const activeSheetId = asIdentifier(record.activeSheetId, "$.activeSheetId");
+  const sheetValues = asArray(record.sheets, "$.sheets");
+  if (sheetValues.length === 0) {
+    return failSnapshot("$.sheets", "A workbook must contain at least one sheet.");
+  }
+
+  const structurePassword = normalizeProtectionPassword(
+    record.structurePassword as ProtectionPassword | undefined,
+  );
+  if (record.structureProtected !== undefined && typeof record.structureProtected !== "boolean") {
+    return failSnapshot("$.structureProtected", "Expected a boolean.");
+  }
+
+  let dateSystem: ExcelDateSystem;
+  try {
+    dateSystem = normalizeExcelDateSystem(record.dateSystem);
+  } catch {
+    return failSnapshot("$.dateSystem", "Expected '1900' or '1904'.");
+  }
+
+  const sheets = sheetValues.map((sheet, index) => parseSheetSnapshot(sheet, `$.sheets[${index}]`));
+  const sheetIds = new Set<string>();
+  const sheetNames = new Set<string>();
+  for (const sheet of sheets) {
+    if (sheetIds.has(sheet.id)) {
+      return failSnapshot("$.sheets", `Duplicate sheet ID ${sheet.id}.`);
+    }
+    sheetIds.add(sheet.id);
+    const normalizedName = sheet.name.toLowerCase();
+    if (sheetNames.has(normalizedName)) {
+      return failSnapshot("$.sheets", `Duplicate sheet name ${sheet.name}.`);
+    }
+    sheetNames.add(normalizedName);
+  }
+
+  for (const sheet of sheets) {
+    for (const cell of sheet.cells.values()) {
+      const spark = cell.sparkline;
+      if (spark?.source && spark.sourceSheetId && !sheetIds.has(spark.sourceSheetId)) {
+        return failSnapshot("$.sheets", "Missing sparkline data source worksheet.");
+      }
+      if (spark?.dateRange && spark.dateSheetId && !sheetIds.has(spark.dateSheetId)) {
+        return failSnapshot("$.sheets", "Missing sparkline date source worksheet.");
+      }
+    }
+  }
+
+  if (!sheetIds.has(activeSheetId)) {
+    return failSnapshot("$.activeSheetId", `Sheet ${activeSheetId} does not exist.`);
+  }
+  if (sheets.every((sheet) => sheet.properties.hidden)) {
+    return failSnapshot("$.sheets", "A workbook must contain a visible sheet.");
+  }
+  if (sheets.find((sheet) => sheet.id === activeSheetId)?.properties.hidden) {
+    return failSnapshot("$.activeSheetId", "The active sheet cannot be hidden.");
+  }
+
+  const definedNames = parseDefinedNames(record.definedNames, sheetIds);
+
+  let calculation: WorkbookCalculationSettings;
+  const settings = asRecord(record.calculation, "$.calculation");
+  try {
+    calculation = normalizeWorkbookCalculationSettings(settings as WorkbookCalculationSettings);
+  } catch (error) {
+    return failSnapshot(
+      "$.calculation",
+      error instanceof Error ? error.message : "Invalid calculation settings.",
+    );
+  }
+
+  let theme: WorkbookTheme;
+  try {
+    theme = normalizeWorkbookTheme(record.theme as WorkbookTheme);
+  } catch (error) {
+    return failSnapshot(
+      "$.theme",
+      error instanceof Error ? error.message : "Invalid workbook theme.",
+    );
+  }
+
+  const tableStyles =
+    record.tableStyles !== undefined
+      ? asArray(record.tableStyles, "$.tableStyles").map((style, index) => {
+          try {
+            return normalizeTableStyleDefinition(style as TableStyleDefinition);
+          } catch (error) {
+            return failSnapshot(
+              `$.tableStyles[${index}]`,
+              error instanceof Error ? error.message : "Invalid table style.",
+            );
+          }
+        })
+      : [];
+
+  const pivotTableStyles =
+    record.pivotTableStyles !== undefined
+      ? asArray(record.pivotTableStyles, "$.pivotTableStyles").map((style, index) => {
+          try {
+            return normalizePivotTableStyleDefinition(style as PivotTableStyleDefinition);
+          } catch (error) {
+            return failSnapshot(
+              `$.pivotTableStyles[${index}]`,
+              error instanceof Error ? error.message : "Invalid pivot table style.",
+            );
+          }
+        })
+      : [];
+
+  const cellStyles =
+    record.cellStyles !== undefined
+      ? (() => {
+          try {
+            return normalizeWorkbookCellStyles(
+              asArray(record.cellStyles, "$.cellStyles") as CellStyleDefinition[],
+            );
+          } catch (error) {
+            return failSnapshot(
+              "$.cellStyles",
+              error instanceof Error ? error.message : "Invalid cell styles.",
+            );
+          }
+        })()
+      : [];
+
+  let watermarkPresets: ReturnType<typeof normalizeWatermarkPresets>;
+  try {
+    watermarkPresets = normalizeWatermarkPresets(record.watermarkPresets);
+  } catch (error) {
+    return failSnapshot(
+      "$.watermarkPresets",
+      error instanceof Error ? error.message : "Invalid watermark presets.",
+    );
+  }
+
+  return {
+    id,
+    ...(record.structureProtected ? { structureProtected: true } : {}),
+    ...(structurePassword ? { structurePassword } : {}),
+    dateSystem,
+    calculation,
+    theme,
+    activeSheetId,
+    sheets: new Map(sheets.map((sheet) => [sheet.id, sheet])),
+    definedNames,
+    tableStyles,
+    pivotTableStyles,
+    cellStyles,
+    watermarkPresets,
+    ...(typeof record.defaultTableStyleId === "string"
+      ? { defaultTableStyleId: record.defaultTableStyleId }
+      : {}),
+    ...(typeof record.defaultPivotTableStyleId === "string"
+      ? { defaultPivotTableStyleId: record.defaultPivotTableStyleId }
+      : {}),
+  };
+}

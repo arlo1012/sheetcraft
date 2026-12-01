@@ -13,8 +13,8 @@ function fixture(locale: "en-US" | "zh-CN" = "en-US") {
     slots: {
       "sparkline-tools": "<span data-sparkline-panel>Sparkline controls</span>",
       "insert-tools": "<span data-insert-panel>Insert controls</span>",
-      "chart-tools": "<span data-chart-panel>Chart controls</span>",
-      "equation-tools": "<span data-equation-panel>Equation controls</span>",
+      "pivot-design-tools": "<span data-pivot-design-panel>Pivot design controls</span>",
+      "table-tools": "<span data-table-panel>Table controls</span>",
     },
   });
 }
@@ -60,7 +60,7 @@ describe("SpreadsheetRibbon sparkline context", () => {
   test("arrow navigation follows visible DOM order through sparkline tools and links the active panel", async () => {
     const wrapper = fixture();
     try {
-      await wrapper.setProps({ hasChart: true, hasSparkline: true, hasEquation: true });
+      await wrapper.setProps({ pivotId: "pivot-1", hasSparkline: true, hasTable: true });
       const tabs = wrapper.findAll('[role="tab"][data-ribbon-category]');
       const index = tabs.findIndex((tab) => tab.attributes("data-ribbon-category") === "sparkline");
       expect(index).toBeGreaterThan(0);
@@ -68,8 +68,8 @@ describe("SpreadsheetRibbon sparkline context", () => {
       const previous = tabs[index - 1]!;
       const sparkline = tabs[index]!;
       const next = tabs[index + 1]!;
-      expect(previous.attributes("data-ribbon-category")).toBe("chart");
-      expect(next.attributes("data-ribbon-category")).toBe("equation");
+      expect(previous.attributes("data-ribbon-category")).toBe("pivot-design");
+      expect(next.attributes("data-ribbon-category")).toBe("table");
       await previous.trigger("click");
       await previous.trigger("keydown", { key: "ArrowRight" });
       expect(sparkline.attributes("aria-selected")).toBe("true");

@@ -22,7 +22,7 @@ describe("workbook calculation settings", () => {
       createSetWorkbookCalculationCommand(session.workbook, settings),
     );
     const snapshot = serializeWorkbook(session.workbook);
-    expect(snapshot.version).toBe(43);
+    expect(snapshot.version).toBe(116);
     expect(deserializeWorkbook(snapshot).calculation).toEqual(settings);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(session.workbook.calculation).toEqual({
@@ -38,9 +38,10 @@ describe("workbook calculation settings", () => {
     const session = createTestWorkbookSession();
     const snapshot = serializeWorkbook(session.workbook);
     const { calculation: _calculation, ...previous } = snapshot;
-    expect(deserializeWorkbook({ ...previous, version: 8 }).calculation).toEqual(
-      session.workbook.calculation,
+    expect(() => deserializeWorkbook({ ...previous, version: 8 })).toThrow(
+      /Unsupported workbook snapshot version/,
     );
+    expect(() => deserializeWorkbook(previous)).toThrow();
     for (const patch of [
       { maxIterations: 0 },
       { maxIterations: 2.5 },

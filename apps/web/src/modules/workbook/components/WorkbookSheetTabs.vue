@@ -48,6 +48,7 @@ const emit = defineEmits<{
 }>();
 
 const visibleSheets = computed(() => getVisibleSheets(props.sheets));
+const hiddenSheets = computed(() => props.sheets.filter((sheet) => sheet.properties.hidden));
 
 function moveTarget(sheet: Sheet, direction: -1 | 1): Sheet | undefined {
   if (props.structureProtected) return;
@@ -70,6 +71,7 @@ function setTabColor(sheet: Sheet, color: string | null): void {
 const renamingSheetId = ref<string>();
 const renameValue = ref("");
 const renameInput = ref<HTMLInputElement>();
+const isRenameComposing = ref(false);
 const tabButtons = new Map<string, HTMLButtonElement>();
 const tabList = ref<HTMLDivElement>();
 const navigation = ref<HTMLDivElement>();
@@ -104,19 +106,41 @@ function startRename(sheet: Sheet): void {
   closeMenu();
   renamingSheetId.value = sheet.id;
   renameValue.value = sheet.name;
-  void nextTick(() => renameInput.value?.focus());
+  isRenameComposing.value = false;
+  void nextTick(() => {
+    renameInput.value?.focus();
+    renameInput.value?.select();
+  });
 }
 
 function commitRename(sheet: Sheet): void {
+  if (isRenameComposing.value) return;
   const name = renameValue.value.trim();
   renamingSheetId.value = undefined;
   if (name !== sheet.name) {
     emit("rename", { sheetId: sheet.id, name });
   }
+  void nextTick(() => tabButtons.get(sheet.id)?.focus());
 }
 
 function cancelRename(): void {
+  const sheetId = renamingSheetId.value;
   renamingSheetId.value = undefined;
+  isRenameComposing.value = false;
+  if (sheetId) {
+    void nextTick(() => tabButtons.get(sheetId)?.focus());
+  }
+}
+
+function onRenameKeydown(sheet: Sheet, event: KeyboardEvent): void {
+  if (isRenameComposing.value || event.isComposing || event.keyCode === 229) return;
+  if (event.key === "Enter") {
+    event.preventDefault();
+    commitRename(sheet);
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    cancelRename();
+  }
 }
 
 function closeMenu(restoreFocus = false): void {
@@ -184,7 +208,7 @@ function updateScrollState(): void {
     );
   }
   // Exclude the overflow entry's own space so it disappears once all tabs fit.
-  const contentWidth = list.firstElementChild?.scrollWidth ?? list.scrollWidth;
+  const contentWidth = list.firstElementChild?.scrollWidth || list.scrollWidth;
   const availableWidth = list.clientWidth + (overflowButton.value?.offsetWidth ?? 0);
   hasOverflow.value = contentWidth > availableWidth + 1;
   canScrollLeft.value = list.scrollLeft > 1;
@@ -499,9 +523,13 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
             v-model="renameValue"
             class="workbook-sheet-tabs__rename-input"
             :aria-label="t('sheetTabs.rename', { name: sheet.name })"
-            @blur="commitRename(sheet)"
-            @keydown.enter.prevent="commitRename(sheet)"
-            @keydown.escape.prevent="cancelRename"
+            @blur="
+              isRenameComposing = false;
+              commitRename(sheet);
+            "
+            @compositionstart="isRenameComposing = true"
+            @compositionend="isRenameComposing = false"
+            @keydown="onRenameKeydown(sheet, $event)"
           />
           <button
             v-else
@@ -573,12 +601,14 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
       :anchor="menuAnchor"
       :sheet-count="visibleSheets.length"
       :structure-protected="structureProtected"
+      :hidden-sheets="hiddenSheets"
       :sheet-index="visibleSheets.indexOf(menuSheet)"
       :can-move-left="!!moveTarget(menuSheet, -1)"
       :can-move-right="!!moveTarget(menuSheet, 1)"
       :can-hide="!structureProtected && visibleSheets.length > 1"
       :can-delete="!structureProtected && visibleSheets.length > 1"
       :is-open="true"
+      @insert="!structureProtected && (closeMenu(), emit('add'))"
       @duplicate="duplicateFromMenu(menuSheet)"
       @rename="renameFromMenu(menuSheet)"
       @move-left="moveFromMenu(menuSheet, -1)"
@@ -587,6 +617,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
       @protect="updatePropertiesFromMenu(menuSheet, { protected: $event })"
       @pin="updatePropertiesFromMenu(menuSheet, { pinned: $event })"
       @hide="updatePropertiesFromMenu(menuSheet, { hidden: true })"
+      @restore="!structureProtected && emit('restore', $event)"
       @tab-color="setTabColor(menuSheet, $event)"
       @close="closeMenu"
     />

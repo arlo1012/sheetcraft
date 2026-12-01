@@ -1,6 +1,6 @@
 import { flushPromises } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { getCellContent } from "@sheetcraft/core/workbook";
 import WorkbookFormulaBar from "../../../../modules/workbook/components/WorkbookFormulaBar.vue";
 import WorkbookStatusBar from "../../../../modules/workbook/components/WorkbookStatusBar.vue";
@@ -24,6 +24,9 @@ describe("SpreadsheetWorkspace cross-sheet formula authoring", () => {
     await input.trigger("focus");
     await input.setValue("=SUM(");
     await ribbon.get('[data-ribbon-category="formulas"]').trigger("click");
+    await vi.waitFor(() => expect(wrapper.find(".formula-toolbar").exists()).toBe(true), {
+      timeout: 10000,
+    });
     await input.trigger("blur", {
       relatedTarget: wrapper.get(".formula-toolbar").element,
     });
@@ -37,7 +40,7 @@ describe("SpreadsheetWorkspace cross-sheet formula authoring", () => {
         column: 0,
       }),
     ).toBeNull();
-  });
+  }, 15000);
 
   test("keeps the formula target while picking on another sheet, then returns to it on Enter", async () => {
     const wrapper = await mountFormulaToolsWorkspace(createFormulaToolsStore().store);

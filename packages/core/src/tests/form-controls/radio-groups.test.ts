@@ -275,7 +275,7 @@ describe("radio groups", () => {
       radio.control.creationOrder = 1;
       s.drawings = [radio];
       const snapshot = serializeWorkbook(workbook);
-      expect(snapshot.version).toBe(109);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       expect(() => deserializeWorkbook({ ...snapshot, version: 108 })).toThrow();
     },

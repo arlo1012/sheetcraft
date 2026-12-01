@@ -2,13 +2,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createSheet } from "@sheetcraft/core/workbook";
 import { createPictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
 import { resolvePictureFrame } from "@sheetcraft/core/picture-frame";
-import { readEncodedImageSource } from "../../../modules/image-assets/readEncodedImageSource";
+import { readEncodedImageSource } from "../../../shared/image-assets/readEncodedImageSource";
 import { createPictureSourcePresentationCanvas } from "../../../modules/sheet-images/picture-source-presentation";
 import { exportPictureSourceBlob } from "../../../modules/sheet-images/picture-source-export";
 import { framedPicture } from "./framed-picture-fixture";
 import { deferred } from "./useSheetImageActions/replacement-fixture";
 
-vi.mock("../../../modules/image-assets/readEncodedImageSource", () => ({
+vi.mock("../../../shared/image-assets/readEncodedImageSource", () => ({
   readEncodedImageSource: vi.fn(),
 }));
 vi.mock("../../../modules/sheet-images/picture-source-presentation", async (original) => ({

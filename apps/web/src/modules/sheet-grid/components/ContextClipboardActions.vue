@@ -13,6 +13,7 @@ const props = withDefaults(
   }>(),
   {
     readOnly: false,
+    contentReadOnly: undefined,
     cutDisabledReason: undefined,
     pasteSpecialDisabled: false,
     pasteFormatsDisabled: false,
@@ -39,6 +40,7 @@ const { t } = useAppI18n();
   >
     <RibbonButton
       :label="t('cellMenu.copy')"
+      :title="`${t('cellMenu.copy')} (${t('cellMenu.copyShortcut')})`"
       data-context-clipboard-action="copy"
       @activate="emit('copy')"
     >
@@ -47,7 +49,7 @@ const { t } = useAppI18n();
     <RibbonButton
       :label="t('cellMenu.cut')"
       :disabled="readOnly || Boolean(cutDisabledReason)"
-      :title="cutDisabledReason ?? t('cellMenu.cut')"
+      :title="cutDisabledReason ?? `${t('cellMenu.cut')} (${t('cellMenu.cutShortcut')})`"
       :aria-description="cutDisabledReason"
       data-context-clipboard-action="cut"
       @activate="emit('cut')"
@@ -57,6 +59,7 @@ const { t } = useAppI18n();
     <RibbonButton
       :label="t('cellMenu.paste')"
       :disabled="contentReadOnly ?? readOnly"
+      :title="`${t('cellMenu.paste')} (${t('cellMenu.pasteShortcut')})`"
       data-context-clipboard-action="paste"
       @activate="emit('paste')"
     >
@@ -65,6 +68,7 @@ const { t } = useAppI18n();
     <RibbonButton
       :label="t('cellMenu.pasteValues')"
       :disabled="(contentReadOnly ?? readOnly) || pasteSpecialDisabled"
+      :title="`${t('cellMenu.pasteValues')} (Ctrl+Shift+V)`"
       data-context-clipboard-action="paste-values"
       @activate="emit('pasteValues')"
     >

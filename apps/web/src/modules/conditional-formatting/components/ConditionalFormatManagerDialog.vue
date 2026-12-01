@@ -339,7 +339,8 @@ watch(() => [props.visible, props.rules, props.createKind, props.sheets, props.s
         />
         <TButton
           class="conditional-format-manager__new"
-          variant="outline"
+          theme="default"
+          variant="base"
           data-cf-action="new"
           :aria-label="t('conditionalFormatting.newRule')"
           :disabled="readonly"

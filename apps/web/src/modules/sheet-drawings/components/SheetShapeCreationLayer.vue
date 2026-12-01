@@ -632,9 +632,9 @@ watch(
     position: absolute;
     width: 8px;
     height: 8px;
-    border: 1px solid #666;
+    border: 1px solid var(--sheetcraft-border-strong);
     border-radius: 50%;
-    background: #bbb;
+    background: var(--sheetcraft-surface-secondary);
     transform: translate(-50%, -50%);
     pointer-events: none;
   }

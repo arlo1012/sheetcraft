@@ -10,7 +10,7 @@ describe("Delete collection transaction and v48 durability", () => {
   test("nested contraction and dissolution are one transaction each with exact undo/redo snapshots", () => {
     const f = fixture();
     const before = serializeWorkbook(f.session.workbook);
-    expect(before.version).toBe(48);
+    expect(before.version).toBe(116);
     const next = planDeletePictureGroupNodes(
       f.sheet.floatingImages,
       [["root", "inner", "a"]],
@@ -21,7 +21,7 @@ describe("Delete collection transaction and v48 durability", () => {
     ).toBe(true);
     expect(f.session.history.undoStack).toHaveLength(1);
     const contracted = serializeWorkbook(f.session.workbook);
-    expect(contracted.version).toBe(48);
+    expect(contracted.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(contracted))).toEqual(contracted);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(serializeWorkbook(f.session.workbook)).toEqual(before);
@@ -37,7 +37,7 @@ describe("Delete collection transaction and v48 durability", () => {
       executeWorkbookCommand(f.session, createSetSheetFloatingImagesCommand(f.sheet.id, dissolved)),
     ).toBe(true);
     const standalone = serializeWorkbook(f.session.workbook);
-    expect(standalone.version).toBe(47);
+    expect(standalone.version).toBe(116);
     expect(f.session.history.undoStack).toHaveLength(2);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(serializeWorkbook(f.session.workbook)).toEqual(contracted);

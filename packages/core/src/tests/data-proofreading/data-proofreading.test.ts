@@ -188,4 +188,27 @@ describe("data proofreading", () => {
     expect(getCellContent(sheet, address)).toEqual({ kind: "literal", value: "2" });
     expect(session.history.undoStack).toHaveLength(0);
   });
+
+  test("rejects applying a proofreading proposal onto a dynamic-array spill cell", () => {
+    const session = createTestWorkbookSession();
+    const sheet = session.workbook.sheets.get(session.workbook.activeSheetId)!;
+    setCellContent(
+      sheet,
+      { row: 0, column: 0 },
+      { kind: "formula", formula: { source: "=SEQUENCE(3)" } },
+    );
+    expect(() =>
+      createApplyDataProofreadingCommand(session.workbook, sheet.id, [
+        {
+          sheetId: sheet.id,
+          address: { row: 1, column: 0 },
+          kind: "number",
+          reason: "textNumber",
+          display: { current: "2", proposed: "2" },
+          original: { content: null, style: null },
+          proposed: { content: { kind: "literal", value: 2 }, style: null },
+        },
+      ]),
+    ).toThrow(/spill/i);
+  });
 });

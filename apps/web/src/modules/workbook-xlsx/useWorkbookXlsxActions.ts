@@ -17,7 +17,7 @@ import { prepareXlsxImages, assertXlsxPictureGeometrySupport } from "./prepareXl
 import type { XlsxCompatibilityReport } from "./xlsxWorkerProtocol";
 import {
   createWorkbookXlsxWorker,
-  runXlsxWorker,
+  createXlsxWorkerRunner,
   XlsxWorkerAbortError,
   XlsxWorkerFailure,
   XlsxWorkerTimeoutError,
@@ -57,6 +57,13 @@ type PendingImport = {
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_XLSX_FILE_BYTES = 25 * 1024 * 1024;
+const CFB_MAGIC_HEADER = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1] as const;
+
+function isCompoundFileBinary(buffer: ArrayBuffer): boolean {
+  if (buffer.byteLength < CFB_MAGIC_HEADER.length) return false;
+  const header = new Uint8Array(buffer, 0, CFB_MAGIC_HEADER.length);
+  return CFB_MAGIC_HEADER.every((byte, index) => header[index] === byte);
+}
 
 function hasBlockingIssue(report: XlsxCompatibilityReport): boolean {
   return report.issues.some((issue) => issue.severity === "block");
@@ -94,6 +101,7 @@ export function useWorkbookXlsxActions(options: {
   const pendingExport = shallowRef<{ bytes: Uint8Array; filename: string }>();
   const pendingImport = shallowRef<PendingImport>();
   const workerFactory = options.workerFactory ?? createWorkbookXlsxWorker;
+  const workerRunner = createXlsxWorkerRunner(workerFactory);
   const download = options.download ?? downloadXlsx;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   let requestNumber = 0;
@@ -305,10 +313,15 @@ export function useWorkbookXlsxActions(options: {
       }
       const bytes = await file.arrayBuffer();
       if (controller.signal.aborted) throw new XlsxWorkerAbortError();
+      const retainEncryptedSource = isCompoundFileBinary(bytes);
       encryptedImport = { bytes, workbook: workbookAtStart, revision: revisionAtStart };
-      const response = await runXlsxWorker(
-        workerFactory,
-        { id: requestId, type: "decode", bytes: bytes.slice(0), ...(password ? { password } : {}) },
+      const response = await workerRunner.run(
+        {
+          id: requestId,
+          type: "decode",
+          bytes: retainEncryptedSource ? bytes.slice(0) : bytes,
+          ...(password ? { password } : {}),
+        },
         { timeoutMs: Math.max(1, timeoutMs - (Date.now() - startedAt)), signal: controller.signal },
       );
       if (disposed || response.type !== "decode") return;
@@ -415,8 +428,7 @@ export function useWorkbookXlsxActions(options: {
         images.push(...result.images);
       }
       if (controller.signal.aborted) throw new XlsxWorkerAbortError();
-      const response = await runXlsxWorker(
-        workerFactory,
+      const response = await workerRunner.run(
         {
           id: requestId,
           type: "encode",
@@ -533,6 +545,7 @@ export function useWorkbookXlsxActions(options: {
   onScopeDispose(() => {
     disposed = true;
     abortController?.abort();
+    workerRunner.dispose();
     clearPending();
   });
 

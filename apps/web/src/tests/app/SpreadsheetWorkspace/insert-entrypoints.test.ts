@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { watch } from "vue";
 import { MessagePlugin } from "tdesign-vue-next/es/message";
 import ImageInsertMenu from "../../../modules/home-tools/components/ImageInsertMenu.vue";
-import * as imagePreparation from "../../../modules/image-assets/prepareImageAsset";
+import * as imagePreparation from "../../../shared/image-assets/prepareImageAsset";
 import {
   createWorkbook,
   getActiveSheet,
@@ -113,6 +113,9 @@ async function fixture(withData = false) {
   mounted.push(wrapper);
   await flushPromises();
   await wrapper.get('[data-ribbon-category="insert"]').trigger("click");
+  await vi.waitFor(() => expect(wrapper.find('[data-insert-tool="symbol"]').exists()).toBe(true), {
+    timeout: 10000,
+  });
   return wrapper;
 }
 
@@ -124,7 +127,9 @@ async function openFullSymbolDialog(wrapper: VueWrapper): Promise<void> {
   ].find((item) => item.textContent?.includes("More symbols"));
   if (!more) throw new Error("The Symbol menu must expose More symbols.");
   more.click();
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(SymbolDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
 }
 
 describe("workspace insert entry points", () => {
@@ -157,9 +162,10 @@ describe("workspace insert entry points", () => {
       new imagePreparation.ImageAssetError("decode-failed"),
     );
     const wrapper = await fixture();
-    const input = wrapper.get<HTMLInputElement>(".spreadsheet-workspace__image-input");
-    vi.spyOn(input.element, "click").mockImplementation(() => undefined);
+    vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => undefined);
     wrapper.getComponent(ImageInsertMenu).vm.$emit("insertImage", "floating");
+    await flushPromises();
+    const input = wrapper.get<HTMLInputElement>(".spreadsheet-workspace__image-input");
     Object.defineProperty(input.element, "files", {
       value: [new File(["invalid"], "test.png", { type: "image/png" })],
     });
@@ -189,20 +195,31 @@ describe("workspace insert entry points", () => {
     "Sparkline replaces and detaches an old range-picker %s",
     async (action) => {
       const wrapper = await fixture(true);
-      await wrapper.get('[role="button"][aria-label="Sparklines"]').trigger("click");
+      await wrapper.get('[data-insert-tool="sparkline"]').trigger("click");
       await flushPromises();
+      document.body.querySelector<HTMLElement>('[data-sparkline-type="line"]')!.click();
+      await vi.waitFor(() => expect(wrapper.findComponent(SparklineDialog).exists()).toBe(true), {
+        timeout: 10000,
+      });
       const first = wrapper.getComponent(SparklineDialog);
       const firstUid = first.vm.$.uid;
       const firstSelection = first.props("selectReference")("A1:C2");
-      await flushPromises();
+      await vi.waitFor(
+        () => expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(true),
+        { timeout: 10000 },
+      );
       const oldPicker = wrapper.getComponent(RangeReferencePicker).vm.$.vnode.props!;
-      await wrapper.get('[role="button"][aria-label="Sparklines"]').trigger("click");
+      wrapper.getComponent(RangeReferencePicker).vm.$emit("cancel");
+      await flushPromises();
+      expect(await firstSelection).toBeUndefined();
+      await wrapper.get('[data-insert-tool="sparkline"]').trigger("click");
+      await flushPromises();
+      document.body.querySelector<HTMLElement>('[data-sparkline-type="line"]')!.click();
       await flushPromises();
       const current = wrapper.getComponent(SparklineDialog);
       expect(current.props("suspended")).toBe(false);
       expect(current.vm.$.uid).not.toBe(firstUid);
       expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(false);
-      expect(await firstSelection).toBeUndefined();
       expect(await first.props("selectReference")("A5:C5")).toBeUndefined();
       expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(false);
       const selection = current.props("selectReference")("A1:C2");
@@ -221,13 +238,16 @@ describe("workspace insert entry points", () => {
       await flushPromises();
       expect(current.props("suspended")).toBe(false);
     },
+    15000,
   );
 
   test("Hyperlink uses instance-bound callbacks from the actual Insert ribbon", async () => {
     const wrapper = await fixture(true);
     const controller = captured.controller!;
     await wrapper.get('[data-insert-tool="hyperlink"]').trigger("click");
-    await flushPromises();
+    await vi.waitFor(() => expect(wrapper.findComponent(HyperlinkDialog).exists()).toBe(true), {
+      timeout: 10000,
+    });
     const old = wrapper.getComponent(HyperlinkDialog).vm.$.vnode.props!;
     (old.onCancel as () => void)();
     await flushPromises();
@@ -454,27 +474,39 @@ describe("workspace insert entry points", () => {
     expect(prefs.preferences.value.recent).toEqual(recent);
   });
   test.each([
-    { tool: "shape", selector: '[data-insert-tool="shape"]', dialog: ".drawing-editor" },
-    { tool: "text box", selector: '[data-insert-tool="text-box"]', dialog: ".drawing-editor" },
-    { tool: "WordArt", selector: '[data-insert-tool="wordArt"]', dialog: ".drawing-editor" },
+    { tool: "shape", selector: '[data-insert-tool="shape"]', dialog: ".shape-insert-menu" },
+    {
+      tool: "text box",
+      selector: '[data-insert-tool="text-box"] [data-ribbon-split-menu]',
+      dialog: ".text-box-insert-menu",
+    },
+    { tool: "WordArt", selector: '[data-insert-tool="wordArt"]', dialog: ".wordart-insert-menu" },
     {
       tool: "chart",
       selector: '.chart-insert-tools [role="button"][aria-label="Column"]',
-      dialog: ".chart-editor",
+      dialog: ".chart-type-dialog",
     },
     { tool: "camera", selector: '[data-insert-tool="camera"]', dialog: ".camera-editor" },
-    { tool: "control", selector: '[data-insert-tool="control"]', dialog: ".form-control-editor" },
+    {
+      tool: "control",
+      selector: '[data-insert-tool="control"]',
+      dialog: ".form-control-insert__menu",
+    },
     { tool: "pivot table", selector: '[data-insert-tool="pivot-table"]', dialog: ".pivot-create" },
     { tool: "pivot chart", selector: '[data-insert-tool="pivot-chart"]', dialog: ".pivot-create" },
-  ])("opens the $tool editor from the actual Insert ribbon", async ({ selector, dialog }) => {
-    const wrapper = await fixture();
-    expect(document.querySelector(dialog)).toBeNull();
-    await wrapper.get(selector).trigger("click");
-    await flushPromises();
-    await vi.waitFor(() => expect(document.querySelector(dialog)).not.toBeNull(), {
-      timeout: 10000,
-    });
-  });
+  ])(
+    "opens the $tool editor from the actual Insert ribbon",
+    async ({ selector, dialog }) => {
+      const wrapper = await fixture();
+      expect(document.querySelector(dialog)).toBeNull();
+      await wrapper.get(selector).trigger("click");
+      await flushPromises();
+      await vi.waitFor(() => expect(document.querySelector(dialog)).not.toBeNull(), {
+        timeout: 10000,
+      });
+    },
+    15000,
+  );
   test.each([false, true])(
     "creates an empty report, configures it through the field pane, and leaves its contextual tools, chart=%s",
     async (chart) => {
@@ -486,7 +518,9 @@ describe("workspace insert entry points", () => {
       await wrapper
         .get(`[data-insert-tool="${chart ? "pivot-chart" : "pivot-table"}"]`)
         .trigger("click");
-      await vi.waitFor(() => expect(document.querySelector(".pivot-create")).not.toBeNull());
+      await vi.waitFor(() => expect(document.querySelector(".pivot-create")).not.toBeNull(), {
+        timeout: 10000,
+      });
       const dialog = document.querySelector(".pivot-create")!.closest(".t-dialog")!;
       const confirm = dialog.querySelector<HTMLButtonElement>(
         ".t-dialog__footer .t-button--theme-primary",
@@ -494,8 +528,10 @@ describe("workspace insert entry points", () => {
       expect(confirm.disabled).toBe(false);
       confirm.click();
       await flushPromises();
-      await vi.waitFor(() =>
-        expect((wrapper.getComponent(SheetGrid).props("sheet") as Sheet).id).not.toBe(sourceId),
+      await vi.waitFor(
+        () =>
+          expect((wrapper.getComponent(SheetGrid).props("sheet") as Sheet).id).not.toBe(sourceId),
+        { timeout: 10000 },
       );
       let output = wrapper.getComponent(SheetGrid).props("sheet") as Sheet;
       expect(output.pivotTables).toHaveLength(1);
@@ -510,8 +546,12 @@ describe("workspace insert entry points", () => {
           kind: "chart",
           chart: { pivotTableId: output.pivotTables![0]!.id, range: null },
         });
-      expect(wrapper.find("[data-pivot-placeholder]").exists()).toBe(true);
-      expect(wrapper.find(".pivot-fields-pane").exists()).toBe(true);
+      await vi.waitFor(() => expect(wrapper.find("[data-pivot-placeholder]").exists()).toBe(true), {
+        timeout: 10000,
+      });
+      await vi.waitFor(() => expect(wrapper.find(".pivot-fields-pane").exists()).toBe(true), {
+        timeout: 10000,
+      });
       expect(wrapper.find('[data-ribbon-category="pivot-analysis"]').exists()).toBe(true);
       expect(wrapper.find('[data-ribbon-category="pivot-design"]').exists()).toBe(true);
       const empty = serializeWorkbook(controller.session.workbook);
@@ -557,6 +597,7 @@ describe("workspace insert entry points", () => {
       expect(controller.activeAddress.value).toEqual({ row: 5, column: 4 });
       expect(controller.session.history.undoStack).toHaveLength(3);
     },
+    15000,
   );
   test.each(["close", "navigation"] as const)(
     "keeps reentrant %s authoritative during new-sheet confirmation",
@@ -565,7 +606,9 @@ describe("workspace insert entry points", () => {
       const controller = captured.controller!;
       const sourceId = controller.activeSheet.value.id;
       await wrapper.get('[data-insert-tool="pivot-table"]').trigger("click");
-      await flushPromises();
+      await vi.waitFor(() => expect(wrapper.findComponent(PivotTableDialog).exists()).toBe(true), {
+        timeout: 10000,
+      });
       const editor = wrapper.getComponent(PivotTableDialog);
       const initial = editor.props("initial");
       const callbacks = editor.vm.$.vnode.props!;

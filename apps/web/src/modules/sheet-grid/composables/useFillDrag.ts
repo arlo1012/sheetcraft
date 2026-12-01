@@ -33,6 +33,7 @@ export function useFillDrag(options: {
   getScroller: () => HTMLDivElement | null;
   getViewportSize: () => Size;
   getScale?: () => number;
+  getFrozenOffset?: () => Point;
   /** Called only after the drag crosses its threshold, so a handle double-click keeps old UI alive. */
   onDragStart?: () => void;
   onCommit: (fill: FillRange, options: { copy: boolean }) => void;
@@ -116,11 +117,12 @@ export function useFillDrag(options: {
     const bounds = scroller.getBoundingClientRect();
     const viewport = options.getViewportSize();
     const scale = options.getScale?.() ?? 1;
+    const frozenOffset = options.getFrozenOffset?.() ?? { x: 0, y: 0 };
     const clientDelta = getSelectionAutoScrollDelta(
       { x: drag.pointerX, y: drag.pointerY },
       {
-        left: bounds.left,
-        top: bounds.top,
+        left: bounds.left + frozenOffset.x * scale,
+        top: bounds.top + frozenOffset.y * scale,
         right: bounds.right || bounds.left + viewport.width * scale,
         bottom: bounds.bottom || bounds.top + viewport.height * scale,
       },

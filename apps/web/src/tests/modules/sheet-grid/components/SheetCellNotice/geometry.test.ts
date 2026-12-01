@@ -63,7 +63,7 @@ describe("SheetCellNotice", () => {
     expect(notice.text()).toContain("Duplicate entry rejected");
     expect(notice.text()).toContain("This value has already been entered.");
 
-    const close = wrapper.get("button");
+    const close = wrapper.get('[role="button"]');
     await close.trigger("pointerdown");
     await close.trigger("click");
     expect(wrapper.emitted("close")).toEqual([[]]);
@@ -81,7 +81,7 @@ describe("SheetCellNotice", () => {
     expect(notice.attributes("role")).toBe("status");
     expect(notice.text()).toContain("Input information");
     expect(notice.get("p").text()).toBe("Choose a value from the list.\nLeave blank to skip.");
-    expect(wrapper.find("button").exists()).toBe(false);
+    expect(wrapper.find('[role="button"]').exists()).toBe(false);
   });
 
   test("omits an optional title", () => {

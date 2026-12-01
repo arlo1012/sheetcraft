@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import { Tabs as TTabs } from "tdesign-vue-next/es/tabs";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import { Input as TInput } from "tdesign-vue-next/es/input";
@@ -9,7 +9,11 @@ import HeaderFooterFontDialog from "../../../../../modules/page-layout/component
 import ColorPaletteSelect from "../../../../../shared/color/ColorPaletteSelect.vue";
 import { DEFAULT_SHEET_PAGE_SETUP } from "@sheetcraft/core/page-setup";
 import CustomHeaderFooterDialog from "../../../../../modules/page-layout/components/CustomHeaderFooterDialog.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 describe("CustomHeaderFooterDialog", () => {
   test("saves multiline first-page text without confirming on Enter", async () => {
     const wrapper = mount(CustomHeaderFooterDialog, {
@@ -39,7 +43,11 @@ describe("CustomHeaderFooterDialog", () => {
         .trigger("keydown", { key: "Enter" });
       expect(wrapper.emitted("confirm")).toBeUndefined();
 
-      wrapper.findComponent({ name: "TDialog" }).vm.$emit("confirm");
+      await wrapper
+        .findComponent({ name: "DialogFooter" })
+        .findAllComponents({ name: "TButton" })
+        .find((button) => button.props("theme") === "primary")!
+        .trigger("click");
       await wrapper.vm.$nextTick();
 
       const setup = wrapper.emitted("confirm")?.[0]?.[0] as typeof DEFAULT_SHEET_PAGE_SETUP;
@@ -153,7 +161,11 @@ describe("CustomHeaderFooterDialog", () => {
         .get('[role="button"][aria-label="Page"]')
         .trigger("keydown", { key: " " });
       await wrapper.vm.$nextTick();
-      wrapper.findComponent({ name: "TDialog" }).vm.$emit("confirm");
+      await wrapper
+        .findComponent({ name: "DialogFooter" })
+        .findAllComponents({ name: "TButton" })
+        .find((button) => button.props("theme") === "primary")!
+        .trigger("click");
       await wrapper.vm.$nextTick();
       const setup = wrapper.emitted("confirm")?.[0]?.[0] as typeof DEFAULT_SHEET_PAGE_SETUP;
       expect(setup.headerFooter?.evenFooter.right).toContain("a&Pf");

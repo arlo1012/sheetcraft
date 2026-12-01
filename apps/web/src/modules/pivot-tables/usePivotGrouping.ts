@@ -10,7 +10,7 @@ import {
   type SheetPivotTable,
 } from "@sheetcraft/core/pivot-tables";
 import { getCellStyle, type Workbook, type Sheet } from "@sheetcraft/core/workbook";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
 export type PivotGroupingDraft = {
   tableId: string;
   field: number;

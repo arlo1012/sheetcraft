@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from "vue";
+import { computed, onBeforeUnmount, ref, useId } from "vue";
 import { useAppI18n } from "../../../shared/i18n";
 import type { SelectionSummary } from "@sheetcraft/core/selection-summary";
 import type { Sheet, SheetProperties } from "@sheetcraft/core/workbook";
@@ -96,6 +96,76 @@ const shouldShowSummary = computed(
 function formatNumber(value: number): string {
   return formatStatusBarNumber(value, locale.value, settings.value.numberFormat);
 }
+
+const copiedStatKey = ref<string | null>(null);
+let copyResetTimer: ReturnType<typeof setTimeout> | undefined;
+
+const visibleStats = computed(() => {
+  const items: Array<{ key: string; label: string; value: string }> = [];
+  if (settings.value.count) {
+    items.push({
+      key: "count",
+      label: t("statusBar.count"),
+      value: formatNumber(props.selectionSummary.count),
+    });
+  }
+  if (settings.value.average && props.selectionSummary.numericCount > 0) {
+    items.push({
+      key: "average",
+      label: t("statusBar.average"),
+      value: formatNumber(props.selectionSummary.average),
+    });
+  }
+  if (settings.value.numericCount) {
+    items.push({
+      key: "numericCount",
+      label: t("statusBar.numericCount"),
+      value: formatNumber(props.selectionSummary.numericCount),
+    });
+  }
+  if (settings.value.minimum && props.selectionSummary.numericCount > 0) {
+    items.push({
+      key: "minimum",
+      label: t("statusBar.minimum"),
+      value: formatNumber(props.selectionSummary.minimum),
+    });
+  }
+  if (settings.value.maximum && props.selectionSummary.numericCount > 0) {
+    items.push({
+      key: "maximum",
+      label: t("statusBar.maximum"),
+      value: formatNumber(props.selectionSummary.maximum),
+    });
+  }
+  if (settings.value.sum && props.selectionSummary.numericCount > 0) {
+    items.push({
+      key: "sum",
+      label: t("statusBar.sum"),
+      value: formatNumber(props.selectionSummary.sum),
+    });
+  }
+  return items;
+});
+
+function copyStat(key: string, value: string): void {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    void navigator.clipboard.writeText(value).catch(() => {});
+  }
+  copiedStatKey.value = key;
+  if (copyResetTimer !== undefined) {
+    clearTimeout(copyResetTimer);
+  }
+  copyResetTimer = setTimeout(() => {
+    copiedStatKey.value = null;
+    copyResetTimer = undefined;
+  }, 1200);
+}
+
+onBeforeUnmount(() => {
+  if (copyResetTimer !== undefined) {
+    clearTimeout(copyResetTimer);
+  }
+});
 </script>
 
 <template>
@@ -159,53 +229,22 @@ function formatNumber(value: number): string {
           :aria-label="t('statusBar.selectionSummary')"
           data-selection-summary
         >
-          <div v-if="settings.count" class="workbook-status-bar__stat">
-            <dt>{{ t("statusBar.count") }}</dt>
-            <dd :title="formatNumber(selectionSummary.count)">
-              {{ formatNumber(selectionSummary.count) }}
-            </dd>
-          </div>
           <div
-            v-if="settings.average && selectionSummary.numericCount > 0"
+            v-for="stat in visibleStats"
+            :key="stat.key"
             class="workbook-status-bar__stat"
+            :class="{ 'is-copied': copiedStatKey === stat.key }"
+            :data-stat-key="stat.key"
+            :data-copied="copiedStatKey === stat.key ? 'true' : undefined"
+            role="button"
+            tabindex="0"
+            :title="stat.value"
+            @click="copyStat(stat.key, stat.value)"
+            @keydown.enter.prevent="copyStat(stat.key, stat.value)"
+            @keydown.space.prevent="copyStat(stat.key, stat.value)"
           >
-            <dt>{{ t("statusBar.average") }}</dt>
-            <dd :title="formatNumber(selectionSummary.average)">
-              {{ formatNumber(selectionSummary.average) }}
-            </dd>
-          </div>
-          <div v-if="settings.numericCount" class="workbook-status-bar__stat">
-            <dt>{{ t("statusBar.numericCount") }}</dt>
-            <dd :title="formatNumber(selectionSummary.numericCount)">
-              {{ formatNumber(selectionSummary.numericCount) }}
-            </dd>
-          </div>
-          <div
-            v-if="settings.minimum && selectionSummary.numericCount > 0"
-            class="workbook-status-bar__stat"
-          >
-            <dt>{{ t("statusBar.minimum") }}</dt>
-            <dd :title="formatNumber(selectionSummary.minimum)">
-              {{ formatNumber(selectionSummary.minimum) }}
-            </dd>
-          </div>
-          <div
-            v-if="settings.maximum && selectionSummary.numericCount > 0"
-            class="workbook-status-bar__stat"
-          >
-            <dt>{{ t("statusBar.maximum") }}</dt>
-            <dd :title="formatNumber(selectionSummary.maximum)">
-              {{ formatNumber(selectionSummary.maximum) }}
-            </dd>
-          </div>
-          <div
-            v-if="settings.sum && selectionSummary.numericCount > 0"
-            class="workbook-status-bar__stat"
-          >
-            <dt>{{ t("statusBar.sum") }}</dt>
-            <dd :title="formatNumber(selectionSummary.sum)">
-              {{ formatNumber(selectionSummary.sum) }}
-            </dd>
+            <dt>{{ stat.label }}</dt>
+            <dd>{{ stat.value }}</dd>
           </div>
         </dl>
         <WorkbookViewControls
@@ -341,7 +380,18 @@ function formatNumber(value: number): string {
     align-items: baseline;
     gap: 0;
     min-width: 0;
+    padding: 0 4px;
+    border-radius: var(--sheetcraft-radius-small);
     white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--sheetcraft-surface-hover);
+    }
+
+    &.is-copied dd {
+      color: var(--sheetcraft-action-primary);
+    }
 
     dt {
       flex: 0 0 auto;

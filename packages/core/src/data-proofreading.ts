@@ -327,8 +327,22 @@ export function createApplyDataProofreadingCommand(
   if (!issues.length)
     throw invalidCommandPayload("issues", issues, "No proofreading issues selected.");
   const seen = new Set<string>();
+  const evaluator = createWorkbookEvaluator(workbook, sheetId);
+  for (const entry of issues) {
+    if (
+      entry &&
+      entry.sheetId === sheetId &&
+      entry.address &&
+      Number.isInteger(entry.address.row) &&
+      Number.isInteger(entry.address.column) &&
+      entry.address.row >= 0 &&
+      entry.address.column >= 0
+    ) {
+      evaluator.getComputedValue(entry.address);
+    }
+  }
   const spillKeys = new Set(
-    [...(createWorkbookEvaluator(workbook, sheetId).getSpillProjections?.() ?? [])].map(
+    [...(evaluator.getSpillProjections?.() ?? [])].map(
       (entry) => `${entry.address.row}:${entry.address.column}`,
     ),
   );

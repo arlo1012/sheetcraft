@@ -23,7 +23,7 @@ import { resolvePictureFrame } from "@sheetcraft/core/picture-frame";
 import { isFramedPictureObject } from "@sheetcraft/core/picture-object";
 import { getPictureProperties } from "@sheetcraft/core/picture-properties";
 import { useSheetImageActions } from "../../../../modules/sheet-images/useSheetImageActions";
-import { createMemoryImageAssetStore } from "../../../../modules/image-assets/imageAssetStore";
+import { createMemoryImageAssetStore } from "../../../../shared/image-assets/imageAssetStore";
 
 const address = { row: 2, column: 3 };
 const asset = {

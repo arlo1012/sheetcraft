@@ -364,14 +364,15 @@ function apply(): void {
       <div class="sort-dialog__toolbar">
         <div class="sort-dialog__actions">
           <TButton
-            variant="outline"
+            theme="default"
+            variant="base"
             data-sort-action="add"
             :disabled="!columns.length || rows.length >= maxLevels"
             @click="addLevel"
           >
             {{ t("dataTools.sort.addLevel") }}
           </TButton>
-          <TButton variant="outline" data-sort-action="options" @click="openOptions">{{
+          <TButton theme="default" variant="base" data-sort-action="options" @click="openOptions">{{
             t("dataTools.sort.options")
           }}</TButton>
         </div>

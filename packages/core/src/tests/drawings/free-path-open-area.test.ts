@@ -160,7 +160,7 @@ describe("retained free-path area independent of open stroke", () => {
     expect(executeWorkbookCommand(session, command)).toBe(true);
     expect(sheet.drawings).toEqual([expected]);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(69);
+    expect(after.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     expect(undoWorkbookCommand(session)).toBe(true);
@@ -197,9 +197,11 @@ describe("retained free-path area independent of open stroke", () => {
         },
       ])
         for (let version = 57; version < 69; version++)
-          expect(() => deserializeWorkbook(rawSnapshot(drawing, version))).toThrow(/version 69/);
+          expect(() => deserializeWorkbook(rawSnapshot(drawing, version))).toThrow(
+            /Unsupported workbook snapshot version/,
+          );
     expect(() =>
-      deserializeWorkbook(rawSnapshot({ ...freePathDrawing(), shapePath: accessorPath }, 69)),
+      deserializeWorkbook(rawSnapshot({ ...freePathDrawing(), shapePath: accessorPath }, 116)),
     ).toThrow(/accessor/);
     expect(reads).toBe(0);
   });
@@ -211,13 +213,15 @@ describe("retained free-path area independent of open stroke", () => {
       owner = { ...group("owner"), members: [inner] };
     sheet.drawings = [owner];
     const snapshot = serializeWorkbook(session.workbook);
-    expect(snapshot.version).toBe(69);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     for (let version = 57; version < 69; version++)
-      expect(() => deserializeWorkbook({ ...snapshot, version })).toThrow(/version 69/);
+      expect(() => deserializeWorkbook({ ...snapshot, version })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
     inner.members[0]!.shapePath = freePath();
-    expect(serializeWorkbook(session.workbook).version).toBe(61);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
 
   test("no flag keeps the prior protocol and68 cannot downgrade a mixed69 sheet", () => {
@@ -225,19 +229,25 @@ describe("retained free-path area independent of open stroke", () => {
       sheet = getActiveSheet(session.workbook);
     sheet.drawings = [freePathDrawing()];
     const legacy = serializeWorkbook(session.workbook);
-    expect(legacy.version).toBe(57);
+    expect(legacy.version).toBe(116);
     for (let version = 57; version <= 69; version++)
-      expect(serializeWorkbook(deserializeWorkbook({ ...legacy, version }))).toEqual(legacy);
+      expect(() => deserializeWorkbook({ ...legacy, version })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
+    expect(serializeWorkbook(deserializeWorkbook(legacy))).toEqual(legacy);
     const { shapePath: _path, ...textBox } = freePathDrawing();
     sheet.drawings = [
       { ...textBox, id: "text-box", kind: "textBox", shapeStyle: { rotation3d: { kind: "none" } } },
     ];
     const body = serializeWorkbook(session.workbook);
-    expect(body.version).toBe(68);
-    expect(serializeWorkbook(deserializeWorkbook({ ...body, version: 69 }))).toEqual(body);
+    expect(body.version).toBe(116);
+    expect(() => deserializeWorkbook({ ...body, version: 69 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    expect(serializeWorkbook(deserializeWorkbook(body))).toEqual(body);
     sheet.drawings.push({ ...freePathDrawing(), shapePath: retainedArea() });
     const mixed = serializeWorkbook(session.workbook);
-    expect(mixed.version).toBe(69);
+    expect(mixed.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(mixed))).toEqual(mixed);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     expect(() => deserializeWorkbook({ ...mixed, version: 70 })).toThrow(/Unsupported/);

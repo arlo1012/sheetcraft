@@ -48,6 +48,7 @@ describe("WorkbookSheetTabs", () => {
     expect(menu.element.tagName).toBe("UL");
     expect(menu.find("button").exists()).toBe(false);
     expect(menu.findAll('[role="menuitem"]').map((item) => item.text())).toEqual([
+      "Add sheet",
       "Create a copy",
       "Rename",
       "Protect this sheet",

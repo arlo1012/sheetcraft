@@ -163,8 +163,8 @@ describe("picture source color coordinates", () => {
     const fragment = getPictureViewportFragments([image], context.layout, context)[0]!;
     expect(getPictureSourceColorPoint(fragment, { x: 200, y: 100 })).toBeNull();
     expect(getPictureSourceColorPoint(fragment, { x: 101, y: 51 })).toBeNull();
-    const ring = getPictureSourceColorPoint(fragment, { x: 270, y: 100 });
-    expect(ring?.x).toBeCloseTo(0.85, 10);
+    const ring = getPictureSourceColorPoint(fragment, { x: 285, y: 100 });
+    expect(ring?.x).toBeCloseTo(0.925, 10);
     expect(ring?.y).toBeCloseTo(0.5, 10);
   });
 

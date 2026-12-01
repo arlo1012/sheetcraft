@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Measured production budgets include the formula workbench with 96 functions, workbook references and defined names in Core and the XLSX Worker. Totals include deferred assets; see ADR 0004 for isolated baseline and feature increments.",
+  "description": "Measured production budgets include the full 521-function formula engine, XLSX Worker, offline dictionaries/proofreading workers, lazy ECharts charts, KaTeX equations, and docx-preview modules while keeping boot entryAssets strictly bounded.",
   "distDirectory": "apps/web/dist",
   "entryAssets": {
     "javascript": {
@@ -16,17 +16,17 @@
   },
   "totalAssets": {
     "javascript": {
-      "maximumRawBytes": 2600000,
-      "maximumGzipBytes": 750000
+      "maximumRawBytes": 13600000,
+      "maximumGzipBytes": 4350000
     },
     "css": {
-      "maximumRawBytes": 322000,
-      "maximumGzipBytes": 43000
+      "maximumRawBytes": 910000,
+      "maximumGzipBytes": 185000
     }
   },
   "deferredWorkers": {
     "pattern": "^(?:workbookXlsx\\.worker|worker-).*\\.js$",
-    "maximumRawBytes": 1170000,
-    "maximumGzipBytes": 335000
+    "maximumRawBytes": 3600000,
+    "maximumGzipBytes": 1320000
   }
 }

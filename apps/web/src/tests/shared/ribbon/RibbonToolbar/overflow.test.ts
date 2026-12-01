@@ -1,9 +1,13 @@
 // 未执行：按用户要求仅编写测试，避免额外内存占用。
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { h, nextTick } from "vue";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import RibbonToolbar from "../../../../shared/ribbon/RibbonToolbar.vue";
-import { createAppI18n, type AppLocale } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages, type AppLocale } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await Promise.all([loadLocaleMessages("en-US"), loadLocaleMessages("zh-CN")]);
+});
 
 const mountedWrappers: Array<{ host: HTMLElement; wrapper: VueWrapper }> = [];
 const observe = vi.fn();

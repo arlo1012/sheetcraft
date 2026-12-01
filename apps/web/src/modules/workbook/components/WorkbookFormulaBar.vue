@@ -18,13 +18,18 @@ import {
   type CellEditSession,
   type CellEditCommit,
 } from "../../../shared/cell-editing/useCellEditSession";
-import WorkbookFormulaBarAddressInput from "./WorkbookFormulaBarAddressInput.vue";
+import WorkbookFormulaBarAddressInput, {
+  type AddressInputDefinedName,
+} from "./WorkbookFormulaBarAddressInput.vue";
 import CellTextInput from "../../../shared/cell-editing/CellTextInput.vue";
 import { getInputFontRuns } from "../../../shared/cell-editing/input-font-runs";
 
 const props = defineProps<{
   address: CellAddress;
   addressLabel: string;
+  selectionDimensionLabel?: string;
+  definedNames?: readonly AddressInputDefinedName[];
+  tableNames?: readonly string[];
   inputValue: string;
   content?: CellContent | null;
   asText?: boolean;
@@ -44,6 +49,7 @@ const emit = defineEmits<{
   clipboardCopy: [];
   navigate: [address: string];
   commitCell: [payload: CellEditCommit];
+  fillSelection: [payload: CellEditCommit];
   traverse: [
     payload: {
       address: CellAddress;
@@ -205,17 +211,16 @@ function onFormulaInput(event: Event): void {
 
 function onFormulaBeforeInput(event: Event): void {
   if (!(event instanceof InputEvent) || props.readOnly || props.previewing) return;
-  if (
-    editSession.state.richTextMode &&
-    (event.inputType === "historyUndo" || event.inputType === "historyRedo")
-  ) {
-    event.preventDefault();
-    if (event.inputType === "historyUndo") editSession.undoDraft();
-    else editSession.redoDraft();
-    void nextTick(() => {
-      const selection = editSession.state.selection;
-      formulaInput.value?.setSelectionRange(selection.start, selection.end, selection.direction);
-    });
+  if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
+    const handled =
+      event.inputType === "historyUndo" ? editSession.undoDraft() : editSession.redoDraft();
+    if (handled) {
+      event.preventDefault();
+      void nextTick(() => {
+        const selection = editSession.state.selection;
+        formulaInput.value?.setSelectionRange(selection.start, selection.end, selection.direction);
+      });
+    }
     return;
   }
   const input = formulaInput.value;
@@ -287,7 +292,34 @@ function onFormulaKeydown(event: KeyboardEvent): void {
     return;
   }
   if (!formulaOwnsSession.value) return;
-  if (event.key === "Enter" && event.altKey && !event.isComposing && !isComposing.value) {
+  if (
+    event.key === "Enter" &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.isComposing &&
+    !isComposing.value
+  ) {
+    event.preventDefault();
+    const owner = editSession.state.owner;
+    if (!owner) return;
+    const payload: CellEditCommit = {
+      address: { ...owner.address },
+      ...(owner.sheetId === undefined ? {} : { sheetId: owner.sheetId }),
+      input: editSession.state.draft,
+      ...(editSession.state.draftFontRuns?.length
+        ? { inputFontRuns: [...editSession.state.draftFontRuns] }
+        : {}),
+    };
+    if (
+      !editSession.finish({
+        complete: true,
+        confirmPendingWarning: true,
+      })
+    )
+      return;
+    emit("fillSelection", payload);
+    formulaFocused.value = false;
+    blurFormulaInput();
+  } else if (event.key === "Enter" && event.altKey && !event.isComposing && !isComposing.value) {
     event.preventDefault();
     insertFormulaLineBreak();
   } else if (
@@ -463,7 +495,10 @@ defineExpose({
   >
     <WorkbookFormulaBarAddressInput
       :address-label="addressLabel"
+      :selection-dimension-label="selectionDimensionLabel"
+      :defined-names="definedNames"
       @navigate="emit('navigate', $event)"
+      @cancel="emit('cancelEdit', sheetId)"
     />
 
     <div class="workbook-formula-bar__editor" :class="{ 'is-expanded': expanded }">
@@ -597,6 +632,8 @@ defineExpose({
           "
           :composing="isComposing"
           :reference-sheet-name="formulaTargetSheetId !== sheetId ? sheetName : undefined"
+          :defined-names="definedNames?.map((item) => item.name)"
+          :table-names="tableNames"
           @text-edit="applyFormulaTextEdit"
         />
       </div>

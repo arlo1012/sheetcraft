@@ -59,7 +59,7 @@ describe("explicit standard drawing geometry", () => {
     expect(normalizeSheetDrawing(original)).toEqual(original);
     const session = createTestWorkbookSession();
     getActiveSheet(session.workbook).drawings = [original];
-    expect(serializeWorkbook(session.workbook).version).toBe(43);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
   test("explicit standard rectangle is retained, not collapsed into legacy rectangle", () => {
     expect(
@@ -92,7 +92,7 @@ describe("explicit standard drawing geometry", () => {
     expect(redoWorkbookCommand(session)).toBe(true);
     expect(sheet.drawings).toEqual(after);
     const snapshot = serializeWorkbook(session.workbook);
-    expect(snapshot.version).toBe(54);
+    expect(snapshot.version).toBe(116);
     const restored = deserializeWorkbook(snapshot);
     expect(serializeWorkbook(restored)).toEqual(snapshot);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
@@ -109,10 +109,10 @@ describe("explicit standard drawing geometry", () => {
     );
     setCellContent(sheet, { row: 1, column: 1 }, { kind: "image", image: framedCellImage() });
     sheet.drawings = [preset()];
-    expect(serializeWorkbook(session.workbook).version).toBe(54);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     sheet.drawings = [drawing()];
-    expect(serializeWorkbook(session.workbook).version).toBe(53);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
   test.each([1, 3, 24, 25, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53])(
     "version %s cannot silently discard a standard shape",
@@ -123,7 +123,7 @@ describe("explicit standard drawing geometry", () => {
         { dateSystem, ...old } = raw;
       expect(() =>
         deserializeWorkbook({ ...old, ...(version >= 3 ? { dateSystem } : {}), version }),
-      ).toThrow(/version 54/);
+      ).toThrow(/Unsupported workbook snapshot version/);
     },
   );
   test.each(["textBox", "wordArt", "icon", "equation"] as const)(
@@ -166,8 +166,10 @@ describe("explicit standard drawing geometry", () => {
     const session = createTestWorkbookSession(),
       raw = serializeWorkbook(session.workbook);
     raw.sheets[0]!.drawings = [original];
-    expect(() => deserializeWorkbook({ ...raw, version: 53 })).toThrow(/version 54/);
-    expect(() => deserializeWorkbook({ ...raw, version: 54 })).toThrow(/accessor/);
+    expect(() => deserializeWorkbook({ ...raw, version: 53 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    expect(() => deserializeWorkbook({ ...raw, version: 116 })).toThrow(/accessor/);
     expect(reads).toBe(0);
   });
   test("structure command inverse preserves new parameters without silently migrating old placement", () => {

@@ -68,7 +68,9 @@ describe("SheetDataControls validation prompt", () => {
 
     await wrapper.get(".sheet-data-controls__validation").trigger("click");
     expect(wrapper.find("[data-sheet-validation-prompt]").exists()).toBe(false);
-    expect(wrapper.find('[role="listbox"]').exists()).toBe(true);
+    expect(
+      document.body.querySelector('ul[role="menu"].sheet-data-controls__validation-menu'),
+    ).not.toBeNull();
 
     await wrapper.setProps({ suppressValidationPrompt: true });
     await wrapper.get(".sheet-data-controls__validation").trigger("click");

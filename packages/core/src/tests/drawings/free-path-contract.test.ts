@@ -404,7 +404,7 @@ describe("bounded numeric free shape contract", () => {
     expect(() =>
       deserializeWorkbook({
         ...snapshot,
-        version: 57,
+        version: 116,
         sheets: [{ ...snapshot.sheets[0], drawings: [input] }],
       }),
     ).toThrow(/accessors/);
@@ -414,7 +414,7 @@ describe("bounded numeric free shape contract", () => {
         version: 56,
         sheets: [{ ...snapshot.sheets[0], drawings: [input] }],
       }),
-    ).toThrow(/version 57/);
+    ).toThrow(/Unsupported workbook snapshot version/);
     const { shapePath: _path, ...legacy } = freePathDrawing(),
       inherited = Object.create({
         get shapePath() {

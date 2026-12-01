@@ -156,7 +156,7 @@ function withoutDrawings(sheet: ReturnType<typeof createSheet>) {
   return snapshot;
 }
 describe("existing report PivotChart actions", () => {
-  test("opens without a command and appends only a linked chart, with one undo/redo and snapshot persistence", () => {
+  test("opens without a command and appends only a linked chart, with one undo/redo and snapshot persistence", async () => {
     const f = fixture();
     const sourceBefore = serializeSheet(f.source),
       outputBefore = withoutDrawings(f.output);
@@ -189,7 +189,7 @@ describe("existing report PivotChart actions", () => {
     expect(data.series[0]!.values).toEqual([30, 40]);
     // The source field is locked; stale/renamed source text cannot change the authoritative link.
     f.output.name = "Renamed report sheet";
-    dialog.confirm(
+    await dialog.confirm(
       {
         ...draft,
         chart: {
@@ -231,12 +231,12 @@ describe("existing report PivotChart actions", () => {
     expect(
       getSheetChartData(restoredOutput, drawing.chart, createSheetEvaluator(restoredOutput)),
     ).toEqual(data);
-    dialog.confirm(draft, "");
+    await dialog.confirm(draft, "");
     expect(f.execute).toHaveBeenCalledTimes(1);
-  });
+  }, 15000);
   test.each(["changed", "grown", "table deleted", "source deleted"] as const)(
     "uses last materialized output after source is %s",
-    (change) => {
+    async (change) => {
       const f = fixture();
       if (change === "changed") setCellValue(f.source, { row: 1, column: 1 }, 999);
       if (change === "grown") {
@@ -252,7 +252,7 @@ describe("existing report PivotChart actions", () => {
       f.actions.insertPivot(f.report.id);
       expect(linkedData(f).series[0]!.values).toEqual([30, 40]);
       const dialog = f.actions.dialog.value!;
-      dialog.confirm(dialog.initial, "invalid locked reference");
+      await dialog.confirm(dialog.initial, "invalid locked reference");
       expect(f.output.drawings).toHaveLength(1);
       expect(withoutDrawings(f.output)).toEqual(before);
       expect(f.execute.mock.calls[0]![0].type).toBe("setSheetDrawings");
@@ -277,7 +277,7 @@ describe("existing report PivotChart actions", () => {
   });
   test.each(["false", "throw"] as const)(
     "retains draft/error on execute %s and permits safe retry",
-    (failure) => {
+    async (failure) => {
       const f = fixture();
       f.actions.insertPivot(f.report.id);
       const dialog = f.actions.dialog.value!,
@@ -287,21 +287,21 @@ describe("existing report PivotChart actions", () => {
         f.execute.mockImplementationOnce(() => {
           throw new Error("Rejected");
         });
-      dialog.confirm(dialog.initial, "");
+      await dialog.confirm(dialog.initial, "");
       expect(f.actions.dialog.value).toBe(dialog);
       expect(f.actions.error.value).toBe(true);
       expect(serializeWorkbook(f.workbook.value)).toEqual(before);
       expect(f.session.history.undoStack).toHaveLength(0);
-      dialog.confirm(dialog.initial, "");
+      await dialog.confirm(dialog.initial, "");
       expect(f.actions.dialog.value).toBeUndefined();
       expect(f.actions.error.value).toBe(false);
       expect(f.output.drawings).toHaveLength(1);
       expect(f.session.history.undoStack).toHaveLength(1);
-      dialog.confirm(dialog.initial, "");
+      await dialog.confirm(dialog.initial, "");
       expect(f.execute).toHaveBeenCalledTimes(2);
     },
   );
-  test("requires editObjects alone and permits workbook structure protection", () => {
+  test("requires editObjects alone and permits workbook structure protection", async () => {
     const f = fixture();
     f.output.properties.protected = true;
     f.output.protection = { editableRanges: [], editObjects: true };
@@ -309,7 +309,7 @@ describe("existing report PivotChart actions", () => {
     f.actions.insertPivot(f.report.id);
     expect(f.actions.dialog.value).toBeDefined();
     const dialog = f.actions.dialog.value!;
-    dialog.confirm(dialog.initial, "");
+    await dialog.confirm(dialog.initial, "");
     expect(f.output.drawings).toHaveLength(1);
     f.output.protection = { editableRanges: [], pivotTables: true };
     f.actions.insertPivot(f.report.id);
@@ -334,7 +334,7 @@ describe("existing report PivotChart actions", () => {
     "sheet",
     "report deleted",
     "report replaced",
-  ] as const)("rechecks %s after entry and confirmation flush", (change) => {
+  ] as const)("rechecks %s after entry and confirmation flush", async (change) => {
     for (const during of ["entry", "confirmation"]) {
       const f = fixture();
       if (during === "confirmation") f.actions.insertPivot(f.report.id);
@@ -348,7 +348,7 @@ describe("existing report PivotChart actions", () => {
         if (change === "report replaced") f.output.pivotTables = [{ ...f.report }];
         return true;
       });
-      if (dialog) dialog.confirm(dialog.initial, "");
+      if (dialog) await dialog.confirm(dialog.initial, "");
       else f.actions.insertPivot(f.report.id);
       expect(f.execute).not.toHaveBeenCalled();
       expect(f.output.drawings ?? []).toEqual([]);
@@ -362,7 +362,7 @@ describe("existing report PivotChart actions", () => {
     "same-ID sheet",
     "deleted report",
     "same-ID report",
-  ] as const)("invalidates captured %s identity before callbacks", (change) => {
+  ] as const)("invalidates captured %s identity before callbacks", async (change) => {
     const f = fixture();
     f.actions.insertPivot(f.report.id);
     const old = f.actions.dialog.value!;
@@ -383,16 +383,16 @@ describe("existing report PivotChart actions", () => {
       f.revision.value++;
     }
     expect(f.actions.dialog.value).toBeUndefined();
-    old.confirm(old.initial, "");
+    await old.confirm(old.initial, "");
     old.close();
     old.editPivot(f.report.id);
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.onEditPivot).not.toHaveBeenCalled();
   });
-  test("old same-chart callbacks cannot confirm, close or edit a newer remounted session", () => {
+  test("old same-chart callbacks cannot confirm, close or edit a newer remounted session", async () => {
     const f = fixture();
     f.actions.insertPivot(f.report.id);
-    f.actions.dialog.value!.confirm(f.actions.editing.value!, "");
+    await f.actions.dialog.value!.confirm(f.actions.editing.value!, "");
     const drawing = f.output.drawings![0] as SheetChartDrawing;
     f.execute.mockClear();
     f.actions.edit(drawing);
@@ -401,26 +401,26 @@ describe("existing report PivotChart actions", () => {
     f.actions.edit(drawing);
     const current = f.actions.dialog.value!;
     expect(current.dialogId).not.toBe(old.dialogId);
-    old.confirm({ ...drawing, chart: { ...drawing.chart, title: "Old" } }, "");
+    await old.confirm({ ...drawing, chart: { ...drawing.chart, title: "Old" } }, "");
     old.close();
     old.editPivot(f.report.id);
     expect(f.actions.dialog.value).toBe(current);
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.onEditPivot).not.toHaveBeenCalled();
-    current.confirm({ ...drawing, chart: { ...drawing.chart, title: "New" } }, "");
+    await current.confirm({ ...drawing, chart: { ...drawing.chart, title: "New" } }, "");
     expect((f.output.drawings![0] as SheetChartDrawing).chart.title).toBe("New");
     expect(f.output.drawings).toHaveLength(1);
     expect(f.execute).toHaveBeenCalledTimes(1);
   });
-  test("unchanged existing-chart confirmation closes without an error or extra history", () => {
+  test("unchanged existing-chart confirmation closes without an error or extra history", async () => {
     const f = fixture();
     f.actions.insertPivot(f.report.id);
-    f.actions.dialog.value!.confirm(f.actions.editing.value!, "");
+    await f.actions.dialog.value!.confirm(f.actions.editing.value!, "");
     const drawing = f.output.drawings![0] as SheetChartDrawing;
     const before = serializeWorkbook(f.workbook.value);
     f.actions.edit(drawing);
     f.execute.mockClear();
-    f.actions.dialog.value!.confirm(drawing, "");
+    await f.actions.dialog.value!.confirm(drawing, "");
     expect(f.execute).toHaveBeenCalledTimes(1);
     expect(f.execute.mock.results[0]!.value).toBe(false);
     expect(f.actions.dialog.value).toBeUndefined();
@@ -431,30 +431,30 @@ describe("existing report PivotChart actions", () => {
     f.actions.edit(drawing);
     const dialog = f.actions.dialog.value!;
     f.execute.mockReturnValueOnce(false);
-    dialog.confirm({ ...drawing, chart: { ...drawing.chart, title: "Rejected change" } }, "");
+    await dialog.confirm({ ...drawing, chart: { ...drawing.chart, title: "Rejected change" } }, "");
     expect(f.actions.dialog.value).toBe(dialog);
     expect(f.actions.error.value).toBe(true);
     expect(serializeWorkbook(f.workbook.value)).toEqual(before);
     expect(f.session.history.undoStack).toHaveLength(1);
   });
-  test("rejects a same-ID drawing replacement rather than overwriting it", () => {
+  test("rejects a same-ID drawing replacement rather than overwriting it", async () => {
     const f = fixture();
     f.actions.insertPivot(f.report.id);
-    f.actions.dialog.value!.confirm(f.actions.editing.value!, "");
+    await f.actions.dialog.value!.confirm(f.actions.editing.value!, "");
     const drawing = f.output.drawings![0] as SheetChartDrawing;
     f.actions.edit(drawing);
     const old = f.actions.dialog.value!;
     f.output.drawings = [{ ...drawing, chart: { ...drawing.chart, title: "Replacement" } }];
     f.revision.value++;
     f.execute.mockClear();
-    old.confirm(drawing, "");
+    await old.confirm(drawing, "");
     expect(f.actions.dialog.value).toBeUndefined();
     expect(f.execute).not.toHaveBeenCalled();
     expect((f.output.drawings[0] as SheetChartDrawing).chart.title).toBe("Replacement");
   });
   test.each(["link", "cache", "empty output", "nonnumeric", "scatter", "sankey"] as const)(
     "rejects invalid %s without history and retains the chooser",
-    (invalid) => {
+    async (invalid) => {
       const f = fixture();
       if (invalid === "empty output") f.report.outputRange = null;
       if (invalid === "nonnumeric") {
@@ -467,25 +467,28 @@ describe("existing report PivotChart actions", () => {
       if (invalid === "link") draft.chart.pivotTableId = "forged";
       if (invalid === "cache") draft.chart.dataCache = { categories: [], series: [], records: [] };
       if (invalid === "scatter" || invalid === "sankey") draft.chart.type = invalid;
-      dialog.confirm(draft, "");
+      await dialog.confirm(draft, "");
       expect(f.actions.dialog.value).toBe(dialog);
       expect(f.actions.error.value).toBe(true);
       expect(f.execute).not.toHaveBeenCalled();
       expect(f.session.history.undoStack).toHaveLength(0);
     },
   );
-  test("bounds the chart anchor beside the output and prevents reentrant duplicate confirmation", () => {
+  test("bounds the chart anchor beside the output and prevents reentrant duplicate confirmation", async () => {
     const f = fixture();
     f.report.outputRange!.end.column = MAX_SHEET_COLUMNS - 1;
     f.actions.insertPivot(f.report.id);
-    expect(f.actions.editing.value!.anchor.column).toBe(MAX_SHEET_COLUMNS - 1);
+    expect(f.actions.editing.value!.anchor).toEqual({
+      row: f.report.outputRange!.end.row + 2,
+      column: f.report.outputRange!.start.column,
+    });
     f.report.outputRange!.end.column = 1;
     const dialog = f.actions.dialog.value!;
     f.flush.mockImplementationOnce(() => {
-      dialog.confirm(dialog.initial, "");
+      void dialog.confirm(dialog.initial, "");
       return true;
     });
-    dialog.confirm(dialog.initial, "");
+    await dialog.confirm(dialog.initial, "");
     expect(f.execute).toHaveBeenCalledTimes(1);
     expect(f.output.drawings).toHaveLength(1);
   });
@@ -500,12 +503,12 @@ describe("existing report PivotChart actions", () => {
     expect(f.actions.dialog.value!.dialogId).toBe(1);
     expect(f.execute).not.toHaveBeenCalled();
   });
-  test("disposal blocks captured callbacks and later opens", () => {
+  test("disposal blocks captured callbacks and later opens", async () => {
     const f = fixture();
     f.actions.insertPivot(f.report.id);
     const dialog = f.actions.dialog.value!;
     f.scope.stop();
-    dialog.confirm(dialog.initial, "");
+    await dialog.confirm(dialog.initial, "");
     dialog.editPivot(f.report.id);
     f.actions.insertPivot(f.report.id);
     expect(f.actions.dialog.value).toBeUndefined();

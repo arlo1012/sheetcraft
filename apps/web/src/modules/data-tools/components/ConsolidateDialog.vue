@@ -161,14 +161,16 @@ watch(
             <div class="consolidate-dialog__actions">
               <TButton
                 size="small"
-                variant="outline"
+                theme="default"
+                variant="base"
                 :disabled="busy || !canAdd"
                 @click="addSource"
                 >{{ t("dataTools.consolidate.addSource") }}</TButton
               >
               <TButton
                 size="small"
-                variant="outline"
+                theme="default"
+                variant="base"
                 :disabled="busy || selectedIndex < 0"
                 @click="removeSource"
                 >{{ t("dataTools.consolidate.removeSource") }}</TButton

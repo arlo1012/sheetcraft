@@ -162,7 +162,7 @@ test.each([true, false])(
       expect(rect.y).toBeCloseTo(f.rect.y + to.y - from.y);
       expect(rect.y - f.rect.y).toBeLessThan(second.contentRect.y - first.contentRect.y);
       const after = serializeWorkbook(f.workbook);
-      expect(after.version).toBe(60);
+      expect(after.version).toBe(116);
       expect(getActiveSheet(deserializeWorkbook(after)).drawings?.[0]).toEqual(next);
       expect(undoWorkbookCommand(f.session)).toBe(true);
       expect(serializeWorkbook(f.workbook)).toEqual(before);

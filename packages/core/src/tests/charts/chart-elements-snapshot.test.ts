@@ -10,7 +10,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV78,
 } from "../../serialization.js";
 import type { ChartElementSettings, SheetChart } from "../../sheet-charts.js";
 import type { SheetChartDrawing } from "../../sheet-drawings.js";
@@ -27,7 +26,7 @@ import { equationDrawing } from "../equations/fixtures.js";
 import { framedEquationDrawing } from "../equations/root-frame-fixtures.js";
 import { elementChart, elementDrawing } from "./chart-elements-fixture.js";
 
-function raw(drawing: unknown, version = 78) {
+function raw(drawing: unknown, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "owner" }));
   const result = {
     ...snapshot,
@@ -54,11 +53,11 @@ describe("conditional chart-elements snapshot78 and history", () => {
   ])(
     "roundtrips complete workbook and standalone sheets for owned sparse settings %j",
     (elements) => {
-      expectTypeOf<WorkbookSnapshotV78>().toExtend<WorkbookSnapshot>();
+      expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
       const input = elementDrawing(elements),
         workbook = deserializeWorkbook(raw(input)),
         saved = serializeWorkbook(workbook);
-      expect(saved.version).toBe(78);
+      expect(saved.version).toBe(116);
       expect(saved.sheets[0]!.drawings).toEqual([input]);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       const sheet = getActiveSheet(workbook),
@@ -76,16 +75,18 @@ describe("conditional chart-elements snapshot78 and history", () => {
     const workbook = createWorkbook({ id: "workbook", sheetId: "owner" }),
       sheet = getActiveSheet(workbook);
     const empty = serializeWorkbook(workbook);
-    expect(empty.version).toBe(43);
+    expect(empty.version).toBe(116);
     sheet.drawings = [elementDrawing()];
     const old = serializeWorkbook(workbook),
       before = JSON.stringify(old);
-    expect(old.version).toBe(43);
+    expect(old.version).toBe(116);
     expect(JSON.stringify(serializeWorkbook(deserializeWorkbook(old)))).toBe(before);
-    expect(serializeWorkbook(deserializeWorkbook(raw(elementDrawing(), 26)))).toEqual(old);
-    expect(serializeWorkbook(deserializeWorkbook(raw(elementDrawing(), 78)))).toEqual(old);
+    expect(() => deserializeWorkbook(raw(elementDrawing(), 26))).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    expect(serializeWorkbook(deserializeWorkbook(raw(elementDrawing(), 116)))).toEqual(old);
     sheet.drawings = [elementDrawing(choices)];
-    expect(serializeWorkbook(workbook).version).toBe(78);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.drawings = [elementDrawing()];
     expect(JSON.stringify(serializeWorkbook(workbook))).toBe(before);
     sheet.drawings = [];
@@ -123,7 +124,9 @@ describe("conditional chart-elements snapshot78 and history", () => {
     ];
     for (let version = 1; version <= 77; version++)
       for (const input of inputs)
-        expect(() => deserializeWorkbook(raw(input, version))).toThrow(/version 78/);
+        expect(() => deserializeWorkbook(raw(input, version))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
     expect(reads).toBe(0);
     for (const input of inputs.slice(2)) expect(() => deserializeWorkbook(raw(input))).toThrow();
     expect(reads).toBe(0);
@@ -174,7 +177,7 @@ describe("conditional chart-elements snapshot78 and history", () => {
     first.drawings[1]!.id = "framed-equation";
     (first.drawings[1]! as ReturnType<typeof framedEquationDrawing>).equationFlipX = true;
     second.drawings = [elementDrawing(choices)];
-    expect(serializeWorkbook(workbook).version).toBe(78);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     const before = serializeWorkbook(workbook);
     expect(serializeWorkbook(deserializeWorkbook(before))).toEqual(before);
     first.drawings.push({ ...elementDrawing(choices), id: "mixed-chart" });
@@ -182,7 +185,7 @@ describe("conditional chart-elements snapshot78 and history", () => {
     expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
     first.drawings.pop();
     second.drawings = [elementDrawing()];
-    expect(serializeWorkbook(workbook).version).toBe(77);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 
   test("commands, sparse state, metadata and snapshots isolate settings with exact Undo/Redo", () => {
@@ -197,7 +200,7 @@ describe("conditional chart-elements snapshot78 and history", () => {
     expect(executeWorkbookCommand(session, command)).toBe(true);
     expect(sheet.drawings).toEqual([expected]);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(78);
+    expect(after.version).toBe(116);
     for (const drawings of [
       command.drawings,
       createSheetSparseState(sheet).drawings!,

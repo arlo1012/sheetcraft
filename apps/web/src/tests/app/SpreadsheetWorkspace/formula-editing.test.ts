@@ -218,6 +218,12 @@ describe("workspace formula authoring", () => {
     formula.element.setSelectionRange(7, 7);
     await formula.trigger("select");
     await wrapper.get('[data-ribbon-category="view"]').trigger("click");
+    await vi.waitFor(
+      () => expect(wrapper.find('[data-view-tool="zoom-menu"]').exists()).toBe(true),
+      {
+        timeout: 10000,
+      },
+    );
     await wrapper.get('[data-view-tool="zoom-menu"]').trigger("click");
     const preset = new DOMWrapper(document.body).get<HTMLElement>('[data-zoom-preset="75"]');
     preset.element.focus();
@@ -229,7 +235,7 @@ describe("workspace formula authoring", () => {
     await flushPromises();
 
     expect(wrapper.findComponent({ name: "WorkbookFormulaBar" }).isVisible()).toBe(false);
-    expect(wrapper.classes()).toContain("is-formula-bar-hidden");
+    expect(wrapper.get(".spreadsheet-workspace").classes()).toContain("is-formula-bar-hidden");
     expect(editor.element.value).toBe("=SUM(B1");
     expect(document.activeElement).toBe(editor.element);
     expect(memory.store.save).not.toHaveBeenCalled();

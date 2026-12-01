@@ -136,6 +136,7 @@ import {
 import {
   applyClearCellRangeCommand,
   applyMoveCellRangeCommand,
+  applyRestoreMoveCellRangeCommand,
   applySetCellContentsCommand,
 } from "./values.js";
 
@@ -287,6 +288,7 @@ function assertCommandDoesNotModifyProtectedSheet(
     case "deleteSheetAxis":
     case "batchDeleteSheetAxes":
     case "moveSheetAxis":
+    case "restoreMoveCellRange":
     case "restoreSheetState":
       throw new WorkbookDomainError(
         {
@@ -376,6 +378,8 @@ export function applyWorkbookCommand(
         return applyRestoreTableTransactionCommand(workbook, command);
       case "moveCellRange":
         return applyMoveCellRangeCommand(workbook, command);
+      case "restoreMoveCellRange":
+        return applyRestoreMoveCellRangeCommand(workbook, command);
       case "insertCells":
       case "deleteCells":
         return applyCellShiftCommand(workbook, command);

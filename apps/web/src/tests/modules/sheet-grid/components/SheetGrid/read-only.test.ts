@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { flushPromises } from "@vue/test-utils";
+import { describe, expect, test, vi } from "vitest";
 import { getCellContent, setCellContent } from "@sheetcraft/core/workbook";
 import { activeCell, mountSheetGrid, triggerCell } from "./fixture";
 
@@ -31,9 +32,16 @@ describe("SheetGrid read-only mode", () => {
       clientX: 20,
       clientY: 20,
     });
-    const copy = document.querySelector<HTMLElement>('[data-cell-action="copy"]');
-    const cut = document.querySelector<HTMLElement>('[data-cell-action="cut"]');
-    const paste = document.querySelector<HTMLElement>('[data-cell-action="paste"]');
+    await vi.waitFor(
+      async () => {
+        await flushPromises();
+        expect(document.querySelector('[data-context-clipboard-action="copy"]')).not.toBeNull();
+      },
+      { timeout: 8000 },
+    );
+    const copy = document.querySelector<HTMLElement>('[data-context-clipboard-action="copy"]');
+    const cut = document.querySelector<HTMLElement>('[data-context-clipboard-action="cut"]');
+    const paste = document.querySelector<HTMLElement>('[data-context-clipboard-action="paste"]');
     const clear = document.querySelector<HTMLElement>('[data-cell-action="clear"]');
     expect(copy?.getAttribute("aria-disabled")).not.toBe("true");
     expect(cut?.getAttribute("aria-disabled")).toBe("true");

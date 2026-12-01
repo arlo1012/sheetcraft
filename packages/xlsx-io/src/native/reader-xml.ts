@@ -6,7 +6,10 @@ const MAX_PART_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 
 /** The public import path additionally verifies actual deflate sizes in ZIP preflight. */
-export function readArchive(bytes: Uint8Array): Record<string, Uint8Array> {
+export function readArchiveWithXmlCache(bytes: Uint8Array): {
+  entries: Record<string, Uint8Array>;
+  xmlCache: Map<string, XmlNode>;
+} {
   if (bytes.byteLength < 22 || bytes.byteLength > MAX_ARCHIVE_BYTES)
     throw new Error("The XLSX archive exceeds the supported size.");
   const sizes = new Map<string, number>();
@@ -29,10 +32,12 @@ export function readArchive(bytes: Uint8Array): Record<string, Uint8Array> {
       return true;
     },
   });
+  const xmlCache = new Map<string, XmlNode>();
   for (const [name, data] of Object.entries(entries)) {
     if (data.byteLength !== sizes.get(name)) throw new Error("Invalid XLSX archive part size.");
     if (/\.(?:xml|rels)$/i.test(name)) {
       const parsedXml = readXml(data);
+      xmlCache.set(name, parsedXml);
       if (/\.rels$/i.test(name)) {
         for (const relationship of nodes(child(parsedXml, "Relationships").Relationship)) {
           if (
@@ -44,7 +49,12 @@ export function readArchive(bytes: Uint8Array): Record<string, Uint8Array> {
       }
     }
   }
-  return entries;
+  return { entries, xmlCache };
+}
+
+/** The public import path additionally verifies actual deflate sizes in ZIP preflight. */
+export function readArchive(bytes: Uint8Array): Record<string, Uint8Array> {
+  return readArchiveWithXmlCache(bytes).entries;
 }
 
 export function readXml(bytes: Uint8Array | undefined): XmlNode {

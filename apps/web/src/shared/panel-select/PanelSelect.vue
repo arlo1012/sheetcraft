@@ -73,8 +73,9 @@ const popupProps = computed<PopupProps>(() => ({
       overscrollBehavior: "contain",
     };
   },
-  overlayInnerStyle:
-    props.panelWidth === "content" ? { padding: "0", width: "max-content" } : { padding: "0" },
+  overlayInnerStyle: (props.panelWidth === "content"
+    ? { padding: "0", width: "max-content" }
+    : { padding: "0" }) as Record<string, string | number>,
 }));
 
 // TDesign forwards extra inputProps attributes to the wrapper, not the input.

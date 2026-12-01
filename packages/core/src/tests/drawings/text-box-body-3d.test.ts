@@ -63,17 +63,19 @@ test("only actual text box body 3D advances internal snapshots to68, including o
         ];
       } else sheet.drawings = [source];
       const snapshot = serializeWorkbook(workbook);
-      expect(snapshot.version).toBe(68);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       const internal = serializeSheet(sheet);
       expect(serializeSheet(deserializeSheet(internal))).toEqual(internal);
       for (let version = 1; version <= 67; version++)
         expect(() => deserializeWorkbook({ ...snapshot, version })).toThrow();
-      expect(() => deserializeWorkbook({ ...snapshot, version: 67 })).toThrow(/version 68/);
+      expect(() => deserializeWorkbook({ ...snapshot, version: 67 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
     }
   const old = createWorkbook({ id: "plain", sheetId: "s" });
   getActiveSheet(old).drawings = [box()];
-  expect(serializeWorkbook(old).version).toBe(43);
+  expect(serializeWorkbook(old).version).toBe(116);
 });
 test("old protocols and new malformed payloads reject text-box style accessors without evaluating them", () => {
   let reads = 0;
@@ -111,7 +113,10 @@ test("inherited discriminator or getter cannot bypass body-3D protocol admission
     expect(() => normalizeSheetDrawing(raw)).toThrow(/own data/);
     snapshot.sheets[0]!.drawings = [raw];
     for (const version of [58, 67, 68])
-      expect(() => deserializeWorkbook({ ...snapshot, version })).toThrow(/own data/);
+      expect(() => deserializeWorkbook({ ...snapshot, version })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
+    expect(() => deserializeWorkbook(snapshot)).toThrow(/own data/);
   }
   expect(reads).toBe(0);
 });

@@ -1,4 +1,5 @@
 import { shallowRef, watch } from "vue";
+import { canEditCell, canEditRange, canUseSheetPermission } from "@sheetcraft/core/protection";
 import { createSetCellContentCommand, type WorkbookCommand } from "@sheetcraft/core/commands";
 import type { CellAddress, CellRange, Sheet } from "@sheetcraft/core/workbook";
 import type {
@@ -55,13 +56,48 @@ export function useSheetContextActions(options: {
     () => closePanels(false),
   );
 
+  function canRunProtectedAction(action: SheetContextRequest["action"], range: CellRange): boolean {
+    const sheet = options.getSheet();
+    if (!sheet.properties.protected) return true;
+    switch (action.type) {
+      case "resize":
+      case "autoFit":
+      case "visibility":
+        return canUseSheetPermission(sheet, action.axis === "row" ? "formatRows" : "formatColumns");
+      case "insert":
+        return canUseSheetPermission(sheet, action.axis === "row" ? "insertRows" : "insertColumns");
+      case "delete":
+        return canUseSheetPermission(sheet, action.axis === "row" ? "deleteRows" : "deleteColumns");
+      case "deleteEmptyRows":
+        return canUseSheetPermission(sheet, "deleteRows");
+      case "formatCells":
+      case "applyStyle":
+      case "applyBorders":
+      case "updateBorderFormat":
+        return canUseSheetPermission(sheet, "formatCells");
+      case "sort":
+        return canUseSheetPermission(sheet, "sort");
+      case "filter":
+      case "clearFilter":
+        return canUseSheetPermission(sheet, "autoFilter");
+      case "clear":
+        return action.mode === "formats"
+          ? canUseSheetPermission(sheet, "formatCells")
+          : canEditRange(sheet, range);
+      case "chooseFromColumn":
+        return canEditCell(sheet, options.getAddress());
+      default:
+        return false;
+    }
+  }
+
   function request(request: SheetContextRequest): void {
     const { action, range } = request;
     if (action.type === "columnStatistics") {
       statisticsRange.value = cloneRange(range);
       return;
     }
-    if (options.getSheet().properties.protected || !options.flush()) return;
+    if (!canRunProtectedAction(action, range) || !options.flush()) return;
     const axisSpan = (axis: "row" | "column") => ({
       axis,
       index: axis === "row" ? range.start.row : range.start.column,
@@ -112,7 +148,7 @@ export function useSheetContextActions(options: {
   }
 
   function choose(value: string): void {
-    if (!choiceAddress.value || options.getSheet().properties.protected) return;
+    if (!choiceAddress.value || !canEditCell(options.getSheet(), choiceAddress.value)) return;
     try {
       options.execute(
         createSetCellContentCommand(options.getSheet().id, choiceAddress.value, {

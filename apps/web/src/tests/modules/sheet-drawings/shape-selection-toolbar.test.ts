@@ -85,7 +85,7 @@ describe("shape multiselection floating shortcuts", () => {
       Array.from(toolbar().querySelectorAll("[data-shape-selection-action]")).map((element) =>
         element.getAttribute("data-shape-selection-action"),
       ),
-    ).toEqual(["reference", ...alignments, "group"]);
+    ).toEqual(["reference", ...alignments, "equal-height", "equal-width", "equal-size", "group"]);
     expect(button("both").title).toBe("水平垂直居中");
     expect(button("both").getAttribute("aria-label")).toBe(button("both").title);
     expect(button("reference").getAttribute("aria-haspopup")).toBe("menu");
@@ -191,14 +191,14 @@ describe("shape multiselection floating shortcuts", () => {
     expect(button("left").tabIndex).toBe(-1);
     button("reference").focus();
     await press(button("reference"), "ArrowLeft");
-    expect(document.activeElement).toBe(button("both"));
-    expect(button("both").tabIndex).toBe(0);
+    expect(document.activeElement).toBe(button("equal-size"));
+    expect(button("equal-size").tabIndex).toBe(0);
     expect(button("reference").tabIndex).toBe(-1);
-    await press(button("both"), "ArrowRight");
+    await press(button("equal-size"), "ArrowRight");
     expect(document.activeElement).toBe(button("reference"));
     await press(button("reference"), "End");
-    expect(document.activeElement).toBe(button("both"));
-    await press(button("both"), "Home");
+    expect(document.activeElement).toBe(button("equal-size"));
+    await press(button("equal-size"), "Home");
     expect(document.activeElement).toBe(button("reference"));
     await wrapper.setProps({ canGroup: true, count: 3 });
     button("group").focus();
@@ -253,7 +253,7 @@ describe("shape multiselection floating shortcuts", () => {
     const oldReference = referenceListener(wrapper);
     await wrapper.setProps({ disabled: true });
     expect(menu()).toBeNull();
-    expect(toolbar().querySelectorAll("button:disabled")).toHaveLength(11);
+    expect(toolbar().querySelectorAll("button:disabled")).toHaveLength(14);
     for (const element of toolbar().querySelectorAll<HTMLButtonElement>("button")) {
       element.click();
       element.dispatchEvent(new MouseEvent("click", { bubbles: true }));

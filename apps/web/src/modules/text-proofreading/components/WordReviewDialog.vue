@@ -209,13 +209,17 @@ function scan() {
         :status-role="footerAlert.role"
         aria-live="polite"
       >
-        <Button theme="default" @click="controller.panel.value = undefined">{{
+        <Button theme="default" variant="base" @click="controller.panel.value = undefined">{{
           t("wordProof.close")
         }}</Button>
-        <Button theme="primary" :disabled="!applicable.length" @click="applySelected">{{
-          t("wordProof.applySelected")
-        }}</Button>
-        <Button @click="scan">{{ t("wordProof.scan") }}</Button>
+        <Button theme="default" variant="base" @click="scan">{{ t("wordProof.scan") }}</Button>
+        <Button
+          theme="primary"
+          variant="base"
+          :disabled="!applicable.length"
+          @click="applySelected"
+          >{{ t("wordProof.applySelected") }}</Button
+        >
       </DialogFooter>
     </template>
   </Dialog>

@@ -114,6 +114,7 @@ type WorkspaceControllerFormattingOptions = {
   mergeState: ComputedRef<MergeCellsState>;
   workbookGeneration: Ref<number>;
   formatPainterSource: Ref<FormatPainterSource | undefined>;
+  formatPainterSticky?: Ref<boolean>;
   locale: Ref<string>;
   getCellFormatMergeState: (sheet: Sheet, range: CellRange) => CellFormatSelection["mergeState"];
   execute: (command: WorkbookCommand, operation?: WorkbookOperation) => boolean;
@@ -413,11 +414,12 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
 
   function cancelFormatPainter(): void {
     formatPainterSource.value = undefined;
+    if (options.formatPainterSticky) options.formatPainterSticky.value = false;
     options.clearWorkspaceStatus();
   }
 
-  function activateFormatPainter(): void {
-    if (formatPainterSource.value) {
+  function activateFormatPainter(sticky = false): void {
+    if (formatPainterSource.value && !sticky) {
       cancelFormatPainter();
       return;
     }
@@ -446,6 +448,7 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
       values: styles.map((row) => row.map(() => null)),
       styles,
     };
+    if (options.formatPainterSticky) options.formatPainterSticky.value = sticky;
     options.clearWorkspaceStatus();
     options.focusGrid();
   }
@@ -478,7 +481,9 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
       options.showWorkspaceStatus({ key: `clipboard.${result.reason}` });
       return;
     }
-    formatPainterSource.value = undefined;
+    if (!options.formatPainterSticky?.value) {
+      formatPainterSource.value = undefined;
+    }
     options.clearWorkspaceStatus();
   }
 

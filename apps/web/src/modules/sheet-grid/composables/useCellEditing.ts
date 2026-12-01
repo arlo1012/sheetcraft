@@ -18,6 +18,7 @@ export type CellEditorHandle = {
     selection?: { start: number; end: number; direction: "none" | "forward" | "backward" };
   }) => void;
   insertLineBreak: () => void;
+  insertText: (text: string) => void;
   formulaReferenceEditor: FormulaReferenceEditor | null;
 };
 
@@ -38,6 +39,7 @@ export function useCellEditing(options: {
     useCellEditSession({
       onCommit: (payload) => options.onCommit(payload),
     });
+  const editEntryMode = ref<"enter" | "edit">("edit");
   const isEditing = computed(
     () => editSession.state.active && editSession.state.owner?.sheetId === options.getSheetId?.(),
   );
@@ -45,9 +47,24 @@ export function useCellEditing(options: {
   const editingAddress = computed(() =>
     isEditing.value ? editSession.state.owner?.address : undefined,
   );
+  function syncFormulaPointMode(previousDraft: string, nextValue: string): void {
+    if (
+      editSession.state.active &&
+      !editSession.state.asText &&
+      editSession.state.source === "" &&
+      previousDraft === "" &&
+      nextValue.startsWith("=")
+    ) {
+      editSession.setMode("point");
+    }
+  }
   const editingValue = computed({
     get: () => (isEditing.value ? editSession.state.draft : ""),
-    set: (value: string) => editSession.setDraft(value),
+    set: (value: string) => {
+      const previous = editSession.state.draft;
+      editSession.setDraft(value);
+      syncFormulaPointMode(previous, value);
+    },
   });
   let compositionStartValue = "";
   let wasEditingBeforeComposition = false;
@@ -85,8 +102,16 @@ export function useCellEditing(options: {
   }
 
   function beginEdit(mode: "append" | "replace", initialValue = "", clientX?: number): void {
+    const wasEditing = isEditing.value;
     if (!editSession.begin(context(), { surface: "grid", mode, initialValue })) return;
+    if (!wasEditing) {
+      editEntryMode.value = mode === "replace" ? "enter" : "edit";
+    }
     focusEditor(false, clientX);
+  }
+
+  function setEditEntryMode(mode: "enter" | "edit"): void {
+    if (isEditing.value) editEntryMode.value = mode;
   }
 
   function clearDeferredComposition(): void {
@@ -125,8 +150,10 @@ export function useCellEditing(options: {
   }
 
   function onInput(value: string): void {
+    const previousDraft = editSession.state.draft;
+    const startedNow = !isEditing.value;
     if (
-      !isEditing.value &&
+      startedNow &&
       !editSession.begin(context(), {
         surface: "grid",
         mode: "replace",
@@ -134,8 +161,12 @@ export function useCellEditing(options: {
       })
     )
       return;
+    if (startedNow) {
+      editEntryMode.value = "enter";
+    }
     editSession.activateSurface("grid");
     editSession.setDraft(value);
+    syncFormulaPointMode(startedNow ? "" : previousDraft, value);
   }
 
   function onCompositionStart(): void {
@@ -152,6 +183,9 @@ export function useCellEditing(options: {
       })
     )
       return;
+    if (!wasEditingBeforeComposition) {
+      editEntryMode.value = "enter";
+    }
     editSession.activateSurface("grid");
     editSession.startComposition();
   }
@@ -186,6 +220,7 @@ export function useCellEditing(options: {
     beginEdit,
     cancelEdit,
     deferSelectionWhileComposing,
+    editEntryMode,
     editSession,
     editingValue,
     editingAddress,
@@ -198,5 +233,6 @@ export function useCellEditing(options: {
     onCompositionEnd,
     onCompositionStart,
     onInput,
+    setEditEntryMode,
   };
 }

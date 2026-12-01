@@ -8,7 +8,7 @@ import {
   type EquationDocument,
 } from "./equation-document.js";
 import { normalizeShapeConnector, type ShapeConnector } from "./shape-connector.js";
-import { validateShapeConnectorReferences } from "./shape-connector-layout.js";
+import { validateShapeConnectorReferences } from "./shape-connector-validate.js";
 import { readPictureDataArray } from "./picture-data-array.js";
 import {
   collectShapeGroupNodeIds,
@@ -49,7 +49,8 @@ import {
   type SheetAttachment,
 } from "./sheet-attachments.js";
 import { normalizeSheetChart, type SheetChart } from "./sheet-charts.js";
-import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS, type CellAddress, type CellRange } from "./workbook.js";
+import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from "./sheet-limits.js";
+import type { CellAddress, CellRange } from "./workbook.js";
 
 export type DrawingShape =
   | "rectangle"

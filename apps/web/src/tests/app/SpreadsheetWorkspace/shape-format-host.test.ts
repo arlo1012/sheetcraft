@@ -91,7 +91,7 @@ test("real Workspace connects selection, detailed pane command, Undo/Redo and st
   expect(wrapper.getComponent(ShapeFormatPane).vm.$.uid).toBe(uid);
   expect(pane.props("snapshot")?.acceptedIntentId).toBe("host-fill");
   const after = serializeWorkbook(state.session.workbook);
-  expect(after.version).toBe(59);
+  expect(after.version).toBe(116);
   expect(state.session.history.undoStack).toHaveLength(1);
   expect(submit(intent)).toBe(false);
   expect(serializeWorkbook(state.session.workbook)).toEqual(after);
@@ -137,7 +137,7 @@ test("real Workspace admits snapshot60 and keeps canonical Size/Properties edits
   const source = sheet.drawings![0]!;
   expect(isFramedShapeDrawing(source)).toBe(true);
   const before = serializeWorkbook(state.session.workbook);
-  expect(before.version).toBe(60);
+  expect(before.version).toBe(116);
   grid.vm.$emit("formatDrawing", source);
   await flushPromises();
   const pane = wrapper.getComponent(ShapeFormatPane),

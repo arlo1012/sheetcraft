@@ -58,7 +58,7 @@ async function mountWorkspace() {
 }
 
 function appliesToInput(): HTMLInputElement {
-  const input = document.body.querySelector<HTMLInputElement>('[aria-label="Applies to"] input');
+  const input = document.body.querySelector<HTMLInputElement>('input[aria-label="Applies to"]');
   if (!input) throw new Error("Missing conditional-formatting range input.");
   return input;
 }
@@ -66,18 +66,26 @@ function appliesToInput(): HTMLInputElement {
 test("confirms a picked current-sheet range and preserves the draft when cancelled", async () => {
   const wrapper = await mountWorkspace();
   wrapper.getComponent(SpreadsheetRibbon).vm.$emit("manageConditionalFormats");
-  await flushPromises();
+  await vi.waitFor(
+    () => expect(wrapper.findComponent(ConditionalFormatManagerDialog).exists()).toBe(true),
+    { timeout: 10000 },
+  );
 
   const manager = wrapper.getComponent(ConditionalFormatManagerDialog);
   const addRule = document.body.querySelector<HTMLButtonElement>('[data-cf-action="new"]');
   if (!addRule) throw new Error("Missing new conditional-formatting rule button.");
   await new DOMWrapper(addRule).trigger("click");
-  await flushPromises();
+  await vi.waitFor(
+    () => expect(wrapper.findComponent(ConditionalFormatEditorDialog).exists()).toBe(true),
+    { timeout: 10000 },
+  );
 
   const editor = wrapper.getComponent(ConditionalFormatEditorDialog);
   expect(editor.props("selectReference")).toBeTypeOf("function");
   await editor.get("[data-select-formula-reference]").trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(true), {
+    timeout: 10000,
+  });
   expect(editor.getComponent(Dialog).props("visible")).toBe(false);
 
   await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mousedown", { button: 0, buttons: 1 });
@@ -94,7 +102,7 @@ test("confirms a picked current-sheet range and preserves the draft when cancell
   await flushPromises();
   expect(appliesToInput().value).toBe("B1:C2");
   expect(manager.props("visible")).toBe(true);
-});
+}, 15000);
 
 test("keeps a full multi-cell comparison reference through cancellation but rejects it on save", async () => {
   const wrapper = await mountWorkspace();
@@ -252,7 +260,7 @@ test("edits a Details rule in place, restores Summary after picking, and saves o
     style: { fillColor: "#FDE2E1" },
   });
   await flushPromises();
-  manager.getComponent(Dialog).vm.$emit("confirm");
+  await manager.get(".sheetcraft-dialog-footer button.t-button--theme-primary").trigger("click");
   await flushPromises();
 
   expect(wrapper.getComponent(SheetGrid).props("sheet").conditionalFormats).toEqual([]);

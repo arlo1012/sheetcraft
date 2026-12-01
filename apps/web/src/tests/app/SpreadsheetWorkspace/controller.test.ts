@@ -94,7 +94,7 @@ describe("spreadsheet workspace controller", () => {
     expect(sheet.floatingImages).toMatchObject([
       { id: "framed", altText: "Updated", frame: { kind: "object-frame-v1" } },
     ]);
-    expect(serializeWorkbook(controller.session.workbook).version).toBe(47);
+    expect(serializeWorkbook(controller.session.workbook).version).toBe(116);
     expect(controller.session.history.undoStack).toHaveLength(2);
   });
   test("keeps formula source in the formula bar while the grid consumes its computed value", () => {

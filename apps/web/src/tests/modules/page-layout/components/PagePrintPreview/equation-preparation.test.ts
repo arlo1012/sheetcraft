@@ -1,11 +1,15 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { createSheet, createSheetEvaluator } from "@sheetcraft/core/workbook";
 import { DEFAULT_SHEET_PAGE_SETUP } from "@sheetcraft/core/page-setup";
 import { createGraphicDrawing } from "../../../../../modules/sheet-drawings/drawing-defaults";
 import PagePrintPreview from "../../../../../modules/page-layout/components/PagePrintPreview.vue";
 import * as printRenderer from "../../../../../modules/page-layout/page-print-renderer";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 afterEach(() => vi.restoreAllMocks());
 function fixture() {

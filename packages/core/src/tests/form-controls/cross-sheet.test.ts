@@ -187,7 +187,7 @@ describe("cross-sheet form control references", () => {
   test("cross-sheet IDs require V110 and are rejected in V109", () => {
     const f = fixture();
     const snapshot = serializeWorkbook(f.workbook);
-    expect(snapshot.version).toBe(110);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(() => deserializeWorkbook({ ...snapshot, version: 109 })).toThrow();
   });

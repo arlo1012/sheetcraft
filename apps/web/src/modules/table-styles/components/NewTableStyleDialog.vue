@@ -38,11 +38,11 @@ const props = withDefaults(
   defineProps<{
     existingNames: readonly string[];
     kind?: "table" | "pivot";
-    style?: EditableStyle;
+    styleDefinition?: EditableStyle;
     defaultStyleId?: string;
     dateSystem?: "1900" | "1904";
   }>(),
-  { kind: "table", style: undefined, defaultStyleId: undefined, dateSystem: "1900" },
+  { kind: "table", styleDefinition: undefined, defaultStyleId: undefined, dateSystem: "1900" },
 );
 const emit = defineEmits<{
   confirm: [value: { style: TableStyleDefinition; setAsDefault: boolean }];
@@ -65,8 +65,10 @@ const elementOptions = computed(() =>
 );
 const title = computed(() => {
   if (props.kind === "pivot")
-    return props.style ? t("tableStyles.pivotEditTitle") : t("tableStyles.pivotCreateTitle");
-  return props.style ? t("tableStyles.editTitle") : t("tableStyles.createTitle");
+    return props.styleDefinition
+      ? t("tableStyles.pivotEditTitle")
+      : t("tableStyles.pivotCreateTitle");
+  return props.styleDefinition ? t("tableStyles.editTitle") : t("tableStyles.createTitle");
 });
 const selectedFormat = computed<TableStyleElementFormat | undefined>(
   () =>
@@ -86,7 +88,7 @@ const duplicateName = computed(() => {
   return (
     candidate.length > 0 &&
     props.existingNames.some(
-      (item) => item.toLocaleLowerCase() === candidate && item !== props.style?.name,
+      (item) => item.toLocaleLowerCase() === candidate && item !== props.styleDefinition?.name,
     )
   );
 });
@@ -102,8 +104,8 @@ function nextStyleName(): string {
 }
 
 function createDraft(): EditableStyle {
-  const style = props.style
-    ? (JSON.parse(JSON.stringify(props.style)) as EditableStyle)
+  const style = props.styleDefinition
+    ? (JSON.parse(JSON.stringify(props.styleDefinition)) as EditableStyle)
     : undefined;
   name.value = style?.name ?? nextStyleName();
   setAsDefault.value = Boolean(style && style.id === props.defaultStyleId);
@@ -188,7 +190,7 @@ function confirm(): void {
 }
 
 watch(
-  () => props.style,
+  () => props.styleDefinition,
   () => {
     draft.value = createDraft();
     selectedElement.value = "wholeTable";
@@ -258,14 +260,14 @@ watch(
               <div class="new-table-style-dialog__buttons">
                 <TButton
                   theme="default"
-                  variant="outline"
+                  variant="base"
                   data-table-style-action="format"
                   @click="openFormat"
                   >{{ t("tableStyles.format") }}</TButton
                 >
                 <TButton
                   theme="default"
-                  variant="outline"
+                  variant="base"
                   data-table-style-action="clear"
                   @click="clearFormat"
                   >{{ t("tableStyles.clear") }}</TButton

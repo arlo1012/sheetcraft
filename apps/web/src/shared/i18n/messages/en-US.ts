@@ -3,14 +3,14 @@ import { symbolsEnUS } from "../../../modules/insert-tools/symbol-messages.en-US
 import { pivotsEnUS } from "../../../modules/pivot-tables/pivot-messages.en-US";
 import { controlsEnUS } from "../../../modules/form-controls/control-messages.en-US";
 import { attachmentsEnUS } from "../../../modules/attachments/attachment-messages.en-US";
-import { dashboardEnUS } from "../../../modules/dashboards/dashboard-messages";
-import { mindMapsEnUS } from "../../../modules/mind-maps/mind-map-messages";
-import { flowchartsEnUS } from "../../../modules/flowcharts/flowchart-messages";
+import { dashboardEnUS } from "./en-US/dashboard";
+import { mindMapsEnUS } from "./en-US/mind-map";
+import { flowchartsEnUS } from "./en-US/flowchart";
 import { cameraEnUS } from "../../../modules/camera/camera-messages.en-US";
 import { sparklinesEnUS } from "../../../modules/sparklines/sparkline-messages.en-US";
 import { chartsEnUS } from "../../../modules/charts/chart-messages.en-US";
 import { drawingsEnUS } from "../../../modules/sheet-drawings/drawing-messages.en-US";
-import { wordProofEnUS } from "../../../modules/text-proofreading/messages";
+import { wordProofEnUS } from "./en-US/word-proof";
 import { reviewEnUS } from "../../../modules/review-tools/review-messages.en-US";
 import { pageDecorationEnUS } from "../../../modules/page-decorations/page-decoration-messages.en-US";
 import { pagePrintEnUS } from "../../../modules/page-layout/page-print-messages.en-US";
@@ -20,14 +20,35 @@ import { cellStylesEnUS } from "../../../modules/cell-styles/cell-style-messages
 import { simulationEnUS } from "../../../modules/data-tools/simulation-messages.en-US";
 import { dataTableEnUS } from "../../../modules/data-tools/data-table-messages.en-US";
 import { proofreadingEnUS } from "../../../modules/data-tools/proofreading-messages.en-US";
-import type { MessageSchema } from "../schema";
-import { formulaToolsEnUS } from "../../../modules/formula-tools/formula-tools-messages.en-US";
+import type { BootMessageSchema } from "../schema";
+import { formulaToolsUiEnUS } from "./en-US/formula-tools";
 import { conditionalFormattingEnUS } from "../../../modules/conditional-formatting/conditional-formatting-messages.en-US";
 import { tableStylesEnUS } from "../../../modules/table-styles/table-style-messages.en-US";
 import { tablesEnUS } from "../../../modules/table-styles/table-messages.en-US";
 import { pictureFormatEnUS } from "../../../modules/sheet-images/picture-format-messages.en-US";
 
 export const enUS = {
+  common: {
+    ok: "OK",
+    cancel: "Cancel",
+    close: "Close",
+    save: "Save",
+    delete: "Delete",
+    apply: "Apply",
+    preview: "Preview",
+    selectRange: "Select range",
+    drawingTools: "Drawing Tools",
+    textTools: "Text Tools",
+    unsupportedObjectOperation: "Unsupported object operation",
+    clear: "Clear",
+    reset: "Reset",
+    add: "Add",
+    edit: "Edit",
+    remove: "Remove",
+    search: "Search",
+    none: "None",
+    automatic: "Automatic",
+  },
   equation: equationMessagesEnUS,
   ...symbolsEnUS,
   ...pivotsEnUS,
@@ -45,7 +66,7 @@ export const enUS = {
   ...pageDecorationEnUS,
   ...pagePrintEnUS,
   ...pageToolsEnUS,
-  ...formulaToolsEnUS,
+  ...formulaToolsUiEnUS,
   ...conditionalFormattingEnUS,
   ...hyperlinksEnUS,
   ...cellStylesEnUS,
@@ -619,7 +640,6 @@ export const enUS = {
       countHint:
         "Count each nonblank value across the selected range and create a summary in a new worksheet.",
       countSheetName: "Duplicate counts",
-      insertChartTodo: "Insert a chart of the summary (TODO)",
       valueHeader: "Value",
       countHeader: "Count",
       apply: "Apply",
@@ -969,7 +989,6 @@ export const enUS = {
     language: "Language",
     localeChinese: "Chinese",
     localeEnglish: "English",
-    unavailableFeature: "{feature}, not available yet",
   },
   ribbon: {
     rowColumnTools: "Rows and columns",
@@ -2207,4 +2226,4 @@ export const enUS = {
     clearColumnOne: "Clear column contents",
     clearColumns: "Clear {count} columns",
   },
-} satisfies MessageSchema;
+} satisfies BootMessageSchema;

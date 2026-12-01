@@ -5,7 +5,6 @@ import type {
   LegendComponentOption,
   TooltipComponentFormatterCallbackParams,
 } from "echarts";
-import { format } from "echarts/core";
 import { resolveChartSeriesColors } from "@sheetcraft/core/chart-presentation";
 import type { ChartData, SheetChart } from "@sheetcraft/core/sheet-charts";
 
@@ -25,10 +24,17 @@ function legendKey(entry: ChartData["series"][number], index: number): string {
   return `sheetcraft-series:${JSON.stringify(identity)}`;
 }
 
+function addCommas(value: number): string {
+  if (!Number.isFinite(value)) return String(value);
+  const parts = String(value).split(".");
+  parts[0] = parts[0]!.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return parts.join(".");
+}
+
 function plainValue(value: unknown): string {
   if (Array.isArray(value)) return value.map(plainValue).join(" / ");
   if (value === null || value === undefined) return "-";
-  return typeof value === "number" ? format.addCommas(value) : String(value);
+  return typeof value === "number" ? addCommas(value) : String(value);
 }
 
 /**

@@ -1,7 +1,8 @@
 // 未执行：按用户要求仅编写测试，避免额外内存占用。
 import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
+import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Input } from "tdesign-vue-next/es/input";
 import HyperlinkDialog from "../../../modules/hyperlinks/components/HyperlinkDialog.vue";
@@ -9,7 +10,11 @@ import type {
   HyperlinkDraft,
   HyperlinkInput,
 } from "../../../modules/hyperlinks/useHyperlinksController";
-import { createAppI18n } from "../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../shared/i18n";
+
+beforeAll(async () => {
+  await Promise.all([loadLocaleMessages("en-US"), loadLocaleMessages("zh-CN")]);
+});
 
 const mountedWrappers: Array<{ unmount(): void }> = [];
 afterEach(() => {
@@ -62,6 +67,11 @@ async function selectKind(
 }
 function mainDialog(wrapper: ReturnType<typeof fixture>) {
   return wrapper.findAllComponents(Dialog)[0]!;
+}
+function mainConfirmButton(wrapper: ReturnType<typeof fixture>) {
+  return mainDialog(wrapper)
+    .findAllComponents(TButton)
+    .find((button) => button.props("theme") === "primary")!;
 }
 async function setTooltip(wrapper: ReturnType<typeof fixture>, value: string) {
   await wrapper.get("[data-hyperlink-tip-button]").trigger("click");
@@ -206,12 +216,12 @@ describe("hyperlink dialog", () => {
   test("disables confirmation until the selected category has a target", async () => {
     const wrapper = fixture({ target: "https://example.test" });
     await selectKind(wrapper, "email");
-    expect(mainDialog(wrapper).props("confirmBtn")).toMatchObject({ disabled: true });
+    expect(mainConfirmButton(wrapper).props("disabled")).toBe(true);
     await setInput(wrapper, "email", "person@example.test");
-    expect(mainDialog(wrapper).props("confirmBtn")).toMatchObject({ disabled: false });
+    expect(mainConfirmButton(wrapper).props("disabled")).toBe(false);
     await selectKind(wrapper, "location");
     await setInput(wrapper, "reference", "   ");
-    expect(mainDialog(wrapper).props("confirmBtn")).toMatchObject({ disabled: true });
+    expect(mainConfirmButton(wrapper).props("disabled")).toBe(true);
   });
 
   test("creates a defined-name link from the document locations list", async () => {
@@ -237,7 +247,8 @@ describe("hyperlink dialog", () => {
     ).toHaveLength(2);
     expect(input(wrapper, "tooltip").props("modelValue")).toBe("Details");
     await setInput(wrapper, "tooltip", "Quarterly report details");
-    expect(confirm(wrapper).tooltip).toBe("Details");
+    mainDialog(wrapper).vm.$emit("confirm");
+    expect(wrapper.emitted("confirm")).toBeUndefined();
     wrapper.findAllComponents(Dialog).at(-1)!.vm.$emit("confirm");
     await nextTick();
     expect(confirm(wrapper).tooltip).toBe("Quarterly report details");
@@ -271,13 +282,13 @@ describe("hyperlink dialog", () => {
   test("accepts a secure cloud sharing address and blocks incomplete or insecure targets", async () => {
     const wrapper = fixture();
     await selectKind(wrapper, "cloud");
-    expect(mainDialog(wrapper).props("confirmBtn")).toMatchObject({ disabled: true });
+    expect(mainConfirmButton(wrapper).props("disabled")).toBe(true);
     await setInput(wrapper, "cloud", "http://cloud.example.test/shared/report");
-    expect(mainDialog(wrapper).props("confirmBtn")).toMatchObject({ disabled: true });
+    expect(mainConfirmButton(wrapper).props("disabled")).toBe(true);
     await setInput(wrapper, "cloud", "https://");
-    expect(mainDialog(wrapper).props("confirmBtn")).toMatchObject({ disabled: true });
+    expect(mainConfirmButton(wrapper).props("disabled")).toBe(true);
     await setInput(wrapper, "cloud", "https://cloud.example.test/shared/report?token=abc");
-    expect(mainDialog(wrapper).props("confirmBtn")).toMatchObject({ disabled: false });
+    expect(mainConfirmButton(wrapper).props("disabled")).toBe(false);
     expect(confirm(wrapper)).toEqual({
       target: "https://cloud.example.test/shared/report?token=abc",
       displayText: "Report",

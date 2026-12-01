@@ -1,7 +1,7 @@
 import { wordAttachmentDimensions } from "./word-preview";
 import { createAttachmentDrawing } from "./create-attachment-drawing";
 import { ref, shallowRef } from "vue";
-import { canEditCell, canUseSheetPermission } from "@sheetcraft/core";
+import { canEditCell, canUseSheetPermission } from "@sheetcraft/core/protection";
 import { createSetSheetDrawingsCommand, type WorkbookCommand } from "@sheetcraft/core/commands";
 import type { SheetAttachmentDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { Workbook, Sheet, CellAddress } from "@sheetcraft/core/workbook";

@@ -15,14 +15,18 @@ import { clientDistanceToSurface } from "../../../shared/sheet-input/surface-coo
 export type DimensionResizeState = {
   axis: SheetDimensionAxis;
   index: number;
+  indexes: number[];
   pointerId: number;
   startClientPosition: number;
+  clientX: number;
+  clientY: number;
   startSize: number;
   previewSize: number;
 };
 
 type DimensionResizeStart = {
   index: number;
+  indexes?: number[];
   event: PointerEvent;
   startSize: number;
 };
@@ -30,7 +34,12 @@ type DimensionResizeStart = {
 export function useDimensionResize(options: {
   getScale?: () => number;
   onBeforeStart: () => void;
-  onCommit: (payload: { axis: SheetDimensionAxis; index: number; size: number }) => void;
+  onCommit: (payload: {
+    axis: SheetDimensionAxis;
+    index: number;
+    indexes?: number[];
+    size: number;
+  }) => void;
 }) {
   const dimensionResize = ref<DimensionResizeState>();
   let session: PointerSession | undefined;
@@ -51,11 +60,16 @@ export function useDimensionResize(options: {
     options.onBeforeStart();
     stop();
     const target = payload.event.currentTarget as HTMLElement | null;
+    const indexes =
+      payload.indexes && payload.indexes.length > 0 ? payload.indexes : [payload.index];
     dimensionResize.value = {
       axis,
       index: payload.index,
+      indexes,
       pointerId: payload.event.pointerId,
       startClientPosition: axis === "row" ? payload.event.clientY : payload.event.clientX,
+      clientX: payload.event.clientX,
+      clientY: payload.event.clientY,
       startSize: payload.startSize,
       previewSize: payload.startSize,
     };
@@ -82,6 +96,8 @@ export function useDimensionResize(options: {
       return;
     }
     event.preventDefault();
+    resize.clientX = event.clientX;
+    resize.clientY = event.clientY;
     const clientPosition = resize.axis === "row" ? event.clientY : event.clientX;
     resize.previewSize = clampSize(
       resize.axis,
@@ -103,6 +119,7 @@ export function useDimensionResize(options: {
     const payload = {
       axis: resize.axis,
       index: resize.index,
+      indexes: resize.indexes,
       size: resize.previewSize,
     };
     const changed = resize.previewSize !== resize.startSize;

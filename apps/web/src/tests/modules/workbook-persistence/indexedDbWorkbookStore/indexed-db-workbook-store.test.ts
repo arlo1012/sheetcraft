@@ -101,5 +101,52 @@ describe("IndexedDB workbook store", () => {
 
     expect(receipt.revision).toBe(1);
     expect(put).toHaveBeenCalledWith(expect.objectContaining({ revision: 1 }), "current");
+    expect(put).toHaveBeenCalledWith(expect.objectContaining({ revision: 1 }), "current:meta");
+  });
+
+  test("checks revision via current:meta on save without reading the full snapshot", async () => {
+    const get = vi.fn((key: IDBValidKey) => {
+      const value = key === "current:meta" ? { revision: 3, savedAt: 20 } : validRecord(3);
+      const request: Request<unknown> = { result: value, onerror: null, onsuccess: null };
+      queueMicrotask(() => request.onsuccess?.(new Event("success")));
+      return request as unknown as IDBRequest<unknown>;
+    });
+    const put = vi.fn(() => {
+      const request = { onerror: null } as unknown as IDBRequest<IDBValidKey>;
+      queueMicrotask(() => transaction.oncomplete?.(new Event("complete")));
+      return request;
+    });
+    const store = { get, put } as unknown as IDBObjectStore;
+    const transaction = {
+      abort: vi.fn(),
+      objectStore: vi.fn(() => store),
+      onabort: null,
+      oncomplete: null,
+      onerror: null,
+    } as unknown as IDBTransaction;
+    const database = {
+      close: vi.fn(),
+      objectStoreNames: { contains: vi.fn(() => true) },
+      transaction: vi.fn(() => transaction),
+    } as unknown as IDBDatabase;
+    const openRequest = {
+      onblocked: null,
+      onerror: null,
+      onupgradeneeded: null,
+      onsuccess: null,
+      result: database,
+    } as unknown as IDBOpenDBRequest;
+    vi.stubGlobal("indexedDB", {
+      open: vi.fn(() => {
+        queueMicrotask(() => openRequest.onsuccess?.(new Event("success")));
+        return openRequest;
+      }),
+    });
+
+    const receipt = await createIndexedDbWorkbookStore().save({} as WorkbookSnapshot, 3);
+    expect(receipt.revision).toBe(4);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith("current:meta");
+    expect(put).toHaveBeenCalledWith(expect.objectContaining({ revision: 4 }), "current:meta");
   });
 });

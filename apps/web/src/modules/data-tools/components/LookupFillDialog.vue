@@ -315,9 +315,13 @@ watch(
             @change="(index, field) => changeField('fillFields', index, field)"
           >
             <template #actions>
-              <TButton variant="outline" :disabled="busy" @click="matchRemainingFields">{{
-                t("dataTools.lookupFill.matchSameHeaders")
-              }}</TButton>
+              <TButton
+                theme="default"
+                variant="base"
+                :disabled="busy"
+                @click="matchRemainingFields"
+                >{{ t("dataTools.lookupFill.matchSameHeaders") }}</TButton
+              >
             </template>
           </LookupFieldMappingTable>
         </div>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {
+  ArrowDownToLine,
+  ArrowUpToLine,
   Banknote,
   Calculator,
   CalendarDays,
@@ -8,6 +10,7 @@ import {
   Database,
   FunctionSquare,
   GitBranch,
+  Hash,
   Info,
   Plus,
   Radical,
@@ -15,9 +18,10 @@ import {
   Search,
   Sigma,
   Tags,
+  TrendingUp,
   Wrench,
 } from "lucide-vue-next";
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, useId } from "vue";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Radio as TRadio, RadioGroup as TRadioGroup } from "tdesign-vue-next/es/radio";
@@ -81,9 +85,10 @@ const calculationTriggerRef = computed(() => calculationSplitRef.value?.menuElem
 const calculationPanelSurfaceRef = ref<InstanceType<typeof FloatingPanelSurface> | null>(null);
 const calculationPanelRef = computed(() => calculationPanelSurfaceRef.value?.rootElement ?? null);
 const calculationMenuOpen = ref(false);
-const sumMenuId = `formula-sum-${Math.random().toString(36).slice(2)}`;
-const nameMenuId = `formula-name-create-${Math.random().toString(36).slice(2)}`;
-const calculationMenuId = `formula-calculation-${Math.random().toString(36).slice(2)}`;
+const baseId = useId().replaceAll(":", "");
+const sumMenuId = `formula-sum-${baseId}`;
+const nameMenuId = `formula-name-create-${baseId}`;
+const calculationMenuId = `formula-calculation-${baseId}`;
 const namePositions = ref<Record<DefinedNameLabelPosition, boolean>>({
   top: true,
   left: false,
@@ -248,19 +253,19 @@ function insertFunction(name: string): void {
               {{ t("formulaTools.sum") }}
             </MenuItem>
             <MenuItem data-formula-aggregate="AVERAGE" @select="chooseAggregate('AVERAGE')">
-              <template #icon><span class="formula-toolbar__aggregate-mark">Avg</span></template>
+              <template #icon><TrendingUp /></template>
               {{ t("formulaTools.average") }}
             </MenuItem>
             <MenuItem data-formula-aggregate="COUNT" @select="chooseAggregate('COUNT')">
-              <template #icon><span class="formula-toolbar__aggregate-mark">Cnt</span></template>
+              <template #icon><Hash /></template>
               {{ t("formulaTools.count") }}
             </MenuItem>
             <MenuItem data-formula-aggregate="MAX" @select="chooseAggregate('MAX')">
-              <template #icon><span class="formula-toolbar__aggregate-mark">Max</span></template>
+              <template #icon><ArrowUpToLine /></template>
               {{ t("formulaTools.maximum") }}
             </MenuItem>
             <MenuItem data-formula-aggregate="MIN" @select="chooseAggregate('MIN')">
-              <template #icon><span class="formula-toolbar__aggregate-mark">Min</span></template>
+              <template #icon><ArrowDownToLine /></template>
               {{ t("formulaTools.minimum") }}
             </MenuItem>
             <MenuSeparator />
@@ -291,86 +296,106 @@ function insertFunction(name: string): void {
       >
         <template #icon><Banknote /></template>
       </FormulaCategoryMenu>
-      <FormulaCategoryMenu
-        category="Logical"
-        :disabled="disabled"
-        :edit-session-id="editSessionId"
-        @insert-function="emit('insertFunction', $event)"
-      >
-        <template #icon><GitBranch /></template>
-      </FormulaCategoryMenu>
-      <FormulaCategoryMenu
-        category="Text"
-        :disabled="disabled"
-        :edit-session-id="editSessionId"
-        @insert-function="emit('insertFunction', $event)"
-      >
-        <template #icon><CaseSensitive /></template>
-      </FormulaCategoryMenu>
-      <FormulaCategoryMenu
-        category="Date"
-        :disabled="disabled"
-        :edit-session-id="editSessionId"
-        @insert-function="emit('insertFunction', $event)"
-      >
-        <template #icon><CalendarDays /></template>
-      </FormulaCategoryMenu>
-      <FormulaCategoryMenu
-        category="Statistical"
-        :disabled="disabled"
-        :edit-session-id="editSessionId"
-        @insert-function="emit('insertFunction', $event)"
-      >
-        <template #icon><ChartColumn /></template>
-      </FormulaCategoryMenu>
-      <FormulaCategoryMenu
-        category="Engineering"
-        :disabled="disabled"
-        :edit-session-id="editSessionId"
-        @insert-function="emit('insertFunction', $event)"
-      >
-        <template #icon><Wrench /></template>
-      </FormulaCategoryMenu>
-      <FormulaCategoryMenu
-        category="Information"
-        :disabled="disabled"
-        :edit-session-id="editSessionId"
-        @insert-function="emit('insertFunction', $event)"
-      >
-        <template #icon><Info /></template>
-      </FormulaCategoryMenu>
-      <FormulaCategoryMenu
-        category="Database"
-        :disabled="disabled"
-        :edit-session-id="editSessionId"
-        @insert-function="emit('insertFunction', $event)"
-      >
-        <template #icon><Database /></template>
-      </FormulaCategoryMenu>
-      <FormulaCategoryMenu
-        category="Lookup"
-        :disabled="disabled"
-        :edit-session-id="editSessionId"
-        @insert-function="emit('insertFunction', $event)"
-      >
-        <template #icon><Search /></template>
-      </FormulaCategoryMenu>
-      <FormulaCategoryMenu
-        category="Math"
-        :disabled="disabled"
-        :edit-session-id="editSessionId"
-        @insert-function="emit('insertFunction', $event)"
-      >
-        <template #icon><Radical /></template>
-      </FormulaCategoryMenu>
-      <FormulaCategoryMenu
-        category="Compatibility"
-        :disabled="disabled"
-        :edit-session-id="editSessionId"
-        @insert-function="emit('insertFunction', $event)"
-      >
-        <template #icon><RotateCcw /></template>
-      </FormulaCategoryMenu>
+      <div class="formula-toolbar__stack">
+        <FormulaCategoryMenu
+          category="Logical"
+          variant="compact"
+          :disabled="disabled"
+          :edit-session-id="editSessionId"
+          @insert-function="emit('insertFunction', $event)"
+        >
+          <template #icon><GitBranch /></template>
+        </FormulaCategoryMenu>
+        <FormulaCategoryMenu
+          category="Text"
+          variant="compact"
+          :disabled="disabled"
+          :edit-session-id="editSessionId"
+          @insert-function="emit('insertFunction', $event)"
+        >
+          <template #icon><CaseSensitive /></template>
+        </FormulaCategoryMenu>
+      </div>
+      <div class="formula-toolbar__stack">
+        <FormulaCategoryMenu
+          category="Date"
+          variant="compact"
+          :disabled="disabled"
+          :edit-session-id="editSessionId"
+          @insert-function="emit('insertFunction', $event)"
+        >
+          <template #icon><CalendarDays /></template>
+        </FormulaCategoryMenu>
+        <FormulaCategoryMenu
+          category="Lookup"
+          variant="compact"
+          :disabled="disabled"
+          :edit-session-id="editSessionId"
+          @insert-function="emit('insertFunction', $event)"
+        >
+          <template #icon><Search /></template>
+        </FormulaCategoryMenu>
+      </div>
+      <div class="formula-toolbar__stack">
+        <FormulaCategoryMenu
+          category="Math"
+          variant="compact"
+          :disabled="disabled"
+          :edit-session-id="editSessionId"
+          @insert-function="emit('insertFunction', $event)"
+        >
+          <template #icon><Radical /></template>
+        </FormulaCategoryMenu>
+        <FormulaCategoryMenu
+          category="Statistical"
+          variant="compact"
+          :disabled="disabled"
+          :edit-session-id="editSessionId"
+          @insert-function="emit('insertFunction', $event)"
+        >
+          <template #icon><ChartColumn /></template>
+        </FormulaCategoryMenu>
+      </div>
+      <div class="formula-toolbar__stack">
+        <FormulaCategoryMenu
+          category="Engineering"
+          variant="compact"
+          :disabled="disabled"
+          :edit-session-id="editSessionId"
+          @insert-function="emit('insertFunction', $event)"
+        >
+          <template #icon><Wrench /></template>
+        </FormulaCategoryMenu>
+        <FormulaCategoryMenu
+          category="Database"
+          variant="compact"
+          :disabled="disabled"
+          :edit-session-id="editSessionId"
+          @insert-function="emit('insertFunction', $event)"
+        >
+          <template #icon><Database /></template>
+        </FormulaCategoryMenu>
+      </div>
+      <div class="formula-toolbar__stack">
+        <FormulaCategoryMenu
+          category="Information"
+          variant="compact"
+          :disabled="disabled"
+          :edit-session-id="editSessionId"
+          @insert-function="emit('insertFunction', $event)"
+        >
+          <template #icon><Info /></template>
+        </FormulaCategoryMenu>
+        <FormulaCategoryMenu
+          category="Compatibility"
+          variant="compact"
+          :disabled="disabled"
+          :edit-session-id="editSessionId"
+          @insert-function="emit('insertFunction', $event)"
+        >
+          <template #icon><RotateCcw /></template>
+        </FormulaCategoryMenu>
+      </div>
     </section>
     <section
       class="formula-toolbar__group"
@@ -538,10 +563,8 @@ function insertFunction(name: string): void {
   &__group {
     @include ribbon.columns;
   }
-  &__aggregate-mark {
-    font-size: 8px;
-    font-weight: 600;
-    letter-spacing: -0.5px;
+  &__stack {
+    @include ribbon.stack;
   }
   &__sum-menu {
     z-index: var(--sheetcraft-layer-menu);

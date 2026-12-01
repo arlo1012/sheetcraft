@@ -1,4 +1,5 @@
-import { attr, child, flag, relationships, type XmlNode } from "../pivot-xml.js";
+import { attr, child, flag, type XmlNode } from "../pivot-xml.js";
+import { OoxmlPackage } from "../ooxml-package.js";
 import type {
   NativeCell,
   NativeRow,
@@ -10,14 +11,7 @@ import { cellPosition, columnName, translateSharedFormula } from "./reader-formu
 import { readIsoDate } from "./reader-date.js";
 import { assertNativeVisibleSheets, nativeSheetState } from "./sheet-state.js";
 import { colorPalette, readColor, readStyles } from "./reader-styles.js";
-import {
-  decodeSpreadsheetText,
-  elements as nodes,
-  readArchive,
-  readXml,
-  richText,
-  textValue,
-} from "./reader-xml.js";
+import { decodeSpreadsheetText, elements as nodes, richText, textValue } from "./reader-xml.js";
 
 const MAX_CELLS = 200_000;
 const MAX_FORMULA_SOURCE_UNITS = 8_192;
@@ -238,32 +232,32 @@ function readWorksheet(
 }
 
 /** First-party sparse OOXML reader. ZIP preflight remains the public import security boundary. */
-export function readNativeWorkbook(bytes: Uint8Array): NativeWorkbookData {
-  const entries = readArchive(bytes);
-  const packageRelationships = relationships(entries, "");
+export function readNativeWorkbook(source: OoxmlPackage | Uint8Array): NativeWorkbookData {
+  const pkg = source instanceof OoxmlPackage ? source : OoxmlPackage.fromValidatedBytes(source);
+  const packageRelationships = pkg.relationships("");
   const workbookPart =
     [...packageRelationships.values()].find((rel) => rel.type.endsWith("/officeDocument"))
       ?.target ?? "xl/workbook.xml";
-  const parsedXml = readXml(entries[workbookPart]);
+  const parsedXml = pkg.getValidatedXml(workbookPart);
   if (parsedXml.workbook === undefined) throw new Error("Missing XLSX workbook root.");
   const root = child(parsedXml, "workbook");
-  const relations = relationships(entries, workbookPart);
+  const relations = pkg.relationships(workbookPart);
   const partByType = (type: string) =>
     [...relations.values()].find((rel) => rel.type.endsWith(`/${type}`))?.target;
   const stylesPart = partByType("styles");
   const stringsPart = partByType("sharedStrings");
   const themePart = partByType("theme");
   for (const part of [stylesPart, stringsPart, themePart])
-    if (part !== undefined && !entries[part]) throw new Error(`Missing linked XLSX part: ${part}`);
-  const theme = themePart ? entries[themePart] : undefined;
-  const stylesXml = stylesPart ? entries[stylesPart] : entries["xl/styles.xml"];
+    if (part !== undefined && !pkg.has(part)) throw new Error(`Missing linked XLSX part: ${part}`);
+  const theme = themePart ? pkg.getBytes(themePart) : undefined;
+  const stylesXml = stylesPart ? pkg.getBytes(stylesPart) : pkg.getBytes("xl/styles.xml");
   const styles = readStyles(stylesXml, theme);
   const palette = colorPalette(
     theme,
-    stylesXml ? child(readXml(stylesXml), "styleSheet") : undefined,
+    stylesXml ? child(pkg.getValidatedXml(stylesPart ?? "xl/styles.xml"), "styleSheet") : undefined,
   );
   const strings = stringsPart
-    ? nodes(child(readXml(entries[stringsPart]), "sst").si).map(richText)
+    ? nodes(child(pkg.getValidatedXml(stringsPart), "sst").si).map(richText)
     : [];
   const workbook: NativeWorkbookData = {
     properties: { date1904: flag(child(root, "workbookPr"), "date1904") },
@@ -292,10 +286,10 @@ export function readNativeWorkbook(bytes: Uint8Array): NativeWorkbookData {
     const relationship = relations.get(attr(sheet, "id"));
     if (!relationship || !relationship.type.endsWith("/worksheet"))
       throw new Error("Missing or unsupported XLSX worksheet relationship.");
-    const parsedXml = readXml(entries[relationship.target]);
-    if (parsedXml.worksheet === undefined) throw new Error("Missing XLSX worksheet root.");
+    const parsedWorksheet = pkg.getValidatedXml(relationship.target);
+    if (parsedWorksheet.worksheet === undefined) throw new Error("Missing XLSX worksheet root.");
     const worksheet = readWorksheet(
-      child(parsedXml, "worksheet"),
+      child(parsedWorksheet, "worksheet"),
       name,
       styles,
       strings,

@@ -195,13 +195,15 @@ describe("persistent sparkline groups", () => {
     const sheet = getActiveSheet(session.workbook);
     setCellSparkline(sheet, firstAddress, definition(4));
     const legacy = serializeWorkbook(session.workbook);
-    expect(legacy.version).toBeLessThan(96);
+    expect(legacy.version).toBe(116);
     setCellSparkline(sheet, firstAddress, definition(4, "group-a"));
     setCellSparkline(sheet, peerAddress, definition(6, "group-a"));
     const snapshot = serializeWorkbook(session.workbook);
-    expect(snapshot.version).toBe(96);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
-    expect(() => deserializeWorkbook({ ...snapshot, version: 95 })).toThrow(/version 96/);
+    expect(() => deserializeWorkbook({ ...snapshot, version: 95 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
     const standalone = serializeSheet(sheet);
     expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
     expect(getCellSparkline(deserializeSheet(standalone), peerAddress)?.groupId).toBe("group-a");

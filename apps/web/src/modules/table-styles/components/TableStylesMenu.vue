@@ -263,6 +263,8 @@ function manage(): void {
 </template>
 
 <style scoped lang="scss">
+@use "../../../shared/gallery/gallery-choice";
+
 .table-styles-menu {
   display: contents;
 
@@ -314,13 +316,15 @@ function manage(): void {
   }
 
   &__color {
+    @include gallery-choice.choice(0);
+
     width: 18px;
     height: 18px;
     border: 1px solid var(--sheetcraft-border-control);
     border-radius: var(--sheetcraft-radius-circle);
-    cursor: pointer;
 
     &.is-selected {
+      background: inherit;
       outline: 2px solid var(--sheetcraft-action-primary);
       outline-offset: 2px;
     }

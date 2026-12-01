@@ -38,7 +38,7 @@ describe("DataDuplicatesTool", () => {
   test("only disables the trigger for a globally disabled toolbar", async () => {
     const wrapper = mountTool({ disabled: true, removeDuplicates: false });
     const trigger = wrapper.get('[data-data-action="duplicates"]');
-    expect((trigger.element as HTMLButtonElement).disabled).toBe(true);
+    expect(trigger.attributes("aria-disabled")).toBe("true");
     await trigger.trigger("click");
     expect(document.body.querySelector('[role="menu"]')).toBeNull();
   });

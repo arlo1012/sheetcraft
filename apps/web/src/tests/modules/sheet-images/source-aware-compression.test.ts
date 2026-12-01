@@ -2,14 +2,14 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { undoWorkbookCommand, redoWorkbookCommand } from "@sheetcraft/core/history";
 import { usePictureAssetTools } from "../../../modules/sheet-images/usePictureAssetTools";
-import { prepareImageAsset } from "../../../modules/image-assets/prepareImageAsset";
+import { prepareImageAsset } from "../../../shared/image-assets/prepareImageAsset";
 import { convertPictureBlob } from "../../../modules/sheet-images/picture-asset-conversion";
 import {
   fixture as sourceFixture,
   deferred,
   asset,
 } from "./useSheetImageActions/replacement-fixture";
-vi.mock("../../../modules/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
+vi.mock("../../../shared/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
 vi.mock("../../../modules/sheet-images/picture-asset-conversion", () => ({
   convertPictureBlob: vi.fn(),
 }));

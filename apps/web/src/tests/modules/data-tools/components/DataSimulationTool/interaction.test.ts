@@ -35,7 +35,7 @@ describe("DataSimulationTool", () => {
   test("does not open while the sheet is unavailable", async () => {
     const wrapper = mountTool(true);
     const trigger = wrapper.get('[data-data-action="simulation"]');
-    expect((trigger.element as HTMLButtonElement).disabled).toBe(true);
+    expect(trigger.attributes("aria-disabled")).toBe("true");
     await trigger.trigger("click");
     expect(document.body.querySelector('[role="menu"]')).toBeNull();
   });

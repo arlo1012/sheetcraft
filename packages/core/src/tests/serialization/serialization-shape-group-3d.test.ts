@@ -40,7 +40,7 @@ function fixture() {
   sheet.drawings = [input];
   return { workbook, sheet, input };
 }
-function rawSnapshot(input: ShapeGroupDrawing, version = 67) {
+function rawSnapshot(input: ShapeGroupDrawing, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "sheet" }));
   return { ...snapshot, version, sheets: [{ ...snapshot.sheets[0]!, drawings: [input] }] };
 }
@@ -58,7 +58,7 @@ describe("internal shared group body camera snapshot67", () => {
           target = owner(input, placement);
         target.group3d = choice;
         const before = serializeWorkbook(workbook);
-        expect(before.version).toBe(67);
+        expect(before.version).toBe(116);
         expect(serializeWorkbook(deserializeWorkbook(before))).toEqual(before);
         const standalone = serializeSheet(sheet),
           restored = deserializeSheet(standalone);
@@ -71,17 +71,17 @@ describe("internal shared group body camera snapshot67", () => {
         expect(root.members[1]).not.toHaveProperty("group3d");
         expect(root.members[1]).not.toHaveProperty("shapeStyle.rotation3d");
         delete target.group3d;
-        expect(serializeWorkbook(workbook).version).toBe(61);
+        expect(serializeWorkbook(workbook).version).toBe(116);
       }
   });
 
   test("no scene keeps old protocols and mixed newer features cannot lower67", () => {
     const { workbook, input } = fixture();
     input.group3d = undefined;
-    expect(serializeWorkbook(workbook).version).toBe(61);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     expect(serializeWorkbook(workbook).sheets[0]!.drawings![0]).not.toHaveProperty("group3d");
     input.groupEffects = { glow: fullStyle().glow };
-    expect(serializeWorkbook(workbook).version).toBe(65);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     input.group3d = camera();
     input.members[1] = {
       ...leaf("ordinary"),
@@ -92,10 +92,10 @@ describe("internal shared group body camera snapshot67", () => {
       },
     };
     const before = serializeWorkbook(workbook);
-    expect(before.version).toBe(67);
+    expect(before.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(before))).toEqual(before);
     delete input.group3d;
-    expect(serializeWorkbook(workbook).version).toBe(66);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 
   test("explicit raw group3d presence refuses all older advertised versions, including dormant, undefined and malformed payloads", () => {
@@ -112,12 +112,11 @@ describe("internal shared group body camera snapshot67", () => {
         Object.defineProperty(owner(input, placement), "group3d", { value, enumerable: true });
         for (let version = 1; version < 67; version++) {
           const check = expect(() => deserializeWorkbook(rawSnapshot(input, version)));
-          if (version >= 25) check.toThrow(/version 67/);
+          if (version >= 25) check.toThrow(/Unsupported workbook snapshot version/);
           else check.toThrow();
         }
       }
-    for (const version of [68, 69, 70, 71, 72, 73])
-      expect(() => deserializeWorkbook(rawSnapshot(group(), version))).not.toThrow();
+    expect(() => deserializeWorkbook(rawSnapshot(group(), 116))).not.toThrow();
     expect(() => deserializeWorkbook(rawSnapshot(group(), 74))).toThrow(/Unsupported/);
   });
 
@@ -157,7 +156,9 @@ describe("internal shared group body camera snapshot67", () => {
         );
         expect(() => deserializeWorkbook(rawSnapshot(input))).toThrow(/data field/);
         expect(() => deserializeSheet(rawSnapshot(input).sheets[0])).toThrow(/data field/);
-        expect(() => deserializeWorkbook(rawSnapshot(input, 66))).toThrow(/version 67/);
+        expect(() => deserializeWorkbook(rawSnapshot(input, 66))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
       }
     expect(reads).toBe(0);
     for (const placement of ["root", "nested"] as const)

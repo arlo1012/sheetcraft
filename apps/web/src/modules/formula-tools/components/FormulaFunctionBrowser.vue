@@ -4,7 +4,7 @@ import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Input as TInput } from "tdesign-vue-next/es/input";
 import OptionList from "../../../shared/option-list/OptionList.vue";
 import { Search } from "lucide-vue-next";
-import { useAppI18n } from "../../../shared/i18n";
+import { loadFormulaFunctionMessages, useAppI18n, type AppLocale } from "../../../shared/i18n";
 import {
   FORMULA_CATEGORY_ORDER,
   getFormulaCatalogEntries,
@@ -21,7 +21,7 @@ const props = withDefaults(
   { recentFunctions: () => [], editSessionId: undefined },
 );
 const emit = defineEmits<{ close: []; insertFunction: [name: string] }>();
-const { t } = useAppI18n();
+const { t, locale } = useAppI18n();
 const query = ref("");
 const selectedCategory = ref<string | "recent" | "all">("all");
 const selectedName = ref<string | undefined>();
@@ -71,10 +71,13 @@ const functionOptions = computed(() =>
 );
 
 watch(
-  () => props.visible,
-  (visible) => {
-    if (visible) void nextTick(() => searchRef.value?.focus());
+  () => [props.visible, locale.value] as const,
+  ([visible, currentLocale], previous) => {
+    if (!visible) return;
+    void loadFormulaFunctionMessages(currentLocale as AppLocale);
+    if (!previous?.[0]) void nextTick(() => searchRef.value?.focus());
   },
+  { immediate: true },
 );
 
 function selectCategory(category: string | number): void {
@@ -169,7 +172,7 @@ function onKeydown(event: KeyboardEvent): void {
           <strong class="formula-function-browser__signature">{{ selectedEntry.signature }}</strong>
           <p>{{ selectedEntry.description }}</p>
           <p class="formula-function-browser__example">
-            {{ t("formulaTools.example") }}：<code>{{ selectedEntry.example }}</code>
+            {{ t("formulaTools.example") }}: <code>{{ selectedEntry.example }}</code>
           </p>
         </template>
       </section>

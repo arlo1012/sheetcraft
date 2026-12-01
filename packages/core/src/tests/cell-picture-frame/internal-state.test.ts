@@ -66,7 +66,7 @@ describe("local frame cell state", () => {
       createSetCellContentCommand(sheet.id, { row: 0, column: 1 }, { kind: "image", image }),
     );
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(53);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(serializeWorkbook(session.workbook)).toEqual(before);
     expect(redoWorkbookCommand(session)).toBe(true);

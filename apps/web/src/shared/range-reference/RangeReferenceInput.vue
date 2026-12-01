@@ -3,6 +3,7 @@ import { Input as TInput } from "tdesign-vue-next/es/input";
 import { nextTick, ref, useId } from "vue";
 import { useAppI18n } from "../i18n";
 import { SquareMousePointer } from "lucide-vue-next";
+import { vIconAction } from "../focus/icon-action";
 import { vNativeControl } from "../tdesign/native-control";
 
 const props = withDefaults(
@@ -110,11 +111,11 @@ async function pickReference(): Promise<void> {
       <template #suffixIcon>
         <SquareMousePointer
           v-if="showPicker !== false"
+          v-icon-action="disabled || !selectReference"
           class="sheetcraft-input-action-icon"
-          :aria-disabled="disabled || !selectReference"
           :aria-label="pickLabel ?? t('formulaTools.selectRange')"
           data-select-formula-reference
-          @click="pickReference"
+          @click.stop="pickReference"
         />
       </template>
     </TInput>

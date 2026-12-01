@@ -1,17 +1,12 @@
 import {
+  cloneConditionalFormatRule,
   normalizeConditionalFormatRules,
   type SheetConditionalFormatRule,
 } from "../conditional-formatting.js";
 import { clearConditionalFormatRanges } from "../conditional-formatting-transfer.js";
-import {
-  createSheetSparseState,
-  replaceSheetSparseState,
-  type CellRange,
-  type Workbook,
-} from "../workbook.js";
+import { type CellRange, type Workbook } from "../workbook.js";
 import type {
   ClearSheetConditionalFormatsCommand,
-  RestoreFullSheetStateCommand,
   SetSheetConditionalFormatsCommand,
 } from "./contracts.js";
 import { assertCellRange, getSheetOrThrow, normalizeRange } from "./helpers.js";
@@ -41,31 +36,31 @@ export function createClearSheetConditionalFormatsCommand(
 export function applySetSheetConditionalFormatsCommand(
   workbook: Workbook,
   command: SetSheetConditionalFormatsCommand,
-): RestoreFullSheetStateCommand | null {
+): SetSheetConditionalFormatsCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
-  const state = createSheetSparseState(sheet);
+  const previous = (sheet.conditionalFormats ?? []).map(cloneConditionalFormatRule);
   const rules = normalizeConditionalFormatRules(command.rules);
-  if (!replaceSheetSparseState(sheet, { ...state, conditionalFormats: rules })) return null;
-  return { type: "restoreSheetState", sheetId: sheet.id, state };
+  if (JSON.stringify(previous) === JSON.stringify(rules)) return null;
+  sheet.conditionalFormats = rules.map(cloneConditionalFormatRule);
+  return { type: "setSheetConditionalFormats", sheetId: sheet.id, rules: previous };
 }
 
 export function applyClearSheetConditionalFormatsCommand(
   workbook: Workbook,
   command: ClearSheetConditionalFormatsCommand,
-): RestoreFullSheetStateCommand | null {
+): SetSheetConditionalFormatsCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
-  const state = createSheetSparseState(sheet);
-  const rules = state.conditionalFormats ?? [];
+  const rules = (sheet.conditionalFormats ?? []).map(cloneConditionalFormatRule);
   if (!rules.length) return null;
   if (!command.range) {
-    replaceSheetSparseState(sheet, { ...state, conditionalFormats: [] });
-    return { type: "restoreSheetState", sheetId: sheet.id, state };
+    sheet.conditionalFormats = [];
+    return { type: "setSheetConditionalFormats", sheetId: sheet.id, rules };
   }
 
   const cut = normalizeRange(command.range);
   assertCellRange(cut);
-  const next = clearConditionalFormatRanges(rules, [cut]);
+  const next = normalizeConditionalFormatRules(clearConditionalFormatRanges(rules, [cut]));
   if (JSON.stringify(next) === JSON.stringify(rules)) return null;
-  replaceSheetSparseState(sheet, { ...state, conditionalFormats: next });
-  return { type: "restoreSheetState", sheetId: sheet.id, state };
+  sheet.conditionalFormats = next.map(cloneConditionalFormatRule);
+  return { type: "setSheetConditionalFormats", sheetId: sheet.id, rules };
 }

@@ -51,8 +51,8 @@ test("real PictureFormatEffects expanded Shadow header mouse opens and retains i
     const grid = wrapper.getComponent(SheetGrid);
     grid.vm.selectFloatingImages([picture.id]);
     await flushPromises();
-    grid.vm.$emit("format-owned-picture", undefined, grid.props("sheet"));
-    await flushPromises();
+    grid.vm.$emit("formatOwnedPicture", undefined, grid.props("sheet"));
+    await vi.waitFor(() => expect(wrapper.findComponent(PictureFormatPane).exists()).toBe(true));
     const pane = wrapper.getComponent(PictureFormatPane);
     await pane.get('[role="tab"][id$="effects-tab"]').trigger("click");
     const heading = pane
@@ -95,11 +95,12 @@ test("real PictureFormatEffects expanded Shadow header mouse opens and retains i
     visibleValue.element.dispatchEvent(
       new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }),
     );
-    await flushPromises();
-    expect(
-      header.get('input[role="combobox"]').attributes("aria-expanded"),
-      JSON.stringify(trace),
-    ).toBe("true");
+    await vi.waitFor(() =>
+      expect(
+        header.get('input[role="combobox"]').attributes("aria-expanded"),
+        JSON.stringify(trace),
+      ).toBe("true"),
+    );
     expect(header.get('input[role="combobox"]').element).toBe(trigger.element);
     expect(
       document.querySelector("[data-picture-preset-inherit]"),

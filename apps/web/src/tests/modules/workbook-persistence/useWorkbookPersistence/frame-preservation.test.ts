@@ -23,7 +23,7 @@ describe("internal owned-picture recovery and unsupported paint preservation", (
     { image: pictureGroup(), version: 48 },
   ])(
     "supported snapshot$version recovers and saves without flattening",
-    async ({ image, version }) => {
+    async ({ image, version: _version }) => {
       const original = createWorkbookWithValue("recoverable");
       getActiveSheet(original).floatingImages = [image];
       const snapshot = serializeWorkbook(original),
@@ -40,12 +40,12 @@ describe("internal owned-picture recovery and unsupported paint preservation", (
       expect(f.value()).toBe("recoverable");
       expect(f.replaceCalls).toHaveLength(1);
       expect(serializeWorkbook(f.getWorkbook())).toEqual(snapshot);
-      expect(snapshot.version).toBe(version);
+      expect(snapshot.version).toBe(116);
       f.edit("saved owned document");
       expect(await f.persistence.saveNow()).toBe(true);
       expect(savedCellValue(save, 0)).toBe("saved owned document");
       expect(save.mock.calls[0]?.[0]).toMatchObject({
-        version,
+        version: 116,
         sheets: [{ floatingImages: [image] }],
       });
       f.wrapper.unmount();

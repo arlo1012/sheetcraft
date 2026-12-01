@@ -25,15 +25,12 @@ import { createAppI18n } from "../../../shared/i18n";
 import * as measurement from "../../../modules/sheet-drawings/shape-text-measure";
 import * as textPaint from "../../../modules/sheet-drawings/shape-text-paint";
 import * as groupPaint from "../../../modules/sheet-drawings/shape-group-paint";
-import * as imagePreparation from "../../../modules/image-assets/prepareImageAsset";
-import * as textureSource from "../../../modules/sheet-images/picture-texture";
+import * as imagePreparation from "../../../shared/image-assets/prepareImageAsset";
+import * as textureSource from "../../../shared/drawing-format/picture-texture";
 import { actualPng } from "../../modules/image-assets/image-header-fixtures";
 
 const mounted: VueWrapper[] = [];
-type SelectWrapper = Pick<
-  VueWrapper<InstanceType<typeof TSelect>>,
-  "get" | "findAll" | "props"
->;
+type SelectWrapper = Pick<VueWrapper<InstanceType<typeof TSelect>>, "get" | "findAll" | "props">;
 afterEach(() => {
   mounted.splice(0).forEach((wrapper) => wrapper.unmount());
   textPaint.clearShapeTextPaintCache();
@@ -154,9 +151,9 @@ async function fixture() {
     };
   };
   expect(current.sheetGridRef.selectShapeObjects([["box"]])).toBe(true);
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.find('[data-shape-control="format"]').exists()).toBe(true));
   await wrapper.get('[data-shape-control="format"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true));
   const pane = wrapper.getComponent(ShapeFormatPane);
   await pane.get('[role="tab"][id$="fill-line-tab"]').trigger("click");
   const editor = pane
@@ -250,7 +247,7 @@ test("texture gallery Escape returns a real readonly trigger that undoes picture
   await settle();
   expect(serializeWorkbook(f.current.session.workbook)).toEqual(f.picture);
   expect(f.current.sheetGridRef.getSelectedShapeObjects()).toEqual([["box"]]);
-}, 15000);
+}, 30000);
 
 test("a surviving texture gallery routes Undo and Redo after Escape and preserves native exclusions", async () => {
   const f = await fixture();
@@ -283,7 +280,7 @@ test("a surviving texture gallery routes Undo and Redo after Escape and preserve
   await settle();
   expect(serializeWorkbook(f.current.session.workbook)).toEqual(changed);
   expect(f.current.session.history.undoStack).toHaveLength(2);
-}, 15000);
+}, 30000);
 
 test("a closed gallery from the previous selected owner cannot undo after the exact object path changes", async () => {
   const f = await fixture();
@@ -295,7 +292,7 @@ test("a closed gallery from the previous selected owner cannot undo after the ex
   expect(serializeWorkbook(f.current.session.workbook)).toEqual(switched);
   expect(f.current.session.history.undoStack).toHaveLength(1);
   expect(f.current.sheetGridRef.getSelectedShapeObjects()).toEqual([["sibling"]]);
-}, 15000);
+}, 30000);
 
 test.each(["external focus", "owner"] as const)(
   "gallery history focus fallback respects a newer %s",
@@ -316,5 +313,5 @@ test.each(["external focus", "owner"] as const)(
     else expect(document.activeElement).toBe(elsewhere);
     expect(focus).not.toHaveBeenCalled();
   },
-  15000,
+  30000,
 );

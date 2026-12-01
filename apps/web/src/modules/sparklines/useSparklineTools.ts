@@ -1,5 +1,5 @@
 import { computed } from "vue";
-import { canEditCell, canUseSheetPermission } from "@sheetcraft/core";
+import { canEditCell, canUseSheetPermission } from "@sheetcraft/core/protection";
 import {
   createSetCellSparklinesCommand,
   createGroupCellSparklinesCommand,

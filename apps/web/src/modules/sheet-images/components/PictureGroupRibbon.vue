@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { SlidersHorizontal } from "lucide-vue-next";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
-import { isPictureGroup, type PictureGroup } from "@sheetcraft/core";
+import { isPictureGroup, type PictureGroup } from "@sheetcraft/core/picture-group";
 import { MIN_FLOATING_IMAGE_SIZE, MAX_FLOATING_IMAGE_SIZE } from "@sheetcraft/core/workbook";
 import { useAppI18n } from "../../../shared/i18n";
 import NumericField from "../../../shared/numeric-field/NumericField.vue";

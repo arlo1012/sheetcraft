@@ -118,7 +118,7 @@ watch(
       activeTab.value = "header-footer";
     }
   },
-  { deep: true },
+  { deep: true, immediate: true },
 );
 function onDialogKeydown(event: KeyboardEvent): void {
   if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !customVisible.value) {

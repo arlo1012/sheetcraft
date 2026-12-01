@@ -179,7 +179,8 @@ function selectNegative(code: string): void {
                   @change="updateCustomCode"
                 />
                 <TButton
-                  variant="outline"
+                  theme="default"
+                  variant="base"
                   :disabled="!canDeleteCustom"
                   data-cell-format-delete-custom
                   @click="deleteCustom"

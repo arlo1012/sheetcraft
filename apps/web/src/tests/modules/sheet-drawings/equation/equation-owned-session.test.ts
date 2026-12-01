@@ -204,7 +204,7 @@ test("owned structured session retains true root/path/node, preserves owners/sib
   expect(nextChildren[1]).toEqual(oldChildren[1]);
   expect(nextChildren.map((child) => child.id)).toEqual(oldChildren.map((child) => child.id));
   expect(f.session.history.undoStack).toHaveLength(1);
-  expect(serializeWorkbook(f.session.workbook).version).toBe(77);
+  expect(serializeWorkbook(f.session.workbook).version).toBe(116);
   expect(
     getActiveSheet(deserializeWorkbook(serializeWorkbook(f.session.workbook))).drawings,
   ).toEqual(f.sheet.drawings);

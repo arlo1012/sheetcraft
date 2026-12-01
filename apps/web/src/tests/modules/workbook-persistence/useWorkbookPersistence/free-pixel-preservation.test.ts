@@ -33,13 +33,13 @@ describe("native free-pixel picture persistence", () => {
       try {
         await f.persistence.ready;
         expect(f.persistence.error.value).toBeUndefined();
-        expect(snapshot.version).toBe(86);
+        expect(snapshot.version).toBe(116);
         expect(serializeWorkbook(f.getWorkbook())).toEqual(snapshot);
         expect(getActiveSheet(f.getWorkbook()).floatingImages[0]).toEqual(picture);
         f.edit("saved native markers");
         expect(await f.persistence.saveNow()).toBe(true);
         expect(save.mock.calls[0]?.[0]).toMatchObject({
-          version: 86,
+          version: 116,
           sheets: [{ floatingImages: [picture] }],
         });
       } finally {

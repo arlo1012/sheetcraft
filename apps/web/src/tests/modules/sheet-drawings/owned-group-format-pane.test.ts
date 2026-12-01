@@ -510,7 +510,7 @@ describe("shared group body camera pane", () => {
     expect(f.pane.snapshot.value!.shapeStyle?.rotation3d).toEqual(camera(30));
     expect(f.pane.snapshot.value!.acceptedIntentId).toBe(edit.intentId);
     const after = f.state();
-    expect(after.version).toBe(67);
+    expect(after.version).toBe(116);
     expect(f.session.history.undoStack).toHaveLength(1);
     expect(f.pane.onIntent(edit)).toBe(false);
     expect(undoWorkbookCommand(f.session)).toBe(true);
@@ -841,7 +841,7 @@ describe("exact-owner actual shape group format pane", () => {
         ),
       ).toBe(true);
       const after = f.state();
-      expect(after.version).toBe(65);
+      expect(after.version).toBe(116);
       expect(f.node("inner")).toHaveProperty(`groupEffects.${category}.kind`, "none");
       expect(f.graphic("b").shapeStyle?.[category]).toBeUndefined();
       expect(f.session.history.undoStack).toHaveLength(1);
@@ -981,7 +981,7 @@ describe("exact-owner actual shape group format pane", () => {
     expect(f.source().groupEffects).toBeUndefined();
     for (const id of ["a", "b", "text", "line"]) expect(f.graphic(id).shapeStyle).toBeUndefined();
     const after = f.state();
-    expect(after.version).toBe(62);
+    expect(after.version).toBe(116);
     expect(f.session.history.undoStack).toHaveLength(1);
     expect(edit()).toBe(true);
     expect(f.session.history.undoStack).toHaveLength(1);

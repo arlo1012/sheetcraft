@@ -13,10 +13,8 @@ import type { PivotTableStyleDefinition } from "@sheetcraft/core/pivot-table-sty
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import type { CellFormatTab } from "../../cell-format/components/CellFormatDialog.vue";
 import { useAppI18n } from "../../../shared/i18n";
-import { getWorkbookHistoryShortcut } from "../../../shared/keyboard/workbook-history-shortcuts";
 import RibbonToolbar from "../../../shared/ribbon/RibbonToolbar.vue";
 import HomeAlignmentGroup from "./HomeAlignmentGroup.vue";
-import HomeAutomationGroup from "./HomeAutomationGroup.vue";
 import HomeCellFormatGroup from "./HomeCellFormatGroup.vue";
 import HomeDataGroup from "./HomeDataGroup.vue";
 import HomeHistoryGroup from "./HomeHistoryGroup.vue";
@@ -44,6 +42,7 @@ const props = withDefaults(
     readOnly?: boolean;
     editSessionId?: string;
     formatPainterActive?: boolean;
+    formatPainterSticky?: boolean;
     dataState?: HomeDataToolState;
     mergeState?: MergeCellsState;
     cellStyles?: readonly CellStyleDefinition[];
@@ -68,7 +67,7 @@ const emit = defineEmits<{
   adjustDecimals: [delta: -1 | 1];
   convertNumberType: [mode: CellValueConversionMode];
   adjustIndent: [delta: -1 | 1];
-  activateFormatPainter: [];
+  activateFormatPainter: [sticky?: boolean];
   autoSum: [];
   sort: [direction: "ascending" | "descending"];
   applyFilter: [includedKeys: FilterValueKey[]];
@@ -108,28 +107,18 @@ const defaultDataState = createDefaultHomeDataToolState();
 const defaultMergeState = createDefaultMergeCellsState();
 const dataState = computed(() => props.dataState ?? defaultDataState);
 const mergeState = computed(() => props.mergeState ?? defaultMergeState);
-
-function onKeydown(event: KeyboardEvent): void {
-  const action = getWorkbookHistoryShortcut(event);
-  if (!action) {
-    return;
-  }
-  event.preventDefault();
-  if (action === "undo") {
-    emit("undo");
-  } else {
-    emit("redo");
-  }
-}
 </script>
 
 <template>
-  <RibbonToolbar class="home-format-toolbar" :label="t('format.toolbar')" @keydown="onKeydown">
+  <RibbonToolbar class="home-format-toolbar" :label="t('format.toolbar')">
     <HomeHistoryGroup
       :disabled="disabled"
       :format-painter-active="formatPainterActive"
+      :format-painter-sticky="formatPainterSticky"
       @apply-style="emit('applyStyle', $event)"
-      @activate-format-painter="emit('activateFormatPainter')"
+      @activate-format-painter="
+        $event ? emit('activateFormatPainter', true) : emit('activateFormatPainter')
+      "
       @undo="emit('undo')"
       @redo="emit('redo')"
     />
@@ -226,7 +215,6 @@ function onKeydown(event: KeyboardEvent): void {
       @insert-image="emit('insertImage', $event)"
       @insert-hyperlink="emit('insertHyperlink')"
     />
-    <HomeAutomationGroup />
     <HomeUtilityGroup :disabled="printDisabled" @print="emit('print')" />
   </RibbonToolbar>
 </template>

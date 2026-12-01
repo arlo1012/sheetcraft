@@ -3,7 +3,7 @@ import { isReadonly } from "vue";
 import {
   MAX_IMAGE_PIXELS,
   MAX_IMAGE_SIDE,
-} from "../../../../modules/image-assets/imageAssetValidation";
+} from "../../../../shared/image-assets/imageAssetValidation";
 import { fixture, image, MockImage, source } from "./fixture";
 
 describe("selected picture intrinsic dimension loading", () => {

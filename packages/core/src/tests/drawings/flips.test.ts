@@ -71,7 +71,7 @@ describe("standard shape flips", () => {
     expect(session.history.undoStack).toHaveLength(1);
     const after = serializeWorkbook(session.workbook),
       sheetSnapshot = serializeSheet(sheet);
-    expect(after.version).toBe(x || y ? 56 : 54);
+    expect(after.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
     expect(serializeSheet(deserializeSheet(sheetSnapshot))).toEqual(sheetSnapshot);
     delete (command.drawings[0] as SheetGraphicDrawing).shapeFlipX;
@@ -94,11 +94,11 @@ describe("standard shape flips", () => {
       executeWorkbookCommand(session, createSetSheetDrawingsCommand(sheet.id, [defaults])),
     ).toBe(false);
     expect(session.history.undoStack).toHaveLength(0);
-    expect(serializeWorkbook(session.workbook).version).toBe(54);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     expect(serializeSheet(sheet).drawings?.[0]).not.toHaveProperty("shapeFlipX");
     expect(serializeSheet(sheet).drawings?.[0]).not.toHaveProperty("shapeFlipY");
     sheet.drawings = [legacy()];
-    expect(serializeWorkbook(session.workbook).version).toBe(43);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     sheet.drawings = [
       {
         ...standard(),
@@ -106,7 +106,7 @@ describe("standard shape flips", () => {
         shapeLineEnds: { begin: { kind: "triangle" } },
       },
     ];
-    expect(serializeWorkbook(session.workbook).version).toBe(55);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
 
   test.each(flipFields)("strictly validates %s without reading accessors", (field) => {
@@ -146,7 +146,7 @@ describe("standard shape flips", () => {
     expect(() =>
       deserializeWorkbook({
         ...before,
-        version: 56,
+        version: 116,
         sheets: [{ ...before.sheets[0], drawings: [input] }],
       }),
     ).toThrow(/accessors/);
@@ -157,7 +157,7 @@ describe("standard shape flips", () => {
           version,
           sheets: [{ ...before.sheets[0], drawings: [input] }],
         }),
-      ).toThrow(/version 56/);
+      ).toThrow(/Unsupported workbook snapshot version/);
     expect(reads).toBe(0);
     const setter = standard();
     Object.defineProperty(setter, field, {
@@ -206,7 +206,7 @@ describe("standard shape flips", () => {
               version,
               sheets: [{ ...snapshot.sheets[0], drawings: [{ ...standard(), [field]: value }] }],
             }),
-          ).toThrow(/version 56/);
+          ).toThrow(/Unsupported workbook snapshot version/);
     },
   );
 
@@ -235,7 +235,7 @@ describe("standard shape flips", () => {
     ];
     const snapshot = serializeWorkbook(session.workbook),
       sheetSnapshot = serializeSheet(sheet);
-    expect(snapshot.version).toBe(56);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(serializeSheet(deserializeSheet(sheetSnapshot))).toEqual(sheetSnapshot);
     for (const drawing of sheet.drawings)
@@ -243,7 +243,7 @@ describe("standard shape flips", () => {
         delete drawing.shapeFlipX;
         delete drawing.shapeFlipY;
       }
-    expect(serializeWorkbook(session.workbook).version).toBe(55);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     expect(snapshot.sheets[0]!.drawings?.[0]).toMatchObject({ shapeFlipX: true, shapeFlipY: true });
   });
 

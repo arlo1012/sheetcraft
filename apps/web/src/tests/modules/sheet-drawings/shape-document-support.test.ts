@@ -18,7 +18,7 @@ import {
   parseWorkbookJson,
   readWorkbookBundleFile,
 } from "../../../modules/workbook-persistence/workbookJsonTransfer";
-import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
+import { createMemoryImageAssetStore } from "../../../shared/image-assets/imageAssetStore";
 
 describe("canonical shape model admission", () => {
   test("live admission preserves canonical placement while explicit legacy adapters still reject it", () => {

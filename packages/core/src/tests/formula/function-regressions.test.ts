@@ -94,4 +94,93 @@ describe("formula function regressions", () => {
     );
     expect(createSheetEvaluator(sheet).getComputedValue({ row: 0, column: 0 })).toBe(42);
   });
+
+  test("handles whole-column lookups, sparse COUNTIF/COUNTBLANK/SUMPRODUCT, and >120k MIN/MAX", () => {
+    const sheet = getActiveSheet(createTestWorkbook());
+    setCellContent(sheet, { row: 0, column: 0 }, { kind: "literal", value: "apple" });
+    setCellContent(sheet, { row: 2, column: 0 }, { kind: "literal", value: "banana" });
+    setCellContent(sheet, { row: 0, column: 1 }, { kind: "literal", value: 10 });
+    setCellContent(sheet, { row: 2, column: 1 }, { kind: "literal", value: 30 });
+    setCellContent(
+      sheet,
+      { row: 0, column: 3 },
+      { kind: "formula", formula: { source: '=VLOOKUP("banana",A:B,2,FALSE)' } },
+    );
+    setCellContent(
+      sheet,
+      { row: 1, column: 3 },
+      { kind: "formula", formula: { source: '=MATCH("banana",A:A,0)' } },
+    );
+    setCellContent(
+      sheet,
+      { row: 2, column: 3 },
+      { kind: "formula", formula: { source: '=XLOOKUP("apple",A:A,B:B)' } },
+    );
+    setCellContent(
+      sheet,
+      { row: 3, column: 3 },
+      { kind: "formula", formula: { source: "=COUNTBLANK(A1:A5)" } },
+    );
+    setCellContent(
+      sheet,
+      { row: 4, column: 3 },
+      { kind: "formula", formula: { source: '=SUMIF(A1:A3,"banana",B1:B3)' } },
+    );
+    setCellContent(
+      sheet,
+      { row: 5, column: 3 },
+      { kind: "formula", formula: { source: '=COUNTIF(A1:A4,"")' } },
+    );
+    setCellContent(
+      sheet,
+      { row: 6, column: 3 },
+      { kind: "formula", formula: { source: "=SUMPRODUCT(A1:B2,C1:C4)" } },
+    );
+    setCellContent(
+      sheet,
+      { row: 7, column: 3 },
+      { kind: "formula", formula: { source: "=SUMPRODUCT(B1:B3,B1:B3)" } },
+    );
+
+    const evaluator = createSheetEvaluator(sheet);
+    expect(evaluator.getComputedValue({ row: 0, column: 3 })).toBe(30);
+    expect(evaluator.getComputedValue({ row: 1, column: 3 })).toBe(3);
+    expect(evaluator.getComputedValue({ row: 2, column: 3 })).toBe(10);
+    expect(evaluator.getComputedValue({ row: 3, column: 3 })).toBe(3);
+    expect(evaluator.getComputedValue({ row: 4, column: 3 })).toBe(30);
+    expect(evaluator.getComputedValue({ row: 5, column: 3 })).toBe(2);
+    expect(evaluator.getComputedValue({ row: 6, column: 3 })).toEqual(createFormulaError("VALUE"));
+    expect(evaluator.getComputedValue({ row: 7, column: 3 })).toBe(1000);
+
+    // >120k numbers in MIN/MAX/SUBTOTAL(4|5) without stack overflow
+    const largeSheet = getActiveSheet(createTestWorkbook());
+    for (let r = 0; r < 130_000; r += 1) {
+      largeSheet.cells.set(`${r}:0`, { content: { kind: "literal", value: r + 1 } });
+    }
+    setCellContent(
+      largeSheet,
+      { row: 0, column: 1 },
+      { kind: "formula", formula: { source: "=MIN(A1:A130000)" } },
+    );
+    setCellContent(
+      largeSheet,
+      { row: 1, column: 1 },
+      { kind: "formula", formula: { source: "=MAX(A1:A130000)" } },
+    );
+    setCellContent(
+      largeSheet,
+      { row: 2, column: 1 },
+      { kind: "formula", formula: { source: "=SUBTOTAL(4,A1:A130000)" } },
+    );
+    setCellContent(
+      largeSheet,
+      { row: 3, column: 1 },
+      { kind: "formula", formula: { source: "=SUBTOTAL(5,A1:A130000)" } },
+    );
+    const largeEval = createSheetEvaluator(largeSheet);
+    expect(largeEval.getComputedValue({ row: 0, column: 1 })).toBe(1);
+    expect(largeEval.getComputedValue({ row: 1, column: 1 })).toBe(130_000);
+    expect(largeEval.getComputedValue({ row: 2, column: 1 })).toBe(130_000);
+    expect(largeEval.getComputedValue({ row: 3, column: 1 })).toBe(1);
+  }, 20_000);
 });

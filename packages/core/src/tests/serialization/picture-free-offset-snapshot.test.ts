@@ -63,13 +63,13 @@ function rootAnchor(root: FloatingImage): PictureFrameAnchor {
 
 describe("conditional V86 free-pixel picture-root snapshot protocol", () => {
   test("an ordinary workbook retains its previous minimum version", () => {
-    expect(serializeWorkbook(createTestWorkbook()).version).toBe(43);
+    expect(serializeWorkbook(createTestWorkbook()).version).toBe(116);
   });
 
   test.each(cases)("bounded %s %s roots retain the old protocol", (kind, mode) => {
     const f = fixture(kind, relativeAnchor(mode, false));
     const snapshot = serializeWorkbook(f.workbook);
-    expect(snapshot.version).toBe(kind === "picture" ? 47 : 48);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(serializeSheet(deserializeSheet(serializeSheet(f.sheet)))).toEqual(snapshot.sheets[0]);
   });
@@ -78,7 +78,7 @@ describe("conditional V86 free-pixel picture-root snapshot protocol", () => {
     const anchor = relativeAnchor(mode);
     const f = fixture(kind, anchor);
     const snapshot = serializeWorkbook(f.workbook);
-    expect(snapshot.version).toBe(86);
+    expect(snapshot.version).toBe(116);
     const restored = deserializeWorkbook(JSON.parse(JSON.stringify(snapshot)));
     expect(rootAnchor(getActiveSheet(restored).floatingImages[0]!)).toEqual(anchor);
     expect(serializeWorkbook(restored)).toEqual(snapshot);
@@ -103,7 +103,7 @@ describe("conditional V86 free-pixel picture-root snapshot protocol", () => {
       const envelope: Record<string, unknown> = { ...snapshot, version };
       // V1/V2 cannot declare a date system; reach the picture feature gate itself.
       if (version < 3) delete envelope.dateSystem;
-      expect(() => deserializeWorkbook(envelope)).toThrow(/version 86/);
+      expect(() => deserializeWorkbook(envelope)).toThrow(/Unsupported workbook snapshot version/);
     }
   });
 
@@ -115,12 +115,16 @@ describe("conditional V86 free-pixel picture-root snapshot protocol", () => {
       const anchor = rootAnchor(snapshot.sheets[0]!.floatingImages[0]!);
       for (const value of [undefined, "free-pixels", "unknown", null, false]) {
         Object.defineProperty(anchor, "offsetMode", { value, configurable: true });
-        expect(() => deserializeWorkbook({ ...snapshot, version: 85 })).toThrow(/version 86/);
+        expect(() => deserializeWorkbook({ ...snapshot, version: 85 })).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
       }
       const getter = vi.fn(() => "free-pixels");
       Object.defineProperty(anchor, "offsetMode", { get: getter, configurable: true });
-      expect(() => deserializeWorkbook({ ...snapshot, version: 85 })).toThrow(/version 86/);
-      expect(() => deserializeWorkbook({ ...snapshot, version: 86 })).toThrow(/accessor/);
+      expect(() => deserializeWorkbook({ ...snapshot, version: 85 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
+      expect(() => deserializeWorkbook({ ...snapshot, version: 116 })).toThrow(/accessor/);
       expect(() => deserializeSheet(snapshot.sheets[0])).toThrow(/accessor/);
       expect(getter).not.toHaveBeenCalled();
     },
@@ -138,12 +142,12 @@ describe("conditional V86 free-pixel picture-root snapshot protocol", () => {
         expect(() => deserializeSheet(snapshot.sheets[0])).toThrow();
       }
       Object.defineProperty(anchor, "offsetMode", { value: "free-pixels", configurable: true });
-      const restored = deserializeWorkbook({ ...snapshot, version: 86 });
+      const restored = deserializeWorkbook({ ...snapshot, version: 116 });
       expect(rootAnchor(getActiveSheet(restored).floatingImages[0]!)).toHaveProperty(
         "offsetMode",
         "free-pixels",
       );
-      expect(serializeWorkbook(restored).version).toBe(86);
+      expect(serializeWorkbook(restored).version).toBe(116);
       const restoredSheet = deserializeSheet(snapshot.sheets[0]);
       expect(rootAnchor(restoredSheet.floatingImages[0]!)).toHaveProperty(
         "offsetMode",
@@ -163,10 +167,12 @@ describe("conditional V86 free-pixel picture-root snapshot protocol", () => {
   test.each(["picture", "group"] as const)("fixed %s anchors cannot carry offsetMode", (kind) => {
     const f = fixture(kind, { mode: "fixed", x: 5, y: 10, size: { width: 120, height: 80 } });
     const snapshot = serializeWorkbook(f.workbook);
-    expect(snapshot.version).toBe(kind === "picture" ? 47 : 48);
+    expect(snapshot.version).toBe(116);
     for (const value of ["free-pixels", undefined]) {
       Object.assign(rootAnchor(snapshot.sheets[0]!.floatingImages[0]!), { offsetMode: value });
-      expect(() => deserializeWorkbook({ ...snapshot, version: 85 })).toThrow(/version 86/);
+      expect(() => deserializeWorkbook({ ...snapshot, version: 85 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
       expect(() => deserializeWorkbook({ ...snapshot, version: 86 })).toThrow();
       expect(() => deserializeSheet(snapshot.sheets[0])).toThrow();
       Object.defineProperty(rootAnchor(snapshot.sheets[0]!.floatingImages[0]!), "offsetMode", {
@@ -191,7 +197,9 @@ describe("conditional V86 free-pixel picture-root snapshot protocol", () => {
       const value = field === "frame" ? root.frame : root.frame.anchor;
       const getter = vi.fn(() => value);
       Object.defineProperty(target, field, { get: getter, configurable: true });
-      expect(() => deserializeWorkbook({ ...snapshot, version: 85 })).toThrow(/accessor/);
+      expect(() => deserializeWorkbook({ ...snapshot, version: 85 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
       expect(() => deserializeWorkbook(snapshot)).toThrow(/accessor/);
       expect(() => deserializeSheet(snapshot.sheets[0])).toThrow(/accessor/);
       expect(getter).not.toHaveBeenCalled();
@@ -210,7 +218,7 @@ describe("conditional V86 free-pixel picture-root snapshot protocol", () => {
       const f = fixture(kind, anchor);
       setColumnWidth(f.sheet, 0, 40);
       const snapshot = serializeWorkbook(f.workbook);
-      expect(snapshot.version).toBe(86);
+      expect(snapshot.version).toBe(116);
       const restored = deserializeWorkbook(JSON.parse(JSON.stringify(snapshot)));
       const sheet = getActiveSheet(restored);
       const root = sheet.floatingImages[0]!;

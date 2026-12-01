@@ -1,8 +1,12 @@
 import { mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { nextTick } from "vue";
 import ReviewToolbar from "../../../modules/review-tools/components/ReviewToolbar.vue";
-import { createAppI18n } from "../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 let wrapper: ReturnType<typeof mount> | undefined;
 afterEach(() => {

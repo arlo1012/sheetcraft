@@ -5,13 +5,12 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV88,
 } from "../../serialization.js";
 import { createWorkbook, getActiveSheet } from "../../workbook.js";
 import { formatDrawing } from "./chart-format-fixture.js";
 import type { SheetChartDrawing } from "../../sheet-drawings.js";
 
-function raw(drawing: unknown, version = 88) {
+function raw(drawing: unknown, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "owner" }));
   const result = {
     ...snapshot,
@@ -32,11 +31,11 @@ describe("independent legend format snapshot88", () => {
       surface: { fill: "transparent", stroke: "#123456", strokeWidth: 2 },
     },
   ])("roundtrips sparse legend %j", (legend) => {
-    expectTypeOf<WorkbookSnapshotV88>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     const drawing = formatDrawing({ legend });
     const workbook = deserializeWorkbook(raw(drawing));
     const saved = serializeWorkbook(workbook);
-    expect(saved.version).toBe(88);
+    expect(saved.version).toBe(116);
     expect(saved.sheets[0]!.drawings).toEqual([drawing]);
     expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
     const standalone = serializeSheet(getActiveSheet(workbook));
@@ -68,7 +67,7 @@ describe("independent legend format snapshot88", () => {
       for (const format of formats)
         expect(() =>
           deserializeWorkbook(raw({ ...drawing, chart: { ...drawing.chart, format } }, version)),
-        ).toThrow(/version 88/);
+        ).toThrow(/Unsupported workbook snapshot version/);
     for (const format of formats.slice(1))
       expect(() =>
         deserializeWorkbook(raw({ ...drawing, chart: { ...drawing.chart, format } })),
@@ -77,7 +76,7 @@ describe("independent legend format snapshot88", () => {
       deserializeWorkbook(
         raw(Object.defineProperty(formatDrawing({ legend: {} }), "kind", getter), 87),
       ),
-    ).toThrow(/version 88/);
+    ).toThrow(/Unsupported workbook snapshot version/);
     expect(() =>
       deserializeWorkbook(raw({ ...formatDrawing({ legend: {} }), kind: "shape" })),
     ).toThrow();
@@ -87,17 +86,17 @@ describe("independent legend format snapshot88", () => {
   test("absence keeps old payloads and clearing downgrades to remaining independent features", () => {
     const workbook = deserializeWorkbook(raw(formatDrawing({ title: { bold: true } })));
     const sheet = getActiveSheet(workbook);
-    expect(serializeWorkbook(workbook).version).toBe(80);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.defaultRowHeight = 30;
     const drawing = sheet.drawings![0]! as SheetChartDrawing;
-    expect(serializeWorkbook(workbook).version).toBe(87);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     drawing.chart.format!.legend = {};
-    expect(serializeWorkbook(workbook).version).toBe(88);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     delete drawing.chart.format!.legend;
-    expect(serializeWorkbook(workbook).version).toBe(87);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     delete sheet.defaultRowHeight;
-    expect(serializeWorkbook(workbook).version).toBe(80);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     delete drawing.chart.format;
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 });

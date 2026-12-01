@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import type { CellStyleDefinition } from "@sheetcraft/core/cell-styles";
-import { defineAsyncComponent, nextTick, ref, useId, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, ref, useId, watch } from "vue";
 import HomeFormatToolbar from "../modules/home-tools/components/HomeFormatToolbar.vue";
-const FormulaToolbar = defineAsyncComponent(
-  () => import("../modules/formula-tools/components/FormulaToolbar.vue"),
-);
+const loadFormulaToolbar = () => import("../modules/formula-tools/components/FormulaToolbar.vue");
+const FormulaToolbar = defineAsyncComponent(loadFormulaToolbar);
 import type { CellMergeMode, CellValueConversionMode } from "@sheetcraft/core/commands";
 import type { DefinedNameLabelPosition } from "@sheetcraft/core/commands";
 import type { WorkbookCalculationSettings } from "@sheetcraft/core/workbook";
@@ -38,6 +37,7 @@ const props = withDefaults(
     conditionalFormattingDisabled?: boolean;
     readOnly?: boolean;
     formatPainterActive?: boolean;
+    formatPainterSticky?: boolean;
     dataState?: HomeDataToolState;
     mergeState?: MergeCellsState;
     formulaDisabled?: boolean;
@@ -74,7 +74,7 @@ const emit = defineEmits<{
   adjustDecimals: [delta: -1 | 1];
   convertNumberType: [mode: CellValueConversionMode];
   adjustIndent: [delta: -1 | 1];
-  activateFormatPainter: [];
+  activateFormatPainter: [sticky?: boolean];
   autoSum: [];
   insertFunction: [name: string];
   aggregate: [name: "SUM" | "AVERAGE" | "COUNT" | "MAX" | "MIN"];
@@ -115,7 +115,21 @@ const emit = defineEmits<{
   manageTable: [];
 }>();
 
-const { t, locale } = useAppI18n();
+const { t } = useAppI18n();
+const hasFloatingObject = computed(() =>
+  Boolean(
+    props.hasImage || props.hasShape || props.hasEquation || props.hasChart || props.hasSlicer,
+  ),
+);
+const showPivotTabs = computed(() => Boolean(props.pivotId && !hasFloatingObject.value));
+const showSparklineTab = computed(() => Boolean(props.hasSparkline && !hasFloatingObject.value));
+const showTableTab = computed(() => Boolean(props.hasTable && !hasFloatingObject.value));
+let formulaToolbarPrefetched = false;
+function prefetchFormulaToolbar(): void {
+  if (formulaToolbarPrefetched) return;
+  formulaToolbarPrefetched = true;
+  void loadFormulaToolbar();
+}
 type Category =
   | "home"
   | "insert"
@@ -171,6 +185,9 @@ const proofreadingTab = ref<HTMLButtonElement>();
 const tabId = useId();
 
 watch(activeCategory, (category) => {
+  if (category !== "proofreading" && proofreadingOpen.value) {
+    proofreadingOpen.value = false;
+  }
   if (
     category !== "table" &&
     category !== "image" &&
@@ -185,12 +202,9 @@ watch(activeCategory, (category) => {
   )
     previousCategory = category;
 });
-watch(
-  () => props.hasTable,
-  (hasTable) => {
-    if (!hasTable && activeCategory.value === "table") activeCategory.value = previousCategory;
-  },
-);
+watch(showTableTab, (visible) => {
+  if (!visible && activeCategory.value === "table") activeCategory.value = previousCategory;
+});
 
 watch(
   () => props.hasImage,
@@ -246,31 +260,18 @@ watch(
 watch(
   () => props.hasSparkline,
   (active) => {
-    if (
-      active &&
-      !props.hasImage &&
-      !props.hasShape &&
-      !props.hasChart &&
-      !props.hasSlicer &&
-      !props.hasEquation
-    )
-      activeCategory.value = "sparkline";
+    if (active && !hasFloatingObject.value) activeCategory.value = "sparkline";
     else if (!active && activeCategory.value === "sparkline")
       activeCategory.value = previousCategory;
   },
 );
+watch(showSparklineTab, (visible) => {
+  if (!visible && activeCategory.value === "sparkline") activeCategory.value = previousCategory;
+});
 watch(
   () => props.pivotId,
   (id) => {
-    if (
-      id &&
-      !props.hasImage &&
-      !props.hasShape &&
-      !props.hasEquation &&
-      !props.hasChart &&
-      !props.hasSlicer
-    )
-      activeCategory.value = "pivot-analysis";
+    if (id && !hasFloatingObject.value) activeCategory.value = "pivot-analysis";
     else if (
       !id &&
       (activeCategory.value === "pivot-analysis" || activeCategory.value === "pivot-design")
@@ -278,6 +279,13 @@ watch(
       activeCategory.value = previousCategory;
   },
 );
+watch(showPivotTabs, (visible) => {
+  if (
+    !visible &&
+    (activeCategory.value === "pivot-analysis" || activeCategory.value === "pivot-design")
+  )
+    activeCategory.value = previousCategory;
+});
 function selectShapeContext(category: "shape" | "shape-text") {
   if (props.beforeShapeContextChange?.() === false) return;
   activeCategory.value = category;
@@ -287,7 +295,7 @@ function onCategoryKeydown(event: KeyboardEvent): void {
   event.preventDefault();
   const categories: Category[] = ["home", "insert", "page", "formulas", "data", "review", "view"];
   const tabs = [homeTab, insertTab, pageTab, formulaTab, dataTab, reviewTab, viewTab];
-  if (props.pivotId) {
+  if (showPivotTabs.value) {
     categories.push("pivot-analysis", "pivot-design");
     tabs.push(pivotAnalysisTab, pivotDesignTab);
   }
@@ -299,7 +307,7 @@ function onCategoryKeydown(event: KeyboardEvent): void {
     categories.push("slicer");
     tabs.push(slicerTab);
   }
-  if (props.hasSparkline) {
+  if (showSparklineTab.value) {
     categories.push("sparkline");
     tabs.push(sparklineTab);
   }
@@ -319,7 +327,7 @@ function onCategoryKeydown(event: KeyboardEvent): void {
     categories.push("image");
     tabs.push(imageTab);
   }
-  if (props.hasTable) {
+  if (showTableTab.value) {
     categories.push("table");
     tabs.push(tableTab);
   }
@@ -449,6 +457,7 @@ defineSlots<{
             :aria-selected="activeCategory === 'formulas'"
             :aria-controls="`${tabId}-panel`"
             :tabindex="activeCategory === 'formulas' ? 0 : -1"
+            @pointerenter="prefetchFormulaToolbar"
             @click="activeCategory = 'formulas'"
           >
             {{ t("ribbon.formulas") }}
@@ -499,7 +508,7 @@ defineSlots<{
             {{ t("ribbon.view") }}
           </button>
           <button
-            v-if="pivotId"
+            v-if="showPivotTabs"
             :id="`${tabId}-pivot-analysis`"
             ref="pivotAnalysisTab"
             class="spreadsheet-ribbon__category spreadsheet-ribbon__category--contextual"
@@ -515,7 +524,7 @@ defineSlots<{
             {{ t("pivot.analysis") }}
           </button>
           <button
-            v-if="pivotId"
+            v-if="showPivotTabs"
             :id="`${tabId}-pivot-design`"
             ref="pivotDesignTab"
             class="spreadsheet-ribbon__category spreadsheet-ribbon__category--contextual"
@@ -563,7 +572,7 @@ defineSlots<{
             {{ t("tables.slicerTools") }}
           </button>
           <button
-            v-if="hasSparkline"
+            v-if="showSparklineTab"
             :id="`${tabId}-sparkline`"
             ref="sparklineTab"
             class="spreadsheet-ribbon__category spreadsheet-ribbon__category--contextual"
@@ -609,7 +618,7 @@ defineSlots<{
             :tabindex="activeCategory === 'shape' ? 0 : -1"
             @click="selectShapeContext('shape')"
           >
-            {{ locale === "zh-CN" ? "绘图工具" : "Drawing Tools" }}
+            {{ t("common.drawingTools") }}
           </button>
           <button
             v-if="hasShape && hasShapeText"
@@ -626,7 +635,7 @@ defineSlots<{
             :tabindex="activeCategory === 'shape-text' ? 0 : -1"
             @click="selectShapeContext('shape-text')"
           >
-            {{ locale === "zh-CN" ? "文本工具" : "Text Tools" }}
+            {{ t("common.textTools") }}
           </button>
           <button
             v-if="hasImage"
@@ -645,7 +654,7 @@ defineSlots<{
             {{ t("image.tools") }}
           </button>
           <button
-            v-if="hasTable"
+            v-if="showTableTab"
             :id="`${tabId}-table`"
             ref="tableTab"
             class="spreadsheet-ribbon__category spreadsheet-ribbon__category--contextual"
@@ -700,6 +709,7 @@ defineSlots<{
         :conditional-formatting-disabled="conditionalFormattingDisabled"
         :read-only="readOnly"
         :format-painter-active="formatPainterActive"
+        :format-painter-sticky="formatPainterSticky"
         :data-state="dataState"
         :merge-state="mergeState"
         :cell-styles="cellStyles"
@@ -715,7 +725,7 @@ defineSlots<{
         @adjust-decimals="emit('adjustDecimals', $event)"
         @convert-number-type="emit('convertNumberType', $event)"
         @adjust-indent="emit('adjustIndent', $event)"
-        @activate-format-painter="emit('activateFormatPainter')"
+        @activate-format-painter="emit('activateFormatPainter', $event)"
         @auto-sum="emit('autoSum')"
         @sort="emit('sort', $event)"
         @apply-filter="emit('applyFilter', $event)"

@@ -126,7 +126,7 @@ describe("displayed note print boxes", () => {
       {
         text: "first line\nsecond line\nthird line",
         author: "Mia",
-        box: { offsetX: 10, offsetY: 0, width: 100, height: 36 },
+        box: { offsetX: 10, offsetY: 0, width: 100, height: 40 },
       },
     );
     const before = serializeWorkbook(f.workbook);
@@ -149,11 +149,11 @@ describe("displayed note print boxes", () => {
     }) as unknown as CanvasRenderingContext2D;
     paintPrintNoteBoxes(context, boxes, { x: 0, y: 0, width: 500, height: 300 });
     expect(context.moveTo).toHaveBeenCalledWith(100, 0);
-    expect(context.fillRect).toHaveBeenCalledWith(110, 0, 100, 36);
+    expect(context.fillRect).toHaveBeenCalledWith(110, 0, 100, 40);
     expect(colors).toContain("#ffffe1");
-    expect(context.rect).toHaveBeenCalledWith(113, 2, 94, 32);
+    expect(context.rect).toHaveBeenCalledWith(113, 2, 94, 36);
     expect(context.clip).toHaveBeenCalled();
-    expect(text).toEqual(["Mia:", "first line"]);
+    expect(text).toEqual(["Mia:", "first line", "second line"]);
     expect(serializeWorkbook(f.workbook)).toEqual(before);
   });
 });

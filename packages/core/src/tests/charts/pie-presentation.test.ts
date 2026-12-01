@@ -39,7 +39,7 @@ describe("pie presentation V105 snapshots", () => {
       executeWorkbookCommand(session, createSetSheetDrawingsCommand(sheet.id, [drawing])),
     ).toBe(true);
     const saved = serializeWorkbook(session.workbook);
-    expect(saved.version).toBe(105);
+    expect(saved.version).toBe(116);
     const restored = deserializeWorkbook(saved);
     expect(restored.sheets.get(sheet.id)!.drawings).toEqual([original]);
     expect(serializeWorkbook(restored)).toEqual(saved);

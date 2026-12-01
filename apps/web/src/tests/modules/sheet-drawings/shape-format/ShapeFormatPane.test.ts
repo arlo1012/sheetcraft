@@ -695,13 +695,9 @@ describe("actual shape group aggregate controls", () => {
         },
       },
     });
-    const bold = wrapper
-      .findAllComponents(ShapeFormatCheckbox)
-      .find((component) => component.props("field") === "textBold")!
-      .getComponent(Checkbox);
-    expect(bold.props("indeterminate")).toBe(true);
-    expect(bold.props("modelValue")).toBe(false); // Controlled backing state; indeterminate is the displayed aggregate.
-    bold.vm.$emit("change", true);
+    const bold = wrapper.get('[data-shape-format-field="textBold"]');
+    expect(bold.attributes("aria-pressed")).toBe("mixed");
+    await bold.trigger("click");
     const direction = wrapper
       .findAllComponents(ShapeFormatChoiceField)
       .find((component) => component.props("field") === "textDirection")!

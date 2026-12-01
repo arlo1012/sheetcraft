@@ -166,4 +166,34 @@ describe("sheet geometry", () => {
     expect(columnIndexToLabel(16_383)).toBe("XFD");
     expect(getCellAddressLabel({ row: 8, column: 27 })).toBe("AB9");
   });
+
+  test("maps offsets across contiguous hidden spans and sparse overrides in O(log K)", () => {
+    const hiddenRows = Array.from({ length: 500 }, (_, i) => 10 + i);
+    const hiddenColumns = Array.from({ length: 500 }, (_, i) => 5 + i);
+    const sparse = createSheetGeometry({
+      rowCount: 10_000,
+      columnCount: 1000,
+      rowHeight: 20,
+      columnWidth: 80,
+      rowHeights: new Map([
+        [0, 30],
+        [510, 45],
+        [512, 10],
+      ]),
+      columnWidths: new Map([
+        [0, 100],
+        [505, 120],
+        [507, 40],
+      ]),
+      hiddenRows,
+      hiddenColumns,
+    });
+
+    expect(sparse.getCellAtPoint({ x: 99, y: 29 })).toEqual({ row: 0, column: 0 });
+    expect(sparse.getCellAtPoint({ x: 420, y: 210 })).toEqual({ row: 510, column: 505 });
+    expect(sparse.getCellAtPoint({ x: 540, y: 255 })).toEqual({ row: 511, column: 506 });
+    expect(sparse.getCellAtPoint({ x: 620, y: 275 })).toEqual({ row: 512, column: 507 });
+    expect(sparse.getCellAtPoint({ x: 660, y: 285 })).toEqual({ row: 513, column: 508 });
+    expect(sparse.getCellAtPoint({ x: Number.NaN, y: 0 })).toBeNull();
+  });
 });

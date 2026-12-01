@@ -8,7 +8,7 @@ import {
 } from "@sheetcraft/core/history";
 import type { FloatingImage } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
-import SheetFloatingImageLayer from "../../../../../modules/sheet-images/components/SheetFloatingImageLayer.vue";
+import SheetGridObjectsOverlay from "../../../../../modules/sheet-grid/components/SheetGridObjectsOverlay.vue";
 import SheetOwnedPictureGroupLayer from "../../../../../modules/sheet-images/components/SheetOwnedPictureGroupLayer.vue";
 import { pictureGroup } from "../../../sheet-images/picture-group-fixture";
 import { mountSheetGrid } from "./fixture";
@@ -123,7 +123,9 @@ test.each(["owned-menu", "native-cut", "source-menu"] as const)(
       const before = serializeWorkbook(f.session.workbook);
       if (entry === "owned-menu") layer.vm.$emit("cut", path, f.sheet);
       else if (entry === "source-menu")
-        f.wrapper.getComponent(SheetFloatingImageLayer).vm.$emit("cut", group.id);
+        f.wrapper
+          .getComponent(SheetGridObjectsOverlay)
+          .vm.$emit("copyFloatingImage", group.id, "cut");
       else await f.wrapper.get("textarea.cell-editor").trigger("cut");
       await flushPromises();
       expect(f.wrapper.emitted("imageFeedback")?.at(-1)).toEqual(["clipboard.readyToMove"]);

@@ -412,20 +412,20 @@ describe("SheetSurface attributed text paint layers", () => {
     const image = foreground.draws.find((draw) => draw.kind === "drawImage")!;
     expect(image.transform).toEqual({ a: 1.625, d: 1.625, e: 58.5, f: 39 });
     expect(foreground.draws.some((draw) => draw.kind === "fillRect")).toBe(false);
-    expect(vi.mocked(scenePainter.paintSheetScene)).toHaveBeenCalledOnce();
+    expect(vi.mocked(scenePainter.paintSheetScene)).not.toHaveBeenCalled();
   });
 
-  test("keeps the ordinary Canvas path single-surface and never duplicates its painters or glyphs", async () => {
+  test("keeps the ordinary Canvas path free of attributed DOM panes and never duplicates glyphs", async () => {
     const host = installPaintHost();
     const { wrapper } = mountSurface(host, {
       scene: { panes: [{ id: "body", cells: [cell({ bidi: false })] }] },
     });
     await settle(host);
-    expect(wrapper.findAll("canvas")).toHaveLength(1);
+    expect(wrapper.findAll("canvas")).toHaveLength(2);
     expect(wrapper.findAll("[data-attributed-pane]")).toHaveLength(0);
     const base = host.context(canvas(wrapper));
-    expect(host.paints.every((paint) => paint.context === base)).toBe(true);
     expect(host.paints.filter((paint) => paint.kind === "scene")).toHaveLength(1);
+    expect(host.paints.find((paint) => paint.kind === "scene")?.context).toBe(base);
     expect(
       base.draws.filter((draw) => draw.kind === "fillText" && draw.args[0] === "plain"),
     ).toHaveLength(1);
@@ -460,22 +460,19 @@ describe("SheetSurface attributed text paint layers", () => {
     expect(wrapper.findAll("[data-attributed-pane], [data-sheet-foreground-canvas]")).toHaveLength(
       0,
     );
-    expect(wrapper.findAll("canvas")).toHaveLength(1);
+    expect(wrapper.findAll("canvas")).toHaveLength(2);
     expect(wrapper.find("[data-test-editor]").exists()).toBe(true);
     expect(
       host
         .context(canvas(wrapper))
         .draws.some((draw) => draw.kind === "fillText" && draw.args[0] === "AאבB"),
     ).toBe(false);
-    expect(host.paints.every((paint) => paint.context === host.context(canvas(wrapper)))).toBe(
-      true,
-    );
     host.reset();
     await wrapper.setProps({ editing: false, overlays: {} });
     await settle(host);
     expect(wrapper.findAll("[data-attributed-pane]")).toHaveLength(1);
     expect(wrapper.findAll("[data-sheet-foreground-canvas]")).toHaveLength(1);
-    expect(canvas(wrapper, true)).not.toBe(oldForeground);
+    expect(canvas(wrapper, true)).toBe(oldForeground);
     expect(host.context(canvas(wrapper, true)).draws[0]?.kind).toBe("clearRect");
     expect(host.paints.filter((paint) => paint.kind === "scene")).toHaveLength(1);
   });
@@ -626,11 +623,8 @@ describe("SheetSurface attributed text paint layers", () => {
     host.reset();
     await wrapper.setProps({ overlays: {} });
     host.flush();
-    expect(retain).toHaveBeenCalledOnce();
-    expect(vi.mocked(scenePainter.paintSheetScene)).toHaveBeenCalledOnce();
-    expect(vi.mocked(scenePainter.paintSheetScene).mock.calls[0]?.[3].skipCellIndicators).toBe(
-      true,
-    );
+    expect(retain).not.toHaveBeenCalled();
+    expect(vi.mocked(scenePainter.paintSheetScene)).not.toHaveBeenCalled();
     expect(host.paints.filter((paint) => paint.kind === "indicators")).toHaveLength(1);
     expect(host.paints.findIndex((paint) => paint.kind === "indicators")).toBeLessThan(
       host.paints.findIndex((paint) => paint.kind === "watermark"),

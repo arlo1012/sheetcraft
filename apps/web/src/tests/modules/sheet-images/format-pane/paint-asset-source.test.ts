@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import {
   createMemoryImageAssetStore,
   type ImageAsset,
-} from "../../../../modules/image-assets/imageAssetStore";
+} from "../../../../shared/image-assets/imageAssetStore";
 import { createPicturePaintAssetSource } from "../../../../modules/sheet-images/picture-paint-asset-source";
 import type { PictureFormatSnapshot } from "../../../../modules/sheet-images/picture-format-pane-model";
 function snapshot(): PictureFormatSnapshot {

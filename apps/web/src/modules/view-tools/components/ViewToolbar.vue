@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Eye, Maximize2, Minimize2, FileText, Table2, Search, View } from "lucide-vue-next";
+import { Eye, Maximize2, Minimize2, FileText, Table2, RotateCcw } from "lucide-vue-next";
 import { computed, useId } from "vue";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
@@ -100,14 +100,6 @@ const pageRulerUnitOptions = computed(() => [
           @update:model-value="emit('update:showHeaders', Boolean($event))"
           >{{ t("statusBar.showHeaders") }}</TCheckbox
         >
-        <!-- TODO: task pane needs an application-owned panel host before it can be enabled. -->
-        <TCheckbox
-          :model-value="false"
-          disabled
-          data-view-option="task-pane"
-          :title="t('viewTools.unavailable')"
-          >{{ t("viewTools.taskPane") }}</TCheckbox
-        >
       </div>
       <RibbonButton
         variant="tall"
@@ -135,16 +127,6 @@ const pageRulerUnitOptions = computed(() => [
         data-view-tool="page-layout-view"
         @activate="emit('update:viewMode', 'page-layout')"
         ><FileText aria-hidden="true"
-      /></RibbonButton>
-      <!-- TODO: custom views need persisted view-state snapshots, not a local visual toggle. -->
-      <RibbonButton
-        variant="tall"
-        :label="t('viewTools.customViews')"
-        :text="t('viewTools.customViews')"
-        disabled
-        :title="t('viewTools.unavailable')"
-        data-view-tool="custom-views"
-        ><View aria-hidden="true"
       /></RibbonButton>
     </section>
 
@@ -236,11 +218,11 @@ const pageRulerUnitOptions = computed(() => [
     >
       <RibbonButton
         variant="tall"
-        label="100%"
-        text="100%"
+        :label="t('statusBar.zoomLevel', { value: 100 })"
+        :text="t('common.reset')"
         data-view-tool="zoom-100"
         @activate="emit('update:zoom', 100)"
-        ><Search aria-hidden="true"
+        ><RotateCcw aria-hidden="true"
       /></RibbonButton>
       <SheetZoomMenu
         variant="ribbon"

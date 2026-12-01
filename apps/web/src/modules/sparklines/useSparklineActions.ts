@@ -1,10 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
-import {
-  canEditCell,
-  canEditRange,
-  canUseSheetPermission,
-  doMergedCellRangesIntersect,
-} from "@sheetcraft/core";
+import { canEditCell, canEditRange, canUseSheetPermission } from "@sheetcraft/core/protection";
+import { doMergedCellRangesIntersect } from "@sheetcraft/core/merged-cells";
 import {
   createSetCellSparklinesCommand,
   createClearCellSparklinesCommand,

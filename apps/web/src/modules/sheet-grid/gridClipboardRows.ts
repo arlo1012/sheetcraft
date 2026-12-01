@@ -3,7 +3,7 @@ import {
   getCellMatrixSize,
   type CellValueMatrix,
 } from "@sheetcraft/core/clipboard";
-import { doMergedCellRangesIntersect } from "@sheetcraft/core";
+import { doMergedCellRangesIntersect } from "@sheetcraft/core/merged-cells";
 import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,

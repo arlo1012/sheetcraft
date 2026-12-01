@@ -224,7 +224,7 @@ test.each([
       expect(leaf.layout!.rect.height).toBeCloseTo(original.layout!.rect.height);
     }
     const after = serializeWorkbook(f.workbook);
-    expect(after.version).toBe(61);
+    expect(after.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     await f.sync();

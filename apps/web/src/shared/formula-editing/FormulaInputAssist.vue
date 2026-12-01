@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useFloatingPanel } from "../floating/useFloatingPanel";
-import { useAppI18n } from "../i18n";
+import { loadFormulaFunctionMessages, useAppI18n, type AppLocale } from "../i18n";
 import type { CellRange } from "@sheetcraft/core/workbook";
 import {
-  applyFunctionCompletion,
+  applyFormulaCompletionCandidate,
   cycleFormulaReferenceAbsoluteMarkers,
   getFormulaCompletionContext,
   getFormulaArgumentContext,
@@ -12,7 +12,8 @@ import {
   getSupportedFormulaFunction,
   getSupportedFormulaCandidates,
   replaceFormulaReference,
-  type FormulaFunctionCandidate,
+  splitFormulaSignature,
+  type FormulaCompletionCandidate,
   type FormulaReferenceEditContext,
 } from "./formula-input-lexical";
 import type { FormulaReferenceEditor, FormulaReferencePickPhase } from "./formula-editor-contract";
@@ -27,6 +28,8 @@ const props = defineProps<{
   active: boolean;
   composing: boolean;
   referenceSheetName?: string;
+  definedNames?: readonly string[];
+  tableNames?: readonly string[];
   zIndex?: number;
 }>();
 
@@ -34,11 +37,12 @@ const emit = defineEmits<{
   textEdit: [payload: { value: string; caret: number }];
 }>();
 
-const { t } = useAppI18n();
+const { locale, t } = useAppI18n();
 const listboxRef = ref<HTMLElement | null>(null);
 const listId = `formula-suggestions-${Math.random().toString(36).slice(2)}`;
 const activeIndex = ref(0);
 const selectionVersion = ref(0);
+const formulaCatalogRevision = ref(0);
 const dismissedKey = ref<string | null>(null);
 const referenceRangeState = ref<CellRange | null>(null);
 const referenceActiveState = ref(false);
@@ -57,7 +61,12 @@ const completionContext = computed(() => {
     ? getFormulaCompletionContext(props.value, props.input.selectionStart, props.input.selectionEnd)
     : null;
 });
-const candidates = computed(() => getSupportedFormulaCandidates(completionContext.value));
+const candidates = computed(() =>
+  getSupportedFormulaCandidates(completionContext.value, {
+    definedNames: props.definedNames,
+    tableNames: props.tableNames,
+  }),
+);
 const completionKey = computed(() => {
   const context = completionContext.value;
   return context ? `${props.value}:${context.replaceStart}:${context.replaceEnd}` : null;
@@ -69,13 +78,30 @@ const isOpen = computed(
     dismissedKey.value !== completionKey.value,
 );
 const activeCandidate = computed(() => candidates.value[activeIndex.value] ?? null);
-const helpCandidate = computed(() => {
+const activeArgument = computed(() => {
   void selectionVersion.value;
-  const argument =
-    props.active && props.input
-      ? getFormulaArgumentContext(props.value, props.input.selectionStart)
-      : null;
-  return argument ? getSupportedFormulaFunction(argument.functionName) : activeCandidate.value;
+  if (!props.active || !props.input || !props.value.startsWith("=")) return null;
+  return getFormulaArgumentContext(props.value, props.input.selectionStart ?? props.value.length);
+});
+const helpCandidate = computed(() => {
+  const argument = activeArgument.value;
+  if (argument) return getSupportedFormulaFunction(argument.functionName) ?? null;
+  return activeCandidate.value?.kind === "function" || !activeCandidate.value?.kind
+    ? activeCandidate.value
+    : null;
+});
+const helpSignatureParts = computed(() => {
+  void formulaCatalogRevision.value;
+  if (!helpCandidate.value) return null;
+  const signature = t(`formulaFunctions.${helpCandidate.value.name}.signature`);
+  return splitFormulaSignature(signature);
+});
+const highlightedParamIndex = computed(() => {
+  const parts = helpSignatureParts.value;
+  const argument = activeArgument.value;
+  if (!parts || !argument || !helpCandidate.value) return -1;
+  if (argument.functionName !== helpCandidate.value.name || parts.params.length === 0) return -1;
+  return Math.min(argument.index, parts.params.length - 1);
 });
 const activeId = computed(() =>
   activeCandidate.value ? `${listId}-${activeCandidate.value.id}` : undefined,
@@ -89,11 +115,9 @@ const inputAria = computed<Record<string, string | boolean | undefined>>(() => (
   "aria-describedby": argumentHint.value ? `${listId}-help` : undefined,
 }));
 const argumentHint = computed(() => {
+  void formulaCatalogRevision.value;
   if (!props.active || props.composing || !props.value.startsWith("=")) return "";
-  void selectionVersion.value;
-  const argument = props.input
-    ? getFormulaArgumentContext(props.value, props.input.selectionStart ?? props.value.length)
-    : null;
+  const argument = activeArgument.value;
   if (!argument) return "";
   const candidate = getSupportedFormulaFunction(argument.functionName);
   const metadata =
@@ -108,6 +132,17 @@ const argumentHint = computed(() => {
 });
 const visible = computed(() => isOpen.value || Boolean(argumentHint.value));
 const { floatingStyles } = useFloatingPanel(inputReference, listboxRef, visible, { offset: 4 });
+
+watch(
+  [editingFormula, locale],
+  ([editing, currentLocale]) => {
+    if (!editing) return;
+    void loadFormulaFunctionMessages(currentLocale as AppLocale).then(() => {
+      formulaCatalogRevision.value += 1;
+    });
+  },
+  { immediate: true },
+);
 
 watch(completionKey, () => {
   activeIndex.value = 0;
@@ -180,10 +215,17 @@ function chooseCandidate(
   context = completionContext.value,
 ): boolean {
   if (!context || !candidate || props.composing) return false;
-  const edit = applyFunctionCompletion(props.value, context, candidate.id);
+  const edit = applyFormulaCompletionCandidate(props.value, context, candidate);
   dismissedKey.value = completionKey.value;
   emitTextEdit(edit.value, edit.caret);
   return true;
+}
+
+function candidateDescription(candidate: FormulaCompletionCandidate): string {
+  void formulaCatalogRevision.value;
+  if (candidate.kind === "defined-name") return t("navigation.findResultName");
+  if (candidate.kind === "table") return t("tables.slicerTable");
+  return t(`formulaFunctions.${candidate.name}.description`);
 }
 
 function handleKeydown(event: KeyboardEvent): boolean {
@@ -281,7 +323,7 @@ function clearReferenceCapture(): void {
   referenceActiveState.value = false;
 }
 
-function onOptionPointerDown(event: PointerEvent, candidate: FormulaFunctionCandidate): void {
+function onOptionPointerDown(event: PointerEvent, candidate: FormulaCompletionCandidate): void {
   event.preventDefault();
   chooseCandidate(candidate);
   props.input?.focus({ preventScroll: true });
@@ -344,16 +386,27 @@ defineExpose<
         tabindex="-1"
         role="option"
         :aria-selected="index === activeIndex"
-        :data-formula-suggestion="candidate.id"
+        :data-formula-suggestion="candidate.name"
         @pointerdown="onOptionPointerDown($event, candidate)"
       >
-        <strong>{{ candidate.id }}</strong>
-        <span>{{ t(`formulaFunctions.${candidate.name}.description`) }}</span>
+        <strong>{{ candidate.name }}</strong>
+        <span>{{ candidateDescription(candidate) }}</span>
       </button>
       <p :id="`${listId}-help`" class="formula-input-assist__help" data-formula-help>
-        <code v-if="helpCandidate">{{
-          t(`formulaFunctions.${helpCandidate.name}.signature`)
-        }}</code>
+        <code v-if="helpCandidate">
+          <template v-if="helpSignatureParts">
+            <span>{{ helpSignatureParts.prefix }}</span>
+            <template v-for="(param, paramIndex) in helpSignatureParts.params" :key="paramIndex">
+              <span v-if="paramIndex > 0">, </span>
+              <strong v-if="paramIndex === highlightedParamIndex" data-active-formula-param>{{
+                param
+              }}</strong>
+              <span v-else>{{ param }}</span>
+            </template>
+            <span>{{ helpSignatureParts.suffix }}</span>
+          </template>
+          <template v-else>{{ t(`formulaFunctions.${helpCandidate.name}.signature`) }}</template>
+        </code>
         <span v-if="argumentHint">{{ argumentHint }}</span>
       </p>
     </section>

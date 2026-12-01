@@ -79,6 +79,11 @@ test.each(["horizontal", "vertical"] as const)(
   async (direction) => {
     const { wrapper, current } = await fixture();
     await wrapper.get('[data-ribbon-category="insert"]').trigger("click");
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-insert-tool="text-box"] [data-ribbon-split-menu]').exists()).toBe(
+        true,
+      ),
+    );
     await wrapper.get('[data-insert-tool="text-box"] [data-ribbon-split-menu]').trigger("click");
     document.body.querySelector<HTMLElement>(`[data-text-box-direction="${direction}"]`)!.click();
     await flushPromises();
@@ -121,7 +126,7 @@ test.each(["horizontal", "vertical"] as const)(
     await input.trigger("keydown", { key: "Enter", ctrlKey: true });
     await flushPromises();
     expect(storedTextBox(current).text).toBe("alpha");
-    expect(serializeWorkbook(current.session.workbook).version).toBe(60);
+    expect(serializeWorkbook(current.session.workbook).version).toBe(116);
     current.undo();
     expect(storedTextBox(current).text).toBe("");
     current.undo();

@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import FormatSection from "../../../../shared/format-pane/FormatSection.vue";
-import type { PictureFormatLengthUnit } from "../../../sheet-images/picture-format-pane-model";
+import type { PictureFormatLengthUnit } from "../../../../shared/drawing-format/drawing-format-types";
 import ShapeFormatNumberField from "./ShapeFormatNumberField.vue";
 import ShapeFormatCheckbox from "./ShapeFormatCheckbox.vue";
 import ShapeFormatChoiceField from "./ShapeFormatChoiceField.vue";

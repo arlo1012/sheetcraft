@@ -21,6 +21,7 @@ type DragSelectionState = {
 
 export function useDragSelection(options: {
   getScale?: () => number;
+  getFrozenOffset?: () => Point;
   getCellAtClientPoint: (clientX: number, clientY: number) => CellAddress | null;
   getScroller: () => HTMLDivElement | null;
   getViewportSize: () => Size;
@@ -88,11 +89,12 @@ export function useDragSelection(options: {
     const bounds = scroller.getBoundingClientRect();
     const viewportSize = options.getViewportSize();
     const scale = options.getScale?.() ?? 1;
+    const frozenOffset = options.getFrozenOffset?.() ?? { x: 0, y: 0 };
     const delta = getSelectionAutoScrollDelta(
       { x: dragSelection.pointerX, y: dragSelection.pointerY },
       {
-        left: bounds.left,
-        top: bounds.top,
+        left: bounds.left + frozenOffset.x * scale,
+        top: bounds.top + frozenOffset.y * scale,
         right: bounds.right || bounds.left + viewportSize.width * scale,
         bottom: bounds.bottom || bounds.top + viewportSize.height * scale,
       },

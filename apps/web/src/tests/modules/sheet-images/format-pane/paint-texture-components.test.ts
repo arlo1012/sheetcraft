@@ -1,7 +1,7 @@
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { afterEach, expect, test, vi } from "vitest";
 import { Select } from "tdesign-vue-next/es/select";
-import { BmpImageSourceError } from "../../../../modules/image-assets/inspectBmpImageHeader";
+import { BmpImageSourceError } from "../../../../shared/image-assets/inspectBmpImageHeader";
 import { createAppI18n } from "../../../../shared/i18n";
 import PicturePaintEditor from "../../../../modules/sheet-images/components/format-pane/PicturePaintEditor.vue";
 import PictureTextureGallery from "../../../../modules/sheet-images/components/format-pane/PictureTextureGallery.vue";
@@ -9,7 +9,7 @@ import type { Choice, PicturePaint } from "@sheetcraft/core/picture-detailed-sty
 const encode = vi.hoisted(() =>
   vi.fn(async () => new Blob(["product-owned texture"], { type: "image/png" })),
 );
-vi.mock("../../../../modules/sheet-images/picture-texture", async (importActual) => ({
+vi.mock("../../../../shared/drawing-format/picture-texture", async (importActual) => ({
   ...(await importActual<object>()),
   createPictureTextureBlob: encode,
 }));

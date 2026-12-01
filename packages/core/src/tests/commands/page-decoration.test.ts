@@ -189,8 +189,9 @@ describe("sheet page decorations", () => {
     const workbook = createTestWorkbookSession().workbook;
     const snapshot = serializeWorkbook(workbook);
     const { watermarkPresets: _watermarkPresets, ...preCatalogSnapshot } = snapshot;
-    expect(deserializeWorkbook({ ...preCatalogSnapshot, version: 17 }).watermarkPresets).toEqual(
-      [],
+    expect(() => deserializeWorkbook({ ...preCatalogSnapshot, version: 17 })).toThrow(
+      /Unsupported workbook snapshot version/,
     );
+    expect(deserializeWorkbook(snapshot).watermarkPresets).toEqual([]);
   });
 });

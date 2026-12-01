@@ -1,34 +1,196 @@
-import { createFormulaError, isFormulaError, type FormulaValue } from "../types.js";
 import { formulaArray, isFormulaArray } from "../runtime.js";
-import type { FormulaFunctionArgument, FormulaFunctionDefinition } from "./contracts.js";
+import {
+  createFormulaError,
+  isFormulaError,
+  type FormulaError,
+  type FormulaValue,
+} from "../types.js";
+import type {
+  FormulaFunctionArgument,
+  FormulaFunctionDefinition,
+  FormulaRangeLookupIndex,
+} from "./contracts.js";
 import {
   compareValues,
+  compileWildcardRegExp,
   defineFunction,
   finiteNumber,
   formulaError,
   scalar,
-  wildcardMatch,
 } from "./helpers.js";
 
-function range(
+const MAX_MATERIALIZED_LOOKUP_CELLS = 100_000;
+
+type VectorAccess = {
+  length: number;
+  usedLength: number;
+  getAt: (index: number) => FormulaValue;
+};
+
+type MatrixAccess = {
+  rows: number;
+  columns: number;
+  usedRows: number;
+  usedColumns: number;
+  getAt: (row: number, column: number) => FormulaValue;
+};
+
+function matrixAccess(
   argument: FormulaFunctionArgument,
-): FormulaValue[] | ReturnType<typeof formulaError> {
+): MatrixAccess | ReturnType<typeof formulaError> {
   if (argument.kind === "range") {
-    if (!argument.bounds || !argument.getValue) return [...argument.values];
-    const rows = argument.bounds.end.row - argument.bounds.start.row + 1;
-    const columns = argument.bounds.end.column - argument.bounds.start.column + 1;
-    if (rows * columns > 100_000) return createFormulaError("CALC");
-    return Array.from({ length: rows * columns }, (_, index) =>
-      argument.getValue!(
-        argument.bounds!.start.row + Math.floor(index / columns),
-        argument.bounds!.start.column + (index % columns),
-      ),
-    );
+    if (!argument.bounds || !argument.getValue) {
+      const items = [...argument.values];
+      return {
+        rows: items.length,
+        columns: 1,
+        usedRows: items.length,
+        usedColumns: 1,
+        getAt: (row) => items[row] ?? null,
+      };
+    }
+    const startRow = argument.bounds.start.row;
+    const startCol = argument.bounds.start.column;
+    const rows = argument.bounds.end.row - startRow + 1;
+    const columns = argument.bounds.end.column - startCol + 1;
+    const usedRows = argument.usedBounds
+      ? Math.min(rows, Math.max(0, argument.usedBounds.end.row - startRow + 1))
+      : rows;
+    const usedColumns = argument.usedBounds
+      ? Math.min(columns, Math.max(0, argument.usedBounds.end.column - startCol + 1))
+      : columns;
+    const getValue = argument.getValue;
+    return {
+      rows,
+      columns,
+      usedRows,
+      usedColumns,
+      getAt: (row, column) => getValue(startRow + row, startCol + column),
+    };
   }
-  return isFormulaArray(argument.value)
-    ? argument.value.rows.flatMap((row) => [...row])
-    : formulaError("VALUE");
+  if (!isFormulaArray(argument.value)) return formulaError("VALUE");
+  const array = argument.value;
+  const rows = array.rows.length;
+  const columns = array.rows[0]?.length ?? 0;
+  return {
+    rows,
+    columns,
+    usedRows: rows,
+    usedColumns: columns,
+    getAt: (row, column) => array.rows[row]?.[column] ?? null,
+  };
 }
+
+function vectorAccess(
+  argument: FormulaFunctionArgument,
+): VectorAccess | ReturnType<typeof formulaError> {
+  const matrix = matrixAccess(argument);
+  if (isFormulaError(matrix)) return matrix;
+  const { rows, columns, usedRows, usedColumns, getAt } = matrix;
+  if (rows === 1) {
+    return {
+      length: columns,
+      usedLength: usedColumns,
+      getAt: (index) => getAt(0, index),
+    };
+  }
+  if (columns === 1) {
+    return {
+      length: rows,
+      usedLength: usedRows,
+      getAt: (index) => getAt(index, 0),
+    };
+  }
+  const length = rows * columns;
+  const usedLength = usedRows * columns;
+  return {
+    length,
+    usedLength,
+    getAt: (index) => getAt(Math.floor(index / columns), index % columns),
+  };
+}
+
+function hasWildcardChars(value: FormulaValue): value is string {
+  return typeof value === "string" && /[*?~]/.test(value);
+}
+
+/** Builds a hash lookup index over a 1D slice of length `totalLength` with `usedLength` populated entries. */
+export function buildRangeLookupIndex(
+  totalLength: number,
+  usedLength: number,
+  getAt: (index: number) => FormulaValue,
+  reverse: boolean,
+): FormulaRangeLookupIndex {
+  const byNumber = new Map<number, number>();
+  const byText = new Map<string, number>();
+  let firstErrorIndex = -1;
+  let firstError: FormulaError | null = null;
+  const limit = Math.min(totalLength, usedLength);
+
+  if (reverse && limit < totalLength) {
+    byText.set("", totalLength - 1);
+  }
+
+  for (let offset = 0; offset < limit; offset += 1) {
+    const index = reverse ? limit - 1 - offset : offset;
+    const value = getAt(index);
+    if (isFormulaError(value)) {
+      if (firstError === null) {
+        firstError = value;
+        firstErrorIndex = index;
+      }
+      continue;
+    }
+    if (typeof value === "number") {
+      const normalized = value === 0 ? 0 : value;
+      if (!byNumber.has(normalized)) byNumber.set(normalized, index);
+      const textKey = String(value).toLocaleUpperCase();
+      if (!byText.has(textKey)) byText.set(textKey, index);
+    } else {
+      const textKey = value === null ? "" : String(value).toLocaleUpperCase();
+      if (!byText.has(textKey)) byText.set(textKey, index);
+    }
+  }
+
+  if (!reverse && limit < totalLength && !byText.has("")) {
+    byText.set("", limit);
+  }
+
+  return { totalLength, firstErrorIndex, firstError, byNumber, byText };
+}
+
+function lookupWithHashIndex(
+  lookup: FormulaValue,
+  index: FormulaRangeLookupIndex,
+  reverse: boolean,
+): number | ReturnType<typeof formulaError> {
+  if (isFormulaError(lookup)) return lookup;
+  let found: number | undefined;
+  if (typeof lookup === "number") {
+    const normalized = lookup === 0 ? 0 : lookup;
+    const byNum = index.byNumber.get(normalized);
+    const byTxt = index.byText.get(String(lookup).toLocaleUpperCase());
+    if (byNum !== undefined && byTxt !== undefined) {
+      found = reverse ? Math.max(byNum, byTxt) : Math.min(byNum, byTxt);
+    } else {
+      found = byNum ?? byTxt;
+    }
+  } else {
+    const key = lookup === null ? "" : String(lookup).toLocaleUpperCase();
+    found = index.byText.get(key);
+  }
+  if (index.firstError !== null) {
+    if (
+      found === undefined ||
+      (!reverse && found > index.firstErrorIndex) ||
+      (reverse && found < index.firstErrorIndex)
+    ) {
+      return index.firstError;
+    }
+  }
+  return found === undefined ? formulaError("NA") : found;
+}
+
 function dimensions(
   argument: FormulaFunctionArgument,
 ): { rows: number; columns: number } | ReturnType<typeof formulaError> {
@@ -45,33 +207,51 @@ function dimensions(
     columns: argument.bounds.end.column - argument.bounds.start.column + 1,
   };
 }
+
 function exactIndex(
   lookup: FormulaValue,
-  values: FormulaValue[],
+  vector: VectorAccess,
   wildcard = false,
   reverse = false,
 ): number | ReturnType<typeof formulaError> {
-  const indexes = reverse ? [...values.keys()].reverse() : [...values.keys()];
-  for (const index of indexes) {
-    const value = values[index]!;
+  const compiledWildcard =
+    wildcard && typeof lookup === "string" ? compileWildcardRegExp(lookup) : null;
+  const limit = Math.min(vector.length, vector.usedLength);
+  if (reverse && limit < vector.length) {
+    const blankCmp = compareValues(null, lookup);
+    if (isFormulaError(blankCmp)) return blankCmp;
+    if (blankCmp === 0 || (compiledWildcard && compiledWildcard.test(""))) {
+      return vector.length - 1;
+    }
+  }
+  for (let offset = 0; offset < limit; offset += 1) {
+    const index = reverse ? limit - 1 - offset : offset;
+    const value = vector.getAt(index);
     const comparison = compareValues(value, lookup);
     if (isFormulaError(comparison)) return comparison;
-    if (
-      comparison === 0 ||
-      (wildcard && typeof lookup === "string" && wildcardMatch(String(value ?? ""), lookup))
-    )
+    if (comparison === 0 || (compiledWildcard && compiledWildcard.test(String(value ?? "")))) {
       return index;
+    }
+  }
+  if (!reverse && limit < vector.length) {
+    const blankCmp = compareValues(null, lookup);
+    if (isFormulaError(blankCmp)) return blankCmp;
+    if (blankCmp === 0 || (compiledWildcard && compiledWildcard.test(""))) {
+      return limit;
+    }
   }
   return formulaError("NA");
 }
+
 function approximateIndex(
   lookup: FormulaValue,
-  values: FormulaValue[],
+  vector: VectorAccess,
   descending = false,
 ): number | ReturnType<typeof formulaError> {
+  const limit = Math.min(vector.length, vector.usedLength);
   let result = -1;
-  for (let index = 0; index < values.length; index += 1) {
-    const comparison = compareValues(values[index]!, lookup);
+  for (let index = 0; index < limit; index += 1) {
+    const comparison = compareValues(vector.getAt(index), lookup);
     if (isFormulaError(comparison)) return comparison;
     if (comparison === 0) return index;
     if (descending ? comparison >= 0 : comparison <= 0) result = index;
@@ -79,6 +259,7 @@ function approximateIndex(
   }
   return result < 0 ? formulaError("NA") : result;
 }
+
 export const LOOKUP_FUNCTIONS = [
   defineFunction(
     {
@@ -90,7 +271,8 @@ export const LOOKUP_FUNCTIONS = [
       lazy: false,
     },
     (context) => {
-      const shape = dimensions(context.evaluateArgument(0));
+      const source = context.evaluateArgument(0);
+      const shape = dimensions(source);
       const row = finiteNumber(scalar(context.evaluateArgument(1)));
       const column =
         context.argumentCount === 3 ? finiteNumber(scalar(context.evaluateArgument(2))) : 1;
@@ -107,29 +289,39 @@ export const LOOKUP_FUNCTIONS = [
         (row === 0 && column === 0 && shape.rows === 0)
       )
         return formulaError("REF");
-      const source = context.evaluateArgument(0);
-      if (row > 0 && column > 0 && source.kind === "range" && source.bounds && source.getValue)
-        return source.getValue(
-          source.bounds.start.row + row - 1,
-          source.bounds.start.column + column - 1,
-        );
-      const array = range(source);
-      if (isFormulaError(array)) return array;
-      if (row === 0 && column === 0)
+      if (row > 0 && column > 0) {
+        if (source.kind === "range" && source.bounds && source.getValue)
+          return source.getValue(
+            source.bounds.start.row + row - 1,
+            source.bounds.start.column + column - 1,
+          );
+        if (source.kind === "scalar" && isFormulaArray(source.value))
+          return source.value.rows[row - 1]?.[column - 1] ?? null;
+      }
+      const matrix = matrixAccess(source);
+      if (isFormulaError(matrix)) return matrix;
+      if (row === 0 && column === 0) {
+        if (matrix.rows * matrix.columns > MAX_MATERIALIZED_LOOKUP_CELLS)
+          return createFormulaError("CALC");
         return formulaArray(
-          Array.from({ length: shape.rows }, (_, index) =>
-            array.slice(index * shape.columns, (index + 1) * shape.columns),
+          Array.from({ length: matrix.rows }, (_, r) =>
+            Array.from({ length: matrix.columns }, (_, c) => matrix.getAt(r, c)),
           ),
         );
-      if (row === 0)
+      }
+      if (row === 0) {
+        if (matrix.rows > MAX_MATERIALIZED_LOOKUP_CELLS) return createFormulaError("CALC");
         return formulaArray(
-          Array.from({ length: shape.rows }, (_, index) => [
-            array[index * shape.columns + column - 1] ?? null,
-          ]),
+          Array.from({ length: matrix.rows }, (_, r) => [matrix.getAt(r, column - 1)]),
         );
-      if (column === 0)
-        return formulaArray([array.slice((row - 1) * shape.columns, row * shape.columns)]);
-      return array[(row - 1) * shape.columns + column - 1] ?? null;
+      }
+      if (column === 0) {
+        if (matrix.columns > MAX_MATERIALIZED_LOOKUP_CELLS) return createFormulaError("CALC");
+        return formulaArray([
+          Array.from({ length: matrix.columns }, (_, c) => matrix.getAt(row - 1, c)),
+        ]);
+      }
+      return matrix.getAt(row - 1, column - 1);
     },
   ),
   defineFunction(
@@ -147,15 +339,34 @@ export const LOOKUP_FUNCTIONS = [
     },
     (context) => {
       const lookup = scalar(context.evaluateArgument(0));
-      const array = range(context.evaluateArgument(1));
+      const arrayArg = context.evaluateArgument(1);
       const type =
         context.argumentCount === 3 ? finiteNumber(scalar(context.evaluateArgument(2))) : 1;
       if (isFormulaError(lookup)) return lookup;
-      if (isFormulaError(array)) return array;
+      const vector = vectorAccess(arrayArg);
+      if (isFormulaError(vector)) return vector;
       if (isFormulaError(type) || ![1, 0, -1].includes(type))
         return isFormulaError(type) ? type : formulaError("NUM");
+      if (
+        type === 0 &&
+        !hasWildcardChars(lookup) &&
+        arrayArg.kind === "range" &&
+        arrayArg.bounds &&
+        (arrayArg.bounds.start.row === arrayArg.bounds.end.row ||
+          arrayArg.bounds.start.column === arrayArg.bounds.end.column) &&
+        arrayArg.getExactLookupIndex
+      ) {
+        const direction = arrayArg.bounds.start.row === arrayArg.bounds.end.row ? "row" : "column";
+        const hashIndex = arrayArg.getExactLookupIndex(direction, false);
+        if (hashIndex) {
+          const found = lookupWithHashIndex(lookup, hashIndex, false);
+          return isFormulaError(found) ? found : found + 1;
+        }
+      }
       const index =
-        type === 0 ? exactIndex(lookup, array, true) : approximateIndex(lookup, array, type === -1);
+        type === 0
+          ? exactIndex(lookup, vector, true)
+          : approximateIndex(lookup, vector, type === -1);
       return isFormulaError(index) ? index : index + 1;
     },
   ),
@@ -339,12 +550,13 @@ export const LOOKUP_FUNCTIONS = [
 
 function xmatch(context: Parameters<FormulaFunctionDefinition["evaluate"]>[0]): FormulaValue {
   const lookupValue = scalar(context.evaluateArgument(0));
-  const array = range(context.evaluateArgument(1));
+  const arrayArg = context.evaluateArgument(1);
   const mode = context.argumentCount >= 3 ? finiteNumber(scalar(context.evaluateArgument(2))) : 0;
   const search =
     context.argumentCount === 4 ? finiteNumber(scalar(context.evaluateArgument(3))) : 1;
   if (isFormulaError(lookupValue)) return lookupValue;
-  if (isFormulaError(array)) return array;
+  const vector = vectorAccess(arrayArg);
+  if (isFormulaError(vector)) return vector;
   if (
     isFormulaError(mode) ||
     isFormulaError(search) ||
@@ -352,57 +564,89 @@ function xmatch(context: Parameters<FormulaFunctionDefinition["evaluate"]>[0]): 
     ![1, -1, 2, -2].includes(search)
   )
     return formulaError("VALUE");
+  if (
+    mode === 0 &&
+    (search === 1 || search === -1) &&
+    arrayArg.kind === "range" &&
+    arrayArg.bounds &&
+    (arrayArg.bounds.start.row === arrayArg.bounds.end.row ||
+      arrayArg.bounds.start.column === arrayArg.bounds.end.column) &&
+    arrayArg.getExactLookupIndex
+  ) {
+    const direction = arrayArg.bounds.start.row === arrayArg.bounds.end.row ? "row" : "column";
+    const hashIndex = arrayArg.getExactLookupIndex(direction, search === -1);
+    if (hashIndex) {
+      const found = lookupWithHashIndex(lookupValue, hashIndex, search === -1);
+      return isFormulaError(found) ? found : found + 1;
+    }
+  }
   const found =
     search === 2 || search === -2
-      ? binaryLookup(lookupValue, array, mode, search === -2)
-      : linearLookup(lookupValue, array, mode, search === -1);
+      ? binaryLookup(lookupValue, vector, mode, search === -2)
+      : linearLookup(lookupValue, vector, mode, search === -1);
   return isFormulaError(found) ? found : found + 1;
 }
+
 function lookup(context: Parameters<FormulaFunctionDefinition["evaluate"]>[0]): FormulaValue {
   const lookupValue = scalar(context.evaluateArgument(0));
   if (isFormulaError(lookupValue)) return lookupValue;
   const lookupArgument = context.evaluateArgument(1);
-  const table = range(lookupArgument);
-  const shape = dimensions(lookupArgument);
-  if (isFormulaError(table)) return table;
-  if (isFormulaError(shape)) return shape;
-  let keys: FormulaValue[];
-  let returns: FormulaValue[];
+  const matrix = matrixAccess(lookupArgument);
+  if (isFormulaError(matrix)) return matrix;
+  let keys: VectorAccess;
+  let returns: VectorAccess;
   if (context.argumentCount === 2) {
-    if (shape.rows >= shape.columns) {
-      keys = Array.from({ length: shape.rows }, (_, row) => table[row * shape.columns]!);
-      returns = Array.from(
-        { length: shape.rows },
-        (_, row) => table[(row + 1) * shape.columns - 1]!,
-      );
+    if (matrix.rows >= matrix.columns) {
+      keys = {
+        length: matrix.rows,
+        usedLength: matrix.usedRows,
+        getAt: (row) => matrix.getAt(row, 0),
+      };
+      returns = {
+        length: matrix.rows,
+        usedLength: matrix.usedRows,
+        getAt: (row) => matrix.getAt(row, matrix.columns - 1),
+      };
     } else {
-      keys = table.slice(0, shape.columns);
-      returns = table.slice((shape.rows - 1) * shape.columns);
+      keys = {
+        length: matrix.columns,
+        usedLength: matrix.usedColumns,
+        getAt: (column) => matrix.getAt(0, column),
+      };
+      returns = {
+        length: matrix.columns,
+        usedLength: matrix.usedColumns,
+        getAt: (column) => matrix.getAt(matrix.rows - 1, column),
+      };
     }
   } else {
     const returnArgument = context.evaluateArgument(2);
-    const result = range(returnArgument);
-    const resultShape = dimensions(returnArgument);
-    if (isFormulaError(result)) return result;
-    if (isFormulaError(resultShape)) return resultShape;
+    const resultMatrix = matrixAccess(returnArgument);
+    if (isFormulaError(resultMatrix)) return resultMatrix;
     if (
-      (shape.rows !== 1 && shape.columns !== 1) ||
-      (resultShape.rows !== 1 && resultShape.columns !== 1)
+      (matrix.rows !== 1 && matrix.columns !== 1) ||
+      (resultMatrix.rows !== 1 && resultMatrix.columns !== 1)
     )
       return formulaError("NA");
-    keys = table;
-    returns = result;
+    const kVec = vectorAccess(lookupArgument);
+    const rVec = vectorAccess(returnArgument);
+    if (isFormulaError(kVec)) return kVec;
+    if (isFormulaError(rVec)) return rVec;
+    keys = kVec;
+    returns = rVec;
   }
   if (keys.length !== returns.length) return formulaError("NA");
+  const limit = Math.min(keys.length, keys.usedLength);
   let found = -1;
-  for (let i = 0; i < keys.length; i += 1) {
-    const comparison = compareValues(keys[i]!, lookupValue);
+  for (let i = 0; i < limit; i += 1) {
+    const comparison = compareValues(keys.getAt(i), lookupValue);
     if (isFormulaError(comparison)) return comparison;
     if (comparison <= 0) found = i;
     else break;
   }
-  return found < 0 ? formulaError("NA") : returns[found]!;
+  return found < 0 ? formulaError("NA") : returns.getAt(found);
 }
+
 function coordinate(
   context: Parameters<FormulaFunctionDefinition["evaluate"]>[0],
   part: "row" | "column",
@@ -413,6 +657,7 @@ function coordinate(
   const address = argument.kind === "range" ? argument.bounds?.start : argument.address;
   return address ? address[part] + 1 : formulaError("VALUE");
 }
+
 function address(context: Parameters<FormulaFunctionDefinition["evaluate"]>[0]): FormulaValue {
   const row = finiteNumber(scalar(context.evaluateArgument(0)));
   const column = finiteNumber(scalar(context.evaluateArgument(1)));
@@ -445,18 +690,18 @@ function address(context: Parameters<FormulaFunctionDefinition["evaluate"]>[0]):
     ? reference
     : `${sheet.includes(" ") ? `'${sheet.replaceAll("'", "''")}'` : sheet}!${reference}`;
 }
+
 function vertical(
   context: Parameters<FormulaFunctionDefinition["evaluate"]>[0],
   direction: "VLOOKUP" | "HLOOKUP",
 ): FormulaValue {
   const lookup = scalar(context.evaluateArgument(0));
-  const table = range(context.evaluateArgument(1));
-  const shape = dimensions(context.evaluateArgument(1));
+  const tableArg = context.evaluateArgument(1);
   const index = finiteNumber(scalar(context.evaluateArgument(2)));
   const approximate = context.argumentCount === 4 ? scalar(context.evaluateArgument(3)) : true;
   if (isFormulaError(lookup)) return lookup;
-  if (isFormulaError(table)) return table;
-  if (isFormulaError(shape)) return shape;
+  const matrix = matrixAccess(tableArg);
+  if (isFormulaError(matrix)) return matrix;
   if (isFormulaError(index)) return index;
   const approximateMatch =
     typeof approximate === "boolean"
@@ -465,25 +710,53 @@ function vertical(
         ? approximate !== 0
         : null;
   if (approximateMatch === null || !Number.isInteger(index)) return formulaError("VALUE");
-  const max = direction === "VLOOKUP" ? shape.columns : shape.rows;
+  const max = direction === "VLOOKUP" ? matrix.columns : matrix.rows;
   if (index < 1 || index > max) return formulaError("REF");
-  const candidates =
-    direction === "VLOOKUP"
-      ? Array.from({ length: shape.rows }, (_, r) => table[r * shape.columns]!)
-      : table.slice(0, shape.columns);
-  const found = approximateMatch
-    ? approximateIndex(lookup, candidates)
-    : exactIndex(lookup, candidates);
+
+  let found: number | ReturnType<typeof formulaError>;
+  if (!approximateMatch && tableArg.kind === "range" && tableArg.getExactLookupIndex) {
+    const hashIndex = tableArg.getExactLookupIndex(
+      direction === "VLOOKUP" ? "column" : "row",
+      false,
+    );
+    if (hashIndex) {
+      found = lookupWithHashIndex(lookup, hashIndex, false);
+    } else {
+      const candidates: VectorAccess =
+        direction === "VLOOKUP"
+          ? { length: matrix.rows, usedLength: matrix.usedRows, getAt: (r) => matrix.getAt(r, 0) }
+          : {
+              length: matrix.columns,
+              usedLength: matrix.usedColumns,
+              getAt: (c) => matrix.getAt(0, c),
+            };
+      found = exactIndex(lookup, candidates);
+    }
+  } else {
+    const candidates: VectorAccess =
+      direction === "VLOOKUP"
+        ? { length: matrix.rows, usedLength: matrix.usedRows, getAt: (r) => matrix.getAt(r, 0) }
+        : {
+            length: matrix.columns,
+            usedLength: matrix.usedColumns,
+            getAt: (c) => matrix.getAt(0, c),
+          };
+    found = approximateMatch
+      ? approximateIndex(lookup, candidates)
+      : exactIndex(lookup, candidates);
+  }
+
   if (isFormulaError(found)) return found;
-  return direction === "VLOOKUP"
-    ? table[found * shape.columns + index - 1]!
-    : table[(index - 1) * shape.columns + found]!;
+  return direction === "VLOOKUP" ? matrix.getAt(found, index - 1) : matrix.getAt(index - 1, found);
 }
+
 function xlookup(context: Parameters<FormulaFunctionDefinition["evaluate"]>[0]): FormulaValue {
   const lookup = scalar(context.evaluateArgument(0));
-  const keys = range(context.evaluateArgument(1));
-  const returns = range(context.evaluateArgument(2));
+  const keysArg = context.evaluateArgument(1);
+  const returnsArg = context.evaluateArgument(2);
   if (isFormulaError(lookup)) return lookup;
+  const keys = vectorAccess(keysArg);
+  const returns = vectorAccess(returnsArg);
   if (isFormulaError(keys)) return keys;
   if (isFormulaError(returns)) return returns;
   if (keys.length !== returns.length) return formulaError("VALUE");
@@ -498,41 +771,64 @@ function xlookup(context: Parameters<FormulaFunctionDefinition["evaluate"]>[0]):
     ![1, -1, 2, -2].includes(search)
   )
     return formulaError("VALUE");
-  const found =
-    search === 2 || search === -2
-      ? binaryLookup(lookup, keys, mode, search === -2)
-      : linearLookup(lookup, keys, mode, search === -1);
-  return isFormulaError(found) ? ifMissing : returns[found]!;
+
+  let found: number | ReturnType<typeof formulaError>;
+  if (
+    mode === 0 &&
+    (search === 1 || search === -1) &&
+    keysArg.kind === "range" &&
+    keysArg.bounds &&
+    (keysArg.bounds.start.row === keysArg.bounds.end.row ||
+      keysArg.bounds.start.column === keysArg.bounds.end.column) &&
+    keysArg.getExactLookupIndex
+  ) {
+    const direction = keysArg.bounds.start.row === keysArg.bounds.end.row ? "row" : "column";
+    const hashIndex = keysArg.getExactLookupIndex(direction, search === -1);
+    if (hashIndex) {
+      found = lookupWithHashIndex(lookup, hashIndex, search === -1);
+    } else {
+      found = linearLookup(lookup, keys, mode, search === -1);
+    }
+  } else {
+    found =
+      search === 2 || search === -2
+        ? binaryLookup(lookup, keys, mode, search === -2)
+        : linearLookup(lookup, keys, mode, search === -1);
+  }
+  return isFormulaError(found) ? ifMissing : returns.getAt(found);
 }
+
 function linearLookup(
   lookup: FormulaValue,
-  values: FormulaValue[],
+  vector: VectorAccess,
   mode: number,
   reverse: boolean,
 ): number | ReturnType<typeof formulaError> {
-  if (mode === 0 || mode === 2) return exactIndex(lookup, values, mode === 2, reverse);
-  const indexes = reverse ? [...values.keys()].reverse() : [...values.keys()];
+  if (mode === 0 || mode === 2) return exactIndex(lookup, vector, mode === 2, reverse);
+  const limit = Math.min(vector.length, vector.usedLength);
   let closest = -1;
-  for (const index of indexes) {
-    const comparison = compareValues(values[index]!, lookup);
+  for (let offset = 0; offset < limit; offset += 1) {
+    const index = reverse ? limit - 1 - offset : offset;
+    const comparison = compareValues(vector.getAt(index), lookup);
     if (isFormulaError(comparison)) return comparison;
     if (comparison === 0) return index;
     if ((mode === -1 && comparison <= 0) || (mode === 1 && comparison >= 0)) closest = index;
   }
   return closest < 0 ? formulaError("NA") : closest;
 }
+
 function binaryLookup(
   lookup: FormulaValue,
-  values: FormulaValue[],
+  vector: VectorAccess,
   mode: number,
   descending: boolean,
 ): number | ReturnType<typeof formulaError> {
   let low = 0,
-    high = values.length - 1,
+    high = vector.length - 1,
     closest = -1;
   while (low <= high) {
     const middle = Math.floor((low + high) / 2);
-    const comparison = compareValues(values[middle]!, lookup);
+    const comparison = compareValues(vector.getAt(middle), lookup);
     if (isFormulaError(comparison)) return comparison;
     if (comparison === 0) return middle;
     if ((mode === -1 && comparison < 0) || (mode === 1 && comparison > 0)) closest = middle;

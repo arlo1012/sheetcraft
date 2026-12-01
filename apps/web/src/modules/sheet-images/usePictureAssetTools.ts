@@ -32,9 +32,9 @@ import {
   type Sheet,
   type Workbook,
 } from "@sheetcraft/core/workbook";
-import type { ImageAsset, ImageAssetStore } from "../image-assets/imageAssetStore";
-import { imageAssetFeedback } from "../image-assets/imageAssetFeedback";
-import { prepareImageAsset } from "../image-assets/prepareImageAsset";
+import type { ImageAsset, ImageAssetStore } from "../../shared/image-assets/imageAssetStore";
+import { imageAssetFeedback } from "../../shared/image-assets/imageAssetFeedback";
+import { prepareImageAsset } from "../../shared/image-assets/prepareImageAsset";
 import { downloadBlob } from "../../shared/files/download";
 import {
   convertPictureBlob,

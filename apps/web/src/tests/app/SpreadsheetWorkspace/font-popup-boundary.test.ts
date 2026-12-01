@@ -81,6 +81,11 @@ async function fixture() {
   writeTextDomSelection(editor, selection);
   editor.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true }));
   await flushPromises();
+  await vi.waitFor(() =>
+    expect(wrapper.find('[data-ribbon-group="shape-font"] .shape-font-family-field').exists()).toBe(
+      true,
+    ),
+  );
   const id = current.shapeTextEdit.snapshot.value!.sessionId;
   const font = wrapper.get('[data-ribbon-group="shape-font"] .shape-font-family-field');
   const main = font.get<HTMLInputElement>(".font-format-field input");

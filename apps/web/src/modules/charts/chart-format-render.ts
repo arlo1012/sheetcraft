@@ -1,5 +1,5 @@
 import { chartPlotSeries, isXYChart } from "./chart-bubble";
-import { format as echartsFormat } from "echarts/core";
+import { formatChartCommas, measureChartTextWidth } from "./chart-text-format";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import {
   chartRichStyles,
@@ -611,10 +611,10 @@ export function applyChartScriptFontFormat(
     const make = (value: string) =>
       createChartTextPlan(value, effective, theme, fallback, resolveFontFamily);
     const measure = (value: string, family: string) =>
-      echartsFormat.getTextRect(
+      measureChartTextWidth(
         value,
         `${effective.italic ? "italic" : (base?.fontStyle ?? "normal")} ${effective.bold === undefined ? (base?.fontWeight ?? "normal") : effective.bold ? "bold" : "normal"} ${effective.fontSize}px ${family}`,
-      ).width;
+      );
     const plan =
       typeof base?.width === "number"
         ? truncateChartText(text, base.width, make, measure)
@@ -664,7 +664,7 @@ export function applyChartScriptFontFormat(
                     : typeof formatter === "string"
                       ? formatter.replaceAll("{value}", String(value))
                       : entry.type === "value" && typeof value === "number"
-                        ? echartsFormat.addCommas(value)
+                        ? formatChartCommas(value)
                         : String(value);
                 return paint(text, ticks, entry.axisLabel);
               },

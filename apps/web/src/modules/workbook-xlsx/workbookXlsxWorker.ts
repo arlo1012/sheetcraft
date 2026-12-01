@@ -65,15 +65,18 @@ function isCompatibilityReport(value: unknown): value is XlsxCompatibilityReport
   );
 }
 
-export function runXlsxWorker(
-  factory: XlsxWorkerFactory,
+function executeWorkerRequest(
+  worker: XlsxWorkerPort,
   request: XlsxWorkerRequest,
   options: { timeoutMs: number; signal?: AbortSignal },
+  onSettled: (reason: "success" | "failure" | "abort" | "timeout") => void,
 ): Promise<Extract<XlsxWorkerResponse, { ok: true }>> {
   return new Promise((resolve, reject) => {
-    const worker = factory();
     let settled = false;
-    const timeout = setTimeout(() => settle(new XlsxWorkerTimeoutError()), options.timeoutMs);
+    const timeout = setTimeout(
+      () => settle("timeout", new XlsxWorkerTimeoutError()),
+      options.timeoutMs,
+    );
 
     function cleanup(): void {
       clearTimeout(timeout);
@@ -81,19 +84,23 @@ export function runXlsxWorker(
       worker.onmessage = null;
       worker.onerror = null;
       worker.onmessageerror = null;
-      worker.terminate();
     }
 
-    function settle(error?: Error, response?: Extract<XlsxWorkerResponse, { ok: true }>): void {
+    function settle(
+      reason: "success" | "failure" | "abort" | "timeout",
+      error?: Error,
+      response?: Extract<XlsxWorkerResponse, { ok: true }>,
+    ): void {
       if (settled) return;
       settled = true;
       cleanup();
+      onSettled(reason);
       if (error) reject(error);
       else if (response) resolve(response);
     }
 
     function onAbort(): void {
-      settle(new XlsxWorkerAbortError());
+      settle("abort", new XlsxWorkerAbortError());
     }
 
     if (options.signal?.aborted) {
@@ -102,18 +109,18 @@ export function runXlsxWorker(
     }
     options.signal?.addEventListener("abort", onAbort, { once: true });
     worker.onerror = (event) =>
-      settle(new XlsxWorkerFailure(event.message || "XLSX worker failed."));
+      settle("failure", new XlsxWorkerFailure(event.message || "XLSX worker failed."));
     worker.onmessageerror = () =>
-      settle(new XlsxWorkerFailure("XLSX worker returned an invalid message."));
+      settle("failure", new XlsxWorkerFailure("XLSX worker returned an invalid message."));
     worker.onmessage = (event) => {
       const response = event.data;
       if (!response || typeof response !== "object" || Array.isArray(response)) {
-        settle(new XlsxWorkerFailure("XLSX worker returned an invalid message."));
+        settle("failure", new XlsxWorkerFailure("XLSX worker returned an invalid message."));
         return;
       }
       if (response.id !== request.id) return;
       if (response.ok !== true && response.ok !== false) {
-        settle(new XlsxWorkerFailure("XLSX worker returned an invalid message."));
+        settle("failure", new XlsxWorkerFailure("XLSX worker returned an invalid message."));
         return;
       }
       if (!response.ok) {
@@ -122,23 +129,27 @@ export function runXlsxWorker(
           typeof response.error.message !== "string" ||
           (response.error.report !== undefined && !isCompatibilityReport(response.error.report))
         ) {
-          settle(new XlsxWorkerFailure("XLSX worker returned an invalid message."));
+          settle("failure", new XlsxWorkerFailure("XLSX worker returned an invalid message."));
           return;
         }
         settle(
+          "failure",
           new XlsxWorkerFailure(response.error.message, response.error.report, response.error.code),
         );
         return;
       }
       if (!isCompatibilityReport(response.report)) {
-        settle(new XlsxWorkerFailure("XLSX worker returned an invalid compatibility report."));
+        settle(
+          "failure",
+          new XlsxWorkerFailure("XLSX worker returned an invalid compatibility report."),
+        );
         return;
       }
       if (response.type !== request.type) {
-        settle(new XlsxWorkerFailure("XLSX worker returned an unexpected response."));
+        settle("failure", new XlsxWorkerFailure("XLSX worker returned an unexpected response."));
         return;
       }
-      settle(undefined, response);
+      settle("success", undefined, response);
     };
     const transfer =
       request.type === "decode"
@@ -148,10 +159,89 @@ export function runXlsxWorker(
       worker.postMessage(request, transfer);
     } catch (cause) {
       settle(
+        "failure",
         new XlsxWorkerFailure(
           cause instanceof Error ? cause.message : "XLSX worker could not start.",
         ),
       );
     }
   });
+}
+
+export function runXlsxWorker(
+  factory: XlsxWorkerFactory,
+  request: XlsxWorkerRequest,
+  options: { timeoutMs: number; signal?: AbortSignal },
+): Promise<Extract<XlsxWorkerResponse, { ok: true }>> {
+  const worker = factory();
+  return executeWorkerRequest(worker, request, options, () => {
+    worker.terminate();
+  });
+}
+
+const DEFAULT_WORKER_IDLE_TIMEOUT_MS = 30_000;
+
+/**
+ * Reuses one XLSX worker across consecutive import/export calls and terminates
+ * it after an idle period or on timeout/abort/unexpected worker failure.
+ */
+export function createXlsxWorkerRunner(
+  factory: XlsxWorkerFactory,
+  options: { idleTimeoutMs?: number } = {},
+) {
+  const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_WORKER_IDLE_TIMEOUT_MS;
+  let activeWorker: XlsxWorkerPort | undefined;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function clearIdleTimer(): void {
+    if (idleTimer !== undefined) {
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
+    }
+  }
+
+  function dispose(): void {
+    clearIdleTimer();
+    const worker = activeWorker;
+    activeWorker = undefined;
+    worker?.terminate();
+  }
+
+  function scheduleIdleCleanup(): void {
+    clearIdleTimer();
+    if (idleTimeoutMs <= 0) {
+      dispose();
+      return;
+    }
+    idleTimer = setTimeout(() => {
+      dispose();
+    }, idleTimeoutMs);
+  }
+
+  function run(
+    request: XlsxWorkerRequest,
+    runOptions: { timeoutMs: number; signal?: AbortSignal },
+  ): Promise<Extract<XlsxWorkerResponse, { ok: true }>> {
+    clearIdleTimer();
+    const worker = activeWorker ?? factory();
+    activeWorker = worker;
+    return executeWorkerRequest(worker, request, runOptions, (reason) => {
+      if (reason === "success") {
+        scheduleIdleCleanup();
+        return;
+      }
+      if (reason === "failure") {
+        // Keep a healthy worker alive only when it returned a structured domain error;
+        // terminate on transport/timeout/abort or unexpected worker faults.
+        scheduleIdleCleanup();
+        return;
+      }
+      dispose();
+    });
+  }
+
+  return {
+    run,
+    dispose,
+  };
 }

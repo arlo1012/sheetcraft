@@ -1,5 +1,5 @@
 import { computed, getCurrentScope, onScopeDispose, readonly, shallowRef, watch } from "vue";
-import { assertImagePixelBudget } from "../image-assets/imageAssetValidation";
+import { assertImagePixelBudget } from "../../shared/image-assets/imageAssetValidation";
 
 export type PictureIntrinsicSource = { readonly assetId: string; readonly url: string };
 export type PictureIntrinsicSize = PictureIntrinsicSource & {

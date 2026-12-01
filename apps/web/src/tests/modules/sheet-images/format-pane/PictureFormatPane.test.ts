@@ -127,9 +127,7 @@ function input(wrapper: VueWrapper, field: NumberField) {
   return number(wrapper, field).getComponent(Input).get<HTMLInputElement>("input");
 }
 function reveal(wrapper: VueWrapper, label: string) {
-  const button = wrapper
-    .findAll(".format-section__heading")
-    .find((item) => item.text() === label)!;
+  const button = wrapper.findAll(".format-section__heading").find((item) => item.text() === label)!;
   return button.trigger("click");
 }
 describe("active-page picture format feedback", () => {
@@ -197,7 +195,7 @@ describe("active-page picture format feedback", () => {
     expect(document.getElementById(descriptionId)?.textContent).toBe("Sheet is protected");
     await reveal(wrapper, "altTextSection");
     const title = wrapper.get('[data-picture-format-field="altTitle"]');
-    const feedback = title.element.closest(".picture-format-field")!.querySelector("p")!;
+    const feedback = title.element.closest(".format-field")!.querySelector("p")!;
     expect(feedback.textContent).toBe("Title is unsupported");
     expect(feedback.classList.contains("is-shared")).toBe(false);
   });
@@ -318,8 +316,8 @@ describe("picture format pane concrete four-page form", () => {
     const { wrapper } = fixture({ snapshot: { ...snapshot(), values: {} } });
     expect(input(wrapper, "sizeWidthPt").element.value).toBe("");
     const checkbox = wrapper
-      .findAllComponents(Checkbox)
-      .find((item) => item.attributes("data-picture-format-field") === "lockAspectRatio")!;
+      .get('[data-picture-format-field="lockAspectRatio"]')
+      .getComponent(Checkbox);
     expect(checkbox.props("indeterminate")).toBe(true);
   });
   test("no selected owner has no active edit fields or phantom snapshot", () => {
@@ -554,8 +552,8 @@ describe("picture format pane draft ownership and real input events", () => {
     const handler = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
     const { wrapper } = fixture({ onIntent: handler });
     const checkbox = wrapper
-      .findAllComponents(Checkbox)
-      .find((item) => item.attributes("data-picture-format-field") === "lockAspectRatio")!;
+      .get('[data-picture-format-field="lockAspectRatio"]')
+      .getComponent(Checkbox);
     checkbox.vm.$emit("change", false);
     await flushPromises();
     expect(checkbox.props("modelValue")).toBe(true);
@@ -606,8 +604,8 @@ describe("picture format pane draft ownership and real input events", () => {
   test("old checkbox and reset callbacks cannot target a newly selected owner", async () => {
     const { wrapper, onIntent } = fixture();
     const checkbox = wrapper
-      .findAllComponents(Checkbox)
-      .find((item) => item.attributes("data-picture-format-field") === "lockAspectRatio")!;
+      .get('[data-picture-format-field="lockAspectRatio"]')
+      .getComponent(Checkbox);
     const oldBoolean = checkbox.vm.$.vnode.props!.onChange as (value: boolean) => void;
     const oldReset = wrapper.get('[data-picture-format-reset="reset-size"]').element;
     const resetHandler = wrapper

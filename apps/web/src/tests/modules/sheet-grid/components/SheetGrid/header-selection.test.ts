@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { flushPromises } from "@vue/test-utils";
+import { describe, expect, test, vi } from "vitest";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
 import { getFloatingMenu, mountSheetGrid, triggerAxisHeader, triggerCell } from "./fixture";
 
@@ -72,7 +73,13 @@ describe("SheetGrid header selection paint state", () => {
       const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
       expect(document.activeElement).toBe(editor.element);
       await editor.trigger("keydown", { key: "F10", shiftKey: true });
-      expect(getFloatingMenu().attributes("aria-label")).toBe("Row actions");
+      await vi.waitFor(
+        async () => {
+          await flushPromises();
+          expect(getFloatingMenu().attributes("aria-label")).toBe("Row actions");
+        },
+        { timeout: 8000 },
+      );
     } finally {
       wrapper.unmount();
     }

@@ -1,10 +1,14 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
 import FontFormatField from "../../../../../shared/cell-text/FontFormatField.vue";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import HomeFormatToolbar from "../../../../../modules/home-tools/components/HomeFormatToolbar.vue";
 import { createClearCellStylePatch } from "@sheetcraft/core/style";
 import type { SelectionCellStyleState } from "@sheetcraft/core/style-state";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 function createStyleState(
   overrides: Partial<SelectionCellStyleState> = {},
@@ -152,6 +156,9 @@ describe("HomeFormatToolbar", () => {
 
     await formatPainter.trigger("click");
     expect(wrapper.emitted("activateFormatPainter")).toEqual([[], []]);
+
+    await formatPainter.trigger("dblclick");
+    expect(wrapper.emitted("activateFormatPainter")).toEqual([[], [], [true]]);
   });
 
   test("toggles wrapping from tool activation", async () => {
@@ -361,7 +368,7 @@ describe("HomeFormatToolbar", () => {
       true,
     );
 
-    await wrapper.setProps({ hyperlinkDisabled: true, imageDisabled: true });
+    await wrapper.setProps({ hyperlinkDisabled: true, imageDisabled: true, printDisabled: true });
 
     expect(wrapper.get(".font-format-controls__family input").element).toHaveProperty("value", "");
     expect(wrapper.get(".font-format-controls__size input").element).toHaveProperty("value", "");
@@ -417,7 +424,6 @@ describe("HomeFormatToolbar", () => {
       "styles",
       "data",
       "insert",
-      "automation",
       "utility",
     ]);
     for (const groupName of ["history", "cell", "alignment", "number"] as const) {
@@ -459,7 +465,6 @@ describe("HomeFormatToolbar", () => {
     const tallActions = {
       data: ["filter", "protect"],
       insert: ["image"],
-      automation: ["quick-tools", "generate-icon"],
       utility: ["print"],
     };
     for (const [groupName, actionNames] of Object.entries(tallActions)) {
@@ -468,13 +473,10 @@ describe("HomeFormatToolbar", () => {
       );
       expect(
         actions.map((slot) => {
-          const action =
-            slot.attributes("data-ribbon-action") || slot.attributes("data-ribbon-placeholder")
-              ? slot
-              : slot.get("[data-ribbon-action], [data-ribbon-placeholder]");
-          return (
-            action.attributes("data-ribbon-action") ?? action.attributes("data-ribbon-placeholder")
-          );
+          const action = slot.attributes("data-ribbon-action")
+            ? slot
+            : slot.get("[data-ribbon-action]");
+          return action.attributes("data-ribbon-action");
         }),
       ).toEqual(actionNames);
       for (const action of actions) {
@@ -488,24 +490,16 @@ describe("HomeFormatToolbar", () => {
     const insertHyperlink = wrapper.get('[data-ribbon-action="insert-hyperlink"]');
     expect(insertHyperlink.classes()).toContain("is-tall");
 
-    for (const [stackName, actionNames] of [
-      ["freeze-sort", ["freeze", "sort"]],
-      ["chart-pivot", ["chart", "pivot-table"]],
-      ["smart-table-pdf", ["smart-table", "pdf-to-editable"]],
-      ["app-generator-pdf", ["app-generator", "pdf-to-image"]],
-    ] as const) {
+    for (const [stackName, actionNames] of [["freeze-sort", ["freeze", "sort"]]] as const) {
       const actions = wrapper
         .get(`[data-ribbon-stack="${stackName}"]`)
         .findAll("[data-ribbon-row]");
       expect(
         actions.map((slot) => {
-          const action =
-            slot.attributes("data-ribbon-action") || slot.attributes("data-ribbon-placeholder")
-              ? slot
-              : slot.get("[data-ribbon-action], [data-ribbon-placeholder]");
-          return (
-            action.attributes("data-ribbon-action") ?? action.attributes("data-ribbon-placeholder")
-          );
+          const action = slot.attributes("data-ribbon-action")
+            ? slot
+            : slot.get("[data-ribbon-action]");
+          return action.attributes("data-ribbon-action");
         }),
       ).toEqual(actionNames);
       expect(actions.map((action) => action.attributes("data-ribbon-row"))).toEqual(["1", "2"]);
@@ -537,27 +531,7 @@ describe("HomeFormatToolbar", () => {
     expect(
       wrapper.get('[data-ribbon-group="alignment"] [data-ribbon-action="wrap-text"]'),
     ).toBeTruthy();
-    const placeholders = wrapper.findAll("[data-ribbon-placeholder]");
-    expect(
-      placeholders.map((placeholder) => placeholder.attributes("data-ribbon-placeholder")),
-    ).toEqual([
-      "chart",
-      "pivot-table",
-      "quick-tools",
-      "generate-icon",
-      "smart-table",
-      "pdf-to-editable",
-      "app-generator",
-      "pdf-to-image",
-      "print",
-    ]);
-    for (const placeholder of placeholders) {
-      expect(placeholder.element).toBeInstanceOf(HTMLSpanElement);
-      expect(placeholder.attributes()).toMatchObject({
-        role: "button",
-        "aria-disabled": "true",
-      });
-    }
+    expect(wrapper.findAll("[data-ribbon-placeholder]")).toHaveLength(0);
   });
 
   test("keeps color tools independent from mixed selection state", () => {
@@ -577,10 +551,10 @@ describe("HomeFormatToolbar", () => {
       wrapper.get('[data-cell-color-control="fill"] [data-ribbon-split-main]').element,
     ).toBeInstanceOf(HTMLSpanElement);
     expect(wrapper.get('[data-cell-color-icon="text"]').attributes("style")).toContain(
-      "--cell-color-indicator: #ff0000",
+      "--ribbon-color-indicator: #ff0000",
     );
     expect(wrapper.get('[data-cell-color-icon="fill"]').attributes("style")).toContain(
-      "--cell-color-indicator: #ffff00",
+      "--ribbon-color-indicator: #ffff00",
     );
     expect(wrapper.get('[aria-label="Horizontal alignment, mixed"]').attributes("role")).toBe(
       "group",
@@ -594,30 +568,6 @@ describe("HomeFormatToolbar", () => {
         .findAll('[role="button"]')
         .map((button) => button.attributes("aria-pressed")),
     ).toEqual(["false", "false", "false"]);
-  });
-
-  test("forwards workbook history shortcuts while a toolbar control owns focus", async () => {
-    const wrapper = mountToolbar();
-    const bold = wrapper.get('[aria-label="Bold"]');
-
-    await bold.trigger("keydown", { key: "z", ctrlKey: true });
-    await bold.trigger("keydown", { key: "z", metaKey: true, shiftKey: true });
-    await bold.trigger("keydown", { key: "y", ctrlKey: true });
-
-    expect(wrapper.emitted("undo")).toHaveLength(1);
-    expect(wrapper.emitted("redo")).toHaveLength(2);
-  });
-
-  test("leaves native keyboard handling inside the font selectors", async () => {
-    const wrapper = mountToolbar();
-
-    await wrapper.get(".font-format-controls__family input").trigger("keydown", {
-      key: "z",
-      ctrlKey: true,
-    });
-
-    expect(wrapper.emitted("undo")).toBeUndefined();
-    expect(wrapper.emitted("redo")).toBeUndefined();
   });
 
   test("returns Tab from the border menu to the ribbon sequence", async () => {

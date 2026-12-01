@@ -12,15 +12,18 @@ import {
 } from "./types.js";
 import { parseA1FormulaReference } from "./reference-model.js";
 
-const NUMBER_PATTERN = /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i;
+const WHITESPACE_STICKY = /\s+/y;
+const WHITESPACE_PAREN_STICKY = /\s*\(/y;
+const NUMBER_STICKY = /(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/iy;
 /** Dots are accepted only as function-name segments (for example CEILING.MATH). */
-const IDENTIFIER_PATTERN = /^[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*/u;
-const REFERENCE_PATTERN = /^\$?[A-Za-z]+\$?[1-9]\d*/;
-const CELL_LIKE_PATTERN = /^\$?[A-Za-z]+\$?\d+/;
-const QUALIFIED_REFERENCE_PATTERN =
-  /^(?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.]+)!)?\$?[A-Za-z]+\$?[1-9]\d*/u;
-const AXIS_RANGE_PATTERN =
-  /^(?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.]+)!)?(\$?[A-Za-z]+|\$?[1-9]\d*)\s*:\s*(\$?[A-Za-z]+|\$?[1-9]\d*)/u;
+const IDENTIFIER_STICKY = /[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*/uy;
+const REFERENCE_STICKY = /\$?[A-Za-z]+\$?[1-9]\d*/y;
+const CELL_LIKE_STICKY = /\$?[A-Za-z]+\$?\d+/y;
+const QUALIFIED_REFERENCE_STICKY =
+  /(?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.]+)!)?\$?[A-Za-z]+\$?[1-9]\d*/uy;
+const AXIS_RANGE_STICKY =
+  /(?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.]+)!)?(\$?[A-Za-z]+|\$?[1-9]\d*)\s*:\s*(\$?[A-Za-z]+|\$?[1-9]\d*)/uy;
+const ERROR_TOKEN_STICKY = /#[A-Za-z0-9_/?]+[!?]?/y;
 
 class FormulaParser {
   private offset = 1;
@@ -51,7 +54,19 @@ class FormulaParser {
   }
 
   private skipWhitespace(): void {
-    while (/\s/.test(this.peek() ?? "")) this.offset += 1;
+    WHITESPACE_STICKY.lastIndex = this.offset;
+    const match = WHITESPACE_STICKY.exec(this.source);
+    if (match) this.offset += match[0].length;
+  }
+
+  private matchSticky(pattern: RegExp, offset = this.offset): string | undefined {
+    pattern.lastIndex = offset;
+    return pattern.exec(this.source)?.[0];
+  }
+
+  private testSticky(pattern: RegExp, offset = this.offset): boolean {
+    pattern.lastIndex = offset;
+    return pattern.test(this.source);
   }
 
   private consume(character: string): boolean {
@@ -202,8 +217,7 @@ class FormulaParser {
       if (!expression || !this.consume(")")) return null;
       return { ...expression, start, end: this.offset };
     }
-    const remainder = this.source.slice(this.offset);
-    const axisRangeText = AXIS_RANGE_PATTERN.exec(remainder)?.[0];
+    const axisRangeText = this.matchSticky(AXIS_RANGE_STICKY);
     if (axisRangeText) {
       const qualifier = splitSheetQualifier(axisRangeText, this.offset);
       const body = qualifier.referenceText;
@@ -235,14 +249,14 @@ class FormulaParser {
       return { kind: "axis-range", range, start, end: this.offset };
     }
     if (this.peek() === "{") return this.parseArray();
-    const errorToken = /^#[A-Za-z0-9_/?]+[!?]?/.exec(remainder)?.[0];
+    const errorToken = this.matchSticky(ERROR_TOKEN_STICKY);
     if (errorToken) {
       const code = formulaErrorCodeFromToken(errorToken);
       if (!code) return null;
       this.offset += errorToken.length;
       return { kind: "error", code, start, end: this.offset };
     }
-    const numeric = NUMBER_PATTERN.exec(remainder)?.[0];
+    const numeric = this.matchSticky(NUMBER_STICKY);
     if (numeric) {
       this.offset += numeric.length;
       const value = Number(numeric);
@@ -263,7 +277,7 @@ class FormulaParser {
         : null;
     }
 
-    const identifierCandidate = IDENTIFIER_PATTERN.exec(remainder)?.[0];
+    const identifierCandidate = this.matchSticky(IDENTIFIER_STICKY);
     if (identifierCandidate && this.source[this.offset + identifierCandidate.length] === "[") {
       const tableNameStart = this.offset;
       this.offset += identifierCandidate.length;
@@ -276,16 +290,17 @@ class FormulaParser {
         : null;
     }
     const isFunction = Boolean(
-      identifierCandidate && /^\s*\(/.test(remainder.slice(identifierCandidate.length)),
+      identifierCandidate &&
+      this.testSticky(WHITESPACE_PAREN_STICKY, this.offset + identifierCandidate.length),
     );
     const qualifiedReferenceText = isFunction
       ? undefined
-      : QUALIFIED_REFERENCE_PATTERN.exec(remainder)?.[0];
+      : this.matchSticky(QUALIFIED_REFERENCE_STICKY);
     const referenceText = qualifiedReferenceText?.includes("!")
       ? qualifiedReferenceText
       : isFunction
         ? undefined
-        : REFERENCE_PATTERN.exec(remainder)?.[0];
+        : this.matchSticky(REFERENCE_STICKY);
     if (referenceText) {
       const qualifier = splitSheetQualifier(referenceText, this.offset);
       const reference = parseA1FormulaReference(qualifier.referenceText, qualifier.offset);
@@ -311,9 +326,9 @@ class FormulaParser {
       };
       return { kind: "range", range, start: range.startOffset, end: range.endOffset };
     }
-    if (!isFunction && CELL_LIKE_PATTERN.test(remainder)) return null;
+    if (!isFunction && this.testSticky(CELL_LIKE_STICKY)) return null;
 
-    const identifier = IDENTIFIER_PATTERN.exec(remainder)?.[0];
+    const identifier = identifierCandidate;
     if (!identifier) return null;
     this.offset += identifier.length;
     const identifierEnd = this.offset;
@@ -412,7 +427,7 @@ class FormulaParser {
 
   private parseReference(): FormulaReference | null {
     this.skipWhitespace();
-    const text = REFERENCE_PATTERN.exec(this.source.slice(this.offset))?.[0];
+    const text = this.matchSticky(REFERENCE_STICKY);
     if (!text) return null;
     const reference = parseA1FormulaReference(text, this.offset);
     if (!reference) return null;
@@ -603,8 +618,23 @@ function splitSheetQualifier(
   return { sheetName, referenceText: text.slice(separator + 1), offset: start + separator + 1 };
 }
 
+const FORMULA_AST_CACHE_LIMIT = 2048;
+const formulaParseCache = new Map<string, FormulaParseResult>();
+
 export function parseFormula(source: string): FormulaParseResult {
-  return new FormulaParser(source).parse();
+  const cached = formulaParseCache.get(source);
+  if (cached !== undefined) {
+    formulaParseCache.delete(source);
+    formulaParseCache.set(source, cached);
+    return cached;
+  }
+  const parsed = new FormulaParser(source).parse();
+  if (formulaParseCache.size >= FORMULA_AST_CACHE_LIMIT) {
+    const oldestKey = formulaParseCache.keys().next().value;
+    if (oldestKey !== undefined) formulaParseCache.delete(oldestKey);
+  }
+  formulaParseCache.set(source, parsed);
+  return parsed;
 }
 
 export function getFormulaAst(source: string): FormulaAst | null {

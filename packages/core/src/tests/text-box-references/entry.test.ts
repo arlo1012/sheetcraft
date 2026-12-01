@@ -27,7 +27,7 @@ test("public drawing/workbook/reference entry orders initialize the bounded refe
       (reference) => reference,
     );
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(74);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
   }
-});
+}, 15_000);

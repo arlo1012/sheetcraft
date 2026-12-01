@@ -8,6 +8,7 @@
     "resources/text-warps"
   ],
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -384,6 +385,30 @@
     "./chart-series-filter": {
       "types": "./dist/chart-series-filter.d.ts",
       "import": "./dist/chart-series-filter.js"
+    },
+    "./protection": {
+      "types": "./dist/protection.d.ts",
+      "import": "./dist/protection.js"
+    },
+    "./merged-cells": {
+      "types": "./dist/merged-cells.d.ts",
+      "import": "./dist/merged-cells.js"
+    },
+    "./protection-password": {
+      "types": "./dist/protection-password.d.ts",
+      "import": "./dist/protection-password.js"
+    },
+    "./tables": {
+      "types": "./dist/tables.d.ts",
+      "import": "./dist/tables.js"
+    },
+    "./shape-connector-validate": {
+      "types": "./dist/shape-connector-validate.d.ts",
+      "import": "./dist/shape-connector-validate.js"
+    },
+    "./shape-presets/connection-site-counts": {
+      "types": "./dist/shape-presets/connection-site-counts.d.ts",
+      "import": "./dist/shape-presets/connection-site-counts.js"
     }
   },
   "scripts": {

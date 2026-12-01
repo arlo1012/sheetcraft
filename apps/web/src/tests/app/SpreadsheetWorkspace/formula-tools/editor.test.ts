@@ -1,5 +1,5 @@
 import { flushPromises } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { getCellContent } from "@sheetcraft/core/workbook";
 import FormulaEditorDialog from "../../../../modules/formula-tools/components/FormulaEditorDialog.vue";
 import SheetGrid from "../../../../modules/sheet-grid/components/SheetGrid.vue";
@@ -22,7 +22,9 @@ describe("SpreadsheetWorkspace formula editor", () => {
     await input.trigger("focus");
     await input.setValue("=SUM(");
     formulaBar.vm.$emit("openFormulaEditor");
-    await flushPromises();
+    await vi.waitFor(() => expect(wrapper.findComponent(FormulaEditorDialog).exists()).toBe(true), {
+      timeout: 10000,
+    });
 
     const editor = wrapper.getComponent(FormulaEditorDialog);
     expect(editor.props("visible")).toBe(true);
@@ -65,14 +67,16 @@ describe("SpreadsheetWorkspace formula editor", () => {
     const formulaBar = wrapper.getComponent(WorkbookFormulaBar);
 
     formulaBar.vm.$emit("openFormulaEditor");
-    await flushPromises();
+    await vi.waitFor(() => expect(wrapper.findComponent(FormulaEditorDialog).exists()).toBe(true), {
+      timeout: 10000,
+    });
     const editor = wrapper.getComponent(FormulaEditorDialog);
     editor.vm.$emit("change", "=SUM(B1:C1)");
     await flushPromises();
     editor.vm.$emit("close");
     await flushPromises();
 
-    expect(editor.props("visible")).toBe(false);
+    expect(wrapper.findComponent(FormulaEditorDialog).exists()).toBe(false);
     expect(memory.store.save).not.toHaveBeenCalled();
     expect(
       getCellContent(wrapper.getComponent(SheetGrid).props("sheet"), {

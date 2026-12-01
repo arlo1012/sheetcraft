@@ -1,7 +1,11 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import DataToolbar from "../../../../modules/data-tools/components/DataToolbar.vue";
-import { createAppI18n } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const capabilities = {
   sort: true,
@@ -34,10 +38,12 @@ describe("DataToolbar", () => {
       await wrapper.get('[data-data-action="proofreading"]').trigger("click");
       expect(wrapper.emitted("openProofreading")).toEqual([[]]);
       await wrapper.setProps({ disabled: true, comparisonDisabled: false });
-      expect(wrapper.get('[data-data-action="simulation"]').attributes("disabled")).toBeDefined();
-      expect(
-        wrapper.get('[data-data-action="proofreading"]').attributes("disabled"),
-      ).toBeUndefined();
+      expect(wrapper.get('[data-data-action="simulation"]').attributes("aria-disabled")).toBe(
+        "true",
+      );
+      expect(wrapper.get('[data-data-action="proofreading"]').attributes("aria-disabled")).toBe(
+        "false",
+      );
     } finally {
       wrapper.unmount();
     }
@@ -52,7 +58,9 @@ describe("DataToolbar", () => {
     expect(wrapper.emitted("openDropdownList")).toEqual([[]]);
     expect(wrapper.emitted("openValidation")).toBeUndefined();
     await wrapper.setProps({ disabled: true });
-    expect(wrapper.get('[data-data-action="dropdown-list"]').attributes("disabled")).toBe("");
+    expect(wrapper.get('[data-data-action="dropdown-list"]').attributes("aria-disabled")).toBe(
+      "true",
+    );
     wrapper.unmount();
   });
 

@@ -40,7 +40,7 @@ function fixture(options: { reject?: boolean; replaceAfterWrite?: boolean } = {}
   });
   function confirm() {
     const dialog = actions.dialog.value!;
-    dialog.confirm(dialog.initial, "=Sheet1!$A$1:$A$3");
+    return dialog.confirm(dialog.initial, "=Sheet1!$A$1:$A$3");
   }
   return {
     workbook,
@@ -56,7 +56,7 @@ function fixture(options: { reject?: boolean; replaceAfterWrite?: boolean } = {}
   };
 }
 describe("successful chart insertion view selection", () => {
-  test("selects once after success and dialog close without a second workbook command", () => {
+  test("selects once after success and dialog close without a second workbook command", async () => {
     const f = fixture();
     f.actions.insert("column");
     const id = f.actions.dialog.value!.drawingId;
@@ -64,7 +64,7 @@ describe("successful chart insertion view selection", () => {
       expect(f.actions.dialog.value).toBeUndefined();
       expect(f.sheet.drawings?.[0]?.id).toBe(id);
     });
-    f.confirm();
+    await f.confirm();
     expect(f.onInserted).toHaveBeenCalledExactlyOnceWith(id);
     expect(f.execute).toHaveBeenCalledTimes(1);
     expect(f.sheet.drawings).toHaveLength(1);
@@ -77,48 +77,48 @@ describe("successful chart insertion view selection", () => {
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.sheet.drawings ?? []).toHaveLength(0);
   });
-  test("a rejected command keeps the dialog and does not select", () => {
+  test("a rejected command keeps the dialog and does not select", async () => {
     const f = fixture({ reject: true });
     f.actions.insert("column");
-    f.confirm();
+    await f.confirm();
     expect(f.actions.dialog.value).toBeDefined();
     expect(f.onInserted).not.toHaveBeenCalled();
     expect(f.sheet.drawings ?? []).toHaveLength(0);
   });
-  test("an old confirm callback cannot select or write into a replacement document", () => {
+  test("an old confirm callback cannot select or write into a replacement document", async () => {
     const f = fixture();
     f.actions.insert("column");
     const old = f.actions.dialog.value!;
     f.replace();
-    old.confirm(old.initial, "=Sheet1!$A$1:$A$3");
+    await old.confirm(old.initial, "=Sheet1!$A$1:$A$3");
     expect(f.onInserted).not.toHaveBeenCalled();
     expect(f.execute).not.toHaveBeenCalled();
   });
-  test("replacement during a successful command suppresses the stale view action", () => {
+  test("replacement during a successful command suppresses the stale view action", async () => {
     const f = fixture({ replaceAfterWrite: true });
     f.actions.insert("column");
-    f.confirm();
+    await f.confirm();
     expect(f.execute).toHaveBeenCalledTimes(1);
     expect(f.sheet.drawings).toHaveLength(1);
     expect(f.onInserted).not.toHaveBeenCalled();
   });
-  test("editing an existing drawing never runs the inserted selection callback", () => {
+  test("editing an existing drawing never runs the inserted selection callback", async () => {
     const f = fixture();
     f.actions.insert("column");
-    f.confirm();
+    await f.confirm();
     const drawing = f.sheet.drawings![0]!;
     if (drawing.kind !== "chart") throw new Error("chart");
     f.onInserted.mockClear();
     f.actions.edit(drawing);
-    f.confirm();
+    await f.confirm();
     expect(f.onInserted).not.toHaveBeenCalled();
     expect(f.sheet.drawings).toHaveLength(1);
   });
-  test("invalid data cannot trigger an inserted view action", () => {
+  test("invalid data cannot trigger an inserted view action", async () => {
     const f = fixture();
     f.actions.insert("column");
     const dialog = f.actions.dialog.value!;
-    dialog.confirm(dialog.initial, "=Missing!$A$1:$A$3");
+    await dialog.confirm(dialog.initial, "=Missing!$A$1:$A$3");
     expect(f.onInserted).not.toHaveBeenCalled();
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.actions.error.value).toBe(true);

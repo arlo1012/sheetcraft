@@ -1,4 +1,5 @@
-import { strFromU8, strToU8, unzipSync, type Unzipped } from "fflate/browser";
+import { strFromU8, strToU8 } from "fflate/browser";
+import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import {
   DEFAULT_WORKBOOK_CALCULATION_SETTINGS,
   normalizeWorkbookCalculationSettings,
@@ -15,10 +16,12 @@ function isEnabled(value: string | undefined): boolean {
 }
 
 /** Reads Excel's workbook-wide calculation policy without relying on ExcelJS's partial model. */
-export function readWorkbookCalculationSettings(bytes: Uint8Array): WorkbookCalculationSettings {
-  const workbook = unzipSync(bytes)["xl/workbook.xml"];
+export function readWorkbookCalculationSettings(
+  source: OoxmlPackage | Uint8Array,
+): WorkbookCalculationSettings {
+  const workbook = OoxmlPackage.resolve(source).workbookText;
   if (!workbook) return { ...DEFAULT_WORKBOOK_CALCULATION_SETTINGS };
-  const attributes = /<(?:\w+:)?calcPr\b([^>]*?)(?:\/>|>)/i.exec(strFromU8(workbook))?.[1];
+  const attributes = /<(?:\w+:)?calcPr\b([^>]*?)(?:\/>|>)/i.exec(workbook)?.[1];
   if (attributes === undefined) return { ...DEFAULT_WORKBOOK_CALCULATION_SETTINGS };
   const maxIterations = Number(readAttribute(attributes, "iterateCount"));
   const maxChange = Number(readAttribute(attributes, "iterateDelta"));
@@ -42,7 +45,7 @@ export function readWorkbookCalculationSettings(bytes: Uint8Array): WorkbookCalc
 
 /** Replaces ExcelJS's generated calcPr so the persisted Core policy survives export. */
 export function writeWorkbookCalculationSettings(
-  entries: Unzipped,
+  entries: ArchiveEntries,
   calculation: WorkbookCalculationSettings,
 ): void {
   const workbook = entries["xl/workbook.xml"];

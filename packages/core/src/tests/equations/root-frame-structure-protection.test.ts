@@ -101,7 +101,7 @@ describe("Equation frames through actual axis, geometry and protection consumers
       expect("equationDocument" in requireFrame(sheet.drawings?.[1])).toBe(false);
       expect(sheet.drawings?.[2]).toEqual(fixed());
       const after = serializeWorkbook(session.workbook);
-      expect(after.version).toBe(76);
+      expect(after.version).toBe(116);
       expect(getActiveSheet(deserializeWorkbook(after)).drawings).toEqual(sheet.drawings);
       expect(undoWorkbookCommand(session)).toBe(true);
       expect(serializeWorkbook(session.workbook)).toEqual(before);

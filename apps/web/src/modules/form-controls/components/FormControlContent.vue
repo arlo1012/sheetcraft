@@ -6,7 +6,7 @@ import { Select } from "tdesign-vue-next/es/select";
 import { InputNumber } from "tdesign-vue-next/es/input-number";
 import { Slider } from "tdesign-vue-next/es/slider";
 import { Button } from "tdesign-vue-next/es/button";
-import { canEditCell } from "@sheetcraft/core";
+import { canEditCell } from "@sheetcraft/core/protection";
 import { canEditShapeObject } from "@sheetcraft/core/shape-protection";
 import { getFormControlItems, getFormControlValue } from "@sheetcraft/core/form-controls";
 import {

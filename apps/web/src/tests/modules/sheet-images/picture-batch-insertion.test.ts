@@ -27,10 +27,10 @@ import {
 } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { useSheetImageActions } from "../../../modules/sheet-images/useSheetImageActions";
-import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
-import { prepareImageAsset } from "../../../modules/image-assets/prepareImageAsset";
+import { createMemoryImageAssetStore } from "../../../shared/image-assets/imageAssetStore";
+import { prepareImageAsset } from "../../../shared/image-assets/prepareImageAsset";
 
-vi.mock("../../../modules/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
+vi.mock("../../../shared/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
 const files = ["a.png", "b.png", "c.png"].map(
   (name) => new File([name], name, { type: "image/png" }),
 );

@@ -119,4 +119,40 @@ describe("workbook commands and history", () => {
     expect(session.history.undoStack).toHaveLength(1);
     expect(session.history.redoStack).toHaveLength(0);
   });
+
+  test("preserves undo stack across Proxy wrappers and clears stale no-op entries", () => {
+    const raw = createTestWorkbookSession();
+    const sheet = getActiveSheet(raw.workbook);
+    executeWorkbookCommand(
+      raw,
+      createSetCellContentCommand(sheet.id, { row: 0, column: 0 }, { kind: "literal", value: "A" }),
+    );
+    const proxiedSession = new Proxy(raw, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (prop === "workbook" || prop === "history") {
+          return new Proxy(value as object, {});
+        }
+        return value;
+      },
+    });
+    executeWorkbookCommand(
+      proxiedSession,
+      createSetCellContentCommand(sheet.id, { row: 0, column: 1 }, { kind: "literal", value: "B" }),
+    );
+    expect(proxiedSession.history.undoStack).toHaveLength(2);
+    // Inject a stale/no-op entry on top of the stack and verify undo pops past it.
+    proxiedSession.history.undoStack.push({
+      command: createSetCellContentCommand(
+        sheet.id,
+        { row: 0, column: 1 },
+        { kind: "literal", value: "B" },
+      ),
+      operation: "cells.edit",
+    });
+    expect(undoWorkbookCommand(proxiedSession)).toBe(true);
+    expect(getCellValue(sheet, { row: 0, column: 1 })).toBeNull();
+    expect(undoWorkbookCommand(proxiedSession)).toBe(true);
+    expect(getCellValue(sheet, { row: 0, column: 0 })).toBeNull();
+  });
 });

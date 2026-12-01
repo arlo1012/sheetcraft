@@ -1,10 +1,12 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { Button } from "tdesign-vue-next/es/button";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Input } from "tdesign-vue-next/es/input";
 import { Select } from "tdesign-vue-next/es/select";
 import { shallowRef, type ComponentPublicInstance } from "vue";
 import { Tabs } from "tdesign-vue-next/es/tabs";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import SymbolDialog from "../../../modules/insert-tools/components/SymbolDialog.vue";
 import SymbolCharacterGrid from "../../../modules/insert-tools/components/SymbolCharacterGrid.vue";
 import OptionList from "../../../shared/option-list/OptionList.vue";
@@ -68,11 +70,15 @@ async function fixture(
 function mainDialog(wrapper: Awaited<ReturnType<typeof fixture>>) {
   return wrapper.findAllComponents(Dialog)[0]!;
 }
+function footerButtons(wrapper: Awaited<ReturnType<typeof fixture>>) {
+  const buttons = wrapper.getComponent(DialogFooter).findAllComponents(Button);
+  return { cancel: buttons[0]!, insert: buttons[1]! };
+}
 describe("complete Symbol dialog", () => {
   test("localizes Chinese labels and complete Unicode subset choices without changing their identities", async () => {
     const wrapper = await fixture(false, undefined, "zh-CN");
     expect(wrapper.text()).toContain("自定义符号");
-    expect(wrapper.get(".symbol-dialog__literal > span").text()).toBe("自定义字符");
+    expect(wrapper.get(".symbol-dialog__literal label").text()).toBe("自定义字符");
     const font = wrapper
       .findAllComponents(Select)
       .find((select) =>
@@ -112,8 +118,8 @@ describe("complete Symbol dialog", () => {
     ]);
     expect(wrapper.emitted("close")).toBeUndefined();
     await wrapper.vm.$nextTick();
-    expect(mainDialog(wrapper).props("cancelBtn")).toMatchObject({
-      content: "Close",
+    expect(footerButtons(wrapper).cancel.text()).toBe("Close");
+    expect(footerButtons(wrapper).cancel.props()).toMatchObject({
       theme: "default",
       variant: "base",
     });
@@ -226,8 +232,8 @@ describe("complete Symbol dialog", () => {
     mainDialog(wrapper).vm.$emit("confirm");
     expect(insertText).toHaveBeenCalledWith({ text: "A", fontFamily: "Noto Sans" });
     expect(wrapper.emitted("insert")).toBeUndefined();
-    expect(mainDialog(wrapper).props("cancelBtn")).toMatchObject({
-      content: "Cancel",
+    expect(footerButtons(wrapper).cancel.text()).toBe("Cancel");
+    expect(footerButtons(wrapper).cancel.props()).toMatchObject({
       theme: "default",
       variant: "base",
     });
@@ -237,8 +243,8 @@ describe("complete Symbol dialog", () => {
     insertText.mockReturnValue(true);
     mainDialog(wrapper).vm.$emit("confirm");
     await wrapper.vm.$nextTick();
-    expect(mainDialog(wrapper).props("cancelBtn")).toMatchObject({
-      content: "Close",
+    expect(footerButtons(wrapper).cancel.text()).toBe("Close");
+    expect(footerButtons(wrapper).cancel.props()).toMatchObject({
       theme: "default",
       variant: "base",
     });
@@ -393,7 +399,7 @@ describe("complete Symbol dialog", () => {
     });
     expect(wrapper.get(".symbol-dialog__coverage-warning").text()).toContain("Missing Local Face");
     expect(wrapper.findComponent(SymbolCharacterGrid).exists()).toBe(false);
-    expect(mainDialog(wrapper).props("confirmBtn")).toMatchObject({ disabled: true });
+    expect(footerButtons(wrapper).insert.props("disabled")).toBe(true);
     expect(restore).toHaveBeenCalledWith(`SheetcraftLocal_${id}`);
     expect(query).not.toHaveBeenCalled();
     expect(ensureFont).not.toHaveBeenCalled();
@@ -776,13 +782,13 @@ describe("complete Symbol dialog", () => {
   test("uses shared OptionList activation and built-in base dialog actions without feature frame overrides", async () => {
     const wrapper = await fixture();
     expect(mainDialog(wrapper).props("dialogStyle")).toBeUndefined();
-    expect(mainDialog(wrapper).props("confirmBtn")).toMatchObject({
-      content: "Insert",
+    expect(footerButtons(wrapper).insert.text()).toBe("Insert");
+    expect(footerButtons(wrapper).insert.props()).toMatchObject({
       theme: "primary",
       variant: "base",
     });
-    expect(mainDialog(wrapper).props("cancelBtn")).toMatchObject({
-      content: "Cancel",
+    expect(footerButtons(wrapper).cancel.text()).toBe("Cancel");
+    expect(footerButtons(wrapper).cancel.props()).toMatchObject({
       theme: "default",
       variant: "base",
     });

@@ -85,7 +85,7 @@ describe("WordArt range glyph appearance shares the leased text draft", () => {
         expect(f.pane.snapshot.value!.textStyle?.fill).not.toEqual(red);
         expect(f.callbacks.commit()).toBe(true);
         const after = serializeWorkbook(f.workbook);
-        expect(after.version).toBe(70);
+        expect(after.version).toBe(116);
         expect(f.core.history.undoStack).toHaveLength(1);
         expect(undoWorkbookCommand(f.core)).toBe(true);
         expect(serializeWorkbook(f.workbook)).toEqual(before);

@@ -67,7 +67,28 @@ describe("recipe text defaults on opaque presentation backgrounds", () => {
     render(option, (document) => {
       const text = Array.from(document.querySelectorAll("text"));
       expect(text.length).toBeGreaterThanOrEqual(3);
-      expect(text.every((element) => element.getAttribute("fill") === "#e8eef7")).toBe(true);
+      if (type === "pie" || type === "doughnut") {
+        // Pie/doughnut inside slice labels contrast with their slice fill while title and legend use background contrast ink.
+        const sliceValueTexts = new Set(data.series.flatMap((s) => s.values.map(String)));
+        const backgroundText = text.filter(
+          (element) => !sliceValueTexts.has(element.textContent ?? ""),
+        );
+        const sliceLabelText = text.filter((element) =>
+          sliceValueTexts.has(element.textContent ?? ""),
+        );
+        expect(backgroundText.length).toBeGreaterThanOrEqual(2);
+        expect(backgroundText.every((element) => element.getAttribute("fill") === "#e8eef7")).toBe(
+          true,
+        );
+        expect(
+          sliceLabelText.every((element) => {
+            const fill = element.getAttribute("fill");
+            return fill === "#ffffff" || fill === "#242833";
+          }),
+        ).toBe(true);
+      } else {
+        expect(text.every((element) => element.getAttribute("fill") === "#e8eef7")).toBe(true);
+      }
       if (type === "radar")
         expect(text.some((element) => element.textContent === "First category")).toBe(true);
       if (type === "sankey")
@@ -93,7 +114,18 @@ describe("recipe text defaults on opaque presentation backgrounds", () => {
           },
         };
         const after = createChartOption(changed, data);
-        expect(after.legend).toEqual(before.legend);
+        const normalizeLegend = (legend: EChartsOption["legend"]) => {
+          const normalizeEntry = (entry: Record<string, unknown>) =>
+            "formatter" in entry && typeof entry.formatter === "function"
+              ? { ...entry, formatter: "callback" }
+              : entry;
+          return Array.isArray(legend)
+            ? legend.map((entry) => normalizeEntry(entry as Record<string, unknown>))
+            : legend
+              ? normalizeEntry(legend as Record<string, unknown>)
+              : legend;
+        };
+        expect(normalizeLegend(after.legend)).toEqual(normalizeLegend(before.legend));
         expect(after.tooltip).toEqual(before.tooltip);
         expect(after.radar).toEqual(before.radar);
         const labelSettings = (entry: SeriesOption) => {

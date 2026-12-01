@@ -3,14 +3,14 @@ import { symbolsZhCN } from "../../../modules/insert-tools/symbol-messages.zh-CN
 import { pivotsZhCN } from "../../../modules/pivot-tables/pivot-messages.zh-CN";
 import { controlsZhCN } from "../../../modules/form-controls/control-messages.zh-CN";
 import { attachmentsZhCN } from "../../../modules/attachments/attachment-messages.zh-CN";
-import { dashboardZhCN } from "../../../modules/dashboards/dashboard-messages";
-import { mindMapsZhCN } from "../../../modules/mind-maps/mind-map-messages";
-import { flowchartsZhCN } from "../../../modules/flowcharts/flowchart-messages";
+import { dashboardZhCN } from "./zh-CN/dashboard";
+import { mindMapsZhCN } from "./zh-CN/mind-map";
+import { flowchartsZhCN } from "./zh-CN/flowchart";
 import { cameraZhCN } from "../../../modules/camera/camera-messages.zh-CN";
 import { sparklinesZhCN } from "../../../modules/sparklines/sparkline-messages.zh-CN";
 import { chartsZhCN } from "../../../modules/charts/chart-messages.zh-CN";
 import { drawingsZhCN } from "../../../modules/sheet-drawings/drawing-messages.zh-CN";
-import { wordProofZhCN } from "../../../modules/text-proofreading/messages";
+import { wordProofZhCN } from "./zh-CN/word-proof";
 import { reviewZhCN } from "../../../modules/review-tools/review-messages.zh-CN";
 import { pageDecorationZhCN } from "../../../modules/page-decorations/page-decoration-messages.zh-CN";
 import { pagePrintZhCN } from "../../../modules/page-layout/page-print-messages.zh-CN";
@@ -20,14 +20,35 @@ import { cellStylesZhCN } from "../../../modules/cell-styles/cell-style-messages
 import { simulationZhCN } from "../../../modules/data-tools/simulation-messages.zh-CN";
 import { dataTableZhCN } from "../../../modules/data-tools/data-table-messages.zh-CN";
 import { proofreadingZhCN } from "../../../modules/data-tools/proofreading-messages.zh-CN";
-import type { MessageSchema } from "../schema";
-import { formulaToolsZhCN } from "../../../modules/formula-tools/formula-tools-messages.zh-CN";
+import type { BootMessageSchema } from "../schema";
+import { formulaToolsUiZhCN } from "./zh-CN/formula-tools";
 import { conditionalFormattingZhCN } from "../../../modules/conditional-formatting/conditional-formatting-messages.zh-CN";
 import { tableStylesZhCN } from "../../../modules/table-styles/table-style-messages.zh-CN";
 import { tablesZhCN } from "../../../modules/table-styles/table-messages.zh-CN";
 import { pictureFormatZhCN } from "../../../modules/sheet-images/picture-format-messages.zh-CN";
 
 export const zhCN = {
+  common: {
+    ok: "确定",
+    cancel: "取消",
+    close: "关闭",
+    save: "保存",
+    delete: "删除",
+    apply: "应用",
+    preview: "预览",
+    selectRange: "选择区域",
+    drawingTools: "绘图工具",
+    textTools: "文本工具",
+    unsupportedObjectOperation: "不支持的对象操作",
+    clear: "清除",
+    reset: "重置",
+    add: "添加",
+    edit: "编辑",
+    remove: "移除",
+    search: "搜索",
+    none: "无",
+    automatic: "自动",
+  },
   equation: equationMessagesZhCN,
   ...symbolsZhCN,
   ...pivotsZhCN,
@@ -45,7 +66,7 @@ export const zhCN = {
   ...pageDecorationZhCN,
   ...pagePrintZhCN,
   ...pageToolsZhCN,
-  ...formulaToolsZhCN,
+  ...formulaToolsUiZhCN,
   ...conditionalFormattingZhCN,
   ...hyperlinksZhCN,
   ...cellStylesZhCN,
@@ -602,7 +623,6 @@ export const zhCN = {
       pickRange: "选择区域",
       countHint: "汇总所选区域中每个非空值的出现次数，结果生成到新工作表。",
       countSheetName: "重复次数统计",
-      insertChartTodo: "将统计内容生成图表插入（TODO）",
       valueHeader: "值",
       countHeader: "次数",
       apply: "应用",
@@ -925,7 +945,6 @@ export const zhCN = {
     language: "语言",
     localeChinese: "中文",
     localeEnglish: "English",
-    unavailableFeature: "{feature}，暂未开放",
   },
   ribbon: {
     rowColumnTools: "行和列",
@@ -2130,4 +2149,4 @@ export const zhCN = {
     clearColumnOne: "清除列内容",
     clearColumns: "清除 {count} 列内容",
   },
-} satisfies MessageSchema;
+} satisfies BootMessageSchema;

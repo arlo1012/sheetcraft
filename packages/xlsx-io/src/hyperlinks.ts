@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, type Zippable } from "fflate/browser";
 import type { CellHyperlink, Sheet } from "@sheetcraft/core/workbook";
-import { readXlsxWorksheetPartTargets } from "./raw-cell-values.js";
+import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 
 type RawHyperlinks = Array<Map<string, CellHyperlink>>;
 
@@ -34,10 +34,10 @@ function escapeXml(value: string): string {
   );
 }
 
-function sheetPartNames(entries: Record<string, Uint8Array>): string[] {
-  const workbookOrder = readXlsxWorksheetPartTargets(entries);
-  if (workbookOrder.length) return [...workbookOrder];
-  return Object.keys(entries)
+function sheetPartNames(pkg: OoxmlPackage): readonly string[] {
+  const workbookOrder = pkg.worksheetTargets;
+  if (workbookOrder.length) return workbookOrder;
+  return Object.keys(pkg.entries)
     .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
     .sort(
       (left, right) =>
@@ -91,17 +91,13 @@ function relationshipTargets(xml: string | undefined): Map<string, string> {
 
 /** Read worksheet hyperlinks independently of ExcelJS's materialized cell value. */
 export function readXlsxHyperlinks(
-  entries: Record<string, Uint8Array>,
+  source: OoxmlPackage | ArchiveEntries,
   onUnsupportedRange?: (sheetIndex: number, reference: string) => void,
 ): RawHyperlinks {
-  return sheetPartNames(entries).map((part, sheetIndex) => {
-    const worksheet = strFromU8(entries[part]!);
-    const fileName = part.slice(part.lastIndexOf("/") + 1);
-    const rels = relationshipTargets(
-      entries[`xl/worksheets/_rels/${fileName}.rels`]
-        ? strFromU8(entries[`xl/worksheets/_rels/${fileName}.rels`]!)
-        : undefined,
-    );
+  const pkg = OoxmlPackage.resolve(source);
+  return sheetPartNames(pkg).map((part, sheetIndex) => {
+    const worksheet = pkg.getText(part) ?? "";
+    const rels = relationshipTargets(pkg.getText(worksheetRelationshipPart(part)));
     const links = new Map<string, CellHyperlink>();
     for (const match of worksheet.matchAll(/<hyperlink\b([^>]*)\/?\s*>/gi)) {
       const attrs = match[1] ?? "";
@@ -129,11 +125,12 @@ export function readXlsxHyperlinks(
 
 /** Raw style indexes retain cellXf provenance that ExcelJS materializes away. */
 export function readXlsxWorksheetStyleIds(
-  entries: Record<string, Uint8Array>,
+  source: OoxmlPackage | ArchiveEntries,
 ): Array<Map<string, number>> {
-  return sheetPartNames(entries).map((part) => {
+  const pkg = OoxmlPackage.resolve(source);
+  return sheetPartNames(pkg).map((part) => {
     const result = new Map<string, number>();
-    for (const match of strFromU8(entries[part]!).matchAll(/<c\b([^>]*)>/gi)) {
+    for (const match of (pkg.getText(part) ?? "").matchAll(/<c\b([^>]*)>/gi)) {
       const attrs = match[1] ?? "";
       const reference = attribute(attrs, "r");
       const style = Number(attribute(attrs, "s"));
@@ -167,7 +164,7 @@ function addRelationships(
 
 /** Add real hyperlink relationships after ExcelJS has generated the workbook. */
 export function writeXlsxHyperlinks(entries: Zippable, sheets: readonly Sheet[]): void {
-  const worksheetParts = sheetPartNames(entries as Record<string, Uint8Array>);
+  const worksheetParts = sheetPartNames(OoxmlPackage.fromEntries(entries as ArchiveEntries));
   for (const [sheetIndex, sheet] of sheets.entries()) {
     const part = worksheetParts[sheetIndex];
     if (!part) continue;

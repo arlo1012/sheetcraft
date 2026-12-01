@@ -43,6 +43,7 @@ export function assertPivotResultsAreWritable(workbook: Workbook, command: Workb
         continue;
       check(change.sheetId, { start: change.address, end: change.address });
     }
+    if (command.clearRange) check(command.clearRange.sheetId, command.clearRange.range);
     return;
   }
   if (!("sheetId" in command)) return;

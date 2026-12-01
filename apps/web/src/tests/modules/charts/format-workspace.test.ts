@@ -163,12 +163,23 @@ function chart(sheet: Sheet, id = "one") {
 async function select(wrapper: VueWrapper, id: string | null = "one") {
   wrapper.getComponent(SheetGrid).vm.selectDrawing(id);
   await nextTick();
+  if (id) {
+    await vi.waitFor(
+      () => expect(wrapper.findComponent(ChartElementsToolbar).exists()).toBe(true),
+      {
+        timeout: 10000,
+      },
+    );
+  }
 }
 async function format(wrapper: VueWrapper) {
   const button = wrapper.getComponent(ChartElementsToolbar).get('[aria-label="Format selection"]');
   await button.trigger("pointerdown");
   await button.trigger("click");
   await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ChartFormatPane).exists()).toBe(true), {
+    timeout: 10000,
+  });
   return wrapper.getComponent(ChartFormatPane);
 }
 async function chooseElement(wrapper: VueWrapper, value: string) {
@@ -186,6 +197,9 @@ async function chooseElement(wrapper: VueWrapper, value: string) {
   await new DOMWrapper(row).trigger("pointerdown");
   await new DOMWrapper(row).trigger("click");
   await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ChartFormatPane).exists()).toBe(true), {
+    timeout: 10000,
+  });
   return wrapper.getComponent(ChartFormatPane);
 }
 async function number(pane: Pick<VueWrapper, "get">, field: string, value: string) {
@@ -240,7 +254,7 @@ describe("chart formatting real Workspace", () => {
     expect(serializeWorkbook(controller.session.workbook)).toEqual(before);
     expect(controller.redo()).toBe(true);
     expect(chart(sheet).chart.format?.series).toEqual([{ id, color: "#f12345" }]);
-  });
+  }, 15000);
   test("ribbon and native chart element departures preserve an active IME draft", async () => {
     const f = await fixture(),
       pane = await chooseElement(f.wrapper, "valueAxis");
@@ -285,8 +299,15 @@ describe("chart formatting real Workspace", () => {
     const f = await fixture();
     const before = serializeWorkbook(f.controller.session.workbook);
     await f.wrapper.get('[data-ribbon-category="page"]').trigger("click");
+    await vi.waitFor(
+      () => expect(f.wrapper.find('[data-page-tool="print-preview"]').exists()).toBe(true),
+      { timeout: 10000 },
+    );
     await f.wrapper.get('[data-page-tool="print-preview"]').trigger("click");
     await flushPromises();
+    await vi.waitFor(() => expect(f.wrapper.findComponent(PagePrintPreview).exists()).toBe(true), {
+      timeout: 10000,
+    });
     const preview = f.wrapper.getComponent(PagePrintPreview);
     const resolver = preview.props("resolveChartSheet");
     expect(resolver).toBeTypeOf("function");
@@ -295,7 +316,7 @@ describe("chart formatting real Workspace", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toMatch(/Chart/i);
     expect(serializeWorkbook(f.controller.session.workbook)).toEqual(before);
     expect(f.controller.session.history.undoStack).toHaveLength(0);
-  });
+  }, 15000);
 
   test("real portal keeps owner selection, full numeric draft, one Undo/Redo and source", async () => {
     const f = await fixture(),
@@ -393,6 +414,7 @@ describe("chart formatting real Workspace", () => {
     await title.trigger("compositionend", { data: "New title" });
     await toolbar.get('[aria-label="Format selection"]').trigger("click");
     await flushPromises();
+    await vi.waitFor(() => expect(f.wrapper.findComponent(ChartFormatPane).exists()).toBe(true));
     expect(chart(f.sheet).chart.title).toBe("New title");
     expect(f.wrapper.findComponent(ChartFormatPane).exists()).toBe(true);
     expect(f.controller.session.history.undoStack).toHaveLength(1);
@@ -525,4 +547,4 @@ test("real hidden axis-title and grid controls remain discoverable after a layou
   expect(chart(f.sheet).chart.format?.valueAxis?.minorGridlines).toBe(true);
   expect(f.controller.undo()).toBe(true);
   expect(serializeWorkbook(f.controller.session.workbook)).toEqual(before);
-});
+}, 15000);

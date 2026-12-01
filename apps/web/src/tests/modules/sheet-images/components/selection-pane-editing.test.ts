@@ -73,7 +73,7 @@ test("owner disabled is loading/file/xlsx/image busy, and visually disables both
   // Workspace supplies loading || fileBusy || xlsxBusy || imageBusy, separately from per-root edit permissions.
   const f = fixture();
   await f.wrapper.setProps({ disabled: true });
-  const all = f.wrapper.get(".picture-selection-pane > button");
+  const all = f.wrapper.get(".picture-selection-pane .sheet-object-selection-pane__toolbar button");
   expect(all.attributes("disabled")).toBeDefined();
   const checkbox = f.wrapper.getComponent(Checkbox);
   expect(checkbox.props("disabled")).toBe(true);
@@ -84,5 +84,9 @@ test("owner disabled is loading/file/xlsx/image busy, and visually disables both
   checkbox.vm.$emit("change", true);
   expect(f.selectHandler).toHaveBeenCalledWith(["picture"]);
   await f.wrapper.setProps({ images: [] });
-  expect(f.wrapper.get(".picture-selection-pane > button").attributes("disabled")).toBeDefined();
+  expect(
+    f.wrapper
+      .get(".picture-selection-pane .sheet-object-selection-pane__toolbar button")
+      .attributes("disabled"),
+  ).toBeDefined();
 });

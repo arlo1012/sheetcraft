@@ -48,7 +48,7 @@ describe("owned group internal persistence and transactions", () => {
       executeWorkbookCommand(f.session, createSetSheetFloatingImagesCommand(f.sheet.id, next)),
     ).toBe(true);
     const after = serializeWorkbook(f.session.workbook);
-    expect(after.version).toBe(48);
+    expect(after.version).toBe(116);
     expect(f.session.history.undoStack.length).toBe(1);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(serializeWorkbook(f.session.workbook)).toEqual(before);
@@ -58,16 +58,18 @@ describe("owned group internal persistence and transactions", () => {
   test("v48 and isolated-sheet persistence retain every local source and child without upgrading old documents", () => {
     const f = groupedFixture();
     const snapshot = serializeWorkbook(f.session.workbook);
-    expect(snapshot.version).toBe(48);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(serializeSheet(deserializeSheet(serializeSheet(f.sheet)))).toEqual(
       serializeSheet(f.sheet),
     );
-    expect(() => deserializeWorkbook({ ...snapshot, version: 47 })).toThrow(/48/);
+    expect(() => deserializeWorkbook({ ...snapshot, version: 47 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
     const plain = createTestWorkbookSession();
-    expect(serializeWorkbook(plain.workbook).version).toBe(43);
+    expect(serializeWorkbook(plain.workbook).version).toBe(116);
     getActiveSheet(plain.workbook).floatingImages = [picture("frame", 0)];
-    expect(serializeWorkbook(plain.workbook).version).toBe(47);
+    expect(serializeWorkbook(plain.workbook).version).toBe(116);
   });
   test("a new root cannot steal a descendant ID and duplicate forests reject before mutation", () => {
     const f = groupedFixture();

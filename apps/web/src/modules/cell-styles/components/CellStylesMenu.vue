@@ -126,6 +126,6 @@ function merge(): void {
   display: contents;
 }
 .cell-styles-menu__surface {
-  width: min(440px, calc(100vw - 24px));
+  width: min(560px, calc(100vw - 24px));
 }
 </style>

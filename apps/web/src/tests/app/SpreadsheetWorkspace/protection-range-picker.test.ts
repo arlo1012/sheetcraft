@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { Dialog as TDialog } from "tdesign-vue-next/es/dialog";
 import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
 import SheetGrid from "../../../modules/sheet-grid/components/SheetGrid.vue";
@@ -29,13 +29,22 @@ test("picks an editable range, preserves the draft on cancellation, and saves on
   });
   await flushPromises();
   await wrapper.get('[data-ribbon-category="review"]').trigger("click");
+  await vi.waitFor(
+    () => expect(wrapper.find('[data-review-action="editable-ranges"]').exists()).toBe(true),
+    { timeout: 10000 },
+  );
   await wrapper.get('[data-review-action="editable-ranges"]').trigger("click");
+  await vi.waitFor(() => expect(wrapper.findComponent(EditableRangesDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
   const manager = wrapper.getComponent(EditableRangesDialog);
   await manager.get('[data-range-action="add"]').trigger("click");
   const editor = wrapper.getComponent(EditableRangeEditorDialog);
   const input = editor.getComponent(RangeReferenceInput);
   await input.get("[data-select-formula-reference]").trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(true), {
+    timeout: 10000,
+  });
   expect(editor.props("suspended")).toBe(true);
   await triggerCanvasCell(wrapper, { row: 1, column: 1 }, "mousedown", { button: 0, buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 3, column: 2 }, "mousemove", { buttons: 1 });
@@ -60,4 +69,4 @@ test("picks an editable range, preserves the draft on cancellation, and saves on
   expect(sheet.protection?.editableRanges).toEqual([
     { name: "Range1", range: { start: { row: 1, column: 1 }, end: { row: 3, column: 2 } } },
   ]);
-});
+}, 15000);

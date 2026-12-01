@@ -392,11 +392,13 @@ describe("explicit table-backed pivot sources", () => {
   test("round trips V43 binding and rejects binding fields in every old protocol", () => {
     const f = boundFixture();
     const snapshot = serializeWorkbook(f.workbook);
-    expect(snapshot.version).toBe(43);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     const standalone = serializeSheet(f.destination);
     expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
-    expect(() => deserializeWorkbook({ ...snapshot, version: 42 })).toThrow(/version 43/);
+    expect(() => deserializeWorkbook({ ...snapshot, version: 42 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
     for (let version = 1; version <= 42; version++) {
       expect(() => deserializeWorkbook({ ...snapshot, version })).toThrow();
     }
@@ -417,10 +419,13 @@ describe("explicit table-backed pivot sources", () => {
     ).toBeNull();
   });
 
-  test("V42 range pivots never auto-bind an intersecting live table", () => {
+  test("rejects V42 envelopes and preserves non-table range pivots on current version", () => {
     const f = boundFixture({ fixed: true });
     const snapshot = serializeWorkbook(f.workbook);
-    const restored = deserializeWorkbook({ ...snapshot, version: 42 });
+    expect(() => deserializeWorkbook({ ...snapshot, version: 42 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    const restored = deserializeWorkbook(snapshot);
     const old = restored.sheets.get(f.destination.id)!.pivotTables![0]!;
     expect(old.sourceTableId).toBeUndefined();
     executeWorkbookCommand(

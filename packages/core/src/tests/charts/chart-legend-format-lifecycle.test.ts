@@ -28,7 +28,7 @@ describe("legend style lifecycle on existing drawing commands", () => {
     const drawing = sheet.drawings![0]! as SheetChartDrawing;
     expect(drawing.chart.format!.legend).toEqual(legend());
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(88);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(serializeWorkbook(session.workbook)).toEqual(before);
     expect(redoWorkbookCommand(session)).toBe(true);
@@ -41,7 +41,7 @@ describe("legend style lifecycle on existing drawing commands", () => {
     expect(executeWorkbookCommand(session, createSetSheetDrawingsCommand(sheet.id, cleared))).toBe(
       true,
     );
-    expect(serializeWorkbook(session.workbook).version).toBe(80);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(serializeWorkbook(session.workbook)).toEqual(after);
   });

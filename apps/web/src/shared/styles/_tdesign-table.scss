@@ -3,17 +3,16 @@
   padding: var(--td-comp-paddingTB-s);
 }
 
-// .t-table 前 不是 .search-tools
-.t-table:not(.search-tools + .t-table) {
+.t-table {
   .t-table__content {
     border-top-left-radius: var(--td-radius-default);
     border-top-right-radius: var(--td-radius-default);
+
+    &:not(:has(+ .t-table__pagination-wrap > .t-table__pagination)) {
+      border-bottom-left-radius: var(--td-radius-default);
+      border-bottom-right-radius: var(--td-radius-default);
+    }
   }
-}
-// 当 .t-table 后面不是分页时生效
-.t-table__content:not(:has(+ .t-table__pagination-wrap > .t-table__pagination)) {
-  border-bottom-left-radius: var(--td-radius-default);
-  border-bottom-right-radius: var(--td-radius-default);
 }
 
 // 存在边框 且 存在 分页 的表格
@@ -84,10 +83,6 @@
 
 .t-table {
   flex: 1;
-
-  .t-table__content {
-    border-radius: 0;
-  }
 
   td,
   th {

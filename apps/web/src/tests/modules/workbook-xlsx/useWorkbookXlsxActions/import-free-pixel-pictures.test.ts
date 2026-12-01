@@ -188,7 +188,7 @@ describe("native free-pixel picture import confirmation", () => {
       expect(f.putAll).toHaveBeenCalledOnce();
       expect(f.replaceDocument).toHaveBeenCalledOnce();
       const saved = serializeWorkbook(f.getWorkbook());
-      expect(saved.version).toBe(86);
+      expect(saved.version).toBe(116);
       expect(saved.sheets[0]?.floatingImages?.[0]).toMatchObject({
         assetId: expect.stringMatching(/^image-[a-f0-9]{64}$/),
         frame: f.picture.frame,

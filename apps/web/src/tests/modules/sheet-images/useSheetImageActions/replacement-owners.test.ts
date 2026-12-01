@@ -6,10 +6,10 @@ import {
 } from "@sheetcraft/core/serialization";
 import { createWorkbook } from "@sheetcraft/core/workbook";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
-import { prepareImageAsset } from "../../../../modules/image-assets/prepareImageAsset";
+import { prepareImageAsset } from "../../../../shared/image-assets/prepareImageAsset";
 import { asset, contextFor, deferred, file, fixture } from "./replacement-fixture";
 
-vi.mock("../../../../modules/image-assets/prepareImageAsset", () => ({
+vi.mock("../../../../shared/image-assets/prepareImageAsset", () => ({
   prepareImageAsset: vi.fn(),
 }));
 beforeEach(() => {

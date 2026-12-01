@@ -149,7 +149,8 @@ const title = computed(() =>
               <div class="pivot-create__range-summary">
                 <Button
                   size="small"
-                  variant="outline"
+                  theme="default"
+                  variant="base"
                   :disabled="disabled"
                   @click="wizardOpen = true"
                   >{{ t("pivot.selectRanges") }}</Button

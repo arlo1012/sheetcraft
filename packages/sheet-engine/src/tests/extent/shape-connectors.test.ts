@@ -158,7 +158,11 @@ describe("live shape connector content reachability", () => {
     const route = readyRoute(sheet);
     expect(route.end).toEqual({ x: 9100, y: 4030 });
     expect(route.worldBounds.x + route.worldBounds.width).toBe(13595);
-    expect(getSheetContentExtent(sheet).columnCount).toBe(routeExtent(sheet).columnCount);
+    expect(
+      getSheetContentExtent(sheet, {
+        resolveShapeConnections: connectionLayout.resolveSheetShapeConnections,
+      }).columnCount,
+    ).toBe(routeExtent(sheet).columnCount);
     expect(sheet.drawings).toEqual(before);
   });
 
@@ -203,7 +207,9 @@ describe("live shape connector content reachability", () => {
     };
     sheet.drawings = [line, target];
     const before = structuredClone(sheet.drawings);
-    const initial = getSheetContentExtent(sheet);
+    const initial = getSheetContentExtent(sheet, {
+      resolveShapeConnections: connectionLayout.resolveSheetShapeConnections,
+    });
     expect(initial.columnCount).toBeGreaterThan(40);
     sheet.hiddenColumns = new Set([30]);
     expect(
@@ -211,21 +217,31 @@ describe("live shape connector content reachability", () => {
         .resolveSheetShapeConnections(sheet.drawings, createPictureSheetMetrics(sheet))
         .getConnector("connector")!.status,
     ).toBe("suspended");
-    expect(getSheetContentExtent(sheet)).toEqual({ rowCount: 153, columnCount: 32 });
+    expect(
+      getSheetContentExtent(sheet, {
+        resolveShapeConnections: connectionLayout.resolveSheetShapeConnections,
+      }),
+    ).toEqual({ rowCount: 153, columnCount: 32 });
     sheet.hiddenColumns.clear();
-    expect(getSheetContentExtent(sheet)).toEqual(initial);
+    expect(
+      getSheetContentExtent(sheet, {
+        resolveShapeConnections: connectionLayout.resolveSheetShapeConnections,
+      }),
+    ).toEqual(initial);
     expect(sheet.drawings).toEqual(before);
   });
 
-  test("unsupported route budgets fail explicitly instead of masquerading as carrier extent", () => {
+  test("unsupported route budgets fail explicitly when connector resolver is injected", () => {
     const sheet = createSheet("Connectors", "sheet");
     const line = connector();
     line.shapeConnector.end = { kind: "free", xRatio: 1000, yRatio: 1 };
     sheet.drawings = [line];
     const before = structuredClone(sheet.drawings);
-    expect(() => getSheetContentExtent(sheet)).toThrow(
-      /Connector connector route failed:.*render-extent budget/,
-    );
+    expect(() =>
+      getSheetContentExtent(sheet, {
+        resolveShapeConnections: connectionLayout.resolveSheetShapeConnections,
+      }),
+    ).toThrow(/Connector connector route failed:.*render-extent budget/);
     expect(sheet.drawings).toEqual(before);
   });
 
@@ -247,30 +263,48 @@ describe("live shape connector content reachability", () => {
     expect(sheet.drawings).toEqual(before);
   });
 
-  test("an owned connector with a missing target cannot return a partial forest extent", () => {
+  test("an owned connector with a missing target cannot return a partial forest extent when resolved", () => {
     const sheet = createSheet("Connectors", "sheet");
     const line = connector();
     line.shapeConnector.end = { kind: "site", targetId: "missing", preset: "rect", siteIndex: 3 };
     sheet.drawings = [owner("owner", [owned(line)]), shape("unrelated")];
-    expect(() => getSheetContentExtent(sheet)).toThrow(
-      /target missing is missing from the sheet drawing forest/,
-    );
+    expect(() =>
+      getSheetContentExtent(sheet, {
+        resolveShapeConnections: connectionLayout.resolveSheetShapeConnections,
+      }),
+    ).toThrow(/target missing is missing from the sheet drawing forest/);
   });
 
-  test("multiple root and owned connectors share one full-sheet resolution", () => {
+  test("multiple root and owned connectors share one full-sheet resolution when injected", () => {
+    const sheet = createSheet("Connectors", "sheet");
+    sheet.drawings = [connector("root-line"), owner("owner", [owned(connector("owned-line"))])];
+    const resolve = vi.spyOn(connectionLayout, "resolveSheetShapeConnections");
+    expect(
+      getSheetContentExtent(sheet, {
+        resolveShapeConnections: connectionLayout.resolveSheetShapeConnections,
+      }),
+    ).toEqual({ rowCount: 5, columnCount: 106 });
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(resolve.mock.calls[0]![0]).toBe(sheet.drawings);
+  });
+
+  test("default extent resolves connector endpoint geometry without invoking preset connector layout", () => {
     const sheet = createSheet("Connectors", "sheet");
     sheet.drawings = [connector("root-line"), owner("owner", [owned(connector("owned-line"))])];
     const resolve = vi.spyOn(connectionLayout, "resolveSheetShapeConnections");
     expect(getSheetContentExtent(sheet)).toEqual({ rowCount: 5, columnCount: 106 });
-    expect(resolve).toHaveBeenCalledTimes(1);
-    expect(resolve.mock.calls[0]![0]).toBe(sheet.drawings);
+    expect(resolve).not.toHaveBeenCalled();
   });
 
   test("connector-free roots retain legacy identity admission and never invoke the connector resolver", () => {
     const sheet = createSheet("Connectors", "sheet");
     sheet.drawings = [shape("legacy".repeat(100))];
     const resolve = vi.spyOn(connectionLayout, "resolveSheetShapeConnections");
-    expect(getSheetContentExtent(sheet)).toEqual({ rowCount: 5, columnCount: 3 });
+    expect(
+      getSheetContentExtent(sheet, {
+        resolveShapeConnections: connectionLayout.resolveSheetShapeConnections,
+      }),
+    ).toEqual({ rowCount: 5, columnCount: 3 });
     expect(resolve).not.toHaveBeenCalled();
   });
 });

@@ -137,7 +137,13 @@ test.each(["busy", "confirming"])(
       expect(number.props("theme")).toBe("column");
       expect(number.classes()).toContain("sheetcraft-input-number--persistent-controls");
       expect(number.element.closest("label")).toBeNull();
-      expect(number.element.closest('[role="group"]')?.getAttribute("aria-label")).toBeTruthy();
+      expect(
+        number.element
+          .closest(".t-form__item")
+          ?.querySelector(".t-form__label label")
+          ?.textContent?.trim(),
+      ).toBeTruthy();
+      expect(number.get("input").attributes("aria-label")).toBeTruthy();
       expect(number.props("disabled")).toBe(false);
     }
     if (state === "busy") await wrapper.setProps({ busy: true });

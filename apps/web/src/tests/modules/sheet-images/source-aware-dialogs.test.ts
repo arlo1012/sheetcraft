@@ -4,10 +4,10 @@ import { createSetSheetFloatingImagesCommand } from "@sheetcraft/core/commands";
 import { usePictureDialogSessions } from "../../../modules/sheet-images/usePictureDialogSessions";
 import { usePictureAssetTools } from "../../../modules/sheet-images/usePictureAssetTools";
 import { planPictureBatchSize } from "../../../modules/sheet-images/picture-batch-size";
-import { prepareImageAsset } from "../../../modules/image-assets/prepareImageAsset";
+import { prepareImageAsset } from "../../../shared/image-assets/prepareImageAsset";
 import { convertPictureBlob } from "../../../modules/sheet-images/picture-asset-conversion";
 import { asset, fixture, deferred } from "./useSheetImageActions/replacement-fixture";
-vi.mock("../../../modules/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
+vi.mock("../../../shared/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
 vi.mock("../../../modules/sheet-images/picture-asset-conversion", () => ({
   convertPictureBlob: vi.fn(),
 }));

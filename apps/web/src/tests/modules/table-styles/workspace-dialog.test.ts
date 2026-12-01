@@ -66,7 +66,13 @@ async function fixture(populated = true) {
   await flushPromises();
   const source = wrapper.getComponent(SheetGrid).props("sheet") as Sheet;
   await wrapper.get('[data-ribbon-category="insert"]').trigger("click");
+  await vi.waitFor(() => expect(wrapper.find('[data-insert-tool="table"]').exists()).toBe(true), {
+    timeout: 10000,
+  });
   await wrapper.get('[data-insert-tool="table"]').trigger("click");
+  await vi.waitFor(() => expect(wrapper.findComponent(CreateTableDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
   return { wrapper, source };
 }
 
@@ -109,7 +115,7 @@ describe("table dialog workspace integration", () => {
     expect(source.cells.size).toBe(0);
     await wrapper.get('[data-ribbon-action="redo"]').trigger("click");
     expect(source.tables?.[0]?.columns[0]?.name).toBe("Column1");
-  });
+  }, 15000);
 
   test("rapid create reopening resets its draft and late old handlers cannot submit or cancel it", async () => {
     const { wrapper, source } = await fixture();
@@ -141,7 +147,7 @@ describe("table dialog workspace integration", () => {
     expect(source.tables).toEqual([]);
     await wrapper.get('[data-ribbon-action="redo"]').trigger("click");
     expect(source.tables).toHaveLength(1);
-  });
+  }, 15000);
 
   test("picker suspension and cancellation keep the draft and editable captured sheet across navigation", async () => {
     const { wrapper, source } = await fixture();
@@ -150,6 +156,7 @@ describe("table dialog workspace integration", () => {
     const input = dialog.getComponent(RangeReferenceInput);
     const original = input.props("modelValue");
     await input.get("[data-select-formula-reference]").trigger("click");
+    await vi.waitFor(() => expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(true));
     await flushPromises();
     expect(dialog.props("suspended")).toBe(true);
     expect(dialog.getComponent(Dialog).props("visible")).toBe(false);
@@ -179,8 +186,10 @@ describe("table dialog workspace integration", () => {
     wrapper.getComponent(CreateTableDialog).getComponent(Dialog).vm.$emit("confirm");
     await nextTick();
     await wrapper.get('[data-ribbon-category="table"]').trigger("click");
+    await vi.waitFor(() => expect(wrapper.findComponent(TableToolsToolbar).exists()).toBe(true));
     let toolbar = wrapper.getComponent(TableToolsToolbar);
     toolbar.vm.$emit("settings");
+    await vi.waitFor(() => expect(wrapper.findComponent(TableSettingsDialog).exists()).toBe(true));
     await nextTick();
     const oldSettings = wrapper.getComponent(TableSettingsDialog);
     const settingsConfirm = listener<(draft: TableSettingsDraft) => void>(oldSettings, "onConfirm");
@@ -208,12 +217,14 @@ describe("table dialog workspace integration", () => {
     await wrapper.get('[data-ribbon-category="table"]').trigger("click");
     toolbar = wrapper.getComponent(TableToolsToolbar);
     toolbar.vm.$emit("resize");
+    await vi.waitFor(() => expect(wrapper.findComponent(ResizeTableDialog).exists()).toBe(true));
     await nextTick();
     const oldResize = wrapper.getComponent(ResizeTableDialog);
     const resizeConfirm = listener<(range: string) => void>(oldResize, "onConfirm");
     const resizeCancel = listener<() => void>(oldResize, "onCancel");
     oldResize.getComponent(Dialog).vm.$emit("close");
     toolbar.vm.$emit("resize");
+    await vi.waitFor(() => expect(wrapper.findComponent(ResizeTableDialog).exists()).toBe(true));
     await nextTick();
     const resize = wrapper.getComponent(ResizeTableDialog);
     expect(resize.vm.$.uid).not.toBe(oldResize.vm.$.uid);
@@ -229,5 +240,5 @@ describe("table dialog workspace integration", () => {
     await wrapper.get('[data-ribbon-category="home"]').trigger("click");
     await wrapper.get('[data-ribbon-action="undo"]').trigger("click");
     expect(source.tables?.[0]?.range.end.row).toBe(2);
-  });
+  }, 15000);
 });

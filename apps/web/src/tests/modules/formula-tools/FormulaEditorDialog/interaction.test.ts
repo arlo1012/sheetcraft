@@ -1,10 +1,18 @@
 import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { Input as TInput } from "tdesign-vue-next/es/input";
 import FormulaEditorDialog from "../../../../modules/formula-tools/components/FormulaEditorDialog.vue";
 import FormulaFunctionBrowser from "../../../../modules/formula-tools/components/FormulaFunctionBrowser.vue";
-import { createAppI18n } from "../../../../shared/i18n";
+import {
+  createAppI18n,
+  loadFormulaFunctionMessages,
+  loadLocaleMessages,
+} from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await Promise.all([loadLocaleMessages("en-US"), loadFormulaFunctionMessages("en-US")]);
+});
 
 const mounted: Array<{ unmount(): void }> = [];
 afterEach(() => {

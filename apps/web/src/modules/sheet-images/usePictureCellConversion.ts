@@ -1,5 +1,6 @@
 import { onScopeDispose, shallowRef, type ShallowRef } from "vue";
-import { canEditRange, expandSelectionToMergedCellRanges } from "@sheetcraft/core";
+import { canEditRange } from "@sheetcraft/core/protection";
+import { expandSelectionToMergedCellRanges } from "@sheetcraft/core/merged-cells";
 import { canEditPictureRoot } from "@sheetcraft/core/picture-protection";
 import {
   planFloatingPictureToCell,

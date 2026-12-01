@@ -14,17 +14,17 @@ describe("cell picture snapshot v53", () => {
   test("writes 53 only for real local geometry, round trips and deep detaches input", () => {
     const session = createTestWorkbookSession(),
       sheet = getActiveSheet(session.workbook);
-    expect(serializeWorkbook(session.workbook).version).toBe(43);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     setCellContent(
       sheet,
       { row: 0, column: 0 },
       { kind: "image", image: { assetId: "asset", altText: "", transform: { rotation: 90 } } },
     );
-    expect(serializeWorkbook(session.workbook).version).toBe(43);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     setCellContent(sheet, { row: 1, column: 1 }, { kind: "image", image: framedCellImage() });
     const snapshot = serializeWorkbook(session.workbook),
       restored = deserializeWorkbook(snapshot);
-    expect(snapshot.version).toBe(53);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(restored)).toEqual(snapshot);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     const input = snapshot.sheets[0]!.cells.find(
@@ -45,7 +45,7 @@ describe("cell picture snapshot v53", () => {
       const { dateSystem, ...snapshot } = serializeWorkbook(session.workbook);
       expect(() =>
         deserializeWorkbook({ ...snapshot, ...(version >= 3 ? { dateSystem } : {}), version }),
-      ).toThrow(/version 53/);
+      ).toThrow(/Unsupported workbook snapshot version/);
     },
   );
   test.each(["frame", "lockAspectRatio"])(
@@ -57,7 +57,9 @@ describe("cell picture snapshot v53", () => {
       raw.sheets[0]!.cells = [
         { address: { row: 0, column: 0 }, content: { kind: "image", image } },
       ];
-      expect(() => deserializeWorkbook({ ...raw, version: 52 })).toThrow(/version 53/);
+      expect(() => deserializeWorkbook({ ...raw, version: 52 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
       let reads = 0;
       Object.defineProperty(image, field, {
         get: () => {
@@ -65,8 +67,10 @@ describe("cell picture snapshot v53", () => {
           return undefined;
         },
       });
-      expect(() => deserializeWorkbook({ ...raw, version: 52 })).toThrow(/version 53/);
-      expect(() => deserializeWorkbook({ ...raw, version: 53 })).toThrow(
+      expect(() => deserializeWorkbook({ ...raw, version: 52 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
+      expect(() => deserializeWorkbook({ ...raw, version: 116 })).toThrow(
         /accessor|own local frame/,
       );
       expect(reads).toBe(0);
@@ -95,10 +99,10 @@ describe("cell picture snapshot v53", () => {
         },
       },
     ];
-    expect(serializeWorkbook(session.workbook).version).toBe(53);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     setCellContent(sheet, { row: 1, column: 1 }, null);
-    expect(serializeWorkbook(session.workbook).version).toBe(52);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
   test("legacy protocols remain readable without a frame and cannot save a floating aspect lock as cell data", () => {
     const session = createTestWorkbookSession(),
@@ -113,14 +117,17 @@ describe("cell picture snapshot v53", () => {
       },
     ];
     for (const version of [5, 24, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53]) {
-      const restored = deserializeWorkbook({ ...raw, version });
-      expect(getCellContent(getActiveSheet(restored), { row: 0, column: 0 })).toEqual(
-        raw.sheets[0]!.cells[0]!.content,
+      expect(() => deserializeWorkbook({ ...raw, version })).toThrow(
+        /Unsupported workbook snapshot version/,
       );
-      expect(serializeWorkbook(restored).version).toBe(43);
     }
+    const restored = deserializeWorkbook(raw);
+    expect(getCellContent(getActiveSheet(restored), { row: 0, column: 0 })).toEqual(
+      raw.sheets[0]!.cells[0]!.content,
+    );
+    expect(serializeWorkbook(restored).version).toBe(116);
     const image = { assetId: "asset", altText: "", lockAspectRatio: true };
     raw.sheets[0]!.cells[0]!.content = { kind: "image", image: image as unknown as CellImage };
-    expect(() => deserializeWorkbook({ ...raw, version: 53 })).toThrow(/own local frame/);
+    expect(() => deserializeWorkbook({ ...raw, version: 116 })).toThrow(/own local frame/);
   });
 });

@@ -1,8 +1,12 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import DataValidationDialog from "../../../../modules/data-tools/components/DataValidationDialog.vue";
-import { createAppI18n } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 describe("DataValidationDialog", () => {
   test("shows the settings fields after opening and only enables Whole validation when complete", async () => {

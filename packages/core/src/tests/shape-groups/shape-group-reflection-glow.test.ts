@@ -249,7 +249,7 @@ describe("owned shape group reflection and glow", () => {
     input.groupEffects = {};
     expect(executeWorkbookCommand(session, command)).toBe(true);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(65);
+    expect(after.version).toBe(116);
     expect(after.sheets[0]!.drawings![0]).toHaveProperty("groupEffects", effects());
     expect(
       executeWorkbookCommand(session, createSetSheetDrawingsCommand(sheet.id, [fixture()])),
@@ -283,7 +283,7 @@ describe("owned shape group reflection and glow", () => {
         true,
       );
       const after = serializeWorkbook(session.workbook);
-      expect(after.version).toBe(60);
+      expect(after.version).toBe(116);
       expect(sheet.drawings!.every((root) => !Object.hasOwn(root, "groupEffects"))).toBe(true);
       expect(undoWorkbookCommand(session)).toBe(true);
       expect(serializeWorkbook(session.workbook)).toEqual(before);

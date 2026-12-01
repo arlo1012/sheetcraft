@@ -193,7 +193,17 @@ function cellPointer(f: Awaited<ReturnType<typeof fixture>>, address = { row: 14
 async function field(f: Awaited<ReturnType<typeof fixture>>, kind: "size" | "margin") {
   if (kind === "margin") {
     await activate(f.wrapper.get<HTMLElement>('[data-ribbon-category="shape"]').element);
+    await vi.waitFor(() =>
+      expect(f.wrapper.find('[data-shape-control="format"]').exists()).toBe(true),
+    );
     await activate(f.wrapper.get<HTMLElement>('[data-shape-control="format"]').element);
+    await vi.waitFor(() =>
+      expect(
+        f.wrapper
+          .find('[data-shape-format-pane] input[data-shape-format-field="textMarginLeftPt"]')
+          .exists(),
+      ).toBe(true),
+    );
     await activate(f.wrapper.get<HTMLElement>('[data-ribbon-category="shape-text"]').element);
     expect(f.current.shapeTextEdit.snapshot.value).toMatchObject({
       sessionId: f.id,
@@ -201,11 +211,12 @@ async function field(f: Awaited<ReturnType<typeof fixture>>, kind: "size" | "mar
     });
     expect(f.current.session.history.undoStack).toHaveLength(0);
   }
-  return f.wrapper.get<HTMLInputElement>(
+  const selector =
     kind === "size"
       ? '[data-ribbon-group="shape-font"] input[data-shape-format-field="fontSizePt"]'
-      : '[data-shape-format-pane] input[data-shape-format-field="textMarginLeftPt"]',
-  );
+      : '[data-shape-format-pane] input[data-shape-format-field="textMarginLeftPt"]';
+  await vi.waitFor(() => expect(f.wrapper.find(selector).exists()).toBe(true));
+  return f.wrapper.get<HTMLInputElement>(selector);
 }
 function firstStored(f: Awaited<ReturnType<typeof fixture>>) {
   return f.current.session.workbook.sheets

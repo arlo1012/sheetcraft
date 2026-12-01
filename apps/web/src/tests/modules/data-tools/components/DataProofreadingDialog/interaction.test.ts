@@ -1,8 +1,12 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import DataProofreadingDialog from "../../../../../modules/data-tools/components/DataProofreadingDialog.vue";
 import type { DataProofreadingIssue } from "../../../../../modules/data-tools/data-proofreading-types";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const issues: DataProofreadingIssue[] = [
   {

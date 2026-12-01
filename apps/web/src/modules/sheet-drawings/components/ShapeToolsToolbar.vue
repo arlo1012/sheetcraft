@@ -5,7 +5,11 @@ import {
   shapeObjectControlsLabels,
   type ShapeObjectToolsInput,
 } from "../shape-object-controls-contract";
-const props = defineProps<ShapeObjectToolsInput>();
+const props = withDefaults(defineProps<ShapeObjectToolsInput>(), {
+  canFormat: true,
+  locale: "en-US",
+  unavailableReason: undefined,
+});
 </script>
 <template>
   <RibbonToolbar :label="shapeObjectControlsLabels(props.locale).tools">

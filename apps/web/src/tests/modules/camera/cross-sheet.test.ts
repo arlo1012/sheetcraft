@@ -38,7 +38,7 @@ function fixture(provideEvaluator = true) {
   const source = createSheet("Source Data", "source");
   insertSheet(workbook, source);
   owner.defaultColumnWidth = 40;
-  owner.defaultRowHeight = 10;
+  owner.defaultRowHeight = 16;
   source.columnWidths.set(0, 140);
   source.columnWidths.set(1, 60);
   source.rowHeights.set(0, 30);
@@ -129,7 +129,7 @@ describe("camera cross-sheet sources", () => {
       f.actions.open();
       const draft = f.actions.editing.value!;
       expect(draft.camera.sheetId).toBe(f.owner.id);
-      expect(draft).toMatchObject({ width: 80, height: 30 });
+      expect(draft).toMatchObject({ width: 80, height: 48 });
 
       f.actions.confirm(draft, "'Source Data'!A1:B3");
       expect(f.execute).toHaveBeenCalledTimes(1);

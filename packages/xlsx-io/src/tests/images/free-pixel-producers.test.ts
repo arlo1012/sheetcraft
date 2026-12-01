@@ -420,10 +420,8 @@ describe("byte-pinned actual WPS free-pixel producers", () => {
       ),
     );
     const snapshot = serializeWorkbook(decoded.workbook);
-    if (sparse20) expect(snapshot.version).toBe(87);
-    else if (producer.records.some((record) => record.mode !== "fixed"))
-      expect(snapshot.version).toBe(86);
-    else expect(snapshot.version).toBeLessThan(86);
+    expect(snapshot.version).toBe(116);
+    void sparse20;
     const restored = deserializeWorkbook(JSON.parse(JSON.stringify(snapshot)));
     const restoredSnapshot = serializeWorkbook(restored);
     expect(restoredSnapshot.version).toBe(snapshot.version);

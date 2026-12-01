@@ -1,7 +1,9 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, test, vi } from "vitest";
+import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import { Radio as TRadio } from "tdesign-vue-next/es/radio";
+import DialogFooter from "../../../../../shared/dialog/DialogFooter.vue";
 import CustomHeaderFooterDialog from "../../../../../modules/page-layout/components/CustomHeaderFooterDialog.vue";
 import HeaderFooterFontDialog from "../../../../../modules/page-layout/components/HeaderFooterFontDialog.vue";
 import ColorPaletteSelect from "../../../../../shared/color/ColorPaletteSelect.vue";
@@ -211,7 +213,7 @@ test("keeps custom header changes local until both dialogs confirm and discards 
     font.getComponent(ColorPaletteSelect).vm.$emit("select", "#2874A6");
     font.findComponent({ name: "TDialog" }).vm.$emit("confirm");
     await wrapper.vm.$nextTick();
-    child.findComponent({ name: "TDialog" }).vm.$emit("confirm");
+    await child.getComponent(DialogFooter).findAllComponents(TButton).at(-1)!.trigger("click");
     await wrapper.vm.$nextTick();
     expect(wrapper.emitted("confirm")).toBeUndefined();
     const childDraft = child.emitted("confirm")?.[0]?.[0] as typeof DEFAULT_SHEET_PAGE_SETUP;

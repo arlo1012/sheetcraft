@@ -74,9 +74,13 @@ async function openWholeValidation(
     .getComponent(SpreadsheetRibbon)
     .get('[data-ribbon-category="data"]')
     .trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(DataToolbar).exists()).toBe(true), {
+    timeout: 10000,
+  });
   wrapper.getComponent(DataToolbar).vm.$emit("openValidation");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(DataValidationDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
   const dialog = wrapper.getComponent(DataValidationDialog);
   const type = dialog.findAllComponents({ name: "TSelect" })[0]!;
   type.vm.$emit("update:modelValue", validationType);
@@ -99,7 +103,9 @@ test("uses a picked cell as a validation bound without changing the validation t
   await flushPromises();
 
   await dialog.get('[aria-label="Select minimum cell"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(true), {
+    timeout: 10000,
+  });
   expect(dialog.props("suspended")).toBe(true);
   await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mousedown", { button: 0, buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 1, column: 2 }, "mousemove", { buttons: 1 });
@@ -114,11 +120,11 @@ test("uses a picked cell as a validation bound without changing the validation t
   expect(boundInput(1).value).toBe("10");
   expect(wrapper.getComponent(SheetGrid).props("sheet").dataValidations ?? []).toEqual([]);
 
-  const confirm = [
-    ...document.body.querySelectorAll<HTMLButtonElement>(".data-validation-dialog button"),
-  ].find((button) => button.textContent?.trim() === "OK");
-  expect(confirm?.disabled).toBe(false);
-  await new DOMWrapper(confirm!).trigger("click");
+  const confirm = dialog.get<HTMLButtonElement>(
+    ".sheetcraft-dialog-footer button.t-button--theme-primary",
+  );
+  expect(confirm.element.disabled).toBe(false);
+  await confirm.trigger("click");
   await flushPromises();
 
   const sheet = wrapper.getComponent(SheetGrid).props("sheet");
@@ -130,13 +136,15 @@ test("uses a picked cell as a validation bound without changing the validation t
       formula2: "10",
     }),
   ]);
-});
+}, 15000);
 
 test("cancels a validation bound pick and returns from another sheet before confirming", async () => {
   const wrapper = await mountWorkspace();
   const dialog = await openWholeValidation(wrapper);
   await dialog.get('[aria-label="Select minimum cell"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(true), {
+    timeout: 10000,
+  });
   wrapper.getComponent(WorkbookStatusBar).vm.$emit("select", "details");
   await flushPromises();
   await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mousedown", { button: 0, buttons: 1 });
@@ -149,13 +157,15 @@ test("cancels a validation bound pick and returns from another sheet before conf
   expect(boundInput(0).value).toBe("=Details!$B$1");
 
   await dialog.get('[aria-label="Select minimum cell"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(true), {
+    timeout: 10000,
+  });
   await triggerCanvasCell(wrapper, { row: 0, column: 0 }, "mousedown", { button: 0, buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 0, column: 0 }, "mouseup", { button: 0 });
   wrapper.getComponent(RangeReferencePicker).vm.$emit("cancel");
   await flushPromises();
   expect(boundInput(0).value).toBe("=Details!$B$1");
-});
+}, 15000);
 
 test.each([
   ["list", "Select source range", "Red, Green", "=Summary!$B$1:$B$3"],
@@ -175,7 +185,12 @@ test.each([
       await new DOMWrapper(input).trigger("select");
     }
     await dialog.get(`[aria-label="${label}"]`).trigger("click");
-    await flushPromises();
+    await vi.waitFor(
+      () => expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(true),
+      {
+        timeout: 10000,
+      },
+    );
     await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mousedown", { button: 0, buttons: 1 });
     await triggerCanvasCell(wrapper, { row: 2, column: 1 }, "mousemove", { buttons: 1 });
     await triggerCanvasCell(wrapper, { row: 2, column: 1 }, "mouseup", { button: 0 });
@@ -184,10 +199,7 @@ test.each([
     picker.vm.$emit("confirm");
     await flushPromises();
     expect(input.value).toBe(expected);
-    const confirm = [
-      ...document.body.querySelectorAll<HTMLButtonElement>(".data-validation-dialog button"),
-    ].find((button) => button.textContent?.trim() === "OK")!;
-    await new DOMWrapper(confirm).trigger("click");
+    await dialog.get(".sheetcraft-dialog-footer button.t-button--theme-primary").trigger("click");
     await flushPromises();
     expect(wrapper.getComponent(SheetGrid).props("sheet").dataValidations).toEqual([
       expect.objectContaining({

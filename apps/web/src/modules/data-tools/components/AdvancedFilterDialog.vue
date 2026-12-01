@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { SquareMousePointer } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Dialog } from "tdesign-vue-next/es/dialog";
-import { Input as TInput } from "tdesign-vue-next/es/input";
+import { Form as TForm, FormItem as TFormItem } from "tdesign-vue-next/es/form";
 import { Radio as TRadio, RadioGroup as TRadioGroup } from "tdesign-vue-next/es/radio";
+import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import { useAppI18n } from "../../../shared/i18n";
 import type { AdvancedFilterDraft } from "../data-tools-types";
 const props = withDefaults(
@@ -52,6 +52,12 @@ const canApply = computed(() =>
     (draft.value.mode === "inPlace" || draft.value.destination.trim()),
   ),
 );
+function pickField(field: "listRange" | "criteriaRange" | "destination") {
+  return async () => {
+    emit("pickRange", field);
+    return undefined;
+  };
+}
 </script>
 <template>
   <Dialog
@@ -69,104 +75,78 @@ const canApply = computed(() =>
     :confirm-on-enter="false"
     @close="emit('close')"
     @confirm="!busy && canApply && emit('apply', { ...draft })"
-    ><div class="advanced-filter-dialog">
-      <TRadioGroup v-model="draft.mode" class="advanced-filter-dialog__modes" :disabled="busy"
-        ><TRadio value="inPlace">{{ t("dataTools.advanced.inPlace") }}</TRadio
-        ><TRadio value="copy">{{ t("dataTools.advanced.copy") }}</TRadio></TRadioGroup
-      ><label class="advanced-filter-dialog__field"
-        ><span>{{ t("dataTools.advanced.listRange") }}</span>
-        <TInput
-          v-model="draft.listRange"
-          :disabled="busy"
-          :aria-label="t('dataTools.advanced.listRange')"
-          autocomplete="off"
-          placeholder="A1:C10"
-        >
-          <template #suffixIcon
-            ><SquareMousePointer
-              class="sheetcraft-input-action-icon"
-              :aria-disabled="busy"
-              :aria-label="`${t('dataTools.advanced.pickRange')}：${t('dataTools.advanced.listRange')}`"
-              @click="!busy && emit('pickRange', 'listRange')"
-          /></template>
-        </TInput>
-      </label>
-      <label class="advanced-filter-dialog__field"
-        ><span>{{ t("dataTools.advanced.criteriaRange") }}</span>
-        <TInput
-          v-model="draft.criteriaRange"
-          :disabled="busy"
-          :aria-label="t('dataTools.advanced.criteriaRange')"
-          autocomplete="off"
-          placeholder="E1:F3"
-        >
-          <template #suffixIcon
-            ><SquareMousePointer
-              class="sheetcraft-input-action-icon"
-              :aria-disabled="busy"
-              :aria-label="`${t('dataTools.advanced.pickRange')}：${t('dataTools.advanced.criteriaRange')}`"
-              @click="!busy && emit('pickRange', 'criteriaRange')"
-          /></template>
-        </TInput>
-      </label>
-      <label
-        class="advanced-filter-dialog__field"
-        :class="{ 'is-disabled': draft.mode === 'inPlace' }"
-        ><span>{{ t("dataTools.advanced.copyTo") }}</span>
-        <TInput
-          v-model="draft.destination"
-          :disabled="busy || draft.mode === 'inPlace'"
-          :aria-label="t('dataTools.advanced.copyTo')"
-          autocomplete="off"
-          placeholder="H1"
-        >
-          <template #suffixIcon
-            ><SquareMousePointer
-              class="sheetcraft-input-action-icon"
-              :aria-disabled="busy || draft.mode === 'inPlace'"
-              :aria-label="`${t('dataTools.advanced.pickRange')}：${t('dataTools.advanced.copyTo')}`"
-              @click="!(busy || draft.mode === 'inPlace') && emit('pickRange', 'destination')"
-          /></template>
-        </TInput>
-      </label>
-      <TCheckbox v-model="draft.uniqueOnly" :disabled="busy">{{
-        t("dataTools.advanced.uniqueOnly")
-      }}</TCheckbox>
-      <TCheckbox v-model="draft.overwrite" :disabled="busy || draft.mode === 'inPlace'">{{
-        t("dataTools.advanced.overwrite")
-      }}</TCheckbox>
-      <p v-if="draft.mode === 'copy'" class="advanced-filter-dialog__hint">
-        {{ t("dataTools.advanced.copyHint") }}
-      </p>
-      <TAlert v-if="error" theme="error" :message="error" role="alert" /></div
-  ></Dialog>
+  >
+    <div class="advanced-filter-dialog">
+      <TForm
+        class="advanced-filter-dialog__form sheetcraft-form-grid"
+        :data="draft"
+        label-align="top"
+      >
+        <TRadioGroup v-model="draft.mode" class="advanced-filter-dialog__modes" :disabled="busy">
+          <TRadio value="inPlace">{{ t("dataTools.advanced.inPlace") }}</TRadio>
+          <TRadio value="copy">{{ t("dataTools.advanced.copy") }}</TRadio>
+        </TRadioGroup>
+        <TFormItem name="listRange" :label="t('dataTools.advanced.listRange')">
+          <RangeReferenceInput
+            v-model="draft.listRange"
+            :disabled="busy"
+            :label="t('dataTools.advanced.listRange')"
+            :pick-label="`${t('dataTools.advanced.pickRange')}: ${t('dataTools.advanced.listRange')}`"
+            :select-reference="pickField('listRange')"
+            placeholder="A1:C10"
+          />
+        </TFormItem>
+        <TFormItem name="criteriaRange" :label="t('dataTools.advanced.criteriaRange')">
+          <RangeReferenceInput
+            v-model="draft.criteriaRange"
+            :disabled="busy"
+            :label="t('dataTools.advanced.criteriaRange')"
+            :pick-label="`${t('dataTools.advanced.pickRange')}: ${t('dataTools.advanced.criteriaRange')}`"
+            :select-reference="pickField('criteriaRange')"
+            placeholder="E1:F3"
+          />
+        </TFormItem>
+        <TFormItem name="destination" :label="t('dataTools.advanced.copyTo')">
+          <RangeReferenceInput
+            v-model="draft.destination"
+            :disabled="busy || draft.mode === 'inPlace'"
+            :label="t('dataTools.advanced.copyTo')"
+            :pick-label="`${t('dataTools.advanced.pickRange')}: ${t('dataTools.advanced.copyTo')}`"
+            :select-reference="pickField('destination')"
+            placeholder="H1"
+          />
+        </TFormItem>
+        <TCheckbox v-model="draft.uniqueOnly" :disabled="busy">{{
+          t("dataTools.advanced.uniqueOnly")
+        }}</TCheckbox>
+        <TCheckbox v-model="draft.overwrite" :disabled="busy || draft.mode === 'inPlace'">{{
+          t("dataTools.advanced.overwrite")
+        }}</TCheckbox>
+        <p v-if="draft.mode === 'copy'" class="advanced-filter-dialog__hint">
+          {{ t("dataTools.advanced.copyHint") }}
+        </p>
+      </TForm>
+      <TAlert v-if="error" theme="error" :message="error" role="alert" />
+    </div>
+  </Dialog>
 </template>
 <style scoped lang="scss">
 .advanced-filter-dialog {
   display: grid;
   gap: var(--sheetcraft-space-3);
+  &__form {
+    display: grid;
+    gap: var(--sheetcraft-space-3);
+  }
   &__modes {
     display: grid;
     justify-items: start;
     gap: var(--sheetcraft-space-2);
   }
-  &__field {
-    display: grid;
-    grid-template-columns: 84px minmax(0, 1fr);
-    align-items: center;
-    gap: var(--sheetcraft-space-2);
-    &.is-disabled {
-      color: var(--sheetcraft-text-secondary);
-    }
-  }
   &__hint {
     margin: 0;
     color: var(--sheetcraft-text-secondary);
     font-size: var(--sheetcraft-font-size-body-small);
-  }
-  &__error {
-    margin: 0;
-    color: var(--sheetcraft-status-error);
   }
 }
 </style>

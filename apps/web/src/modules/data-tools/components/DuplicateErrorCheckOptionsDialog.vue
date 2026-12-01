@@ -24,7 +24,7 @@ const emit = defineEmits<{
   confirm: [payload: { settings: ErrorCheckSettings; resetIgnored: boolean }];
 }>();
 
-const { t, locale } = useAppI18n();
+const { t } = useAppI18n();
 const draft = ref<ErrorCheckSettings>({ ...DEFAULT_ERROR_CHECK_SETTINGS, ...props.settings });
 const resetIgnored = ref(false);
 
@@ -112,11 +112,10 @@ watch(
     <TForm
       v-if="visible"
       class="duplicate-error-check-options-dialog sheetcraft-form-grid"
-      label-align="left"
-      :label-width="locale === 'zh-CN' ? 92 : 140"
+      label-align="top"
       :prevent-submit-default="true"
     >
-      <section class="duplicate-error-check-options-dialog__card">
+      <section class="duplicate-error-check-options-dialog__settings">
         <h3>{{ t("dataTools.duplicates.errorChecks.settings") }}</h3>
         <div class="duplicate-error-check-options-dialog__settings-row">
           <TCheckbox
@@ -129,7 +128,7 @@ watch(
           <TButton
             size="small"
             :theme="resetIgnored ? 'primary' : 'default'"
-            :variant="resetIgnored ? 'outline' : 'base'"
+            variant="base"
             :disabled="ignoredCount === 0"
             :title="
               ignoredCount === 0
@@ -231,6 +230,12 @@ watch(
   color: var(--sheetcraft-text-primary);
   font-size: var(--sheetcraft-font-size-body-medium);
   line-height: var(--sheetcraft-line-height-body-medium);
+
+  &__settings {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
 
   &__card {
     display: grid;

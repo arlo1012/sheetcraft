@@ -18,7 +18,7 @@ import {
 } from "./picture-detailed-style-edit";
 import { getDetailedPictureStyleAssetIds } from "@sheetcraft/core/picture-detailed-style";
 import { assertPicturePaintSupport } from "./picture-paint-effects";
-import { assertImagePixelBudget } from "../image-assets/imageAssetValidation";
+import { assertImagePixelBudget } from "../../shared/image-assets/imageAssetValidation";
 import type { PictureIntrinsicSize } from "./usePictureIntrinsicSize";
 import {
   scaleResolvedPictureCropBy,

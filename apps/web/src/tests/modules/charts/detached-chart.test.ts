@@ -143,10 +143,10 @@ describe("detached pivot charts", () => {
     expect(result.chart.dataCache).toBeUndefined();
     expect(f.drawing.chart.dataCache).toBeDefined();
   });
-  test("editing cached chart styling accepts an empty worksheet source and retains frozen data", () => {
+  test("editing cached chart styling accepts an empty worksheet source and retains frozen data", async () => {
     const f = fixture();
     f.actions.edit(f.drawing);
-    f.actions.confirm(
+    await f.actions.confirm(
       {
         ...f.drawing,
         chart: { ...f.drawing.chart, title: "Updated", labels: true },
@@ -165,12 +165,12 @@ describe("detached pivot charts", () => {
       dataCache: f.drawing.chart.dataCache,
     });
   });
-  test("explicit linking validates a worksheet range before replacing cached data", () => {
+  test("explicit linking validates a worksheet range before replacing cached data", async () => {
     const f = fixture();
     f.actions.edit(f.drawing);
     const next = { ...f.drawing, chart: { ...f.drawing.chart } };
     delete next.chart.dataCache;
-    f.actions.confirm(next, "");
+    await f.actions.confirm(next, "");
     expect(f.actions.error.value).toBe(true);
     expect(f.actions.editing.value).toBeDefined();
     expect(f.execute).not.toHaveBeenCalled();
@@ -182,7 +182,7 @@ describe("detached pivot charts", () => {
         setCellContent(f.sheet, { row: r, column }, { kind: "literal", value }),
       ),
     );
-    f.actions.confirm(next, "A1:B2");
+    await f.actions.confirm(next, "A1:B2");
     expect(f.actions.editing.value).toBeUndefined();
     const result = f.sheet.drawings![0] as SheetChartDrawing;
     expect(result.chart.dataCache).toBeUndefined();
@@ -191,11 +191,11 @@ describe("detached pivot charts", () => {
       end: { row: 1, column: 1 },
     });
   });
-  test("a rejected cached chart update retains the editor and reports failure without history", () => {
+  test("a rejected cached chart update retains the editor and reports failure without history", async () => {
     const f = fixture();
     f.actions.edit(f.drawing);
     f.execute.mockReturnValueOnce(false);
-    f.actions.confirm({ ...f.drawing, chart: { ...f.drawing.chart, title: "Rejected" } }, "");
+    await f.actions.confirm({ ...f.drawing, chart: { ...f.drawing.chart, title: "Rejected" } }, "");
     expect(f.execute).toHaveBeenCalledTimes(1);
     expect(f.actions.editing.value).toBe(f.drawing);
     expect(f.actions.error.value).toBe(true);

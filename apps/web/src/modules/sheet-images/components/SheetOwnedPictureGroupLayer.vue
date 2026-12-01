@@ -17,9 +17,15 @@ import {
   cloneFloatingImage,
   type FloatingImage,
 } from "@sheetcraft/core/workbook";
-import { isPictureGroup, type PictureGroupPath } from "@sheetcraft/core/picture-group";
+import {
+  isPictureGroup,
+  type PictureGroup,
+  type PictureGroupPath,
+} from "@sheetcraft/core/picture-group";
 import { isFramedPictureObject } from "@sheetcraft/core/picture-object";
 import type { Point } from "@sheetcraft/sheet-engine/geometry";
+import { createBrowserIdFactory } from "../../../shared/runtime/browser-id-factory";
+import { movePictureRootSelectionBy } from "../picture-root-selection-planning";
 import type { FrozenPaneId } from "@sheetcraft/sheet-engine/frozen-layout";
 import type { FloatingImageResizeDirection } from "@sheetcraft/sheet-engine/floating-image-layout";
 import {
@@ -389,6 +395,15 @@ const selectionToolbar = computed(() => {
         if (selectedKey === key && current())
           arrangeSelection(lease.selection.rootIds, action, reference, lease);
       },
+      equalize: (action: PictureAlignment, selectedKey: string) => {
+        if (selectedKey === key && current())
+          arrangeSelection(
+            lease.selection.rootIds,
+            action,
+            props.alignmentReference ?? "selection",
+            lease,
+          );
+      },
       reference: (reference: PictureAlignmentReference, selectedKey: string) => {
         if (selectedKey === key && !interactionReadOnly.value && current())
           emit("reference", reference);
@@ -560,7 +575,12 @@ function beginGesture(
     pointerSession = startPointerSession({
       event,
       captureTarget: layerRef.value,
-      onMove: (moveEvent) => moveGestureAt(active, pointFor(moveEvent)),
+      onMove: (moveEvent) =>
+        moveGestureAt(
+          active,
+          pointFor(moveEvent),
+          moveEvent instanceof PointerEvent ? moveEvent.shiftKey : false,
+        ),
       onEnd: () => {
         pointerSession = undefined;
         finishGesture(true);
@@ -575,7 +595,7 @@ function beginGesture(
     fail();
   }
 }
-function moveGestureAt(active: Gesture, point: Point): void {
+function moveGestureAt(active: Gesture, point: Point, shiftKey = false): void {
   if (gesture.value !== active) return;
   if (!isCurrent(active)) {
     finishGesture(false);
@@ -583,13 +603,22 @@ function moveGestureAt(active: Gesture, point: Point): void {
   }
   try {
     const delta = { x: point.x - active.startPoint.x, y: point.y - active.startPoint.y };
+    let angleDelta =
+      active.mode === "rotate"
+        ? pictureRotationPointerDelta(active.center, active.startPoint, point)
+        : 0;
+    if (active.mode === "rotate" && shiftKey) {
+      const targetAngle = Math.round((active.snapshot.world.angleDeg + angleDelta) / 15) * 15;
+      angleDelta = targetAngle - active.snapshot.world.angleDeg;
+    }
     previewRoots.value = planPictureGroupInteraction(
       active.snapshot,
       active.mode,
       delta,
-      active.mode === "rotate"
-        ? pictureRotationPointerDelta(active.center, active.startPoint, point)
-        : 0,
+      angleDelta,
+      {
+        preserveCornerRatio: shiftKey ? true : undefined,
+      },
     );
   } catch {
     finishGesture(false);
@@ -606,7 +635,7 @@ function selectBodyHit(event: PointerEvent, point: Point): boolean {
     selectedIds.value,
   );
   if (hit?.kind !== "group-leaf" && hit?.kind !== "group-frame") return false;
-  if (event.ctrlKey || event.metaKey) {
+  if (event.ctrlKey || event.metaKey || event.shiftKey) {
     finishGesture(false);
     emit("selectPath", null);
     emit("select", hit.rootId, true);
@@ -674,6 +703,39 @@ function onOverlayRotate(overlay: SelectionOverlay, event: PointerEvent): void {
     overlay.fragment.paneId,
   );
 }
+function nudgeOverlayRotation(overlay: SelectionOverlay, deltaDeg: number): void {
+  if (overlay.passive || interactionReadOnly.value || gesture.value) return;
+  try {
+    const snapshot = capturePictureGroupInteraction(
+      currentContext(),
+      overlay.path,
+      overlay.path.length === 1 ? selectedIds.value : [overlay.path[0]!],
+    );
+    commitRoots(planPictureGroupInteraction(snapshot, "rotate", { x: 0, y: 0 }, deltaDeg));
+  } catch {
+    fail();
+  }
+}
+const createDuplicateId = createBrowserIdFactory();
+function cloneRootWithNewIds(root: FloatingImage): FloatingImage {
+  const clone = cloneFloatingImage(root);
+  if (!isPictureGroup(clone)) {
+    return { ...clone, id: createDuplicateId("image") };
+  }
+  const remapChild = (node: PictureGroup["members"][number]): PictureGroup["members"][number] =>
+    node.kind === "grouped-group-v1"
+      ? {
+          ...node,
+          id: createDuplicateId("picture-group"),
+          members: node.members.map(remapChild),
+        }
+      : { ...node, id: createDuplicateId("image") };
+  return {
+    ...clone,
+    id: createDuplicateId("picture-group"),
+    members: clone.members.map(remapChild),
+  };
+}
 function onKeydown(event: KeyboardEvent, overlayPath?: PictureGroupPath): void {
   if (
     event.isComposing ||
@@ -709,12 +771,30 @@ function onKeydown(event: KeyboardEvent, overlayPath?: PictureGroupPath): void {
   }
   if ((event.ctrlKey || event.metaKey) && !event.altKey) {
     const key = event.key.toLowerCase();
-    if (key === "c" || ((key === "x" || key === "v") && !interactionReadOnly.value)) {
+    if (
+      key === "c" ||
+      ((key === "x" || key === "v" || key === "d") && !interactionReadOnly.value)
+    ) {
       event.preventDefault();
       event.stopPropagation();
       if (key === "c") emit("copy", [...path], props.owner);
       else if (key === "x") emit("cut", [...path], props.owner);
-      else emit("paste", [...path], props.owner);
+      else if (key === "v") emit("paste", [...path], props.owner);
+      else {
+        const targets = props.roots.filter((root) => selectedIds.value.includes(root.id));
+        if (targets.length) {
+          const clones = targets.map(cloneRootWithNewIds);
+          const moved = movePictureRootSelectionBy(
+            clones,
+            { x: 12, y: 12 },
+            props.layout,
+            props.frameContext,
+          );
+          if (moved && commitRoots([...props.roots, ...moved])) {
+            emit("select", moved[0]!.id);
+          }
+        }
+      }
     }
     return;
   }
@@ -770,7 +850,7 @@ function handleSurfacePointerDown(event: PointerEvent, point: Point): boolean {
 function handleSurfacePointerMove(event: PointerEvent, point: Point): boolean {
   const active = gesture.value;
   if (!active || event.pointerId !== active.pointerId) return false;
-  moveGestureAt(active, point);
+  moveGestureAt(active, point, event.shiftKey);
   return true;
 }
 function handleSurfacePointerUp(event: PointerEvent): boolean {
@@ -1098,6 +1178,7 @@ defineExpose({
         @move="onOverlayMove(overlay, $event)"
         @resize="(direction, event) => onOverlayResize(overlay, direction, event)"
         @rotate="onOverlayRotate(overlay, $event)"
+        @nudge-rotation="(delta) => nudgeOverlayRotation(overlay, delta)"
       />
     </div>
     <SheetPictureGroupToolbar
@@ -1122,6 +1203,7 @@ defineExpose({
       @align="selectionToolbar.align"
       @reference="selectionToolbar.reference"
       @group="selectionToolbar.group"
+      @equalize="selectionToolbar.equalize"
       @dismiss="selectionToolbar.dismiss"
     />
     <SheetOwnedPictureContextMenu

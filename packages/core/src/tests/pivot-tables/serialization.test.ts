@@ -17,21 +17,23 @@ describe("pivot snapshot protocol", () => {
       createSetPivotTableCommand(f.destination.id, f.table, { chartId: "chart" }),
     );
     const snapshot = serializeWorkbook(f.workbook);
-    expect(snapshot.version).toBe(43);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     const standalone = serializeSheet(f.destination);
     expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
     expect(() => deserializeWorkbook({ ...snapshot, version: 30 })).toThrow();
   });
-  test("accepts historical V30 workbooks without pivot payloads", () => {
+  test("rejects historical V30 workbooks and roundtrips workbooks without pivot payloads", () => {
     const f = fixture();
     const snapshot = serializeWorkbook(f.workbook);
-    const previous = {
+    expect(() => deserializeWorkbook({ ...snapshot, version: 30 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    const withoutPivots = {
       ...snapshot,
-      version: 30,
       sheets: snapshot.sheets.map(({ pivotTables: _pivots, ...sheet }) => sheet),
     };
-    expect(serializeWorkbook(deserializeWorkbook(previous)).version).toBe(43);
+    expect(serializeWorkbook(deserializeWorkbook(withoutPivots)).version).toBe(116);
   });
   test("round trips V33 empty objects and presentation options", () => {
     const f = fixture();
@@ -53,7 +55,7 @@ describe("pivot snapshot protocol", () => {
     };
     executeWorkbookCommand(f.session, createSetPivotTableCommand(f.destination.id, table));
     const snapshot = serializeWorkbook(f.workbook);
-    expect(snapshot.version).toBe(43);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     const standalone = serializeSheet(f.destination);
     expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
@@ -98,7 +100,7 @@ describe("pivot snapshot protocol", () => {
       expect(() => deserializeWorkbook(historical)).toThrow();
     },
   );
-  test("accepts V32 legacy nonempty pivots with their old tabular layout", () => {
+  test("accepts nonempty pivots with optional layout omitted at current version and rejects V32", () => {
     const f = fixture();
     executeWorkbookCommand(
       f.session,
@@ -107,7 +109,6 @@ describe("pivot snapshot protocol", () => {
     const snapshot = serializeWorkbook(f.workbook);
     const historical = {
       ...snapshot,
-      version: 32,
       sheets: snapshot.sheets.map((sheet) => ({
         ...sheet,
         pivotTables: sheet.pivotTables?.map(
@@ -116,11 +117,14 @@ describe("pivot snapshot protocol", () => {
         ),
       })),
     };
+    expect(() => deserializeWorkbook({ ...historical, version: 32 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
     const restored = deserializeWorkbook(historical);
     const pivot = restored.sheets.get(f.destination.id)!.pivotTables![0]!;
     expect(pivot.values).toEqual(f.table.values);
     expect(pivot.presentation).toBeUndefined();
     expect(pivot.resultLayout).toBeUndefined();
-    expect(serializeWorkbook(restored).version).toBe(43);
+    expect(serializeWorkbook(restored).version).toBe(116);
   });
 });

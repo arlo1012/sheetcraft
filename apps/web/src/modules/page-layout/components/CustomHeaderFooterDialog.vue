@@ -346,7 +346,11 @@ watch(
     @close="close"
   >
     <div ref="fieldRoot" class="header-footer-custom-dialog">
-      <TTabs v-model="headerFooterVariant" data-page-setup="header-footer-variant">
+      <TTabs
+        v-model="headerFooterVariant"
+        class="sheetcraft-tabs--fixed-height"
+        data-page-setup="header-footer-variant"
+      >
         <TTabPanel
           value="odd"
           :label="

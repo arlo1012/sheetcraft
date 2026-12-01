@@ -98,8 +98,8 @@ watch(
     @confirm="save"
     @close="close"
   >
-    <TForm class="custom-theme-colors-dialog sheetcraft-form-grid" label-align="left">
-      <TFormItem :label="t('pageTools.themeSchemeName')" label-width="48px">
+    <TForm class="custom-theme-colors-dialog sheetcraft-form-grid" label-align="top">
+      <TFormItem :label="t('pageTools.themeSchemeName')">
         <div ref="nameInputRef" class="custom-theme-colors-dialog__name">
           <TInput v-model="draft.name" autofocus clearable :status="error ? 'error' : undefined" />
         </div>

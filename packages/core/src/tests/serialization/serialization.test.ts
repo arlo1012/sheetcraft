@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { WorkbookDomainError } from "../../errors.js";
 import {
+  CURRENT_SNAPSHOT_VERSION,
   deserializeSheet,
   deserializeWorkbook,
   serializeSheet,
@@ -102,7 +103,7 @@ describe("workbook snapshots", () => {
     const snapshot = serializeWorkbook(workbook);
     const restored = deserializeWorkbook(snapshot);
 
-    expect(snapshot.version).toBe(43);
+    expect(snapshot.version).toBe(CURRENT_SNAPSHOT_VERSION);
     expect(restored.sheets.get(sheet.id)?.tables).toEqual(sheet.tables);
     expect(restored.sheets.get(sheet.id)?.pageSetup?.orientation).toBe("landscape");
     expect(restored.cellStyles).toEqual(workbook.cellStyles);
@@ -428,7 +429,7 @@ describe("workbook snapshots", () => {
     });
   });
 
-  test("persists sheet metadata and accepts V2 snapshots without metadata fields", () => {
+  test("persists sheet metadata and defaults omitted optional metadata fields on current snapshots", () => {
     const workbook = createWorkbook({ id: "workbook-1", sheetId: "sheet-1" });
     const sheet = getActiveSheet(workbook);
     setSheetMetadata(sheet, {
@@ -448,12 +449,12 @@ describe("workbook snapshots", () => {
     });
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
 
-    const { dateSystem: _dateSystem, ...current } = structuredClone(snapshot);
-    const legacyV2 = { ...current, version: 2 };
-    delete legacyV2.sheets[0]?.freezePanes;
-    delete legacyV2.sheets[0]?.filter;
-    delete legacyV2.sheets[0]?.mergedCells;
-    const restored = deserializeWorkbook(legacyV2);
+    const withoutOptional = structuredClone(snapshot) as Record<string, unknown>;
+    const firstSheet = (withoutOptional.sheets as Array<Record<string, unknown>>)[0]!;
+    delete firstSheet.freezePanes;
+    delete firstSheet.filter;
+    delete firstSheet.mergedCells;
+    const restored = deserializeWorkbook(withoutOptional);
     expect(getActiveSheet(restored).freezePanes).toEqual({
       rows: 0,
       columns: 0,
@@ -462,36 +463,17 @@ describe("workbook snapshots", () => {
     expect(getActiveSheet(restored).mergedCells).toEqual([]);
   });
 
-  test("migrates V1 values and writes current raw formula content without a computed cache", () => {
-    const v1 = {
-      version: 1,
-      id: "workbook-1",
-      activeSheetId: "sheet-1",
-      sheets: [
-        {
-          id: "sheet-1",
-          name: "Sheet1",
-          rowHeights: [],
-          columnWidths: [],
-          cells: [{ address: { row: 0, column: 0 }, value: 2 }],
-        },
-      ],
-    };
-    const migrated = deserializeWorkbook(v1);
-    expect(getCellContent(getActiveSheet(migrated), { row: 0, column: 0 })).toEqual({
-      kind: "literal",
-      value: 2,
-    });
-
-    setCellValue(getActiveSheet(migrated), { row: 0, column: 1 }, null);
-    const formulaSheet = getActiveSheet(migrated);
+  test("serializes current raw formula content without a computed cache", () => {
+    const workbook = createWorkbook({ id: "workbook-1", sheetId: "sheet-1" });
+    const formulaSheet = getActiveSheet(workbook);
+    setCellValue(formulaSheet, { row: 0, column: 0 }, 2);
     setCellContent(
       formulaSheet,
       { row: 0, column: 1 },
       { kind: "formula", formula: { source: "=SUM(" } },
     );
-    const snapshot = serializeWorkbook(migrated);
-    expect(snapshot.version).toBe(43);
+    const snapshot = serializeWorkbook(workbook);
+    expect(snapshot.version).toBe(CURRENT_SNAPSHOT_VERSION);
     expect(snapshot.dateSystem).toBe("1900");
     expect(snapshot.sheets[0]?.cells).toContainEqual({
       address: { row: 0, column: 1 },
@@ -500,21 +482,22 @@ describe("workbook snapshots", () => {
     expect(JSON.stringify(snapshot)).not.toContain("computed");
   });
 
-  test("deserializes an independent V1 sheet snapshot", () => {
+  test("deserializes an independent sheet snapshot", () => {
     const sheet = deserializeSheet({
       id: "sheet-1",
       name: "Sheet1",
-      cells: [{ address: { row: 0, column: 0 }, value: "legacy" }],
+      properties: { pinned: false, hidden: false, protected: false },
+      cells: [{ address: { row: 0, column: 0 }, content: { kind: "literal", value: "current" } }],
       rowHeights: [],
       columnWidths: [],
     });
     expect(getCellContent(sheet, { row: 0, column: 0 })).toEqual({
       kind: "literal",
-      value: "legacy",
+      value: "current",
     });
   });
 
-  test("round trips standalone V5 sheet image transforms", () => {
+  test("round trips standalone sheet image transforms", () => {
     const sheet = createSheet("Sheet1", "sheet-1");
     setCellContent(
       sheet,
@@ -542,38 +525,25 @@ describe("workbook snapshots", () => {
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
   });
 
-  test("rejects V2 value fields and formula sources without an equals prefix", () => {
-    const base = {
-      version: 2,
-      id: "workbook-1",
-      activeSheetId: "sheet-1",
-      sheets: [
-        {
-          id: "sheet-1",
-          name: "Sheet1",
-          rowHeights: [],
-          columnWidths: [],
-          cells: [],
-        },
-      ],
-    };
+  test("rejects legacy value fields and formula sources without an equals prefix", () => {
+    const base = serializeWorkbook(createWorkbook({ id: "workbook-1", sheetId: "sheet-1" }));
     expect(() =>
       deserializeWorkbook({
         ...base,
         sheets: [
           {
-            ...base.sheets[0],
+            ...base.sheets[0]!,
             cells: [{ address: { row: 0, column: 0 }, value: 2 }],
           },
         ],
       }),
-    ).toThrow("V2 cells use content");
+    ).toThrow("Cells must use content");
     expect(() =>
       deserializeWorkbook({
         ...base,
         sheets: [
           {
-            ...base.sheets[0],
+            ...base.sheets[0]!,
             cells: [
               {
                 address: { row: 0, column: 0 },
@@ -603,12 +573,14 @@ describe("workbook snapshots", () => {
     expect(restored.activeSheetId).toBe("sheet-2");
   });
 
-  test("rejects unknown snapshot versions with a stable error code", () => {
-    expect(() => deserializeWorkbook({ version: 9999 })).toThrowError(
-      expect.objectContaining<Partial<WorkbookDomainError>>({
-        data: { code: "unsupported_snapshot_version", details: { version: 9999 } },
-      }),
-    );
+  test("rejects unknown and legacy snapshot versions with a stable error code", () => {
+    for (const version of [1, 2, 43, CURRENT_SNAPSHOT_VERSION - 1, 9999]) {
+      expect(() => deserializeWorkbook({ version })).toThrowError(
+        expect.objectContaining<Partial<WorkbookDomainError>>({
+          data: { code: "unsupported_snapshot_version", details: { version } },
+        }),
+      );
+    }
   });
 
   test.each([
@@ -616,29 +588,22 @@ describe("workbook snapshots", () => {
     ["duplicate sheet names", { activeSheetId: "sheet-1", duplicate: "name" }],
     ["missing active sheet", { activeSheetId: "missing", duplicate: null }],
   ])("rejects %s", (_label, options) => {
-    const secondId = options.duplicate === "id" ? "sheet-1" : "sheet-2";
-    const secondName = options.duplicate === "name" ? "Sheet1" : "Sheet2";
+    const workbook = createWorkbook({ id: "workbook-1", sheetId: "sheet-1" });
+    const sheet2 = createSheet(
+      options.duplicate === "name" ? "Sheet1" : "Sheet2",
+      options.duplicate === "id" ? "sheet-1" : "sheet-2",
+    );
+    const base = serializeWorkbook(workbook);
+    const secondSheet = {
+      ...serializeSheet(sheet2),
+      id: options.duplicate === "id" ? "sheet-1" : "sheet-2",
+      name: options.duplicate === "name" ? "Sheet1" : "Sheet2",
+    };
     expect(() =>
       deserializeWorkbook({
-        version: 1,
-        id: "workbook-1",
+        ...base,
         activeSheetId: options.activeSheetId,
-        sheets: [
-          {
-            id: "sheet-1",
-            name: "Sheet1",
-            cells: [],
-            rowHeights: [],
-            columnWidths: [],
-          },
-          {
-            id: secondId,
-            name: secondName,
-            cells: [],
-            rowHeights: [],
-            columnWidths: [],
-          },
-        ],
+        sheets: [base.sheets[0]!, secondSheet],
       }),
     ).toThrowError(
       expect.objectContaining({
@@ -648,31 +613,22 @@ describe("workbook snapshots", () => {
   });
 
   test("rejects invalid addresses, values, styles, and dimensions", () => {
-    const base = {
-      version: 1,
-      id: "workbook-1",
-      activeSheetId: "sheet-1",
-      sheets: [
-        {
-          id: "sheet-1",
-          name: "Sheet1",
-          cells: [],
-          rowHeights: [],
-          columnWidths: [],
-        },
-      ],
-    } as const;
+    const base = serializeWorkbook(createWorkbook({ id: "workbook-1", sheetId: "sheet-1" }));
 
     const invalidStates = [
-      { cells: [{ address: { row: -1, column: 0 }, value: "x" }] },
-      { cells: [{ address: { row: 0, column: 0 }, value: Number.NaN }] },
+      { cells: [{ address: { row: -1, column: 0 }, content: { kind: "literal", value: "x" } }] },
+      {
+        cells: [
+          { address: { row: 0, column: 0 }, content: { kind: "literal", value: Number.NaN } },
+        ],
+      },
       { cells: [{ address: { row: 0, column: 0 }, style: { fontSize: 0 } }] },
       { rowHeights: [{ index: 0, size: 2 }] },
     ];
 
     for (const invalidState of invalidStates) {
       const snapshot = structuredClone(base);
-      Object.assign(snapshot.sheets[0], invalidState);
+      Object.assign(snapshot.sheets[0]!, invalidState);
       expect(() => deserializeWorkbook(snapshot)).toThrowError(
         expect.objectContaining({
           data: expect.objectContaining({ code: "invalid_snapshot" }),

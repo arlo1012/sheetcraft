@@ -19,6 +19,7 @@ withDefaults(
 );
 
 defineSlots<{
+  leading?: () => unknown;
   status?: () => unknown;
   default?: () => unknown;
 }>();
@@ -26,6 +27,9 @@ defineSlots<{
 
 <template>
   <div class="sheetcraft-dialog-footer">
+    <div v-if="$slots.leading" class="sheetcraft-dialog-footer__leading">
+      <slot name="leading" />
+    </div>
     <slot name="status">
       <TAlert
         v-if="status"

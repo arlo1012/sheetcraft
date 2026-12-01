@@ -144,8 +144,15 @@ function toggleMenu(): void {
   open.value = !open.value;
 }
 function onTriggerKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape" && open.value) {
+    event.preventDefault();
+    event.stopPropagation();
+    dismiss();
+    return;
+  }
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
   event.preventDefault();
+  event.stopPropagation();
   if (props.disabled || props.readOnly) return;
   open.value = true;
   focusMenuOnMount.value = true;
@@ -334,7 +341,7 @@ defineExpose({
           @mousedown.prevent
           @blur="props.draft && blur(undefined, { e: $event, inputValue: inputText })"
           @click.stop="toggleMenu"
-          @keydown.stop="onTriggerKeydown"
+          @keydown="onTriggerKeydown"
           ><RibbonDropdownArrow :expanded="open"
         /></span>
       </template>

@@ -13,6 +13,7 @@ import { getShapeLineLocalEndpoints } from "../shape-endpoint-layout";
 import { getShapeEndPaint } from "../shape-line-paint";
 import { getDrawingShapeTextWarpAdjustments } from "../shape-text-warp-adjustment";
 import { useAppI18n, type MessageKey } from "../../../shared/i18n";
+import FloatingObjectHandles from "../../../shared/sheet-objects/FloatingObjectHandles.vue";
 const props = defineProps<{
   drawing: SheetGraphicDrawing;
   connectorRoute?: ReadyShapeConnectorRoute;
@@ -108,6 +109,25 @@ const warpAdjustments = computed(() =>
     .map((handle) => ({ index: handle.index, point: point(handle.paintedPosition) }))
     .filter((handle) => owns(handle.point)),
 );
+const resizeHandles = computed(() =>
+  lineEndpoints.value
+    ? []
+    : sizes.value.map((h) => ({
+        direction: h.direction,
+        left: h.point.x - props.fragment.clippedRect.x,
+        top: h.point.y - props.fragment.clippedRect.y,
+        ariaLabel: t(labels[h.direction]),
+      })),
+);
+const rotateHandle = computed(() =>
+  !lineEndpoints.value && owns(rotation.value)
+    ? {
+        left: rotation.value.x - props.fragment.clippedRect.x,
+        top: rotation.value.y - props.fragment.clippedRect.y,
+        ariaLabel: t("drawing.rotateShape"),
+      }
+    : undefined,
+);
 function handleKey(
   index: number,
   event: KeyboardEvent,
@@ -128,50 +148,20 @@ function handleKey(
   else if (target === "warp") emit("nudgeWarpAdjustment", index, delta);
   else emit("nudgeAdjustment", index, delta);
 }
-function rotateKey(event: KeyboardEvent): void {
-  if (
-    event.isComposing ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.altKey ||
-    !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
-  )
-    return;
-  event.preventDefault();
-  event.stopPropagation();
-  emit(
-    "nudgeRotation",
-    (event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : 1) * (event.shiftKey ? 15 : 1),
-  );
-}
 </script>
 <template>
   <div class="standard-shape-selection" data-standard-shape-selection>
     <div v-if="!lineEndpoints" class="standard-shape-selection__outline" :style="outlineStyle">
       <span class="standard-shape-selection__stem" />
     </div>
-    <button
-      v-for="h in lineEndpoints ? [] : sizes"
-      :key="h.direction"
-      type="button"
-      tabindex="-1"
-      class="standard-shape-selection__handle"
-      :style="style(h.point)"
-      :aria-label="t(labels[h.direction])"
-      :data-shape-resize="h.direction"
-      @pointerdown.prevent.stop="emit('resize', h.direction, $event)"
-      @dblclick.prevent.stop
-    />
-    <button
-      v-if="!lineEndpoints && owns(rotation)"
-      type="button"
-      class="standard-shape-selection__handle is-rotation"
-      :style="style(rotation)"
-      :aria-label="t('drawing.rotateShape')"
-      data-shape-rotate
-      @pointerdown.prevent.stop="emit('rotate', $event)"
-      @keydown="rotateKey"
-      @dblclick.prevent.stop
+    <FloatingObjectHandles
+      attr-kind="shape"
+      :resize-handles="resizeHandles"
+      :rotate-handle="rotateHandle"
+      :angle-deg="drawing.rotation"
+      @resize="(direction, event) => emit('resize', direction, event)"
+      @rotate="(event) => emit('rotate', event)"
+      @rotate-key="(degrees) => emit('nudgeRotation', degrees)"
     />
     <button
       v-for="h in endpoints"
@@ -242,7 +232,7 @@ function rotateKey(event: KeyboardEvent): void {
     transform: translate(-50%, -50%);
     pointer-events: auto;
     touch-action: none;
-    cursor: crosshair;
+    cursor: move;
     &::after {
       content: "";
       position: absolute;

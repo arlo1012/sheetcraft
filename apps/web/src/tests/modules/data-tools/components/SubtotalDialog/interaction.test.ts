@@ -1,9 +1,13 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, beforeAll, expect, test } from "vitest";
 import SubtotalDialog from "../../../../../modules/data-tools/components/SubtotalDialog.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 let wrapper: ReturnType<typeof mount> | undefined;
 afterEach(() => {

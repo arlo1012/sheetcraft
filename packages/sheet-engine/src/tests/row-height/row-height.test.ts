@@ -282,6 +282,40 @@ describe("automatic row height", () => {
     expect(heights.get(1)).toBeGreaterThan(DEFAULT_ROW_HEIGHT);
   });
 
+  test("measures oversized single-line fonts and skips measurement on cache hits", () => {
+    const measure = vi.fn(fixedMeasurer.measure);
+    const measureMetrics = vi.fn((text: string, font: AutoRowHeightFont) => ({
+      width: fixedMeasurer.measure(text, font),
+      ascent: font.size * 0.8,
+      descent: font.size * 0.2,
+    }));
+    const calculator = createAutoRowHeightCalculator({ measure, measureMetrics });
+    const cells = new Map([
+      ["0:0", { content: { kind: "literal" as const, value: "big" }, style: { fontSize: 30 } }],
+      ["1:0", { content: { kind: "literal" as const, value: "small" }, style: { fontSize: 10 } }],
+    ]);
+    const input = {
+      cells,
+      getComputedValue: (address: { row: number; column: number }) => {
+        const cell = cells.get(`${address.row}:${address.column}`);
+        return cell?.content?.kind === "literal" ? cell.content.value : null;
+      },
+      columnWidths: new Map([[0, 100]]),
+      defaultRowHeight: 20,
+      rowCount: 2,
+      columnCount: 1,
+    };
+
+    const first = calculator.reconcile(input);
+    expect(first.get(0)).toBeGreaterThan(20);
+    expect(first.has(1)).toBe(false);
+    const callsAfterFirst = measure.mock.calls.length + measureMetrics.mock.calls.length;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+
+    expect(calculator.reconcile(input)).toEqual(first);
+    expect(measure.mock.calls.length + measureMetrics.mock.calls.length).toBe(callsAfterFirst);
+  });
+
   test("measures the adapter's formatted value when supplied", () => {
     const calculator = createAutoRowHeightCalculator(fixedMeasurer);
     const heights = calculator.reconcile({

@@ -1,9 +1,9 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { isPictureGroup } from "@sheetcraft/core/picture-group";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
-import { prepareImageAsset } from "../../../../modules/image-assets/prepareImageAsset";
+import { prepareImageAsset } from "../../../../shared/image-assets/prepareImageAsset";
 import { asset, deferred, file, fixture } from "./replacement-fixture";
-vi.mock("../../../../modules/image-assets/prepareImageAsset", () => ({
+vi.mock("../../../../shared/image-assets/prepareImageAsset", () => ({
   prepareImageAsset: vi.fn(),
 }));
 beforeEach(() => vi.mocked(prepareImageAsset).mockReset().mockResolvedValue(asset));

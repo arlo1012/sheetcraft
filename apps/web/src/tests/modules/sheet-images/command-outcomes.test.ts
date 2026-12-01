@@ -23,14 +23,14 @@ import {
   serializeSheet,
   serializeWorkbook,
 } from "@sheetcraft/core/serialization";
-import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
-import { prepareImageAsset } from "../../../modules/image-assets/prepareImageAsset";
+import { createMemoryImageAssetStore } from "../../../shared/image-assets/imageAssetStore";
+import { prepareImageAsset } from "../../../shared/image-assets/prepareImageAsset";
 import { convertPictureBlob } from "../../../modules/sheet-images/picture-asset-conversion";
 import { useSheetImageActions } from "../../../modules/sheet-images/useSheetImageActions";
 import { usePictureAssetTools } from "../../../modules/sheet-images/usePictureAssetTools";
 import { usePictureTools } from "../../../modules/sheet-images/usePictureTools";
 
-vi.mock("../../../modules/image-assets/prepareImageAsset", async (original) => ({
+vi.mock("../../../shared/image-assets/prepareImageAsset", async (original) => ({
   ...(await original<object>()),
   prepareImageAsset: vi.fn(),
 }));
@@ -181,6 +181,7 @@ describe("authoritative picture command outcomes", () => {
       );
       const before = serializeWorkbook(f.session.workbook);
       await f.actions.insertFiles([file, file], "cell");
+      if (changed) await f.actions.insertionConfirmation.value?.confirm();
       expect(f.actions.feedback.value).toBe(changed ? "image.inserted" : "image.unchanged");
       expect(f.execute).toHaveBeenCalledTimes(changed ? 1 : 0);
       expect(f.session.history.undoStack).toHaveLength(changed ? 1 : 0);

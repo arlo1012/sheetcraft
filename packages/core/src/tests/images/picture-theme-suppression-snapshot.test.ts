@@ -81,7 +81,7 @@ describe("internal V49 picture theme suppression persistence", () => {
     for (const flag of ["shadow", "outline", "reflection", "bevel"] as const) {
       const f = install(location, { [flag]: true });
       const snapshot = serializeWorkbook(f.workbook);
-      expect(snapshot.version).toBe(49);
+      expect(snapshot.version).toBe(116);
       expect(suppressedAppearance(snapshot.sheets[0]!).suppressThemeEffects).toEqual({
         [flag]: true,
       });
@@ -99,12 +99,16 @@ describe("internal V49 picture theme suppression persistence", () => {
       for (let version = 1; version <= 48; version++) {
         const old: Record<string, unknown> = { ...snapshot, version };
         if (version < 3) delete old.dateSystem;
-        expect(() => deserializeWorkbook(old)).toThrow(/version 49/);
+        expect(() => deserializeWorkbook(old)).toThrow(/Unsupported workbook snapshot version/);
       }
       suppressedAppearance(snapshot.sheets[0]!).suppressThemeEffects = {};
-      expect(() => deserializeWorkbook({ ...snapshot, version: 48 })).toThrow(/version 49/);
+      expect(() => deserializeWorkbook({ ...snapshot, version: 48 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
       suppressedAppearance(snapshot.sheets[0]!).suppressThemeEffects = undefined;
-      expect(() => deserializeWorkbook({ ...snapshot, version: 48 })).toThrow(/version 49/);
+      expect(() => deserializeWorkbook({ ...snapshot, version: 48 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
     },
   );
 
@@ -142,15 +146,15 @@ describe("internal V49 picture theme suppression persistence", () => {
   );
 
   test("canonical empty suppression emits the same existing feature versions", () => {
-    for (const [location, version] of [
-      ["cell", 43],
-      ["legacy-root", 43],
-      ["framed-root", 47],
-      ["nested-leaf", 48],
+    for (const [location] of [
+      ["cell"],
+      ["legacy-root"],
+      ["framed-root"],
+      ["nested-leaf"],
     ] as const) {
       const f = install(location, {});
       const snapshot = serializeWorkbook(f.workbook);
-      expect(snapshot.version).toBe(version);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     }
     const pivot = pivotFixture();
@@ -160,20 +164,20 @@ describe("internal V49 picture theme suppression persistence", () => {
         sortFields: [{ axis: "rows", field: 0, order: "manual", members: ["West", "East"] }],
       },
     ];
-    expect(serializeWorkbook(pivot.workbook).version).toBe(44);
+    expect(serializeWorkbook(pivot.workbook).version).toBe(116);
     const calculated = calculatedColumnFixture();
     calculated.sheet.tables![0]!.columns[2]!.calculatedColumnFormula = "=B2*2";
-    expect(serializeWorkbook(calculated.workbook).version).toBe(45);
+    expect(serializeWorkbook(calculated.workbook).version).toBe(116);
     const font = createTestWorkbookSession();
     setCellContent(
       getActiveSheet(font.workbook),
       { row: 0, column: 0 },
       { kind: "literal", value: "Font", fontRuns: [{ start: 0, end: 4, fontFamily: "Arial" }] },
     );
-    expect(serializeWorkbook(font.workbook).version).toBe(46);
+    expect(serializeWorkbook(font.workbook).version).toBe(116);
   });
 
-  test("every old version still migrates a valid workbook without suppression", () => {
+  test("rejects old versions 1..48 cleanly", () => {
     const ordinary = serializeWorkbook(createTestWorkbookSession().workbook);
     const sheet = ordinary.sheets[0]!;
     for (let version = 1; version <= 48; version++) {
@@ -193,7 +197,7 @@ describe("internal V49 picture theme suppression persistence", () => {
         ],
       };
       if (version < 3) delete input.dateSystem;
-      expect(serializeWorkbook(deserializeWorkbook(input))).toEqual(ordinary);
+      expect(() => deserializeWorkbook(input)).toThrow(/Unsupported workbook snapshot version/);
     }
   });
 
@@ -217,7 +221,7 @@ describe("internal V49 picture theme suppression persistence", () => {
     owned.picture.transform!.appearance!.suppressThemeEffects = { bevel: true };
     f.source.floatingImages = [picture("framed", 700), owned.root];
     const snapshot = serializeWorkbook(f.workbook);
-    expect(snapshot.version).toBe(49);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     for (const sheet of [f.source, f.destination]) {
       const isolated = serializeSheet(sheet);

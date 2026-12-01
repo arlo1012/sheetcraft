@@ -1,10 +1,14 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import type { SelectionCellStyleState } from "@sheetcraft/core/style-state";
 import HorizontalAlignmentControls from "../../../../../modules/home-tools/components/HorizontalAlignmentControls.vue";
 import IndentationControls from "../../../../../modules/home-tools/components/IndentationControls.vue";
 import VerticalAlignmentControls from "../../../../../modules/home-tools/components/VerticalAlignmentControls.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 function createStyleState(
   overrides: Partial<SelectionCellStyleState> = {},
@@ -105,18 +109,18 @@ describe("alignment ribbon controls", () => {
     const decrease = wrapper.get('[data-ribbon-action="decrease-indent"]');
     const increase = wrapper.get('[data-ribbon-action="increase-indent"]');
 
-    expect((decrease.element as HTMLButtonElement).disabled).toBe(true);
-    expect((increase.element as HTMLButtonElement).disabled).toBe(false);
+    expect(decrease.attributes("aria-disabled")).toBe("true");
+    expect(increase.attributes("aria-disabled")).toBe("false");
     await increase.trigger("click");
     expect(wrapper.emitted("adjustIndent")).toEqual([[1]]);
 
     await wrapper.setProps({ state: { value: 250, mixed: false } });
-    expect((increase.element as HTMLButtonElement).disabled).toBe(true);
-    expect((decrease.element as HTMLButtonElement).disabled).toBe(false);
+    expect(increase.attributes("aria-disabled")).toBe("true");
+    expect(decrease.attributes("aria-disabled")).toBe("false");
 
     await wrapper.setProps({ state: { value: 0, mixed: true } });
-    expect((decrease.element as HTMLButtonElement).disabled).toBe(false);
-    expect((increase.element as HTMLButtonElement).disabled).toBe(false);
+    expect(decrease.attributes("aria-disabled")).toBe("false");
+    expect(increase.attributes("aria-disabled")).toBe("false");
     await decrease.trigger("click");
     expect(wrapper.emitted("adjustIndent")?.at(-1)).toEqual([-1]);
   });

@@ -53,7 +53,7 @@ describe("selection pane source and owner callbacks", () => {
     const visibility = handler(
       f.wrapper
         .findAllComponents(Button)
-        .find((button) => button.attributes("aria-label") === "Hide picture")!,
+        .find((button) => button.classes().includes("sheet-object-selection-pane__eye"))!,
       "onClick",
     );
     const select = handler(f.wrapper.getComponent(Checkbox), "onChange");
@@ -77,12 +77,8 @@ describe("selection pane source and owner callbacks", () => {
   });
   test("old select-all and close callbacks cannot affect a reopened pane", async () => {
     const f = fixture();
-    const all = f.wrapper
-      .findAllComponents(Button)
-      .find((button) => !button.attributes("aria-label"))!;
-    const close = f.wrapper
-      .findAllComponents(Button)
-      .find((button) => button.attributes("aria-label") === "Close")!;
+    const all = f.wrapper.get(".sheet-object-selection-pane__toolbar").findComponent(Button);
+    const close = f.wrapper.get(".sheet-object-selection-pane__header").findComponent(Button);
     const oldAll = handler(all, "onClick");
     const oldClose = handler(close, "onClick");
     const nextSelect = vi.fn(() => true),
@@ -95,7 +91,7 @@ describe("selection pane source and owner callbacks", () => {
     expect(nextClose).not.toHaveBeenCalled();
     expect(f.closeHandler).not.toHaveBeenCalled();
     // Selection is bound to the rendered root list and invokes the current owner only.
-    await f.wrapper.get(".picture-selection-pane > button").trigger("click");
+    await f.wrapper.get(".sheet-object-selection-pane__row-controls").trigger("click");
     expect(nextSelect).toHaveBeenCalledWith(["owner"]);
   });
   test("disabled metadata edits are refused without fallback events", async () => {
@@ -105,8 +101,8 @@ describe("selection pane source and owner callbacks", () => {
     f.wrapper.getComponent(Input).vm.$emit("blur", "blocked");
     const visibility = f.wrapper
       .findAllComponents(Button)
-      .find((button) => button.attributes("aria-label") === "Hide picture")!;
-    visibility.vm.$emit("click");
+      .find((button) => button.classes().includes("sheet-object-selection-pane__eye"))!;
+    await visibility.trigger("click");
     expect(f.renameHandler).not.toHaveBeenCalled();
     expect(f.visibilityHandler).not.toHaveBeenCalled();
     expect(f.wrapper.emitted("rename")).toBeUndefined();

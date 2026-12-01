@@ -183,10 +183,10 @@ describe("drawing shape-text resolution", () => {
     expect(resolved.textRect).toEqual({ x: 0, y: 0, width: 100, height: 100 });
     expect(resolved.layoutOptions.direction).toBe("vertical-rl");
     expect(layoutDrawingShapeText(source, native).contentRect).toEqual({
-      x: 6,
-      y: 6,
-      width: 88,
-      height: 88,
+      x: 7,
+      y: 7,
+      width: 86,
+      height: 86,
     });
     expect(source.shapeText).toBeUndefined();
     expect(source.textDirection).toBe("vertical");

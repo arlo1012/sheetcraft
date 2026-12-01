@@ -1,5 +1,6 @@
-import { watch, type ComputedRef, type Ref } from "vue";
-import { canSelectCell, expandSelectionToMergedCellRanges } from "@sheetcraft/core";
+import { computed, watch, type ComputedRef, type Ref } from "vue";
+import { canSelectCell } from "@sheetcraft/core/protection";
+import { expandSelectionToMergedCellRanges } from "@sheetcraft/core/merged-cells";
 import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
@@ -15,17 +16,28 @@ import {
   createCellSelection,
   extendAxisSelection,
   extendCellSelection,
+  getMergedStepOrigin,
+  getSelectionMode,
   getSelectionRange,
   moveCellSelection,
   type CellSelection,
 } from "@sheetcraft/sheet-engine/selection";
 import type { SheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
-import type { RowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
+import type {
+  ColumnVisibilityIndex,
+  RowVisibilityIndex,
+} from "@sheetcraft/sheet-engine/visibility";
 import type {
   CellEditFinishOptions,
   CellEditSession,
 } from "../../../shared/cell-editing/useCellEditSession";
 import type { FormulaReferenceEditor } from "../../../shared/formula-editing/formula-editor-contract";
+import {
+  createAxisVisibilityNavigator,
+  findDataRegionEdge,
+  findSmartSelectRegion,
+  findUsedSheetEnd,
+} from "../data-region-navigation";
 import { useFormulaReferenceNavigation } from "./useFormulaReferenceNavigation";
 
 type SheetGridSelectionAndNavigationOptions = {
@@ -36,6 +48,7 @@ type SheetGridSelectionAndNavigationOptions = {
   layout: ComputedRef<SheetViewportLayout>;
   geometry: ComputedRef<SheetGeometry>;
   navigationRows: ComputedRef<RowVisibilityIndex>;
+  navigationColumns: ComputedRef<ColumnVisibilityIndex>;
   outlineHiddenColumnSet: ComputedRef<ReadonlySet<number>>;
   selectedImageId: Ref<string | null>;
   clearContextMenus: () => void;
@@ -74,7 +87,7 @@ type SheetGridSelectionAndNavigationOptions = {
   ) => void;
   startDimensionResize: (
     axis: SheetDimensionAxis,
-    payload: { index: number; event: PointerEvent; startSize: number },
+    payload: { index: number; indexes?: number[]; event: PointerEvent; startSize: number },
   ) => void;
   stopDimensionResize: () => void;
   clearPendingClipboard: () => void;
@@ -92,7 +105,7 @@ export function useSheetGridSelectionAndNavigation(
     layout,
     geometry,
     navigationRows,
-    outlineHiddenColumnSet,
+    navigationColumns,
     selectedImageId,
     getReferenceEditor,
     editSession,
@@ -189,13 +202,14 @@ export function useSheetGridSelectionAndNavigation(
   }
 
   function getNextVisibleColumn(column: number, direction: -1 | 1): number | null {
-    let next = column + direction;
-    while (next >= 0 && next < MAX_SHEET_COLUMNS) {
-      if (!outlineHiddenColumnSet.value.has(next)) return next;
-      next += direction;
-    }
-    return null;
+    return direction > 0
+      ? navigationColumns.value.getNextVisibleColumn(column)
+      : navigationColumns.value.getPreviousVisibleColumn(column);
   }
+
+  const axisNavigator = computed(() =>
+    createAxisVisibilityNavigator(navigationRows.value, navigationColumns.value),
+  );
 
   const { handleReferenceKeydown } = useFormulaReferenceNavigation({
     session: editSession,
@@ -206,6 +220,8 @@ export function useSheetGridSelectionAndNavigation(
         ? navigationRows.value.getNextVisibleRow(row)
         : navigationRows.value.getPreviousVisibleRow(row),
     getVisibleColumn: getNextVisibleColumn,
+    getDataRegionEdge: (origin, delta) =>
+      findDataRegionEdge(options.getSheet(), origin, delta, axisNavigator.value),
     ensureVisible: (address) => {
       options.ensureGridExtentContains(address);
       options.ensureSelectionVisible(address, "cells");
@@ -226,24 +242,22 @@ export function useSheetGridSelectionAndNavigation(
     return true;
   }
 
-  watch(
-    [navigationRows, outlineHiddenColumnSet],
-    () => {
-      const current = selection.value.active;
-      const rows = navigationRows.value;
-      const row = rows.isRowVisible(current.row)
-        ? current.row
-        : (rows.getNextVisibleRow(current.row) ?? rows.getPreviousVisibleRow(current.row));
-      const column = !outlineHiddenColumnSet.value.has(current.column)
-        ? current.column
-        : (getNextVisibleColumn(current.column, 1) ?? getNextVisibleColumn(current.column, -1));
-      if (row === null || column === null || (row === current.row && column === current.column))
-        return;
-      options.ensureGridExtentContains({ row, column });
-      setSelection(createCellSelection({ row, column }));
-    },
-    { deep: true },
-  );
+  watch([navigationRows, navigationColumns], () => {
+    const current = selection.value.active;
+    const rows = navigationRows.value;
+    const columns = navigationColumns.value;
+    const row = rows.isRowVisible(current.row)
+      ? current.row
+      : (rows.getNextVisibleRow(current.row) ?? rows.getPreviousVisibleRow(current.row));
+    const column = columns.isColumnVisible(current.column)
+      ? current.column
+      : (columns.getNextVisibleColumn(current.column) ??
+        columns.getPreviousVisibleColumn(current.column));
+    if (row === null || column === null || (row === current.row && column === current.column))
+      return;
+    options.ensureGridExtentContains({ row, column });
+    setSelection(createCellSelection({ row, column }));
+  });
 
   watch(
     () => options.getSheet().mergedCells,
@@ -253,7 +267,6 @@ export function useSheetGridSelectionAndNavigation(
       selection.value = normalized;
       options.emitViewState();
     },
-    { deep: true },
   );
 
   function navigateToCell(address: CellAddress): void {
@@ -288,6 +301,7 @@ export function useSheetGridSelectionAndNavigation(
     extend = false,
     finishOptions: CellEditFinishOptions = {},
   ): void {
+    const mergedCells = options.getSheet().mergedCells;
     const destination = moveCellSelection(
       selection.value,
       delta,
@@ -296,29 +310,46 @@ export function useSheetGridSelectionAndNavigation(
         columnCount: MAX_SHEET_COLUMNS,
       },
       extend,
+      mergedCells,
     );
     if (delta.rows) {
-      const source = extend ? selection.value.focus : selection.value.active;
+      const source = extend
+        ? selection.value.focus
+        : getMergedStepOrigin(selection.value.active, delta, mergedCells);
+      const rawNextRow = Math.max(
+        0,
+        Math.min(MAX_SHEET_ROWS - 1, source.row + (delta.rows > 0 ? 1 : -1)),
+      );
       const row =
         delta.rows > 0
           ? navigationRows.value.getNextVisibleRow(source.row)
           : navigationRows.value.getPreviousVisibleRow(source.row);
       if (row === null) return;
-      if (!extend) {
-        destination.active.row = row;
-        destination.anchor.row = row;
+      if (row !== rawNextRow || extend) {
+        if (!extend) {
+          destination.active.row = row;
+          destination.anchor.row = row;
+        }
+        destination.focus.row = row;
       }
-      destination.focus.row = row;
     }
     if (delta.columns) {
-      const source = extend ? selection.value.focus : selection.value.active;
+      const source = extend
+        ? selection.value.focus
+        : getMergedStepOrigin(selection.value.active, delta, mergedCells);
+      const rawNextColumn = Math.max(
+        0,
+        Math.min(MAX_SHEET_COLUMNS - 1, source.column + (delta.columns > 0 ? 1 : -1)),
+      );
       const column = getNextVisibleColumn(source.column, delta.columns > 0 ? 1 : -1);
       if (column === null) return;
-      if (!extend) {
-        destination.active.column = column;
-        destination.anchor.column = column;
+      if (column !== rawNextColumn || extend) {
+        if (!extend) {
+          destination.active.column = column;
+          destination.anchor.column = column;
+        }
+        destination.focus.column = column;
       }
-      destination.focus.column = column;
     }
     const visibleAddress = extend ? destination.focus : destination.active;
     options.ensureGridExtentContains(visibleAddress);
@@ -327,6 +358,118 @@ export function useSheetGridSelectionAndNavigation(
       if (!finishEdit(destination, true, finishOptions)) return;
     } else {
       setSelection(destination, visibleAddress);
+    }
+  }
+
+  function applyTargetAddress(target: CellAddress, extend: boolean): void {
+    const clamped = {
+      row: Math.max(0, Math.min(MAX_SHEET_ROWS - 1, target.row)),
+      column: Math.max(0, Math.min(MAX_SHEET_COLUMNS - 1, target.column)),
+    };
+    const nextSelection = extend
+      ? extendCellSelection(selection.value, clamped)
+      : createCellSelection(clamped);
+    options.ensureGridExtentContains(clamped);
+    setSelection(nextSelection, clamped);
+  }
+
+  function moveToDataEdge(delta: { rows?: number; columns?: number }, extend = false): void {
+    const origin = extend ? selection.value.focus : selection.value.active;
+    const target = findDataRegionEdge(options.getSheet(), origin, delta, axisNavigator.value);
+    applyTargetAddress(target, extend);
+  }
+
+  function moveToSheetEdge(kind: "row-start" | "sheet-start" | "sheet-end", extend = false): void {
+    const origin = extend ? selection.value.focus : selection.value.active;
+    const firstRow = navigationRows.value.getNextVisibleRow(-1) ?? 0;
+    const firstColumn = navigationColumns.value.getNextVisibleColumn(-1) ?? 0;
+    let target: CellAddress;
+    if (kind === "row-start") {
+      target = { row: origin.row, column: firstColumn };
+    } else if (kind === "sheet-start") {
+      target = { row: firstRow, column: firstColumn };
+    } else {
+      target = findUsedSheetEnd(options.getSheet(), axisNavigator.value);
+    }
+    applyTargetAddress(target, extend);
+  }
+
+  function moveByPage(axis: "vertical" | "horizontal", direction: -1 | 1, extend = false): void {
+    const origin = extend ? selection.value.focus : selection.value.active;
+    const bodyPane = layout.value.panes.body;
+    if (axis === "vertical") {
+      const visibleCount = Math.max(1, bodyPane.rows.length - 1);
+      let row = origin.row;
+      for (let step = 0; step < visibleCount; step += 1) {
+        const next =
+          direction > 0
+            ? navigationRows.value.getNextVisibleRow(row)
+            : navigationRows.value.getPreviousVisibleRow(row);
+        if (next === null) break;
+        row = next;
+      }
+      applyTargetAddress({ row, column: origin.column }, extend);
+      return;
+    }
+    const visibleCount = Math.max(1, bodyPane.columns.length - 1);
+    let column = origin.column;
+    for (let step = 0; step < visibleCount; step += 1) {
+      const next = getNextVisibleColumn(column, direction);
+      if (next === null) break;
+      column = next;
+    }
+    applyTargetAddress({ row: origin.row, column }, extend);
+  }
+
+  function smartSelectAll(): void {
+    if (getSelectionMode(selection.value) === "all") return;
+    const region = findSmartSelectRegion(options.getSheet(), activeCell.value);
+    if (!region) {
+      selectAxis("all", activeCell.value, false);
+      return;
+    }
+    const currentRange = getSelectionRange(selection.value);
+    const alreadyMatchesRegion =
+      getSelectionMode(selection.value) === "cells" &&
+      areCellAddressesEqual(currentRange.start, region.start) &&
+      areCellAddressesEqual(currentRange.end, region.end);
+    if (alreadyMatchesRegion) {
+      selectAxis("all", activeCell.value, false);
+      return;
+    }
+    options.ensureGridExtentContains(region.end);
+    setSelection(
+      {
+        active: { ...activeCell.value },
+        anchor: { ...region.start },
+        focus: { ...region.end },
+        mode: "cells",
+      },
+      activeCell.value,
+    );
+  }
+
+  function selectAxisSpan(mode: "rows" | "columns"): void {
+    const range = getSelectionRange(selection.value);
+    const startAddress =
+      mode === "columns"
+        ? { row: activeCell.value.row, column: range.start.column }
+        : { row: range.start.row, column: activeCell.value.column };
+    const endAddress =
+      mode === "columns"
+        ? { row: activeCell.value.row, column: range.end.column }
+        : { row: range.end.row, column: activeCell.value.column };
+    const nextSelection: CellSelection = {
+      active: { ...activeCell.value },
+      anchor: startAddress,
+      focus: endAddress,
+      mode,
+    };
+    if (options.deferSelectionWhileComposing(nextSelection)) return;
+    if (isEditing.value) {
+      if (!finishEdit(nextSelection, true)) return;
+    } else {
+      setSelection(nextSelection, activeCell.value, true);
     }
   }
 
@@ -347,7 +490,18 @@ export function useSheetGridSelectionAndNavigation(
       axis === "row"
         ? geometry.value.getRowHeight(payload.index)
         : geometry.value.getColumnWidth(payload.index);
-    options.startDimensionResize(axis, { ...payload, startSize });
+    const mode = getSelectionMode(selection.value);
+    const range = getSelectionRange(selection.value);
+    let indexes: number[] | undefined;
+    if (mode === (axis === "row" ? "rows" : "columns")) {
+      const start = axis === "row" ? range.start.row : range.start.column;
+      const end = axis === "row" ? range.end.row : range.end.column;
+      if (payload.index >= start && payload.index <= end && end > start) {
+        indexes = [];
+        for (let i = start; i <= end; i++) indexes.push(i);
+      }
+    }
+    options.startDimensionResize(axis, { ...payload, indexes, startSize });
   }
 
   function onGridKeydown(event: KeyboardEvent): void {
@@ -497,6 +651,11 @@ export function useSheetGridSelectionAndNavigation(
     navigateToCell,
     navigateToRange,
     moveSelection,
+    moveToDataEdge,
+    moveToSheetEdge,
+    moveByPage,
+    smartSelectAll,
+    selectAxisSpan,
     onDimensionResizeRequest,
     onDimensionResizeStart,
     onGridKeydown,

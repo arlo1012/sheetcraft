@@ -207,7 +207,7 @@ function remove() {
   >
     <FlowchartPicker v-if="!draft" :start="start" :existing="existing" @choose="choose" />
     <div v-else ref="historyElement" class="editor">
-      <Form label-align="left" :label-width="zh ? 60 : 75" :prevent-submit-default="true"
+      <Form label-align="top" :prevent-submit-default="true"
         ><FormItem :label="t('flowchart.name')"
           ><Input
             :aria-label="t('flowchart.name')"
@@ -295,7 +295,7 @@ function remove() {
           ><Redo2 :size="16"
         /></Button>
         <Button
-          variant="outline"
+          variant="base"
           :theme="connecting ? 'primary' : 'default'"
           :disabled="!node || draft.nodes.length < 2 || draft.edges.length >= 512"
           @click="connecting = !connecting"
@@ -311,12 +311,7 @@ function remove() {
           ><Download :size="15" />{{ t("flowchart.export") }}</Button
         >
       </div>
-      <Form
-        v-if="node || edge"
-        label-align="left"
-        :label-width="zh ? 76 : 96"
-        :prevent-submit-default="true"
-      >
+      <Form v-if="node || edge" label-align="top" :prevent-submit-default="true">
         <FormItem v-if="node" :label="t('flowchart.nodeText')"
           ><Input
             :aria-label="t('flowchart.nodeText')"
@@ -337,8 +332,7 @@ function remove() {
       <Form
         v-if="node"
         class="geometry sheetcraft-form-grid"
-        label-align="left"
-        :label-width="zh ? 36 : 52"
+        label-align="top"
         :prevent-submit-default="true"
       >
         <FormItem

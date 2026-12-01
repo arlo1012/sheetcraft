@@ -1213,6 +1213,115 @@ function averageMatches(
       : value < threshold;
 }
 
+type ConditionalFormatEvaluationContext = {
+  rules: SheetConditionalFormatRule[];
+  getNumericSummary: (rule: SheetConditionalFormatRule) => NumericSummary | undefined;
+  evaluateRule: (
+    rule: SheetConditionalFormatRule,
+    address: CellAddress,
+    value: FormulaValue,
+  ) => { matched: boolean; colorScaleFill?: string };
+};
+
+function createConditionalFormatEvaluationContext(
+  sheet: Sheet,
+  evaluator: ConditionalFormulaEvaluator,
+  options: ConditionalFormatResolverOptions,
+): ConditionalFormatEvaluationContext {
+  const rules = normalizeConditionalFormatRules(sheet.conditionalFormats ?? []);
+  const clock = options.now?.() ?? new Date();
+  const duplicateCounts = new Map<string, Map<string, number>>();
+  const numericSummaries = new Map<string, NumericSummary | undefined>();
+  let sparseAddresses: CellAddress[] | undefined;
+  const getSparseAddresses = () => (sparseAddresses ??= collectSparseAddresses(sheet, evaluator));
+  const getNumericSummary = (rule: SheetConditionalFormatRule): NumericSummary | undefined => {
+    if (numericSummaries.has(rule.id)) return numericSummaries.get(rule.id);
+    const summary = createNumericSummary(
+      numericValuesForRule(rule, getSparseAddresses(), evaluator),
+    );
+    numericSummaries.set(rule.id, summary);
+    return summary;
+  };
+  const getDuplicateCounts = (rule: SheetConditionalFormatRule): Map<string, number> => {
+    const cached = duplicateCounts.get(rule.id);
+    if (cached) return cached;
+    const counts = new Map<string, number>();
+    for (const candidate of getSparseAddresses()) {
+      if (!isInRule(candidate, rule)) continue;
+      const key = formulaValueKey(evaluator.getComputedValue(candidate));
+      if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    duplicateCounts.set(rule.id, counts);
+    return counts;
+  };
+  const evaluateRule = (
+    rule: SheetConditionalFormatRule,
+    address: CellAddress,
+    value: FormulaValue,
+  ): { matched: boolean; colorScaleFill?: string } => {
+    const condition = rule.condition;
+    switch (condition.kind) {
+      case "cellValue":
+        return {
+          matched: cellValueMatches(
+            value,
+            condition,
+            resolveOperand(condition.value, rule, address, evaluator),
+            resolveOperand(condition.secondValue, rule, address, evaluator),
+          ),
+        };
+      case "text":
+        return {
+          matched: textMatches(
+            value,
+            condition,
+            resolveTextOperand(condition.text, rule, address, evaluator),
+          ),
+        };
+      case "blank":
+        return {
+          matched: isFormulaError(value)
+            ? false
+            : (value === null || (typeof value === "string" && /^[ ]*$/.test(value))) ===
+              condition.blank,
+        };
+      case "error":
+        return { matched: isFormulaError(value) === condition.error };
+      case "duplicate": {
+        const duplicateKey = formulaValueKey(value);
+        const count =
+          duplicateKey === undefined ? 0 : (getDuplicateCounts(rule).get(duplicateKey) ?? 0);
+        return { matched: condition.unique ? count === 1 : count > 1 };
+      }
+      case "rank":
+        return { matched: rankMatches(value, condition, getNumericSummary(rule)) };
+      case "average":
+        return { matched: averageMatches(value, condition, getNumericSummary(rule)) };
+      case "date":
+        return { matched: dateMatches(value, condition.period, options, clock) };
+      case "colorScale": {
+        const colorScaleFill = colorScaleColor(
+          value,
+          condition,
+          getNumericSummary(rule),
+          rule,
+          address,
+          evaluator,
+        );
+        return colorScaleFill === undefined
+          ? { matched: false }
+          : { matched: true, colorScaleFill };
+      }
+      case "formula":
+        return { matched: formulaMatches(rule, address, evaluator) };
+      case "dataBar":
+      case "iconSet":
+        return { matched: typeof value === "number" && Number.isFinite(value) };
+    }
+  };
+  return { rules, getNumericSummary, evaluateRule };
+}
+
 /**
  * Creates a read-only, revision-scoped resolver. Duplicate counts and each cell's
  * overlay are populated only when a visible address asks for them.
@@ -1222,32 +1331,12 @@ export function createConditionalFormatResolver(
   evaluator: ConditionalFormulaEvaluator,
   options: ConditionalFormatResolverOptions = {},
 ): (address: CellAddress) => ConditionalFormatStyle | undefined {
-  const rules = normalizeConditionalFormatRules(sheet.conditionalFormats ?? []);
-  const clock = options.now?.() ?? new Date();
+  const { rules, evaluateRule } = createConditionalFormatEvaluationContext(
+    sheet,
+    evaluator,
+    options,
+  );
   const overlays = new Map<string, ConditionalFormatStyle | undefined>();
-  const duplicateCounts = new Map<string, Map<string, number>>();
-  const numericSummaries = new Map<string, NumericSummary | undefined>();
-  let sparseAddresses: CellAddress[] | undefined;
-  const getNumericSummary = (rule: SheetConditionalFormatRule): NumericSummary | undefined => {
-    if (numericSummaries.has(rule.id)) return numericSummaries.get(rule.id);
-    sparseAddresses ??= collectSparseAddresses(sheet, evaluator);
-    const summary = createNumericSummary(numericValuesForRule(rule, sparseAddresses, evaluator));
-    numericSummaries.set(rule.id, summary);
-    return summary;
-  };
-  const getDuplicateCounts = (rule: SheetConditionalFormatRule): Map<string, number> => {
-    const cached = duplicateCounts.get(rule.id);
-    if (cached) return cached;
-    const counts = new Map<string, number>();
-    sparseAddresses ??= collectSparseAddresses(sheet, evaluator);
-    for (const candidate of sparseAddresses) {
-      if (!isInRule(candidate, rule)) continue;
-      const key = formulaValueKey(evaluator.getComputedValue(candidate));
-      if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    duplicateCounts.set(rule.id, counts);
-    return counts;
-  };
   return (address) => {
     const cacheKey = createCellKey(address);
     if (overlays.has(cacheKey)) return overlays.get(cacheKey);
@@ -1256,68 +1345,8 @@ export function createConditionalFormatResolver(
     for (const rule of rules) {
       if (!isInRule(address, rule)) continue;
       const value = evaluator.getComputedValue(address);
-      const matches =
-        rule.condition.kind === "cellValue"
-          ? cellValueMatches(
-              value,
-              rule.condition,
-              resolveOperand(rule.condition.value, rule, address, evaluator),
-              resolveOperand(rule.condition.secondValue, rule, address, evaluator),
-            )
-          : rule.condition.kind === "text"
-            ? textMatches(
-                value,
-                rule.condition,
-                resolveTextOperand(rule.condition.text, rule, address, evaluator),
-              )
-            : rule.condition.kind === "blank"
-              ? isFormulaError(value)
-                ? false
-                : (value === null || (typeof value === "string" && /^[ ]*$/.test(value))) ===
-                  rule.condition.blank
-              : rule.condition.kind === "error"
-                ? isFormulaError(value) === rule.condition.error
-                : rule.condition.kind === "duplicate"
-                  ? (() => {
-                      const duplicateKey = formulaValueKey(value);
-                      const count =
-                        duplicateKey === undefined
-                          ? 0
-                          : (getDuplicateCounts(rule).get(duplicateKey) ?? 0);
-                      return rule.condition.unique ? count === 1 : count > 1;
-                    })()
-                  : rule.condition.kind === "rank"
-                    ? rankMatches(value, rule.condition, getNumericSummary(rule))
-                    : rule.condition.kind === "average"
-                      ? averageMatches(value, rule.condition, getNumericSummary(rule))
-                      : rule.condition.kind === "date"
-                        ? dateMatches(value, rule.condition.period, options, clock)
-                        : rule.condition.kind === "colorScale"
-                          ? colorScaleColor(
-                              value,
-                              rule.condition,
-                              getNumericSummary(rule),
-                              rule,
-                              address,
-                              evaluator,
-                            ) !== undefined
-                          : rule.condition.kind === "formula"
-                            ? formulaMatches(rule, address, evaluator)
-                            : rule.condition.kind === "dataBar" || rule.condition.kind === "iconSet"
-                              ? typeof value === "number" && Number.isFinite(value)
-                              : false;
-      if (!matches) continue;
-      const calculatedFill =
-        rule.condition.kind === "colorScale"
-          ? colorScaleColor(
-              value,
-              rule.condition,
-              getNumericSummary(rule),
-              rule,
-              address,
-              evaluator,
-            )
-          : undefined;
+      const { matched, colorScaleFill: calculatedFill } = evaluateRule(rule, address, value);
+      if (!matched) continue;
       for (const key of CONDITIONAL_NON_FILL_STYLE_KEYS) {
         if (Object.hasOwn(overlay, key)) continue;
         const styleValue = rule.style[key];
@@ -1353,67 +1382,12 @@ export function createConditionalFormatVisualResolver(
   evaluator: ConditionalFormulaEvaluator,
   options: ConditionalFormatResolverOptions = {},
 ): (address: CellAddress) => ConditionalFormatVisual | undefined {
-  const rules = normalizeConditionalFormatRules(sheet.conditionalFormats ?? []);
-  const clock = options.now?.() ?? new Date();
+  const { rules, getNumericSummary, evaluateRule } = createConditionalFormatEvaluationContext(
+    sheet,
+    evaluator,
+    options,
+  );
   const visuals = new Map<string, ConditionalFormatVisual | undefined>();
-  const numericSummaries = new Map<string, NumericSummary | undefined>();
-  const duplicateCounts = new Map<string, Map<string, number>>();
-  let sparseAddresses: CellAddress[] | undefined;
-  const sparse = () => (sparseAddresses ??= collectSparseAddresses(sheet, evaluator));
-  const summaryFor = (rule: SheetConditionalFormatRule) => {
-    if (numericSummaries.has(rule.id)) return numericSummaries.get(rule.id);
-    const summary = createNumericSummary(numericValuesForRule(rule, sparse(), evaluator));
-    numericSummaries.set(rule.id, summary);
-    return summary;
-  };
-  const duplicatesFor = (rule: SheetConditionalFormatRule) => {
-    const cached = duplicateCounts.get(rule.id);
-    if (cached) return cached;
-    const counts = new Map<string, number>();
-    for (const candidate of sparse()) {
-      if (!isInRule(candidate, rule)) continue;
-      const duplicateKey = formulaValueKey(evaluator.getComputedValue(candidate));
-      if (duplicateKey !== undefined) counts.set(duplicateKey, (counts.get(duplicateKey) ?? 0) + 1);
-    }
-    duplicateCounts.set(rule.id, counts);
-    return counts;
-  };
-  const matches = (
-    rule: SheetConditionalFormatRule,
-    address: CellAddress,
-    value: FormulaValue,
-  ): boolean => {
-    const condition = rule.condition;
-    if (condition.kind === "cellValue")
-      return cellValueMatches(
-        value,
-        condition,
-        resolveOperand(condition.value, rule, address, evaluator),
-        resolveOperand(condition.secondValue, rule, address, evaluator),
-      );
-    if (condition.kind === "text")
-      return textMatches(
-        value,
-        condition,
-        resolveTextOperand(condition.text, rule, address, evaluator),
-      );
-    if (condition.kind === "blank")
-      return (
-        !isFormulaError(value) &&
-        (value === null || (typeof value === "string" && /^[ ]*$/.test(value))) === condition.blank
-      );
-    if (condition.kind === "error") return isFormulaError(value) === condition.error;
-    if (condition.kind === "duplicate") {
-      const duplicateKey = formulaValueKey(value);
-      const count = duplicateKey === undefined ? 0 : (duplicatesFor(rule).get(duplicateKey) ?? 0);
-      return condition.unique ? count === 1 : count > 1;
-    }
-    if (condition.kind === "formula") return formulaMatches(rule, address, evaluator);
-    if (condition.kind === "rank") return rankMatches(value, condition, summaryFor(rule));
-    if (condition.kind === "average") return averageMatches(value, condition, summaryFor(rule));
-    if (condition.kind === "date") return dateMatches(value, condition.period, options, clock);
-    return typeof value === "number" && Number.isFinite(value);
-  };
   return (address) => {
     const key = createCellKey(address);
     if (visuals.has(key)) return visuals.get(key);
@@ -1422,9 +1396,9 @@ export function createConditionalFormatVisualResolver(
     for (const rule of rules) {
       if (!isInRule(address, rule)) continue;
       const value = evaluator.getComputedValue(address);
-      if (!matches(rule, address, value)) continue;
+      if (!evaluateRule(rule, address, value).matched) continue;
       if (rule.condition.kind === "dataBar" && dataBar === undefined && typeof value === "number") {
-        const summary = summaryFor(rule);
+        const summary = getNumericSummary(rule);
         const minimum = resolveThreshold(rule.condition.minimum, summary, rule, address, evaluator);
         const maximum = resolveThreshold(rule.condition.maximum, summary, rule, address, evaluator);
         if (minimum !== undefined && maximum !== undefined && maximum >= minimum) {
@@ -1500,7 +1474,7 @@ export function createConditionalFormatVisualResolver(
       }
       if (rule.condition.kind === "iconSet" && iconSet === undefined && typeof value === "number") {
         const thresholds = rule.condition.thresholds.map((threshold) =>
-          resolveThreshold(threshold, summaryFor(rule), rule, address, evaluator),
+          resolveThreshold(threshold, getNumericSummary(rule), rule, address, evaluator),
         );
         if (
           thresholds.every((threshold) => threshold !== undefined) &&

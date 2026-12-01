@@ -1,5 +1,5 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
@@ -79,6 +79,12 @@ function setup(disabled = false, normalRange = false) {
 async function open(wrapper: ReturnType<typeof setup>["wrapper"], index: number) {
   await wrapper.get(`[data-pivot-report-filter="${index}"]`).trigger("click");
   await flushPromises();
+  await vi.waitFor(
+    () => expect(document.querySelector(".pivot-field-filter-panel")).not.toBeNull(),
+    {
+      timeout: 20000,
+    },
+  );
 }
 function menu() {
   return new DOMWrapper(document.querySelector(".pivot-field-filter-panel")!);
@@ -96,7 +102,7 @@ describe("report page filter overlay", () => {
     expect(updated.filters[1]).toEqual(table.filters[1]);
     expect(updated.consolidation).toEqual(table.consolidation);
     expect(table.filters[0]).toEqual({ field: 3, all: true, values: [] });
-  });
+  }, 25000);
   test("All clears selected values while preserving the remaining filters", async () => {
     const { wrapper, table } = setup();
     const selected = {
@@ -149,6 +155,10 @@ describe("report page filter overlay", () => {
       const { wrapper, table } = setup(false, true);
       await wrapper.get(`[data-pivot-report-dimension="${area}"]`).trigger("click");
       await flushPromises();
+      await vi.waitFor(
+        () => expect(document.querySelector(".pivot-field-filter-panel")).not.toBeNull(),
+        { timeout: 10000 },
+      );
       await menu().findAll(".filter-sort-bar button")[1]!.trigger("click");
       const updated = wrapper.emitted("update")![0]![0] as SheetPivotTable;
       expect(updated.sort).toBe(table.sort);

@@ -125,10 +125,11 @@ describe("watermark commit outcomes", () => {
     "ignores a pending resource failure after %s",
     async (transition) => {
       let reject!: (reason: Error) => void;
-      vi.mocked(prepareImageAsset).mockReturnValue(
-        new Promise((_, fail) => {
-          reject = fail;
-        }),
+      vi.mocked(prepareImageAsset).mockImplementationOnce(
+        () =>
+          new Promise((_, fail) => {
+            reject = fail;
+          }),
       );
       let session = createWorkbookSession({ idFactory: createSequentialIdFactory() });
       let generation = 0;

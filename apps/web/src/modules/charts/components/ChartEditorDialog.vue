@@ -463,6 +463,7 @@ function onDialogKeydown(event: KeyboardEvent): void {
     :close-on-overlay-click="false"
     :close-on-esc-keydown="!sourceOpen"
     :confirm-on-enter="false"
+    @confirm="confirmStep"
     @close="closeDialog"
     @keydown="onDialogKeydown"
   >
@@ -759,12 +760,20 @@ function onDialogKeydown(event: KeyboardEvent): void {
         <Button
           theme="default"
           variant="base"
+          :data-chart-cancel="sourceOpen ? undefined : ''"
+          :data-chart-source-cancel="sourceOpen ? '' : undefined"
           @click="sourceOpen ? finishSource(false) : emit('close')"
           >{{ t("picture.cancel") }}</Button
         >
-        <Button theme="primary" variant="base" :disabled="disabled" @click="confirmStep">{{
-          t(sourceOpen ? "chart.backToPreview" : "picture.confirm")
-        }}</Button>
+        <Button
+          theme="primary"
+          variant="base"
+          :disabled="disabled"
+          :data-chart-confirm="sourceOpen ? undefined : ''"
+          :data-chart-source-confirm="sourceOpen ? '' : undefined"
+          @click="confirmStep"
+          >{{ t(sourceOpen ? "chart.backToPreview" : "picture.confirm") }}</Button
+        >
       </DialogFooter>
     </template>
   </Dialog>
@@ -813,7 +822,7 @@ function onDialogKeydown(event: KeyboardEvent): void {
     min-height: 80px;
     overflow: hidden;
     border: 1px solid var(--sheetcraft-border-subtle);
-    background: #fff;
+    background: var(--sheetcraft-surface-panel);
   }
   &__empty {
     display: grid;

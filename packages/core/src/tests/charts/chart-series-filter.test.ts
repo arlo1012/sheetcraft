@@ -546,7 +546,7 @@ describe("structural mapping, detached commands and single-command history", () 
     expect(f.session.history.undoStack).toHaveLength(1);
     expect(f.current().chart.seriesFilter!.hiddenSeriesIds).toEqual(["range-series-1"]);
     const after = serializeWorkbook(f.session.workbook);
-    expect(after.version).toBe(84);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(serializeWorkbook(f.session.workbook)).toEqual(before);
     expect(redoWorkbookCommand(f.session)).toBe(true);

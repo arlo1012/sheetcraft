@@ -61,7 +61,7 @@ watchEffect((onCleanup) => {
 .attachment-dialog {
   p {
     margin: 0 0 12px;
-    color: var(--text-secondary);
+    color: var(--sheetcraft-text-secondary);
   }
   video {
     width: 100%;
@@ -73,7 +73,7 @@ watchEffect((onCleanup) => {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     padding: 12px;
-    background: var(--surface-secondary);
+    background: var(--sheetcraft-surface-secondary);
     font: 13px/1.5 monospace;
   }
 }

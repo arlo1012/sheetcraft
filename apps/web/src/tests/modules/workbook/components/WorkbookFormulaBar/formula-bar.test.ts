@@ -1,11 +1,11 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, test } from "vitest";
 import WorkbookFormulaBar from "../../../../../modules/workbook/components/WorkbookFormulaBar.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18nAsync } from "../../../../../shared/i18n";
 
-function mountFormulaBar(locale: "en-US" | "zh-CN" = "en-US") {
+async function mountFormulaBar(locale: "en-US" | "zh-CN" = "en-US") {
   return mount(WorkbookFormulaBar, {
-    global: { plugins: [createAppI18n(locale)] },
+    global: { plugins: [await createAppI18nAsync(locale)] },
     props: {
       address: { row: 0, column: 0 },
       addressLabel: "A1",
@@ -15,8 +15,8 @@ function mountFormulaBar(locale: "en-US" | "zh-CN" = "en-US") {
 }
 
 describe("WorkbookFormulaBar", () => {
-  test("exposes localized address and formula semantics", () => {
-    const wrapper = mountFormulaBar("zh-CN");
+  test("exposes localized address and formula semantics", async () => {
+    const wrapper = await mountFormulaBar("zh-CN");
 
     expect(wrapper.get("[data-formula-bar]").attributes("role")).toBe("group");
     expect(wrapper.get("[data-formula-bar]").attributes("aria-label")).toBe("地址和公式栏");
@@ -34,7 +34,7 @@ describe("WorkbookFormulaBar", () => {
   });
 
   test("normalizes address navigation and restores the selected address", async () => {
-    const wrapper = mountFormulaBar();
+    const wrapper = await mountFormulaBar();
     const input = wrapper.get<HTMLInputElement>("[data-address-input]");
 
     await input.setValue("b12");
@@ -51,7 +51,7 @@ describe("WorkbookFormulaBar", () => {
   });
 
   test("commits the formula draft to the cell that owned the edit", async () => {
-    const wrapper = mountFormulaBar();
+    const wrapper = await mountFormulaBar();
     const input = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
 
     await input.trigger("focus");
@@ -72,7 +72,7 @@ describe("WorkbookFormulaBar", () => {
   });
 
   test("traverses from an unchanged draft and opens the independent search dialog", async () => {
-    const wrapper = mountFormulaBar();
+    const wrapper = await mountFormulaBar();
     const formulaInput = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
 
     await formulaInput.trigger("focus");
@@ -87,7 +87,7 @@ describe("WorkbookFormulaBar", () => {
   });
 
   test("cancels with Escape and defers commit during IME composition", async () => {
-    const wrapper = mountFormulaBar();
+    const wrapper = await mountFormulaBar();
     const input = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
 
     await input.trigger("focus");
@@ -111,7 +111,7 @@ describe("WorkbookFormulaBar", () => {
   });
 
   test("inserts a line break with Alt+Enter and commits it with plain Enter", async () => {
-    const wrapper = mountFormulaBar();
+    const wrapper = await mountFormulaBar();
     const input = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
 
     await input.trigger("focus");
@@ -138,5 +138,26 @@ describe("WorkbookFormulaBar", () => {
     expect(wrapper.emitted("traverse")).toEqual([
       [{ address: { row: 0, column: 0 }, direction: "down" }],
     ]);
+  });
+
+  test("supports cross-sheet addresses, Escape cancel on address input, and Ctrl+Enter fillSelection", async () => {
+    const wrapper = await mountFormulaBar();
+    const addressInput = wrapper.get<HTMLInputElement>("[data-address-input]");
+
+    await addressInput.setValue("'Sales Q1'!b5:c9");
+    await addressInput.trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("navigate")).toEqual([["'Sales Q1'!B5:C9"]]);
+
+    await addressInput.trigger("keydown", { key: "Escape" });
+    expect(wrapper.emitted("cancelEdit")).toEqual([[undefined]]);
+
+    const formulaInput = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
+    await formulaInput.trigger("focus");
+    await formulaInput.setValue("42");
+    await formulaInput.trigger("keydown", { key: "Enter", ctrlKey: true });
+    expect(wrapper.emitted("fillSelection")).toEqual([
+      [{ address: { row: 0, column: 0 }, input: "42" }],
+    ]);
+    expect(wrapper.emitted("traverse")).toBeUndefined();
   });
 });

@@ -73,6 +73,7 @@ export const reviewEnUS = {
     groupProofreading: "Proofreading",
     groupNotes: "Notes",
     groupProtection: "Protection",
+    groupChineseConversion: "Chinese conversion",
     proofread: "Data Proofreading",
     newNote: "New Note",
     editNote: "Edit Note",

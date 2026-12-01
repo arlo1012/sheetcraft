@@ -1,5 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test } from "vitest";
+import { Button as TButton } from "tdesign-vue-next/es/button";
 import { createDefaultSelectionCellStyleState } from "@sheetcraft/core/style-state";
 import type { SelectionBorderState } from "@sheetcraft/core/style-state";
 import CellFormatDialog from "../../../../../modules/cell-format/components/CellFormatDialog.vue";
@@ -54,8 +55,10 @@ describe("CellFormatDialog number format validation", () => {
     await wrapper.vm.$nextTick();
     await wrapper.get('[data-cell-format-tab="font"]').trigger("click");
     await wrapper.vm.$nextTick();
-    const dialog = wrapper.findComponent({ name: "TDialog" });
-    expect(dialog.props("confirmBtn")).toMatchObject({ disabled: true });
+    const confirmBtn = wrapper
+      .findAllComponents(TButton)
+      .find((button) => button.classes("t-dialog__confirm"))!;
+    expect(confirmBtn.props("disabled")).toBe(true);
   });
 
   test("remembers a valid custom format only when the dialog is confirmed", async () => {

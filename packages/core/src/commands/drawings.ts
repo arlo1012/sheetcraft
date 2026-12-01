@@ -1,4 +1,4 @@
-import { assertShapeObjectsForSheet } from "../shape-object-sheet.js";
+import { assertShapeObjectsWithConnectorsForSheet } from "../shape-connector-layout.js";
 import { normalizeSheetDrawings, type SheetDrawing } from "../sheet-drawings.js";
 import { readPictureDataArray } from "../picture-data-array.js";
 import { MAX_SHAPE_GROUP_NODES } from "../shape-group-limits.js";
@@ -30,7 +30,7 @@ export function applySetSheetDrawingsCommand(
 ): SetSheetDrawingsCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
   const next = createSetSheetDrawingsCommand(command.sheetId, command.drawings);
-  assertShapeObjectsForSheet(next.drawings, sheet);
+  assertShapeObjectsWithConnectorsForSheet(next.drawings, sheet);
   const changed = JSON.stringify(sheet.drawings ?? []) !== JSON.stringify(next.drawings);
   if (!changed && !command.radioLinkWrite) return null;
   const inverse = createSetSheetDrawingsCommand(command.sheetId, sheet.drawings ?? []);
@@ -265,8 +265,8 @@ export function applyReplaceSheetDrawingCollectionsCommand(
         "The sheet drawing collection changed after this replacement was planned.",
       );
   }
-  assertShapeObjectsForSheet(first.drawings, firstSheet);
-  assertShapeObjectsForSheet(second.drawings, secondSheet);
+  assertShapeObjectsWithConnectorsForSheet(first.drawings, firstSheet);
+  assertShapeObjectsWithConnectorsForSheet(second.drawings, secondSheet);
   // Construct and normalize the complete same-type inverse before either write.
   const inverse = createReplaceSheetDrawingCollectionsCommand([
     { sheetId: first.sheetId, expectedDrawings: first.drawings, drawings: previous[0]! },

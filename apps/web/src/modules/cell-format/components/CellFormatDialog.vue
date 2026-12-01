@@ -12,6 +12,8 @@ import type {
 import type { CellFormatChange } from "@sheetcraft/core/commands";
 import type { SelectionBorderState, SelectionCellStyleState } from "@sheetcraft/core/style-state";
 import { useAppI18n } from "../../../shared/i18n";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
+import { useRovingButtonGroup } from "../../../shared/focus/useRovingButtonGroup";
 import CellFormatAlignmentPanel from "./CellFormatAlignmentPanel.vue";
 import CellFormatBorderPanel from "./CellFormatBorderPanel.vue";
 import CellFormatFillPanel from "./CellFormatFillPanel.vue";
@@ -40,7 +42,7 @@ const FONT_KEYS: readonly (keyof CellStylePatch)[] = [
   "strikethrough",
   "textColor",
   "textColorTheme",
-  "script",
+  "fontScript",
 ];
 const FILL_KEYS: readonly (keyof CellStylePatch)[] = [
   "fillColor",
@@ -79,7 +81,12 @@ const activeTab = ref<CellFormatTab>(
   props.availableTabs.includes(props.initialTab) ? props.initialTab : props.availableTabs[0]!,
 );
 const tabsRef = ref<{ $el: HTMLElement }>();
+const tabNavRef = computed(
+  () => tabsRef.value?.$el?.querySelector<HTMLElement>('[role="tablist"]') ?? null,
+);
 const tabOrder = computed(() => props.availableTabs);
+const { resolveTabIndex, onFocusItem, onGroupFocusOut, onGroupKeydown } =
+  useRovingButtonGroup(tabNavRef);
 onMounted(() => {
   void nextTick(() =>
     tabsRef.value?.$el
@@ -88,21 +95,18 @@ onMounted(() => {
   );
 });
 
+function onTabFocus(tab: CellFormatTab): void {
+  const index = tabOrder.value.indexOf(tab);
+  if (index >= 0) onFocusItem(index);
+}
 function onTabKeydown(event: KeyboardEvent): void {
-  const direction = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-  if (!direction && event.key !== "Home" && event.key !== "End") return;
-  event.preventDefault();
-  const index =
-    event.key === "Home"
-      ? 0
-      : event.key === "End"
-        ? tabOrder.value.length - 1
-        : (tabOrder.value.indexOf(activeTab.value) + direction + tabOrder.value.length) %
-          tabOrder.value.length;
-  activeTab.value = tabOrder.value[index]!;
-  tabsRef.value?.$el
-    .querySelector<HTMLElement>(`[data-cell-format-tab="${activeTab.value}"]`)
-    ?.focus();
+  onGroupKeydown(event);
+  const focusedTab = document.activeElement?.getAttribute(
+    "data-cell-format-tab",
+  ) as CellFormatTab | null;
+  if (focusedTab && tabOrder.value.includes(focusedTab)) {
+    activeTab.value = focusedTab;
+  }
 }
 function onDialogKeydown(event: KeyboardEvent): void {
   if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && numberFormatValid.value) {
@@ -209,14 +213,14 @@ function confirm(): void {
     :confirm-on-enter="false"
     width="min(660px, calc(100vw - 32px))"
     placement="center"
-    class="cell-format-dialog"
+    class="cell-format-dialog sheetcraft-dialog--tabbed"
     @confirm="confirm"
     @close="emit('cancel')"
   >
     <Tabs
       ref="tabsRef"
       v-model="activeTab"
-      class="cell-format-dialog__tabs"
+      class="cell-format-dialog__tabs sheetcraft-tabs--dialog-body"
       :class="{
         'cell-format-dialog__tabs--number': activeTab === 'number',
         'cell-format-dialog__tabs--alignment': activeTab === 'alignment',
@@ -232,7 +236,9 @@ function confirm(): void {
             class="cell-format-dialog__tab"
             data-cell-format-tab="number"
             :aria-pressed="activeTab === 'number'"
-            :tabindex="activeTab === 'number' ? 0 : -1"
+            :tabindex="resolveTabIndex(tabOrder.indexOf('number'), tabOrder.indexOf(activeTab))"
+            @focus="onTabFocus('number')"
+            @blur="onGroupFocusOut"
             @keydown="onTabKeydown"
           >
             <span>{{ t("cellFormat.number") }}</span>
@@ -257,7 +263,9 @@ function confirm(): void {
             class="cell-format-dialog__tab"
             data-cell-format-tab="alignment"
             :aria-pressed="activeTab === 'alignment'"
-            :tabindex="activeTab === 'alignment' ? 0 : -1"
+            :tabindex="resolveTabIndex(tabOrder.indexOf('alignment'), tabOrder.indexOf(activeTab))"
+            @focus="onTabFocus('alignment')"
+            @blur="onGroupFocusOut"
             @keydown="onTabKeydown"
           >
             <span>{{ t("cellFormat.alignment") }}</span>
@@ -283,7 +291,9 @@ function confirm(): void {
             class="cell-format-dialog__tab"
             data-cell-format-tab="font"
             :aria-pressed="activeTab === 'font'"
-            :tabindex="activeTab === 'font' ? 0 : -1"
+            :tabindex="resolveTabIndex(tabOrder.indexOf('font'), tabOrder.indexOf(activeTab))"
+            @focus="onTabFocus('font')"
+            @blur="onGroupFocusOut"
             @keydown="onTabKeydown"
           >
             <span>{{ t("cellFormat.font") }}</span>
@@ -306,7 +316,9 @@ function confirm(): void {
             class="cell-format-dialog__tab"
             data-cell-format-tab="border"
             :aria-pressed="activeTab === 'border'"
-            :tabindex="activeTab === 'border' ? 0 : -1"
+            :tabindex="resolveTabIndex(tabOrder.indexOf('border'), tabOrder.indexOf(activeTab))"
+            @focus="onTabFocus('border')"
+            @blur="onGroupFocusOut"
             @keydown="onTabKeydown"
           >
             <span>{{ t("cellFormat.border") }}</span>
@@ -331,7 +343,9 @@ function confirm(): void {
             class="cell-format-dialog__tab"
             data-cell-format-tab="fill"
             :aria-pressed="activeTab === 'fill'"
-            :tabindex="activeTab === 'fill' ? 0 : -1"
+            :tabindex="resolveTabIndex(tabOrder.indexOf('fill'), tabOrder.indexOf(activeTab))"
+            @focus="onTabFocus('fill')"
+            @blur="onGroupFocusOut"
             @keydown="onTabKeydown"
           >
             <span>{{ t("cellFormat.fill") }}</span>
@@ -349,31 +363,32 @@ function confirm(): void {
       /></TabPanel>
     </Tabs>
     <template #footer>
-      <div class="cell-format-dialog__footer">
-        <TButton
-          variant="text"
-          class="cell-format-dialog__reset"
-          :disabled="!hasDraftChanges"
-          data-cell-format-reset
-          @click="resetDraft"
-        >
-          <template #icon><RotateCcw :size="14" aria-hidden="true" /></template>
-          {{ t("cellFormat.resetChanges") }}
-        </TButton>
-        <div class="cell-format-dialog__footer-actions">
-          <TButton class="t-dialog__cancel" theme="default" @click="emit('cancel')">
-            {{ t("cellFormat.cancel") }}
-          </TButton>
+      <DialogFooter>
+        <template #leading>
           <TButton
-            class="t-dialog__confirm"
-            theme="primary"
-            :disabled="!numberFormatValid"
-            @click="confirm"
+            variant="text"
+            class="cell-format-dialog__reset"
+            :disabled="!hasDraftChanges"
+            data-cell-format-reset
+            @click="resetDraft"
           >
-            {{ t("cellFormat.confirm") }}
+            <template #icon><RotateCcw :size="14" aria-hidden="true" /></template>
+            {{ t("cellFormat.resetChanges") }}
           </TButton>
-        </div>
-      </div>
+        </template>
+        <TButton class="t-dialog__cancel" theme="default" variant="base" @click="emit('cancel')">
+          {{ t("cellFormat.cancel") }}
+        </TButton>
+        <TButton
+          class="t-dialog__confirm"
+          theme="primary"
+          variant="base"
+          :disabled="!numberFormatValid"
+          @click="confirm"
+        >
+          {{ t("cellFormat.confirm") }}
+        </TButton>
+      </DialogFooter>
     </template>
   </Dialog>
 </template>
@@ -401,20 +416,7 @@ function confirm(): void {
   height: min(400px, calc(100dvh - 176px));
 }
 
-.cell-format-dialog__footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sheetcraft-space-4);
-}
-
 .cell-format-dialog__reset {
   color: var(--sheetcraft-text-secondary);
-}
-
-.cell-format-dialog__footer-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sheetcraft-space-3);
 }
 </style>

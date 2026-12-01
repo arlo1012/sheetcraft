@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { createCellColorResolver } from "../../cell-color.js";
 import {
+  CURRENT_SNAPSHOT_VERSION,
   deserializeSheet,
   deserializeWorkbook,
   serializeSheet,
@@ -72,29 +73,22 @@ describe("default RGB direct-style snapshots", () => {
     expect(getCellNamedStyle(sheet, { row: 0, column: 7 })?.overrides).toEqual(["textColor"]);
     const canonical = serializeWorkbook(restored);
     expect(canonical.version).toBe(snapshot.version);
-    expect(canonical.version).toBe(43);
+    expect(canonical.version).toBe(CURRENT_SNAPSHOT_VERSION);
     expect(serializeWorkbook(deserializeWorkbook(canonical))).toEqual(canonical);
   });
 
-  test("applies the same reset when loading V1 and standalone sheet snapshots", () => {
-    const restored = deserializeWorkbook({
-      version: 1,
-      id: "legacy",
-      activeSheetId: "sheet",
-      sheets: [
-        {
-          id: "sheet",
-          name: "Sheet1",
-          cells: [
-            { address: { row: 0, column: 0 }, style: { textColor: DEFAULT_CELL_TEXT_COLOR } },
-            { address: { row: 0, column: 1 }, value: "Keep", style: { textColor: "#20242C" } },
-            { address: { row: 0, column: 2 }, style: { textColor: "#000000" } },
-          ],
-          rowHeights: [],
-          columnWidths: [],
-        },
-      ],
-    });
+  test("applies the same reset when loading current and standalone sheet snapshots", () => {
+    const base = serializeWorkbook(createTestWorkbook());
+    base.sheets[0]!.cells = [
+      { address: { row: 0, column: 0 }, style: { textColor: DEFAULT_CELL_TEXT_COLOR } },
+      {
+        address: { row: 0, column: 1 },
+        content: { kind: "literal", value: "Keep" },
+        style: { textColor: "#20242C" },
+      },
+      { address: { row: 0, column: 2 }, style: { textColor: "#000000" } },
+    ];
+    const restored = deserializeWorkbook(base);
     const sheet = getActiveSheet(restored);
     expect(sheet.cells.has("0:0")).toBe(false);
     expect(getCellValue(sheet, { row: 0, column: 1 })).toBe("Keep");

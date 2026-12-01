@@ -116,11 +116,12 @@ const handleStyle = computed<CSSProperties>(() => ({
 
   &::after {
     position: absolute;
-    inset: 2px;
+    inset: 3px;
     box-sizing: border-box;
-    border: 2px solid white;
+    border: 2px solid var(--sheetcraft-surface-panel);
+    border-radius: 50%;
     background: var(--sheetcraft-action-primary);
-    box-shadow: 0 0 1px 1px rgb(0 0 0 / 12%);
+    box-shadow: 0 0 1px 1px rgb(0 0 0 / 16%);
     content: "";
   }
 

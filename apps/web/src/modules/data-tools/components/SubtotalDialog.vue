@@ -6,6 +6,7 @@ import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Form as TForm, FormItem as TFormItem } from "tdesign-vue-next/es/form";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import { useAppI18n } from "../../../shared/i18n";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import type { DataToolColumn, SubtotalDraft } from "../data-tools-types";
 const props = defineProps<{
   visible: boolean;
@@ -70,23 +71,23 @@ function apply(): void {
     @close="emit('close')"
   >
     <template #footer>
-      <div class="subtotal-dialog__footer">
+      <DialogFooter>
+        <template v-if="hasSubtotals" #leading>
+          <TButton variant="text" class="subtotal-dialog__remove" @click="emit('removeAll')">{{
+            t("dataTools.outline.removeAll")
+          }}</TButton>
+        </template>
+        <TButton theme="default" variant="base" @click="emit('close')">{{
+          t("dataTools.common.cancel")
+        }}</TButton>
         <TButton
-          v-if="hasSubtotals"
-          variant="text"
-          class="subtotal-dialog__remove"
-          @click="emit('removeAll')"
-          >{{ t("dataTools.outline.removeAll") }}</TButton
+          theme="primary"
+          variant="base"
+          :disabled="draft.valueColumns.length === 0"
+          @click="apply"
+          >{{ t("dataTools.outline.confirm") }}</TButton
         >
-        <div class="subtotal-dialog__footer-actions">
-          <TButton theme="default" @click="emit('close')">{{
-            t("dataTools.common.cancel")
-          }}</TButton>
-          <TButton theme="primary" :disabled="draft.valueColumns.length === 0" @click="apply">{{
-            t("dataTools.outline.confirm")
-          }}</TButton>
-        </div>
-      </div>
+      </DialogFooter>
     </template>
     <TForm class="subtotal-dialog sheetcraft-form-grid" :data="draft" label-align="top">
       <div class="subtotal-dialog__row">
@@ -164,20 +165,8 @@ function apply(): void {
     padding-top: 10px;
     border-top: 1px solid var(--sheetcraft-border-divider);
   }
-  &__footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sheetcraft-space-4);
-  }
   &__remove {
     color: var(--sheetcraft-text-secondary);
-  }
-  &__footer-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sheetcraft-space-3);
-    margin-left: auto;
   }
 }
 </style>

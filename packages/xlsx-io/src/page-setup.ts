@@ -1,4 +1,5 @@
-import { strFromU8, strToU8, unzipSync, type Unzipped } from "fflate/browser";
+import { strFromU8, strToU8 } from "fflate/browser";
+import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import {
   DEFAULT_SHEET_PAGE_SETUP,
   getSheetHeaderFooterOptions,
@@ -26,8 +27,6 @@ const OOXML_PAPER_SIZES = new Map<SheetPageSetup["paperSize"], number>(
   [...PAPER_SIZES.entries()].map(([id, size]) => [size, id]),
 );
 
-type WorksheetXml = { path: string; xml: string };
-
 function decodeXml(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|amp|apos|gt|lt|quot);/gi, (entity, token: string) => {
     const normalized = token.toLowerCase();
@@ -54,38 +53,6 @@ function attribute(attributes: string, name: string): string | undefined {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = new RegExp(`\\b${escaped}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, "i").exec(attributes);
   return match ? decodeXml(match[2] ?? "") : undefined;
-}
-
-function worksheetParts(bytes: Uint8Array): WorksheetXml[] {
-  const entries = unzipSync(bytes);
-  const workbook = entries["xl/workbook.xml"];
-  const relationships = entries["xl/_rels/workbook.xml.rels"];
-  if (!workbook || !relationships) return [];
-  const targets = new Map<string, string>();
-  for (const relation of strFromU8(relationships).matchAll(/<Relationship\b([^>]*)\/?\s*>/gi)) {
-    const attrs = relation[1] ?? "";
-    const id = attribute(attrs, "Id");
-    const target = attribute(attrs, "Target");
-    if (!id || !target || !/\/worksheet$/i.test(attribute(attrs, "Type") ?? "")) continue;
-    const segments = (
-      target.startsWith("/") ? target.slice(1).split("/") : ["xl", ...target.split("/")]
-    )
-      .reduce<string[]>((path, part) => {
-        if (!part || part === ".") return path;
-        if (part === "..") path.pop();
-        else path.push(part);
-        return path;
-      }, [])
-      .join("/");
-    if (/^xl\/worksheets\/[^/]+\.xml$/i.test(segments)) targets.set(id, segments);
-  }
-  const result: WorksheetXml[] = [];
-  for (const match of strFromU8(workbook).matchAll(/<sheet\b([^>]*)\/?\s*>/gi)) {
-    const path = targets.get(attribute(match[1] ?? "", "r:id") ?? "");
-    const xml = path ? entries[path] : undefined;
-    if (path && xml) result.push({ path, xml: strFromU8(xml) });
-  }
-  return result;
 }
 
 function parseNumber(value: string | undefined): number | undefined {
@@ -225,17 +192,17 @@ function titleRange(value: string, axis: "row" | "column"): { start: number; end
 }
 
 function readPrintTitles(
-  bytes: Uint8Array,
+  pkg: OoxmlPackage,
   sheets: readonly Pick<Sheet, "name">[],
 ): Array<SheetPageSetup["printTitles"]> {
-  const workbook = unzipSync(bytes)["xl/workbook.xml"];
+  const workbook = pkg.workbookText;
   const result: Array<NonNullable<SheetPageSetup["printTitles"]>> = sheets.map(() => ({
     rows: null,
     columns: null,
     bottomRows: null,
   }));
   if (!workbook) return result;
-  for (const match of strFromU8(workbook).matchAll(
+  for (const match of workbook.matchAll(
     /<(?:\w+:)?definedName\b([^>]*?)>([\s\S]*?)<\/(?:\w+:)?definedName\s*>/gi,
   )) {
     const attrs = match[1] ?? "";
@@ -258,14 +225,14 @@ function readPrintTitles(
 }
 
 function readPrintAreas(
-  bytes: Uint8Array,
+  pkg: OoxmlPackage,
   sheets: readonly Pick<Sheet, "name">[],
   report: CompatibilityReportBuilder,
 ): Array<CellRange | null> {
-  const workbook = unzipSync(bytes)["xl/workbook.xml"];
+  const workbook = pkg.workbookText;
   const result: Array<CellRange | null> = sheets.map(() => null);
   if (!workbook) return result;
-  for (const match of strFromU8(workbook).matchAll(
+  for (const match of workbook.matchAll(
     /<(?:\w+:)?definedName\b([^>]*?)>([\s\S]*?)<\/(?:\w+:)?definedName\s*>/gi,
   )) {
     const attrs = match[1] ?? "";
@@ -292,13 +259,14 @@ function readPrintAreas(
 
 /** Read the supported worksheet print settings directly from OOXML. */
 export function readXlsxPageSetups(
-  bytes: Uint8Array,
+  source: OoxmlPackage | Uint8Array,
   sheets: readonly Pick<Sheet, "name">[],
   report: CompatibilityReportBuilder,
 ): Array<SheetPageSetup | undefined> {
-  const printAreas = readPrintAreas(bytes, sheets, report);
-  const printTitles = readPrintTitles(bytes, sheets);
-  return worksheetParts(bytes).map(({ xml }, index) => {
+  const pkg = OoxmlPackage.resolve(source);
+  const printAreas = readPrintAreas(pkg, sheets, report);
+  const printTitles = readPrintTitles(pkg, sheets);
+  return pkg.worksheetParts.map(({ xml }, index) => {
     const margins = /<pageMargins\b([^>]*)\/?\s*>/i.exec(xml)?.[1];
     const setup = /<pageSetup\b([^>]*)\/?\s*>/i.exec(xml)?.[1];
     const headerFooterElement = /<headerFooter\b([^>]*)(?:\/>|>([\s\S]*?)<\/headerFooter>)/i.exec(
@@ -544,7 +512,7 @@ function breaksXml(tag: "rowBreaks" | "colBreaks", values: readonly number[]): s
 
 /** Writes only the supported Core page-setup contract to freshly generated XLSX parts. */
 export function writeXlsxPageSetups(
-  entries: Unzipped,
+  entries: ArchiveEntries,
   setups: readonly (SheetPageSetup | undefined)[],
   report?: CompatibilityReportBuilder,
 ): void {

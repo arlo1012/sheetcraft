@@ -578,7 +578,7 @@ describe("source action rectangular identity authority", () => {
     expect(f.current().chart.rectangleSeries).toEqual(candidate.chart.rectangleSeries);
     expect(f.current().chart.format).toEqual(f.first.chart.format);
     const after = serializeWorkbook(f.workbook.value);
-    expect(after.version).toBe(83);
+    expect(after.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
     expect(f.session.history.undoStack).toHaveLength(1);
     expect(undoWorkbookCommand(f.session)).toBe(true);
@@ -697,7 +697,7 @@ describe("source visibility atomic owner proofs", () => {
     });
     expect(f.session.history.undoStack).toHaveLength(1);
     const hidden = serializeWorkbook(f.workbook.value);
-    expect(hidden.version).toBe(84);
+    expect(hidden.version).toBe(116);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     f.revision.value++;
     expect(serializeWorkbook(f.workbook.value)).toEqual(before);

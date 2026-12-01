@@ -9,6 +9,10 @@ export function useFormulaReferenceNavigation(options: {
   getActiveAddress: () => CellAddress;
   getVisibleRow: (row: number, direction: -1 | 1) => number | null;
   getVisibleColumn?: (column: number, direction: -1 | 1) => number | null;
+  getDataRegionEdge?: (
+    origin: CellAddress,
+    delta: { rows?: number; columns?: number },
+  ) => CellAddress;
   ensureVisible: (address: CellAddress) => void;
 }) {
   function handleReferenceKeydown(event: KeyboardEvent): boolean {
@@ -21,8 +25,8 @@ export function useFormulaReferenceNavigation(options: {
       !state.draft.startsWith("=")
     )
       return false;
-    if (event.altKey || event.ctrlKey || event.metaKey) return false;
-    if (event.key === "F2") {
+    if (event.altKey) return false;
+    if (event.key === "F2" && !event.ctrlKey && !event.metaKey) {
       options.session.setMode(state.mode === "edit" ? "point" : "edit");
       event.preventDefault();
       return true;
@@ -43,16 +47,21 @@ export function useFormulaReferenceNavigation(options: {
     );
     const previous = editor.referenceActive ? editor.referenceRange : (token?.range ?? null);
     const source = previous?.end ?? options.getActiveAddress();
-    const destination: CellAddress = {
-      row: delta.rows
-        ? (options.getVisibleRow(source.row, delta.rows > 0 ? 1 : -1) ?? source.row)
-        : source.row,
-      column:
-        delta.columns && options.getVisibleColumn
-          ? (options.getVisibleColumn(source.column, delta.columns > 0 ? 1 : -1) ?? source.column)
-          : Math.max(0, Math.min(MAX_SHEET_COLUMNS - 1, source.column + delta.columns)),
-    };
+    const destination: CellAddress =
+      (event.ctrlKey || event.metaKey) && options.getDataRegionEdge
+        ? options.getDataRegionEdge(source, delta)
+        : {
+            row: delta.rows
+              ? (options.getVisibleRow(source.row, delta.rows > 0 ? 1 : -1) ?? source.row)
+              : source.row,
+            column:
+              delta.columns && options.getVisibleColumn
+                ? (options.getVisibleColumn(source.column, delta.columns > 0 ? 1 : -1) ??
+                  source.column)
+                : Math.max(0, Math.min(MAX_SHEET_COLUMNS - 1, source.column + delta.columns)),
+          };
     destination.row = Math.max(0, Math.min(MAX_SHEET_ROWS - 1, destination.row));
+    destination.column = Math.max(0, Math.min(MAX_SHEET_COLUMNS - 1, destination.column));
     const range: CellRange = {
       start: { ...(event.shiftKey ? (previous?.start ?? source) : destination) },
       end: destination,

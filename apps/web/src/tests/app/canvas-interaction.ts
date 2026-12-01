@@ -45,7 +45,7 @@ export async function triggerCanvasHeader(
   wrapper: VueWrapper,
   axis: "row" | "column",
   index: number,
-  event: "mousedown" | "contextmenu",
+  event: "mousedown" | "mouseup" | "contextmenu",
   options: MouseEventInit = {},
 ): Promise<void> {
   const surface = wrapper.getComponent(SheetSurface);
@@ -69,7 +69,7 @@ export async function triggerCanvasHeader(
 
 export async function triggerCanvasCorner(
   wrapper: VueWrapper,
-  event: "mousedown" | "contextmenu",
+  event: "mousedown" | "mouseup" | "contextmenu",
   options: MouseEventInit = {},
 ): Promise<void> {
   const surface = wrapper.getComponent(SheetSurface);

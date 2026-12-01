@@ -110,7 +110,7 @@ function convertedFixture() {
     executeWorkbookCommand(session, createConvertFloatingImageToCellCommand(sheet.id, image.id)),
   ).toBe(true);
   const converted = serializeWorkbook(workbook);
-  expect(converted.version).toBe(53);
+  expect(converted.version).toBe(116);
   expect(undoWorkbookCommand(session)).toBe(true);
   expect(serializeWorkbook(workbook)).toEqual(before);
   expect(redoWorkbookCommand(session)).toBe(true);

@@ -55,7 +55,7 @@ describe("dynamic chart template intents", () => {
     { type: "venn", labels: false },
   ] as const)(
     "stages $type with the chosen style and labels before one explicit insertion",
-    ({ type, labels }) => {
+    async ({ type, labels }) => {
       const workbook = createWorkbook({ id: "dynamic-insert", sheetId: "data" });
       const sheet = getActiveSheet(workbook);
       [
@@ -90,7 +90,7 @@ describe("dynamic chart template intents", () => {
       });
       expect(execute).not.toHaveBeenCalled();
       expect(sheet.drawings ?? []).toEqual([]);
-      actions.confirm(draft, "A1:B4");
+      await actions.confirm(draft, "A1:B4");
       expect(execute).toHaveBeenCalledTimes(1);
       expect(sheet.drawings).toHaveLength(1);
       expect((sheet.drawings![0] as SheetChartDrawing).chart).toMatchObject({

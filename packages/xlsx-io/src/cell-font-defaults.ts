@@ -1,5 +1,6 @@
 import { attr, child, nodes, type XmlNode } from "./pivot-xml.js";
-import { elements, readXml } from "./native/reader-xml.js";
+import { elements } from "./native/reader-xml.js";
+import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import { createNativeNormalFont } from "./native/default-font.js";
 
 function singleValue(node: XmlNode, key: string, attribute: string, value: unknown): boolean {
@@ -18,12 +19,13 @@ function singleValue(node: XmlNode, key: string, attribute: string, value: unkno
  * The released black Normal base is recognized only with the same canonical
  * producer shape. Its sparse explicit black fonts must retain their color.
  */
-export function readProjectedDefaultFontColors(entries: Record<string, Uint8Array>): Set<number> {
+export function readProjectedDefaultFontColors(source: OoxmlPackage | ArchiveEntries): Set<number> {
+  const pkg = OoxmlPackage.resolve(source);
   const result = new Set<number>();
-  if (!entries["xl/workbook.xml"] || !entries["xl/styles.xml"]) return result;
-  const workbook = child(readXml(entries["xl/workbook.xml"]), "workbook");
+  if (!pkg.has("xl/workbook.xml") || !pkg.has("xl/styles.xml")) return result;
+  const workbook = child(pkg.getValidatedXml("xl/workbook.xml"), "workbook");
   if (attr(child(workbook, "fileVersion"), "appName") !== "Sheetcraft") return result;
-  const root = child(readXml(entries["xl/styles.xml"]), "styleSheet");
+  const root = child(pkg.getValidatedXml("xl/styles.xml"), "styleSheet");
   const fonts = elements(child(root, "fonts").font);
   const normal = fonts[0];
   const base = createNativeNormalFont();

@@ -1,10 +1,14 @@
 import { PrimaryTable } from "tdesign-vue-next/es/table";
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import CustomSortListDialog from "../../../../modules/data-tools/components/CustomSortListDialog.vue";
 import SortDialog from "../../../../modules/data-tools/components/SortDialog.vue";
 import ConditionalFormatIcon from "../../../../shared/conditional-formatting/ConditionalFormatIcon.vue";
-import { createAppI18n } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const mounted: Array<{ unmount: () => void }> = [];
 afterEach(() => {
@@ -488,7 +492,7 @@ describe("SortDialog", () => {
     wrapper.findAllComponents({ name: "TCheckbox" }).at(-1)!.vm.$emit("update:modelValue", true);
     method().vm.$emit("update:modelValue", "stroke");
     await wrapper.vm.$nextTick();
-    dialogs[1]!.vm.$emit("confirm");
+    wrapper.findAllComponents({ name: "TDialog" })[1]!.vm.$emit("confirm");
     await wrapper.vm.$nextTick();
     confirm();
     expect(wrapper.emitted("apply")?.at(-1)?.[0]).toMatchObject({
@@ -497,8 +501,8 @@ describe("SortDialog", () => {
     });
     await action("options");
     expect(method().props("modelValue")).toBe("stroke");
-    dialogs[1]!.vm.$emit("close");
-    dialogs[0]!.vm.$emit("close");
+    wrapper.findAllComponents({ name: "TDialog" })[1]!.vm.$emit("close");
+    wrapper.findAllComponents({ name: "TDialog" })[0]!.vm.$emit("close");
     expect(wrapper.emitted("close")).toHaveLength(1);
   });
 });
@@ -530,8 +534,9 @@ test("dragging sort levels changes the confirmed priority and cancels without ap
   await wrapper.setProps({ visible: false });
   await wrapper.setProps({ visible: true });
   await action("add");
-  const reopenedRows = [...(table.props("data") ?? [])];
-  table.vm.$emit("drag-sort", {
+  const reopenedTable = wrapper.getComponent(PrimaryTable);
+  const reopenedRows = [...(reopenedTable.props("data") ?? [])];
+  reopenedTable.vm.$emit("drag-sort", {
     currentIndex: 0,
     targetIndex: 1,
     current: reopenedRows[0],
@@ -545,5 +550,5 @@ test("dragging sort levels changes the confirmed priority and cancels without ap
   expect(wrapper.emitted("apply")).toHaveLength(1);
   await wrapper.setProps({ visible: false });
   await wrapper.setProps({ visible: true });
-  expect(table.props("data")).toHaveLength(1);
+  expect(wrapper.getComponent(PrimaryTable).props("data")).toHaveLength(1);
 });

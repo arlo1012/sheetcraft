@@ -3,7 +3,8 @@ import type { CellNumberFormat } from "@sheetcraft/core/style";
 import { nativePivotGroupXml, nativePivotDateTime } from "./pivot-native-groups.js";
 import { createPivotNumberFormatReader } from "./pivot-number-formats.js";
 import { resolvePivotTableSource, type SheetPivotTable } from "@sheetcraft/core/pivot-tables";
-import { strFromU8, strToU8, unzipSync } from "fflate/browser";
+import { strFromU8, strToU8 } from "fflate/browser";
+import { OoxmlPackage } from "./ooxml-package.js";
 import type { Sheet, Workbook } from "@sheetcraft/core/workbook";
 import { createPivotCache, cacheDefinitionXml, cacheRecordsXml } from "./pivot-cache.js";
 import { pivotTableXml } from "./pivot-table-writer.js";
@@ -17,7 +18,6 @@ import {
   parseXml,
   relationships,
 } from "./pivot-xml.js";
-import { readXlsxWorksheetPartTargets } from "./raw-cell-values.js";
 import type { CompatibilityReportBuilder } from "./report.js";
 
 export type EmittedPivotTable = {
@@ -151,15 +151,14 @@ export type ImportedPivotTable = {
   cachedLeafLayout: boolean;
 };
 export function readXlsxPivotTables(
-  bytes: Uint8Array,
+  source: OoxmlPackage | Uint8Array,
   workbook: Workbook,
   report: CompatibilityReportBuilder,
 ): readonly ImportedPivotTable[] {
   const imported: ImportedPivotTable[] = [];
-  const entries = unzipSync(bytes);
-  const styleRoot = entries["xl/styles.xml"]
-    ? child(parseXml(entries["xl/styles.xml"]), "styleSheet")
-    : {};
+  const pkg = OoxmlPackage.resolve(source);
+  const entries = pkg.entries;
+  const styleRoot = pkg.stylesXml ? child(pkg.stylesXml, "styleSheet") : {};
   const numberFormats = new Map<number, CellNumberFormat>();
   for (const item of nodes(child(styleRoot, "numFmts").numFmt)) {
     const format = fromExcelNumberFormat(attr(item, "formatCode"));
@@ -167,8 +166,8 @@ export function readXlsxPivotTables(
   }
   const readFormat = (id: number) =>
     numberFormats.get(id) ?? fromExcelNumberFormat(builtinNumberFormat(id)) ?? undefined;
-  const workbookRoot = child(parseXml(entries["xl/workbook.xml"]), "workbook");
-  const workbookRels = relationships(entries, "xl/workbook.xml");
+  const workbookRoot = pkg.workbookXml ? child(pkg.workbookXml, "workbook") : {};
+  const workbookRels = pkg.relationships("xl/workbook.xml");
   const caches = new Map<string, string>();
   for (const cache of nodes(child(workbookRoot, "pivotCaches").pivotCache)) {
     const relation = workbookRels.get(attr(cache, "id"));
@@ -177,10 +176,10 @@ export function readXlsxPivotTables(
   }
   const sheets = [...workbook.sheets.values()];
   const seen = new Set<string>();
-  for (const [index, sheetPart] of readXlsxWorksheetPartTargets(entries).entries()) {
+  for (const [index, sheetPart] of pkg.worksheetTargets.entries()) {
     const sheet = sheets[index];
     if (!sheet) continue;
-    const rels = relationships(entries, sheetPart);
+    const rels = pkg.relationships(sheetPart);
     for (const relation of rels.values()) {
       if (!relation.type.endsWith("/pivotTable")) continue;
       let location = `${sheet.name}.pivotTable`;

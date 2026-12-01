@@ -74,7 +74,7 @@ test("canonical dialog resolves after a real flush changes metrics and commits a
     expect(f.sheet.drawings![0]?.name).toBe("changed");
     expect(f.session.history.undoStack).toHaveLength(1);
     const after = serializeWorkbook(f.session.workbook);
-    expect(after.version).toBe(60);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(serializeWorkbook(f.session.workbook)).toEqual(before);
     expect(redoWorkbookCommand(f.session)).toBe(true);
@@ -127,7 +127,7 @@ test("real canvas creation emits canonical defaults in one reversible history tr
     expect(Object.hasOwn(f.sheet.drawings[0]!, "anchor")).toBe(false);
     expect(f.session.history.undoStack).toHaveLength(1);
     const after = serializeWorkbook(f.session.workbook);
-    expect(after.version).toBe(60);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(f.sheet.drawings).toEqual([]);
     expect(redoWorkbookCommand(f.session)).toBe(true);

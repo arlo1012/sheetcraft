@@ -1,3 +1,4 @@
+import { isFormulaArray } from "../runtime.js";
 import { isFormulaError, type FormulaValue } from "../types.js";
 import type { FormulaFunctionArgument, FormulaFunctionDefinition } from "./contracts.js";
 import {
@@ -268,6 +269,7 @@ export const MATH_FUNCTIONS = [
       maxArgs: 0,
       arguments: [],
       lazy: false,
+      volatile: true,
     },
     () => Math.random(),
   ),
@@ -279,6 +281,7 @@ export const MATH_FUNCTIONS = [
       maxArgs: 2,
       arguments: [{ name: "bottom" }, { name: "top" }],
       lazy: false,
+      volatile: true,
     },
     (context) => {
       const bottom = directNumber(context.evaluateArgument(0));
@@ -666,8 +669,18 @@ function subtotal(
   }
   if (operation === 2) return numbers.length;
   if (operation === 3) return counta;
-  if (operation === 4) return numbers.length ? Math.max(...numbers) : 0;
-  if (operation === 5) return numbers.length ? Math.min(...numbers) : 0;
+  if (operation === 4) {
+    if (!numbers.length) return 0;
+    let max = numbers[0]!;
+    for (let i = 1; i < numbers.length; i += 1) if (numbers[i]! > max) max = numbers[i]!;
+    return max;
+  }
+  if (operation === 5) {
+    if (!numbers.length) return 0;
+    let min = numbers[0]!;
+    for (let i = 1; i < numbers.length; i += 1) if (numbers[i]! < min) min = numbers[i]!;
+    return min;
+  }
   if (operation === 6) return product;
   if (operation === 9) return numbers.reduce((sum, value) => sum + value, 0);
   if (numbers.length < (operation === 8 || operation === 10 ? 2 : 1)) return formulaError("DIV0");
@@ -816,21 +829,86 @@ function multipleRound(
   return Number.isFinite(result) ? result : formulaError("NUM");
 }
 function sumProduct(context: Parameters<FormulaFunctionDefinition["evaluate"]>[0]): FormulaValue {
-  const arrays = Array.from({ length: context.argumentCount }, (_, index) => {
+  type MatrixReader = {
+    rows: number;
+    cols: number;
+    usedRows: number;
+    usedCols: number;
+    getAt: (row: number, column: number) => FormulaValue;
+  };
+  const readers: MatrixReader[] = [];
+  for (let index = 0; index < context.argumentCount; index += 1) {
     const argument = context.evaluateArgument(index);
-    return [...values(argument)];
-  });
-  const size = arrays[0]?.length ?? 0;
-  if (!arrays.every((item) => item.length === size)) return formulaError("VALUE");
-  let total = 0;
-  for (let index = 0; index < size; index += 1) {
-    let product = 1;
-    for (const array of arrays) {
-      const value = array[index];
-      if (isFormulaError(value)) return value;
-      product *= typeof value === "number" ? value : 0;
+    if (argument.kind === "range" && argument.bounds && argument.getValue) {
+      const startRow = argument.bounds.start.row;
+      const startCol = argument.bounds.start.column;
+      const rows = argument.bounds.end.row - startRow + 1;
+      const cols = argument.bounds.end.column - startCol + 1;
+      const usedRows = argument.usedBounds
+        ? Math.min(rows, Math.max(0, argument.usedBounds.end.row - startRow + 1))
+        : rows;
+      const usedCols = argument.usedBounds
+        ? Math.min(cols, Math.max(0, argument.usedBounds.end.column - startCol + 1))
+        : cols;
+      const getValue = argument.getValue;
+      readers.push({
+        rows,
+        cols,
+        usedRows,
+        usedCols,
+        getAt: (row, column) => getValue(startRow + row, startCol + column),
+      });
+    } else if (argument.kind === "scalar" && isFormulaArray(argument.value)) {
+      const array = argument.value;
+      const rows = array.rows.length;
+      const cols = array.rows[0]?.length ?? 0;
+      readers.push({
+        rows,
+        cols,
+        usedRows: rows,
+        usedCols: cols,
+        getAt: (row, column) => array.rows[row]?.[column] ?? null,
+      });
+    } else if (argument.kind === "scalar") {
+      const value = scalar(argument);
+      readers.push({
+        rows: 1,
+        cols: 1,
+        usedRows: 1,
+        usedCols: 1,
+        getAt: () => value,
+      });
+    } else {
+      const items = [...values(argument)];
+      readers.push({
+        rows: items.length,
+        cols: 1,
+        usedRows: items.length,
+        usedCols: 1,
+        getAt: (row) => items[row] ?? null,
+      });
     }
-    total += product;
+  }
+  const first = readers[0];
+  if (!first) return 0;
+  let scanRows = 0;
+  let scanCols = 0;
+  for (const reader of readers) {
+    if (reader.rows !== first.rows || reader.cols !== first.cols) return formulaError("VALUE");
+    if (reader.usedRows > scanRows) scanRows = reader.usedRows;
+    if (reader.usedCols > scanCols) scanCols = reader.usedCols;
+  }
+  let total = 0;
+  for (let row = 0; row < scanRows; row += 1) {
+    for (let column = 0; column < scanCols; column += 1) {
+      let product = 1;
+      for (const reader of readers) {
+        const value = reader.getAt(row, column);
+        if (isFormulaError(value)) return value;
+        product *= typeof value === "number" ? value : 0;
+      }
+      total += product;
+    }
   }
   return Number.isFinite(total) ? total : formulaError("NUM");
 }

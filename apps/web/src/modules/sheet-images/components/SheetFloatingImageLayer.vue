@@ -51,7 +51,18 @@ import {
   movePictureRootSelectionBy,
   resizePictureRootSelectionBy,
 } from "../picture-root-selection-planning";
-import type { PictureFrameLayoutContext } from "@sheetcraft/sheet-engine/picture-frame-layout";
+import {
+  getPicturePaneTranslation,
+  rotateFramedPictureBy,
+  type PictureFrameLayoutContext,
+} from "@sheetcraft/sheet-engine/picture-frame-layout";
+import { pictureRotationPointerDelta } from "../picture-group-interaction";
+import {
+  computeSmartGuides,
+  type SmartGuideLine,
+  type SnapGuideCandidate,
+} from "../../../shared/sheet-objects/smart-guides";
+import SmartGuidesOverlay from "../../../shared/sheet-objects/SmartGuidesOverlay.vue";
 import {
   getPictureViewportFragments,
   type PictureViewportFragment,
@@ -133,6 +144,7 @@ const emit = defineEmits<{
   group: [ids: string[]];
   feedback: [key: MessageKey];
   delete: [id: string];
+  duplicate: [ids: string[]];
   convertToCell: [id: string];
   preview: [image: FloatingImage, trigger?: HTMLElement];
   copy: [id: string];
@@ -189,10 +201,11 @@ const fragmentBounds = (fragment: ImageFragment) =>
 type Gesture = {
   image: FloatingImage;
   images: PictureObject[];
-  mode: "move" | FloatingImageResizeDirection;
+  mode: "move" | "rotate" | FloatingImageResizeDirection;
   pointerId: number;
   focusTarget: HTMLElement;
   startPoint: Point;
+  center?: Point;
   grouped: boolean;
   owner: object | undefined;
   layout: SheetViewportLayout;
@@ -204,6 +217,7 @@ type Gesture = {
 };
 
 const gesture = shallowRef<Gesture>();
+const activeGuides = shallowRef<readonly SmartGuideLine[]>([]);
 const previewImage = shallowRef<FloatingImage>();
 const previewImages = shallowRef<PictureObject[]>([]);
 const selectedIds = computed(
@@ -486,7 +500,7 @@ function planStartGesture(
     (event.currentTarget as HTMLElement);
   const target = layerRef.value;
   if (!target) return;
-  if (event.ctrlKey || event.metaKey) {
+  if (event.ctrlKey || event.metaKey || event.shiftKey) {
     emit("select", image.id, true);
     return;
   }
@@ -512,6 +526,26 @@ function planStartGesture(
   }
   lastGestureMode = mode;
   previewImage.value = cloneImage(image);
+  const rotateFragment =
+    mode === "rotate"
+      ? fragments.value.find((entry) => entry.image.id === image.id && entry.kind === "framed")
+      : undefined;
+  const rotateTranslation = rotateFragment
+    ? getPicturePaneTranslation(rotateFragment.paneId, props.layout)
+    : { x: 0, y: 0 };
+  const rotateCenter =
+    rotateFragment && rotateFragment.kind === "framed"
+      ? {
+          x:
+            rotateFragment.geometry.rect.x +
+            rotateFragment.geometry.rect.width / 2 +
+            rotateTranslation.x,
+          y:
+            rotateFragment.geometry.rect.y +
+            rotateFragment.geometry.rect.height / 2 +
+            rotateTranslation.y,
+        }
+      : undefined;
   gesture.value = {
     image: cloneImage(image),
     images: group.map(cloneFloatingImage),
@@ -519,6 +553,7 @@ function planStartGesture(
     pointerId: event.pointerId,
     focusTarget,
     startPoint,
+    center: rotateCenter,
     grouped: Boolean(
       image.groupId &&
       group.length > 1 &&
@@ -569,32 +604,123 @@ function onPointerMove(event: PointerEvent): void {
   }
   const activeGesture = gesture.value;
   if (!activeGesture || activeGesture.pointerId !== event.pointerId) return;
-  moveGestureAt(activeGesture, {
-    ...getLayerPoint(event),
-  });
+  moveGestureAt(
+    activeGesture,
+    {
+      ...getLayerPoint(event),
+    },
+    event.shiftKey,
+    event.altKey,
+  );
 }
 
-function moveGestureAt(activeGesture: Gesture, point: Point): void {
+function moveGestureAt(
+  activeGesture: Gesture,
+  point: Point,
+  shiftKey = false,
+  altKey = false,
+): void {
   try {
-    planGestureAt(activeGesture, point);
+    planGestureAt(activeGesture, point, shiftKey, altKey);
   } catch {
     finishGesture(false);
     emit("feedback", "picture.operationFailed");
   }
 }
-function planGestureAt(activeGesture: Gesture, point: Point): void {
+function planGestureAt(
+  activeGesture: Gesture,
+  point: Point,
+  shiftKey = false,
+  altKey = false,
+): void {
   if (!isCurrentGesture(activeGesture)) {
     finishGesture(false);
     return;
   }
-  const deltaX = point.x - activeGesture.startPoint.x;
-  const deltaY = point.y - activeGesture.startPoint.y;
+  let deltaX = point.x - activeGesture.startPoint.x;
+  let deltaY = point.y - activeGesture.startPoint.y;
   if (deltaX === 0 && deltaY === 0) {
+    activeGuides.value = [];
     previewImages.value = activeGesture.images;
     previewImage.value = selectedPreview(activeGesture.image.id);
     return;
   }
+  if (activeGesture.mode === "rotate") {
+    activeGuides.value = [];
+    if (
+      !activeGesture.center ||
+      !isFramedPictureObject(activeGesture.image) ||
+      !props.frameContext
+    ) {
+      finishGesture(false);
+      emit("feedback", "picture.operationFailed");
+      return;
+    }
+    let angleDelta = pictureRotationPointerDelta(
+      activeGesture.center,
+      activeGesture.startPoint,
+      point,
+    );
+    if (shiftKey) {
+      const targetAngle = Math.round((activeGesture.image.frame.angleDeg + angleDelta) / 15) * 15;
+      angleDelta = targetAngle - activeGesture.image.frame.angleDeg;
+    }
+    const rotated = rotateFramedPictureBy(
+      activeGesture.image,
+      angleDelta,
+      props.frameContext.metrics,
+    );
+    previewImages.value = [rotated];
+    previewImage.value = rotated;
+    return;
+  }
   if (activeGesture.mode === "move") {
+    if (activeGesture.images.length === 1 && !altKey) {
+      const currentRect = getPictureViewRect(activeGesture.image, props.layout, props.frameContext);
+      if (currentRect) {
+        const siblings: SnapGuideCandidate[] = [];
+        for (const entry of currentImages.value) {
+          if (entry.id === activeGesture.image.id) continue;
+          const rect = getPictureViewRect(entry, props.layout, props.frameContext);
+          if (rect) siblings.push({ id: entry.id, rect });
+        }
+        const guideResult = computeSmartGuides(
+          {
+            x: currentRect.x + deltaX,
+            y: currentRect.y + deltaY,
+            width: currentRect.width,
+            height: currentRect.height,
+          },
+          siblings,
+          { threshold: 5 },
+        );
+        deltaX += guideResult.dx;
+        deltaY += guideResult.dy;
+        const activeFrag = fragments.value.find((item) => item.image.id === activeGesture.image.id);
+        const tr = activeFrag
+          ? getPicturePaneTranslation(activeFrag.paneId, props.layout)
+          : { x: 0, y: 0 };
+        activeGuides.value = guideResult.guides.map((guide) =>
+          guide.orientation === "vertical"
+            ? {
+                ...guide,
+                position: guide.position + tr.x,
+                start: guide.start + tr.y,
+                end: guide.end + tr.y,
+              }
+            : {
+                ...guide,
+                position: guide.position + tr.y,
+                start: guide.start + tr.x,
+                end: guide.end + tr.x,
+              },
+        );
+      } else {
+        activeGuides.value = [];
+      }
+    } else {
+      activeGuides.value = [];
+    }
     const planned = movePictureRootSelectionBy(
       activeGesture.images,
       { x: deltaX, y: deltaY },
@@ -610,6 +736,7 @@ function planGestureAt(activeGesture: Gesture, point: Point): void {
     previewImage.value = selectedPreview(activeGesture.image.id);
     return;
   }
+  activeGuides.value = [];
   if (activeGesture.images.length > 1) {
     const planned = activeGesture.grouped
       ? resizeFloatingImagesBy(
@@ -626,6 +753,7 @@ function planGestureAt(activeGesture: Gesture, point: Point): void {
           props.layout,
           props.frameContext,
           MINIMUM_IMAGE_SIZE,
+          shiftKey ? true : undefined,
         );
     if (!planned) {
       finishGesture(false);
@@ -644,6 +772,7 @@ function planGestureAt(activeGesture: Gesture, point: Point): void {
     MINIMUM_IMAGE_SIZE,
     MAX_FLOATING_IMAGE_SIZE,
     props.frameContext,
+    shiftKey ? true : undefined,
   );
   if (!next) {
     finishGesture(false);
@@ -797,6 +926,7 @@ function isCurrentGesture(active: Gesture): boolean {
   );
 }
 function finishGesture(commit: boolean): void {
+  activeGuides.value = [];
   const activeGesture = gesture.value;
   const preview = previewImage.value;
   const previews = previewImages.value;
@@ -927,8 +1057,24 @@ function handleSurfacePointerDown(event: PointerEvent, point: Point): boolean {
 function handleSurfacePointerMove(event: PointerEvent, point: Point): boolean {
   const active = gesture.value;
   if (!active || active.pointerId !== event.pointerId) return false;
-  moveGestureAt(active, point);
+  moveGestureAt(active, point, event.shiftKey, event.altKey);
   return true;
+}
+
+function nudgeFramedRotation(image: FloatingImage, deltaDeg: number): void {
+  if (
+    interactionReadOnly.value ||
+    !isFramedPictureObject(image) ||
+    !props.frameContext ||
+    !isRootAvailable(image.id)
+  ) {
+    return;
+  }
+  try {
+    commitImages([rotateFramedPictureBy(image, deltaDeg, props.frameContext.metrics)]);
+  } catch {
+    emit("feedback", "picture.operationFailed");
+  }
 }
 
 function handleSurfacePointerUp(event: PointerEvent): boolean {
@@ -1100,6 +1246,7 @@ const {
   applyCrop,
   onSelect: (id) => emit("select", id),
   onDelete: (id) => emit("delete", id),
+  onDuplicate: (ids) => emit("duplicate", ids),
   onReference: (reference) => emit("reference", reference),
   onGroup: (ids) => emit("group", ids),
   onFeedback: (key) => emit("feedback", key),
@@ -1136,6 +1283,7 @@ defineExpose({
     @lostpointercapture="onLostPointerCapture"
     @dblclick.prevent.stop="onLayerDoubleClick"
   >
+    <SmartGuidesOverlay :guides="activeGuides" />
     <div
       v-for="fragment in fragments.filter(
         (entry) => !croppingExternally && selectedIds.has(entry.image.id),
@@ -1177,9 +1325,12 @@ defineExpose({
         :fragment="fragment"
         :layout="layout"
         :read-only="interactionReadOnly"
+        :rotatable="true"
         :body-interactive="!fragment.image.frame.cropShape"
         @move="startGesture(fragment.image, 'move', $event)"
         @resize="(direction, event) => startGesture(fragment.image, direction, event)"
+        @rotate="startGesture(fragment.image, 'rotate', $event)"
+        @nudge-rotation="(delta) => nudgeFramedRotation(fragment.image, delta)"
       />
     </div>
     <template v-if="!croppingExternally && !crop && !interactionReadOnly && selectedImage">
@@ -1216,6 +1367,7 @@ defineExpose({
       @align="alignSelection"
       @reference="changeAlignmentReference"
       @group="groupSelection"
+      @equalize="(action) => arrangeImages([...selectedIds], action)"
       @dismiss="dismissSelection"
     />
     <SheetFloatingImageToolbar

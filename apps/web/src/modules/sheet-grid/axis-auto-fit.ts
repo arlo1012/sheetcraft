@@ -1,4 +1,5 @@
-import { formatComputedValueForDisplay, MergedCellRangeResolver } from "@sheetcraft/core";
+import { formatComputedValueForDisplay } from "@sheetcraft/core/input";
+import { MergedCellRangeResolver } from "@sheetcraft/core/merged-cells";
 import type { FormulaValue } from "@sheetcraft/core/formula";
 import type { CellStyle } from "@sheetcraft/core/style";
 import type { CellTextDocument } from "@sheetcraft/core/text-font-runs";

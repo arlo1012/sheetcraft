@@ -71,6 +71,7 @@ export const reviewZhCN = {
     groupProofreading: "校对",
     groupNotes: "批注",
     groupProtection: "保护",
+    groupChineseConversion: "繁简转换",
     proofread: "数据校对",
     newNote: "新建批注",
     editNote: "编辑批注",

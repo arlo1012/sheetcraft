@@ -22,6 +22,7 @@ export type {
   FormulaFunctionDefinition,
   FormulaFunctionMetadata,
   FormulaFunctionRegistry,
+  FormulaRangeLookupIndex,
 } from "./functions/contracts.js";
 
 const DEFINITIONS = [

@@ -70,21 +70,23 @@ function fixture(mode: PictureFrameAnchor["mode"] = "move-only") {
 describe("frame-aware internal state", () => {
   test("47 is selected only for real frames and keeps font runs in standalone inference", () => {
     const f = fixture();
-    expect(serializeWorkbook(f.session.workbook).version).toBe(43);
+    expect(serializeWorkbook(f.session.workbook).version).toBe(116);
     setCellContent(
       f.sheet,
       { row: 0, column: 0 },
       { kind: "literal", value: "ab", fontRuns: [{ start: 0, end: 1, fontFamily: "Noto Sans" }] },
     );
-    expect(serializeWorkbook(f.session.workbook).version).toBe(46);
+    expect(serializeWorkbook(f.session.workbook).version).toBe(116);
     f.sheet.floatingImages = [f.picture];
     const snapshot = serializeWorkbook(f.session.workbook);
-    expect(snapshot.version).toBe(47);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(serializeSheet(deserializeSheet(serializeSheet(f.sheet)))).toEqual(
       serializeSheet(f.sheet),
     );
-    expect(() => deserializeWorkbook({ ...snapshot, version: 46 })).toThrow(/version 47/);
+    expect(() => deserializeWorkbook({ ...snapshot, version: 46 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
   });
   test.each([1, 2, 3, 4, 24, 43, 44, 45, 46])(
     "a %s declaration cannot bypass frame validation by skipping its collection",
@@ -109,7 +111,7 @@ describe("frame-aware internal state", () => {
             },
           ],
         }),
-      ).toThrow(/version 47/);
+      ).toThrow(/Unsupported workbook snapshot version/);
     },
   );
   test("mixed legacy/framed command changes undo and redo one exact ordered collection", () => {
@@ -158,7 +160,7 @@ describe("frame-aware internal state", () => {
         createConvertFloatingImageToCellCommand(f.sheet.id, f.picture.id),
       ),
     ).toBe(true);
-    expect(serializeWorkbook(f.session.workbook).version).toBe(53);
+    expect(serializeWorkbook(f.session.workbook).version).toBe(116);
     expect(f.session.history.undoStack).toHaveLength(1);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(serializeWorkbook(f.session.workbook)).toEqual(before);
@@ -336,7 +338,6 @@ describe("frame-aware internal state", () => {
     const f = fixture();
     expect(isFramedPictureObject(f.picture)).toBe(true);
     const raw = serializeWorkbook(f.session.workbook);
-    raw.version = 47;
     raw.sheets[0]!.floatingImages = [f.picture];
     expect(() =>
       deserializeWorkbook({

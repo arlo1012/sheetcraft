@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { getCellStyle } from "@sheetcraft/core/workbook";
 import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
 import CellFormatDialog from "../../../modules/cell-format/components/CellFormatDialog.vue";
@@ -35,6 +35,10 @@ describe("workspace cell format dialog", () => {
     const workspace = await mountWorkspace();
     for (const tab of ["font", "alignment", "number"] as const) {
       await workspace.get(`[data-ribbon-dialog-launcher="${tab}"]`).trigger("click");
+      await vi.waitFor(
+        () => expect(workspace.findComponent(CellFormatDialog).exists()).toBe(true),
+        { timeout: 10000 },
+      );
       const dialog = workspace.getComponent(CellFormatDialog);
       expect(dialog.props("initialTab")).toBe(tab);
       dialog.vm.$emit("cancel");
@@ -49,7 +53,9 @@ describe("workspace cell format dialog", () => {
     const more = document.querySelector<HTMLButtonElement>('[data-border-menu-row="settings"]')!;
     expect(more).not.toBeNull();
     more.click();
-    await nextTick();
+    await vi.waitFor(() => expect(workspace.findComponent(CellFormatDialog).exists()).toBe(true), {
+      timeout: 10000,
+    });
     const dialog = workspace.getComponent(CellFormatDialog);
     expect(dialog.props("initialTab")).toBe("border");
     expect(document.querySelector("[data-cell-border-panel]")).toBeNull();
@@ -80,13 +86,16 @@ describe("workspace cell format dialog", () => {
     await editor.trigger("keydown", { key: "1" });
     await editor.setValue("123.45");
     await editor.trigger("keydown", { key: "1", ctrlKey: true });
-    await nextTick();
+    await vi.waitFor(() => expect(workspace.findComponent(CellFormatDialog).exists()).toBe(true), {
+      timeout: 10000,
+    });
     let dialog = workspace.getComponent(CellFormatDialog);
     expect(dialog.props("sampleValue")).toBe(123.45);
     dialog.vm.$emit("cancel");
     await nextTick();
     expect(workspace.findComponent(CellFormatDialog).exists()).toBe(false);
     await workspace.get('[role="grid"]').trigger("keydown", { key: "1", ctrlKey: true });
+    await flushPromises();
     dialog = workspace.getComponent(CellFormatDialog);
     dialog.vm.$emit("confirm", {});
     await nextTick();

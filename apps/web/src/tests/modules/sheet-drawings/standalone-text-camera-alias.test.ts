@@ -183,7 +183,7 @@ describe("standalone Text Options aliases the genuine body camera", () => {
       expect(f.session.history.undoStack).toHaveLength(1);
       const after = serializeWorkbook(f.workbook.value);
       expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
-      if (kind === "textBox") expect(after.version).toBe(68);
+      if (kind === "textBox") expect(after.version).toBe(116);
       expect(undoWorkbookCommand(f.session)).toBe(true);
       f.revision.value++;
       expect(serializeWorkbook(f.workbook.value)).toEqual(before);
@@ -238,8 +238,10 @@ describe("standalone Text Options aliases the genuine body camera", () => {
       "softEdges",
       "format3d",
     ] as const)
-      expect(f.pane.capabilities.value.styles?.shape?.[category]?.enabled).toBe(false);
-    expect(f.pane.onIntent(f.intent("shape", "format3d", depth(24)))).toBe(false);
+      expect(f.pane.capabilities.value.styles?.shape?.[category]?.enabled).toBe(true);
+    expect(f.pane.onIntent(f.intent("shape", "format3d", depth(24)))).toBe(true);
+    expect(f.source().shapeText).toBeUndefined();
+    expect(f.pane.onIntent(f.intent("shape", "format3d", undefined))).toBe(true);
     expect(f.pane.onIntent(f.intent("text", "rotation3d", camera(45)))).toBe(true);
     expect(f.source().shapeStyle?.rotation3d).toEqual(camera(45));
     expect(f.source().shapeText).toBeUndefined();
@@ -250,11 +252,11 @@ describe("standalone Text Options aliases the genuine body camera", () => {
     if (isFramedShapeDrawing(view)) throw Error("Expected legacy TextBox");
     expect(shapeTextFollowsBodyProjection(view)).toBe(true);
     const projected = serializeWorkbook(f.workbook.value);
-    expect(projected.version).toBe(68);
+    expect(projected.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(projected))).toEqual(projected);
     expect(f.pane.onIntent(f.intent("text", "rotation3d", undefined))).toBe(true);
     expect(serializeWorkbook(f.workbook.value)).toEqual(before);
-    expect(f.session.history.undoStack).toHaveLength(2);
+    expect(f.session.history.undoStack).toHaveLength(4);
   });
 
   test.each(["shape", "textBox"] as const)(

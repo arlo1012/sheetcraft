@@ -36,21 +36,27 @@ describe("picture multiselection floating shortcuts", () => {
       "both",
       "horizontal",
       "vertical",
+      "equal-height",
+      "equal-width",
+      "equal-size",
       "group",
     ]);
     expect(button("horizontal").disabled).toBe(true);
     expect(button("vertical").disabled).toBe(true);
+    expect(button("equal-size").disabled).toBe(false);
     expect(button("both").title).toBe("水平垂直居中");
   });
   test("emits one alignment/group action bound to the current selection identity", () => {
     const wrapper = fixture(3);
     button("both").click();
     button("horizontal").click();
+    button("equal-size").click();
     button("group").click();
     expect(wrapper.emitted("align")).toEqual([
       ["both", "selection", "owner:selection"],
       ["horizontal", "selection", "owner:selection"],
     ]);
+    expect(wrapper.emitted("equalize")).toEqual([["equal-size", "owner:selection"]]);
     expect(wrapper.emitted("group")).toEqual([["owner:selection"]]);
   });
   test("has a keyboard-accessible reference selector and resets open state on selection change", async () => {

@@ -129,10 +129,28 @@ describe("useSheetAutoFill", () => {
       }),
     );
     selected.value = { start: { row: 3, column: 4 }, end: { row: 3, column: 6 } };
-    expect(control.fillSelection("down")).toBe(false);
+    expect(control.fillSelection("down")).toBe(true);
+    expect(apply).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        source: { start: { row: 2, column: 4 }, end: { row: 2, column: 6 } },
+        range: { start: { row: 2, column: 4 }, end: { row: 3, column: 6 } },
+        copy: true,
+      }),
+    );
     expect(control.fillSelection("up")).toBe(false);
+    selected.value = { start: { row: 0, column: 4 }, end: { row: 0, column: 6 } };
+    expect(control.fillSelection("down")).toBe(false);
     selected.value = { start: { row: 3, column: 4 }, end: { row: 5, column: 4 } };
     expect(control.fillSelection("left")).toBe(false);
+    expect(control.fillSelection("right")).toBe(true);
+    expect(apply).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        source: { start: { row: 3, column: 3 }, end: { row: 5, column: 3 } },
+        range: { start: { row: 3, column: 3 }, end: { row: 5, column: 4 } },
+        copy: true,
+      }),
+    );
+    selected.value = { start: { row: 3, column: 0 }, end: { row: 5, column: 0 } };
     expect(control.fillSelection("right")).toBe(false);
     expect(control.optionsPosition.value?.x).toBeGreaterThanOrEqual(0);
     expect(control.optionsPosition.value?.y).toBeGreaterThanOrEqual(0);

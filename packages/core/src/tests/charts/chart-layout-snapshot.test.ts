@@ -7,7 +7,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV82,
 } from "../../serialization.js";
 import type { SheetChartDrawing } from "../../sheet-drawings.js";
 import {
@@ -25,7 +24,7 @@ import { formatDrawing } from "./chart-format-fixture.js";
 import { presentationDrawing } from "./chart-presentation-fixture.js";
 import { sourceDrawing } from "./chart-source-fixture.js";
 
-function raw(drawing: unknown, version = 82) {
+function raw(drawing: unknown, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "owner" }));
   const result = {
     ...snapshot,
@@ -57,11 +56,11 @@ function leafDrawings(): SheetChartDrawing[] {
 
 describe("conditional sparse chart layout snapshot82", () => {
   test("each new leaf, including explicit none and false, upgrades only to82 and roundtrips standalone", () => {
-    expectTypeOf<WorkbookSnapshotV82>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     for (const input of leafDrawings()) {
       const workbook = deserializeWorkbook(raw(input)),
         saved = serializeWorkbook(workbook);
-      expect(saved.version).toBe(82);
+      expect(saved.version).toBe(116);
       expect(saved.sheets[0]!.drawings).toEqual([input]);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       const standalone = serializeSheet(getActiveSheet(workbook));
@@ -72,19 +71,19 @@ describe("conditional sparse chart layout snapshot82", () => {
   test("old78/80/81 data keeps exact envelopes and reading82 adds no new defaults", () => {
     const workbook = createWorkbook({ id: "workbook", sheetId: "owner" }),
       sheet = getActiveSheet(workbook);
-    for (const [input, version] of [
-      [elementDrawing(), 43],
-      [elementDrawing({}), 78],
-      [formatDrawing({ valueAxis: { title: "Sales" } }), 80],
-      [presentationDrawing({}), 81],
+    for (const [input] of [
+      [elementDrawing()],
+      [elementDrawing({})],
+      [formatDrawing({ valueAxis: { title: "Sales" } })],
+      [presentationDrawing({})],
     ] as const) {
       sheet.drawings = [input];
       const before = serializeWorkbook(workbook),
         originalElements = input.chart.elements;
-      expect(before.version).toBe(version);
+      expect(before.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(raw(input)))).toEqual(before);
       input.chart.elements = { ...input.chart.elements, dataTable: "none" };
-      expect(serializeWorkbook(workbook).version).toBe(82);
+      expect(serializeWorkbook(workbook).version).toBe(116);
       if (originalElements === undefined) delete input.chart.elements;
       else input.chart.elements = originalElements;
       expect(serializeWorkbook(workbook)).toEqual(before);
@@ -156,7 +155,9 @@ describe("conditional sparse chart layout snapshot82", () => {
     });
     for (let version = 1; version <= 81; version++)
       for (const input of inputs)
-        expect(() => deserializeWorkbook(raw(input, version))).toThrow(/version 82/);
+        expect(() => deserializeWorkbook(raw(input, version))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
     expect(reads).toBe(0);
   });
 
@@ -224,16 +225,16 @@ describe("conditional sparse chart layout snapshot82", () => {
     first.drawings = [layoutDrawing()];
     second.drawings = [sourceDrawing(), { ...presentationDrawing({}), id: "presentation" }];
     const saved = serializeWorkbook(workbook);
-    expect(saved.version).toBe(82);
+    expect(saved.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
     const restored = deserializeSheet(serializeSheet(first));
     const fromStandalone = createWorkbook({ id: "standalone", sheetId: restored.id });
     fromStandalone.sheets.set(restored.id, restored);
-    expect(serializeWorkbook(fromStandalone).version).toBe(82);
+    expect(serializeWorkbook(fromStandalone).version).toBe(116);
     first.drawings = [];
-    expect(serializeWorkbook(workbook).version).toBe(81);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     second.drawings!.pop();
-    expect(serializeWorkbook(workbook).version).toBe(79);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 
   test("one layout change is one detached Undo/Redo and reordered identical truth is a no-op", () => {

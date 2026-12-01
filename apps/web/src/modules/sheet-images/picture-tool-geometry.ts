@@ -1,5 +1,5 @@
 import { isFramedPictureObject } from "@sheetcraft/core/picture-object";
-import { isPictureGroup } from "@sheetcraft/core";
+import { isPictureGroup } from "@sheetcraft/core/picture-group";
 import { requireStandalonePicture } from "./picture-document-support";
 import { resolvePictureFrame } from "@sheetcraft/core/picture-frame";
 import { resolvePictureGroup } from "@sheetcraft/core/picture-group-layout";

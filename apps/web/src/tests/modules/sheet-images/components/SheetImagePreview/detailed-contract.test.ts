@@ -14,7 +14,7 @@ vi.mock("tdesign-vue-next/es/dialog", () => ({
     setup:
       (_p, { slots, emit }) =>
       () =>
-        h("button", { "data-paint-error": "", onClick: () => emit("confirm") }, slots.default?.()),
+        h("button", { "data-paint-error": "", onClick: () => emit("close") }, slots.default?.()),
   }),
 }));
 vi.mock("tdesign-vue-next/es/image-viewer", () => ({

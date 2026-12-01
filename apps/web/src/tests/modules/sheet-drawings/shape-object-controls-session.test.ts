@@ -351,7 +351,7 @@ describe("shape controls persistent visibility", () => {
         visible: false,
         canToggleVisibility: true,
       });
-      expect(serializeWorkbook(f.core.workbook).version).toBe(64);
+      expect(serializeWorkbook(f.core.workbook).version).toBe(116);
       undoWorkbookCommand(f.core);
       f.revision.value++;
       expect(serializeWorkbook(f.core.workbook)).toEqual(before);

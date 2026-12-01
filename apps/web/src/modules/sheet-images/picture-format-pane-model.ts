@@ -1,8 +1,21 @@
 import type { PictureCropShape } from "@sheetcraft/core/shape-presets";
-import { PICTURE_PAINT_LABEL_KEYS } from "./picture-paint-labels";
 import type { ImageAppearance } from "@sheetcraft/core/workbook";
 import type { PictureDetailedStyle } from "@sheetcraft/core/picture-detailed-style";
 import type { PictureDetailedCategory } from "./picture-detailed-style-edit";
+import type {
+  PictureFormatCapability,
+  PictureFormatLengthUnit,
+  PictureFormatOption,
+} from "../../shared/drawing-format/drawing-format-types";
+export {
+  PICTURE_FORMAT_LABEL_KEYS,
+  type PictureFormatCapability,
+  type PictureFormatLabelKey,
+  type PictureFormatLabels,
+  type PictureFormatLengthUnit,
+  type PictureFormatOption,
+  type PictureFormatTranslate,
+} from "../../shared/drawing-format/drawing-format-types";
 /**
  * Runtime-neutral, field-level contract for the picture format pane.
  * Lengths are points (72 pt/in), angles degrees, percentages 0–100 where stated.
@@ -10,7 +23,6 @@ import type { PictureDetailedCategory } from "./picture-detailed-style-edit";
  * This module never applies edits to workbook objects or approximates rotated/cropped geometry.
  */
 export type PictureFormatTab = "fill-line" | "effects" | "size-properties" | "picture";
-export type PictureFormatLengthUnit = "in" | "cm" | "pt";
 export type PictureFormatAnchor = "move-size" | "move" | "fixed";
 export type PictureFormatLineMode = "inherit" | "none" | "solid" | "gradient";
 export interface PictureFormatOwner {
@@ -110,14 +122,6 @@ export type PictureFormatReset =
   | "reset-crop"
   | "reset-3d-format"
   | "reset-3d-rotation";
-export interface PictureFormatCapability {
-  enabled: boolean;
-  /** Already localized by the host; shown beside the disabled field. */
-  reason?: string;
-  /** Optional host domain bounds in the canonical model units; no hidden UI clamp. */
-  min?: number;
-  max?: number;
-}
 export interface PictureFormatCapabilities {
   fields: Partial<Record<PictureFormatField, PictureFormatCapability>>;
   detailed?: Partial<Record<PictureDetailedCategory, PictureFormatCapability>>;
@@ -166,142 +170,10 @@ export type PictureFormatIntent =
   | (PictureFormatIntentIdentity & { type: PictureFormatReset });
 /** true means accepted for this exact owner; false must leave the draft intact. */
 export type PictureFormatIntentHandler = (intent: PictureFormatIntent) => boolean;
-export interface PictureFormatOption {
-  value: string;
-  label: string;
-  disabled?: boolean;
-}
 /** Host-owned preset IDs and labels. No desktop icon/gallery assets or guessed preset semantics. */
 export type PictureFormatOptions = Partial<
   Record<PictureFormatChoiceField, readonly PictureFormatOption[]>
 >;
-export const PICTURE_FORMAT_LABEL_KEYS = [
-  ...PICTURE_PAINT_LABEL_KEYS,
-  "paneTitle",
-  "close",
-  "noSelection",
-  "singlePictureEffects",
-  "fillLineTab",
-  "effectsTab",
-  "sizePropertiesTab",
-  "pictureTab",
-  "fillSection",
-  "groupMemberPaintScope",
-  "lineSection",
-  "sizeSection",
-  "propertiesSection",
-  "altTextSection",
-  "cropSection",
-  "sourcePosition",
-  "cropPosition",
-  "originalSize",
-  "originalSizeLoading",
-  "originalSizeUnavailable",
-  "originalSizeTooLarge",
-  "retryOriginalSize",
-  "units",
-  "unitIn",
-  "unitCm",
-  "unitPt",
-  "percentUnit",
-  "degreeUnit",
-  "shadowSection",
-  "reflectionSection",
-  "glowSection",
-  "softEdgesSection",
-  "format3dSection",
-  "rotation3dSection",
-  "depthSection",
-  "contourSection",
-  "preset",
-  "automatic",
-  "none",
-  "solid",
-  "gradient",
-  "anchorMoveSize",
-  "anchorMove",
-  "anchorFixed",
-  "notAvailable",
-  "invalidNumber",
-  "outOfRange",
-  "applyRejected",
-  "staleOwner",
-  "resetSize",
-  "resetPicture",
-  "resetCrop",
-  "reset3dFormat",
-  "reset3dRotation",
-  "cropHelp",
-  "sizeHelp",
-  "keepTextFlatUnavailable",
-  "sizeWidthPt",
-  "sizeHeightPt",
-  "rotationDeg",
-  "scaleWidthPercent",
-  "scaleHeightPercent",
-  "lockAspectRatio",
-  "relativeToOriginalSize",
-  "anchor",
-  "printObject",
-  "locked",
-  "altTitle",
-  "altDescription",
-  "sourceWidthPt",
-  "sourceHeightPt",
-  "sourceOffsetXPt",
-  "sourceOffsetYPt",
-  "cropWidthPt",
-  "cropHeightPt",
-  "cropLeftPt",
-  "cropTopPt",
-  "fillMode",
-  "fillColor",
-  "fillTransparencyPercent",
-  "fillGradientPreset",
-  "lineMode",
-  "lineColor",
-  "lineTransparencyPercent",
-  "lineWidthPt",
-  "lineGradientPreset",
-  "lineCompound",
-  "lineDash",
-  "lineCap",
-  "lineJoin",
-  "shadowPreset",
-  "shadowColor",
-  "shadowTransparencyPercent",
-  "shadowSizePercent",
-  "shadowBlurPt",
-  "shadowDistancePt",
-  "shadowAngleDeg",
-  "reflectionPreset",
-  "reflectionSizePercent",
-  "reflectionTransparencyPercent",
-  "reflectionBlurPt",
-  "reflectionDistancePt",
-  "glowPreset",
-  "glowColor",
-  "glowSizePt",
-  "glowTransparencyPercent",
-  "softEdgePreset",
-  "softEdgeSizePt",
-  "depthColor",
-  "depthSizePt",
-  "contourColor",
-  "contourSizePt",
-  "material",
-  "lighting",
-  "lightingAngleDeg",
-  "rotation3dPreset",
-  "rotation3dXDeg",
-  "rotation3dYDeg",
-  "rotation3dZDeg",
-  "perspectiveDeg",
-  "distanceFromGroundPt",
-] as const;
-export type PictureFormatLabelKey = (typeof PICTURE_FORMAT_LABEL_KEYS)[number];
-export type PictureFormatLabels = Readonly<Record<PictureFormatLabelKey, string>>;
-export type PictureFormatTranslate = (key: PictureFormatLabelKey) => string;
 export type PictureFormatError = "invalidNumber" | "outOfRange" | "applyRejected" | "staleOwner";
 export const PICTURE_FORMAT_GEOMETRY_FIELDS: readonly PictureFormatNumberField[] = [
   "sizeWidthPt",

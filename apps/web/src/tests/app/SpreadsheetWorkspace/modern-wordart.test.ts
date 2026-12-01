@@ -18,10 +18,10 @@ import {
   readTextDomSelection,
 } from "../../../shared/cell-editing/text-dom-selection";
 import * as measurement from "../../../modules/sheet-drawings/shape-text-measure";
-import type { useWordArtActions } from "../../../modules/sheet-drawings/useWordArtActions";
 import type { useShapeTextEditSession } from "../../../modules/sheet-drawings/useShapeTextEditSession";
 import type { useShapeTextCharacterFormatPane } from "../../../modules/sheet-drawings/useShapeTextCharacterFormatPane";
 import type { useShapeClipboard } from "../../../modules/sheet-drawings/useShapeClipboard";
+import type { WordArtStylePreset } from "../../../modules/sheet-drawings/wordart-style-presets";
 const mounted: VueWrapper[] = [];
 afterEach(() => {
   mounted.splice(0).forEach((wrapper) => wrapper.unmount());
@@ -31,7 +31,7 @@ afterEach(() => {
 function state(wrapper: VueWrapper) {
   return (wrapper.vm.$ as unknown as { setupState: unknown }).setupState as {
     session: { workbook: ReturnType<typeof createWorkbook> };
-    wordArtActions: ReturnType<typeof useWordArtActions>;
+    wordArtInsertHandler: (preset: WordArtStylePreset) => Promise<boolean>;
     shapeTextEdit: ReturnType<typeof useShapeTextEditSession>;
     shapeTextCharacterPane: ReturnType<typeof useShapeTextCharacterFormatPane>;
     shapeClipboard: ReturnType<typeof useShapeClipboard>;
@@ -93,6 +93,9 @@ test("real Workspace inserts from the 25-style gallery, edits selected glyph pai
   const { wrapper, current, old } = await setup();
   const before = serializeWorkbook(current.session.workbook);
   await wrapper.get('[data-ribbon-category="insert"]').trigger("click");
+  await vi.waitFor(() => expect(wrapper.find('[data-insert-tool="wordArt"]').exists()).toBe(true), {
+    timeout: 5000,
+  });
   await wrapper.get('[data-insert-tool="wordArt"]').trigger("click");
   const gallery = wrapper.getComponent(WordArtStyleGallery);
   expect(gallery.findAll("[data-wordart-style-choice]")).toHaveLength(25);
@@ -101,7 +104,7 @@ test("real Workspace inserts from the 25-style gallery, edits selected glyph pai
     .trigger("click");
   await flushPromises();
   const inserted = serializeWorkbook(current.session.workbook);
-  expect(inserted.version).toBe(70);
+  expect(inserted.version).toBe(116);
   expect(modern(current).text).toBe("Your text here");
   expect(getActiveSheet(current.session.workbook).drawings![0]).toEqual(old);
   const editor = wrapper.getComponent(ShapeCanvasTextEditor);
@@ -112,7 +115,15 @@ test("real Workspace inserts from the 25-style gallery, edits selected glyph pai
   expect(current.shapeTextEdit.snapshot.value?.error).toBeUndefined();
   writeTextDomSelection(input.element as HTMLElement, { start: 0, end: 6, direction: "forward" });
   await input.trigger("keyup", { key: "Shift" });
-  await flushPromises();
+  await wrapper.get('[data-ribbon-category="shape"]').trigger("click");
+  await vi.waitFor(
+    () => expect(wrapper.find('[data-shape-control="format"]').exists()).toBe(true),
+    { timeout: 5000 },
+  );
+  await wrapper.get('[data-shape-control="format"]').trigger("click");
+  await vi.waitFor(() => expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(true), {
+    timeout: 5000,
+  });
   const pane = wrapper.getComponent(ShapeFormatPane);
   expect(pane.props("initialTab")).toBe("text-fill-line");
   expect(pane.props("capabilities")?.styles?.text?.fill?.enabled).toBe(true);
@@ -176,7 +187,7 @@ test("real Workspace inserts from the 25-style gallery, edits selected glyph pai
 });
 test("real Workspace object keyboard copy/paste is separate from source-text editing and keeps WordArt runs", async () => {
   const { wrapper, current } = await setup();
-  expect(await current.wordArtActions.insert(WORDART_STYLE_PRESETS[0]!)).toBe(true);
+  expect(await current.wordArtInsertHandler(WORDART_STYLE_PRESETS[0]!)).toBe(true);
   await flushPromises();
   const input = wrapper.getComponent(ShapeCanvasTextEditor).get("[data-shape-rich-text-input]");
   await input.trigger("beforeinput", { inputType: "insertText", data: "Owned art" });
@@ -212,7 +223,7 @@ test("real Workspace object keyboard copy/paste is separate from source-text edi
 
 test("real Workspace latest source-text and cell copies invalidate the object clipboard, and a cut selects its new root", async () => {
   const { wrapper, current } = await setup();
-  expect(await current.wordArtActions.insert(WORDART_STYLE_PRESETS[0]!)).toBe(true);
+  expect(await current.wordArtInsertHandler(WORDART_STYLE_PRESETS[0]!)).toBe(true);
   await flushPromises();
   let input = wrapper.getComponent(ShapeCanvasTextEditor).get("[data-shape-rich-text-input]");
   await input.trigger("beforeinput", { inputType: "insertText", data: "Copy this text" });
@@ -263,7 +274,7 @@ test("real Workspace latest source-text and cell copies invalidate the object cl
 
 test("queued paste selection respects a worksheet owner switch before the grid refresh", async () => {
   const { current } = await setup();
-  expect(await current.wordArtActions.insert(WORDART_STYLE_PRESETS[0]!)).toBe(true);
+  expect(await current.wordArtInsertHandler(WORDART_STYLE_PRESETS[0]!)).toBe(true);
   await flushPromises();
   const opened = current.shapeTextEdit.snapshot.value!;
   expect(current.shapeTextEdit.commit(opened.sessionId)).toBe(true);
@@ -281,7 +292,7 @@ test("queued paste selection respects a worksheet owner switch before the grid r
 
 test("controlled rich cell copy replaces pending shape data and stale native-copy microtasks cannot clear a newer capture", async () => {
   const { wrapper, current } = await setup();
-  expect(await current.wordArtActions.insert(WORDART_STYLE_PRESETS[0]!)).toBe(true);
+  expect(await current.wordArtInsertHandler(WORDART_STYLE_PRESETS[0]!)).toBe(true);
   await flushPromises();
   expect(current.shapeTextEdit.commit(current.shapeTextEdit.snapshot.value!.sessionId)).toBe(true);
   await flushPromises();
@@ -332,7 +343,7 @@ test("controlled rich cell copy replaces pending shape data and stale native-cop
 
 test("a delayed cell-menu copy cannot invalidate a subsequently captured shape clipboard", async () => {
   const { wrapper, current } = await setup();
-  expect(await current.wordArtActions.insert(WORDART_STYLE_PRESETS[0]!)).toBe(true);
+  expect(await current.wordArtInsertHandler(WORDART_STYLE_PRESETS[0]!)).toBe(true);
   await flushPromises();
   expect(current.shapeTextEdit.commit(current.shapeTextEdit.snapshot.value!.sessionId)).toBe(true);
   await flushPromises();

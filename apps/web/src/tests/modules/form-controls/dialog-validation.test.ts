@@ -2,11 +2,12 @@
 import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { Dialog } from "tdesign-vue-next/es/dialog";
+import { Button } from "tdesign-vue-next/es/button";
 import { InputNumber } from "tdesign-vue-next/es/input-number";
 import { Select } from "tdesign-vue-next/es/select";
 import type { FormControlType } from "@sheetcraft/core/form-controls";
 import type { SheetControlDrawing } from "@sheetcraft/core/sheet-drawings";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import FormControlDialog from "../../../modules/form-controls/components/FormControlDialog.vue";
 import { createAppI18n } from "../../../shared/i18n";
@@ -52,8 +53,11 @@ async function setType(wrapper: ReturnType<typeof fixture>, type: FormControlTyp
   wrapper.getComponent(Select).vm.$emit("update:modelValue", type);
   await nextTick();
 }
+function confirmButton(wrapper: ReturnType<typeof fixture>) {
+  return wrapper.getComponent(DialogFooter).findAllComponents(Button).at(-1)!;
+}
 function confirm(wrapper: ReturnType<typeof fixture>) {
-  wrapper.getComponent(Dialog).vm.$emit("confirm");
+  return confirmButton(wrapper).trigger("click");
 }
 function confirmedDrawing(wrapper: ReturnType<typeof fixture>) {
   return wrapper.emitted("confirm")!.at(-1)![0] as SheetControlDrawing;
@@ -72,23 +76,23 @@ describe.each(["spinner", "scrollbar"] as const)("%s editor numeric validation",
     const wrapper = fixture(type);
     await setNumber(wrapper, field, value);
 
-    expect(wrapper.getComponent(Dialog).props("confirmBtn")).toMatchObject({ disabled: true });
+    expect(confirmButton(wrapper).props("disabled")).toBe(true);
     expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(message);
-    confirm(wrapper);
+    await confirm(wrapper);
     expect(wrapper.emitted("confirm")).toBeUndefined();
   });
 
   test("allows corrected bounds and a positive step to be submitted", async () => {
     const wrapper = fixture(type);
     await setNumber(wrapper, "Minimum", 20);
-    confirm(wrapper);
+    await confirm(wrapper);
     expect(wrapper.emitted("confirm")).toBeUndefined();
     await setNumber(wrapper, "Maximum", 30);
     await setNumber(wrapper, "Step", 0.5);
 
-    expect(wrapper.getComponent(Dialog).props("confirmBtn")).toMatchObject({ disabled: false });
+    expect(confirmButton(wrapper).props("disabled")).toBe(false);
     expect(document.body.querySelector('[role="alert"]')).toBeNull();
-    confirm(wrapper);
+    await confirm(wrapper);
     expect(confirmedDrawing(wrapper).control).toMatchObject({ type, min: 20, max: 30, step: 0.5 });
   });
 });
@@ -100,20 +104,20 @@ describe("optional control cell links", () => {
       const wrapper = fixture(type);
       wrapper.findAllComponents(RangeReferenceInput)[0]!.vm.$emit("update:modelValue", "");
       await nextTick();
-      expect(wrapper.getComponent(Dialog).props("confirmBtn")).toMatchObject({ disabled: false });
-      confirm(wrapper);
+      expect(confirmButton(wrapper).props("disabled")).toBe(false);
+      await confirm(wrapper);
       expect(wrapper.emitted("confirm")!.at(-1)![1]).toBe("");
     },
   );
 });
 
 describe("form control editor type-specific validation", () => {
-  test("explains automatic radio grouping without a custom selected-value input", () => {
+  test("explains automatic radio grouping without a custom selected-value input", async () => {
     const wrapper = fixture("radio");
     expect(wrapper.findAllComponents(InputNumber)).toHaveLength(0);
     expect(document.body.textContent).toMatch(/group/i);
-    expect(wrapper.getComponent(Dialog).props("confirmBtn")).toMatchObject({ disabled: false });
-    confirm(wrapper);
+    expect(confirmButton(wrapper).props("disabled")).toBe(false);
+    await confirm(wrapper);
     expect(confirmedDrawing(wrapper).control.type).toBe("radio");
   });
 
@@ -123,9 +127,9 @@ describe("form control editor type-specific validation", () => {
     await setNumber(wrapper, "Step", 0);
     await setType(wrapper, "checkbox");
 
-    expect(wrapper.getComponent(Dialog).props("confirmBtn")).toMatchObject({ disabled: false });
+    expect(confirmButton(wrapper).props("disabled")).toBe(false);
     expect(document.body.querySelector('[role="alert"]')).toBeNull();
-    confirm(wrapper);
+    await confirm(wrapper);
     expect(confirmedDrawing(wrapper).control).toMatchObject({
       type: "checkbox",
       min: 0,
@@ -139,8 +143,8 @@ describe("form control editor type-specific validation", () => {
   test("discards an invalid old radio value when switching to a numeric control", async () => {
     const wrapper = fixture("radio", { optionValue: Infinity });
     await setType(wrapper, "scrollbar");
-    expect(wrapper.getComponent(Dialog).props("confirmBtn")).toMatchObject({ disabled: false });
-    confirm(wrapper);
+    expect(confirmButton(wrapper).props("disabled")).toBe(false);
+    await confirm(wrapper);
     expect(confirmedDrawing(wrapper).control).toMatchObject({
       type: "scrollbar",
       min: 0,
@@ -160,7 +164,7 @@ describe("form control editor type-specific validation", () => {
       optionValue: 9,
     });
     await setType(wrapper, "label");
-    confirm(wrapper);
+    await confirm(wrapper);
     expect(confirmedDrawing(wrapper).control).toMatchObject({
       type: "label",
       min: 0,
@@ -174,7 +178,7 @@ describe("form control editor type-specific validation", () => {
   test("does not submit even valid fields while the owner disables the editor", async () => {
     const wrapper = fixture();
     await wrapper.setProps({ disabled: true });
-    confirm(wrapper);
+    await confirm(wrapper);
     expect(wrapper.emitted("confirm")).toBeUndefined();
   });
 });

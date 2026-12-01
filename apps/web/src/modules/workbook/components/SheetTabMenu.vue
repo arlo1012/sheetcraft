@@ -2,18 +2,22 @@
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronRight,
   Copy,
+  Eye,
   EyeOff,
   LockKeyhole,
   Palette,
   Pencil,
   Pin,
+  Plus,
   Trash2,
 } from "lucide-vue-next";
-import { computed, nextTick, ref, watch, type ComponentPublicInstance } from "vue";
+import { computed, nextTick, ref, useId, watch, type ComponentPublicInstance } from "vue";
 import type { FloatingReference } from "../../../shared/floating/useFloatingPanel";
 import { useAppI18n } from "../../../shared/i18n";
 import { useContextMenu } from "../../../shared/menu/useContextMenu";
+import { useSubmenu } from "../../../shared/menu/useSubmenu";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
 import MenuSeparator from "../../../shared/menu/MenuSeparator.vue";
 import MenuSurface from "../../../shared/menu/MenuSurface.vue";
@@ -32,8 +36,10 @@ const props = defineProps<{
   canHide?: boolean;
   canDelete?: boolean;
   structureProtected?: boolean;
+  hiddenSheets?: readonly Sheet[];
 }>();
 const emit = defineEmits<{
+  insert: [];
   duplicate: [];
   rename: [];
   moveLeft: [];
@@ -42,11 +48,13 @@ const emit = defineEmits<{
   protect: [value: boolean];
   pin: [value: boolean];
   hide: [];
+  restore: [sheetId: string];
   tabColor: [value: string | null];
   close: [restoreFocus: boolean];
 }>();
 const anchor = computed(() => props.anchor);
 const menuSurfaceRef = ref<InstanceType<typeof MenuSurface> | null>(null);
+const submenuSurfaceRef = ref<InstanceType<typeof MenuSurface> | null>(null);
 const colorActionRef = ref<HTMLElement | null>(null);
 const colorPanelOpen = ref(false);
 const menuRoot = computed<HTMLElement | null>(() => menuSurfaceRef.value?.rootElement ?? null);
@@ -56,6 +64,48 @@ const canMoveLeft = computed(() => props.canMoveLeft ?? props.sheetIndex > 0);
 const canMoveRight = computed(() => props.canMoveRight ?? props.sheetIndex < props.sheetCount - 1);
 const canHide = computed(() => props.canHide ?? props.sheetCount > 1);
 const canDelete = computed(() => props.canDelete ?? props.sheetCount > 1);
+const hasHiddenSheets = computed(() => (props.hiddenSheets?.length ?? 0) > 0);
+const submenuId = `workbook-sheet-unhide-${useId().replaceAll(":", "")}`;
+const {
+  activeSubmenu,
+  submenuElement: submenuRef,
+  submenuStyles,
+  openSubmenu: revealSubmenu,
+  onParentFocusin,
+  onParentKeydown,
+  onParentMouseover,
+  onSubmenuKeydown: handleSubmenuKeydown,
+} = useSubmenu<"unhide">({
+  parentOpen: menuOpen,
+  submenuSurfaceRef,
+  getAnchor: () =>
+    menuRoot.value?.querySelector<HTMLElement>('[data-sheet-tab-action="unhide"]') ?? null,
+  placement: "right-start",
+  offset: 4,
+});
+function submenuName(target: EventTarget | null): "unhide" | undefined {
+  if (!(target instanceof HTMLElement)) return undefined;
+  return target.closest<HTMLElement>("[data-sheet-tab-action]")?.dataset.sheetTabAction === "unhide"
+    ? "unhide"
+    : undefined;
+}
+function onMenuKeydown(event: KeyboardEvent): void {
+  const name = submenuName(event.target);
+  if (name && !props.structureProtected) onParentKeydown(event, name);
+}
+function onMenuFocusin(event: FocusEvent): void {
+  onParentFocusin(submenuName(event.target));
+}
+function onMenuMouseover(event: MouseEvent): void {
+  const name = submenuName(event.target);
+  onParentMouseover(name && !props.structureProtected ? name : undefined);
+}
+function onSubmenuKeydown(event: KeyboardEvent): void {
+  handleSubmenuKeydown(event, true);
+}
+function openUnhideSubmenu(): void {
+  if (!props.structureProtected) revealSubmenu("unhide", true);
+}
 const { floatingStyles: menuStyle } = useContextMenu({
   anchor,
   panelRef: menuRoot,
@@ -63,6 +113,7 @@ const { floatingStyles: menuStyle } = useContextMenu({
   focusOpen: menuOpen,
   surfaceRef: menuSurfaceRef,
   offset: 4,
+  additionalInside: () => [submenuRef.value],
   onDismiss: ({ restoreFocus }) => emit("close", restoreFocus),
 });
 
@@ -110,15 +161,24 @@ watch(
 </script>
 
 <template>
-  <Teleport to="body"
-    ><MenuSurface
+  <Teleport to="body">
+    <MenuSurface
       v-if="isOpen"
       :id="menuId()"
       ref="menuSurfaceRef"
       class="workbook-sheet-tabs__menu"
       :label="t('sheetTabs.menu', { name: sheet.name })"
       :style="menuStyle"
+      @focusin="onMenuFocusin"
+      @keydown="onMenuKeydown"
+      @mouseover="onMenuMouseover"
     >
+      <MenuItem
+        data-sheet-tab-action="insert"
+        :disabled="structureProtected"
+        @select="closeAfter(() => emit('insert'))"
+        ><template #icon><Plus :size="15" /></template>{{ t("sheetTabs.add") }}</MenuItem
+      >
       <MenuItem
         data-sheet-tab-action="duplicate"
         :disabled="structureProtected"
@@ -176,6 +236,17 @@ watch(
           t(sheet.properties.hidden ? "sheetTabs.restoreAction" : "sheetTabs.hideAction")
         }}</MenuItem
       >
+      <MenuItem
+        v-if="hasHiddenSheets"
+        data-sheet-tab-action="unhide"
+        :disabled="structureProtected"
+        :aria-haspopup="true"
+        :aria-expanded="activeSubmenu === 'unhide'"
+        :aria-controls="activeSubmenu === 'unhide' ? submenuId : undefined"
+        @select="openUnhideSubmenu"
+        ><template #icon><Eye :size="15" /></template>{{ t("sheetTabs.restoreAction") }}
+        <template #shortcut><ChevronRight :size="14" aria-hidden="true" /></template>
+      </MenuItem>
       <MenuSeparator />
       <MenuItem
         danger
@@ -184,8 +255,26 @@ watch(
         @select="closeAfter(() => emit('delete'))"
         ><template #icon><Trash2 :size="15" /></template>{{ t("sheetTabs.deleteAction") }}</MenuItem
       >
-    </MenuSurface></Teleport
-  >
+    </MenuSurface>
+    <MenuSurface
+      v-if="isOpen && hasHiddenSheets && activeSubmenu === 'unhide'"
+      :id="submenuId"
+      ref="submenuSurfaceRef"
+      class="workbook-sheet-tabs__submenu"
+      :label="t('sheetTabs.hiddenSheets')"
+      :style="submenuStyles"
+      @keydown="onSubmenuKeydown"
+    >
+      <MenuItem
+        v-for="hidden in hiddenSheets"
+        :key="hidden.id"
+        :data-sheet-unhide-id="hidden.id"
+        :disabled="structureProtected"
+        @select="closeAfter(() => emit('restore', hidden.id))"
+        ><template #icon><Eye :size="15" /></template>{{ hidden.name }}</MenuItem
+      >
+    </MenuSurface>
+  </Teleport>
   <SheetTabColorPanel
     :anchor="colorActionRef"
     :open="colorPanelOpen"

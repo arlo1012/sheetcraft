@@ -103,13 +103,13 @@ async function openSource(_wrapper: VueWrapper) {
   await click("[data-chart-select-data]");
 }
 describe("desktop chart type dialog", () => {
-  test("shows only thirteen real types and keeps selection separate from advanced editing", async () => {
+  test("shows all twenty-one real types and keeps selection separate from advanced editing", async () => {
     const { wrapper } = fixture();
     await flushPromises();
     const dialog = button("[data-chart-confirm]").closest('[role="dialog"]');
     expect(dialog?.getAttribute("aria-modal")).toBe("true");
     expect(dialog?.getAttribute("aria-label")).toBe("Insert Chart");
-    expect(document.querySelectorAll("[data-chart-type]")).toHaveLength(13);
+    expect(document.querySelectorAll("[data-chart-type]")).toHaveLength(21);
     expect(wrapper.findComponent(ChartSubtypeControls).props("presentation")).toBe("dialog");
     expect(wrapper.findComponent(OptionList).exists()).toBe(true);
     expect(
@@ -117,21 +117,16 @@ describe("desktop chart type dialog", () => {
         .getComponent<ComponentPublicInstance<Parameters<typeof OptionList>[0]>>(OptionList)
         .props("variant"),
     ).toBe("navigation");
-    expect(
-      [...document.querySelectorAll(".chart-type-dialog .t-dialog__footer button")].map((button) =>
-        button.textContent?.trim(),
+    const footerButtons = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        ".chart-type-dialog .t-dialog__footer button",
       ),
-    ).toEqual(["Cancel", "OK"]);
-    expect(wrapper.getComponent(Dialog).props("cancelBtn")).toMatchObject({
-      theme: "default",
-      variant: "base",
-    });
-    expect(wrapper.getComponent(Dialog).props("confirmBtn")).toMatchObject({
-      theme: "primary",
-      variant: "base",
-    });
+    ];
+    expect(footerButtons.map((button) => button.textContent?.trim())).toEqual(["Cancel", "OK"]);
+    expect(footerButtons[0]?.className).toContain("t-button--theme-default");
+    expect(footerButtons[1]?.className).toContain("t-button--theme-primary");
     expect(wrapper.getComponent(Dialog).props("footer")).toBe(true);
-    expect(wrapper.getComponent(Dialog).vm.$slots.footer).toBeUndefined();
+    expect(wrapper.getComponent(Dialog).vm.$slots.footer).toBeDefined();
     expect(wrapper.findComponent(RangeReferenceInput).exists()).toBe(true);
     expect(document.querySelector(".chart-style-gallery")).toBeNull();
     expect(document.querySelector(".chart-elements-controls")).toBeNull();
@@ -225,7 +220,7 @@ describe("desktop chart type dialog", () => {
     );
     await flushPromises();
     expect(wrapper.getComponent(RangeReferenceInput).props("modelValue")).toBe(original);
-    expect(wrapper.getComponent(Dialog).props("confirmBtn")).toMatchObject({ content: "OK" });
+    expect(button("[data-chart-confirm]").textContent?.trim()).toBe("OK");
     expect(wrapper.emitted("close")).toBeUndefined();
     expect(wrapper.emitted("confirm")).toBeUndefined();
   });

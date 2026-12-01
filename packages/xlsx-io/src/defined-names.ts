@@ -1,4 +1,5 @@
-import { strFromU8, strToU8, unzipSync, type Unzipped } from "fflate/browser";
+import { strFromU8, strToU8 } from "fflate/browser";
+import { decodeXmlEntities, OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import type { CellRange, DefinedName, Sheet, Workbook } from "@sheetcraft/core/workbook";
 import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from "@sheetcraft/core/workbook";
 import type { CompatibilityReportBuilder } from "./report.js";
@@ -12,20 +13,6 @@ type XlsxDefinedName = Readonly<{
   comment?: string;
   reference: string;
 }>;
-
-function decodeXmlEntities(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|apos|gt|lt|quot);/gi, (entity, token: string) => {
-    const normalized = token.toLowerCase();
-    const named: Record<string, string> = { amp: "&", apos: "'", gt: ">", lt: "<", quot: '"' };
-    if (normalized in named) return named[normalized] ?? entity;
-    const codePoint = normalized.startsWith("#x")
-      ? Number.parseInt(normalized.slice(2), 16)
-      : Number.parseInt(normalized.slice(1), 10);
-    return Number.isSafeInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
-      ? String.fromCodePoint(codePoint)
-      : entity;
-  });
-}
 
 function escapeXml(value: string): string {
   return value.replace(
@@ -102,14 +89,14 @@ function attributes(source: string): Record<string, string> {
 
 /** Reads the supported one-range subset directly from OOXML, because ExcelJS does not expose local names consistently. */
 export function readDefinedNames(
-  bytes: Uint8Array,
+  source: OoxmlPackage | Uint8Array,
   sheets: readonly Sheet[],
   report: CompatibilityReportBuilder,
 ): Map<string, DefinedName> {
-  const workbookXml = unzipSync(bytes)["xl/workbook.xml"];
+  const workbookXml = OoxmlPackage.resolve(source).workbookText;
   if (!workbookXml) return new Map();
   const container = /<(?:\w+:)?definedNames\b[^>]*>([\s\S]*?)<\/(?:\w+:)?definedNames\s*>/i.exec(
-    strFromU8(workbookXml),
+    workbookXml,
   );
   if (!container) return new Map();
   const definitions = new Map<string, DefinedName>();
@@ -223,7 +210,7 @@ export function collectDefinedNames(
 }
 
 export function writeDefinedNames(
-  entries: Unzipped,
+  entries: ArchiveEntries,
   definitions: readonly XlsxDefinedName[],
 ): void {
   if (definitions.length === 0) return;

@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { flushPromises } from "@vue/test-utils";
+import { describe, expect, test, vi } from "vitest";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { isFramedPictureObject } from "@sheetcraft/core/picture-object";
 import SheetPictureCropOverlay from "../../../../../modules/sheet-images/components/SheetPictureCropOverlay.vue";
@@ -24,7 +25,13 @@ describe("SheetGrid actual crop pointer-session wiring", () => {
       await f.wrapper.setProps({ zoom: 200 });
       const before = serializeWorkbook(f.session.workbook);
       f.api.cropImage();
-      await f.wrapper.vm.$nextTick();
+      await vi.waitFor(
+        async () => {
+          await flushPromises();
+          expect(f.wrapper.findComponent(SheetPictureCropOverlay).exists()).toBe(true);
+        },
+        { timeout: 8000 },
+      );
       pointer(f.wrapper.get('[data-picture-crop-handle="e"]').element, "pointerdown", 100, 100);
       pointer(window, "pointermove", 140, 100);
       pointer(window, "pointerup", 140, 100);
@@ -47,7 +54,13 @@ describe("SheetGrid actual crop pointer-session wiring", () => {
     const f = await fixture();
     try {
       f.api.cropImage();
-      await f.wrapper.vm.$nextTick();
+      await vi.waitFor(
+        async () => {
+          await flushPromises();
+          expect(f.wrapper.findComponent(SheetPictureCropOverlay).exists()).toBe(true);
+        },
+        { timeout: 8000 },
+      );
       const body = f.wrapper.get("[data-picture-crop-source]").element;
       pointer(body, "pointerdown", 100, 100);
       pointer(window, "pointermove", 130, 90);
@@ -84,7 +97,13 @@ describe("SheetGrid actual crop pointer-session wiring", () => {
     const f = await fixture();
     try {
       f.api.cropImage();
-      await f.wrapper.vm.$nextTick();
+      await vi.waitFor(
+        async () => {
+          await flushPromises();
+          expect(f.wrapper.findComponent(SheetPictureCropOverlay).exists()).toBe(true);
+        },
+        { timeout: 8000 },
+      );
       pointer(f.wrapper.get("[data-picture-crop-source]").element, "pointerdown", 100, 100);
       pointer(window, "pointermove", 120, 100);
       await f.wrapper.vm.$nextTick();

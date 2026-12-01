@@ -76,7 +76,7 @@ describe("HomeCellFormatGroup layout", () => {
         .get("[data-cell-border-control] [data-border-preset-icon]")
         .attributes("data-border-preset-icon"),
     ).toBe("bottom");
-    const colorIcons = wrapper.findAll(".cell-color-control__icon svg");
+    const colorIcons = wrapper.findAll("[data-cell-color-icon] svg");
     expect(colorIcons).toHaveLength(2);
     for (const colorIcon of colorIcons) {
       expect(colorIcon.attributes()).toMatchObject({
@@ -89,10 +89,10 @@ describe("HomeCellFormatGroup layout", () => {
     expect(wrapper.get('[data-cell-color-icon="text"] [data-color-indicator]')).toBeTruthy();
     expect(wrapper.get('[data-cell-color-icon="fill"] [data-color-indicator]')).toBeTruthy();
     expect(wrapper.get('[data-cell-color-icon="text"]').attributes("style")).toContain(
-      "--cell-color-indicator: #ff0000",
+      "--ribbon-color-indicator: #ff0000",
     );
     expect(wrapper.get('[data-cell-color-icon="fill"]').attributes("style")).toContain(
-      "--cell-color-indicator: #ffff00",
+      "--ribbon-color-indicator: #ffff00",
     );
   });
 

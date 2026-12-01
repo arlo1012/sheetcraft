@@ -86,7 +86,8 @@ export function useWorkspaceFindAndGoTo(options: WorkspaceFindAndGoToOptions) {
         findFormatDraft.value
       )
         return false;
-      const dialog = event.target instanceof Element ? event.target.closest(".t-dialog") : null;
+      const dialog =
+        event.target instanceof Element ? event.target.closest('[role="dialog"]') : null;
       return !dialog || dialog.classList.contains("workbook-find-dialog-frame");
     },
     open: openFind,

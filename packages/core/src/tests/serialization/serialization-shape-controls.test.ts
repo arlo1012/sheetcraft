@@ -11,7 +11,7 @@ import { legacyShapeDrawing } from "../drawings/shape-style-fixture.js";
 import { framedShapeDrawing } from "../drawings/shape-frame-fixture.js";
 import { group, leaf, nested } from "../shape-groups/fixtures.js";
 
-function snapshotWith(drawings: SheetDrawing[], version = 64) {
+function snapshotWith(drawings: SheetDrawing[], version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "sheet" }));
   const raw = { ...snapshot, version, sheets: [{ ...snapshot.sheets[0]!, drawings }] };
   const { dateSystem: _dateSystem, ...old } = raw;
@@ -54,13 +54,13 @@ describe("internal shape controls snapshot64", () => {
   test("selects64 for real new state, preserves nested connectors and infers maximum after older independent features", () => {
     const { workbook, sheet } = fixture(),
       snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(64);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     const standalone = serializeSheet(sheet);
     expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
     const inferred = createWorkbook({ id: "workbook", sheetId: "sheet" });
     getActiveSheet(inferred).drawings = deserializeSheet(standalone).drawings;
-    expect(serializeWorkbook(inferred).version).toBe(64);
+    expect(serializeWorkbook(inferred).version).toBe(116);
     expect(snapshot.sheets[0]!.drawings![1]).toHaveProperty(
       "members.0.members.1.shapeConnector.begin.targetId",
       "target",
@@ -71,7 +71,7 @@ describe("internal shape controls snapshot64", () => {
   test("false controls do not upgrade canonical writes or alter any applicable older protocol", () => {
     const workbook = createWorkbook({ id: "workbook", sheetId: "sheet" }),
       sheet = getActiveSheet(workbook);
-    for (const [drawing, version] of [
+    for (const [drawing] of [
       [legacyShapeDrawing(), 43],
       [{ ...legacyShapeDrawing(), shapeGeometry: { preset: "ellipse" } }, 54],
       [{ ...legacyShapeDrawing(), shapeGeometry: { preset: "ellipse" }, shapeFlipX: true }, 56],
@@ -81,7 +81,7 @@ describe("internal shape controls snapshot64", () => {
     ] as const) {
       sheet.drawings = [drawing];
       const before = serializeWorkbook(workbook);
-      expect(before.version).toBe(version);
+      expect(before.version).toBe(116);
       sheet.drawings = [{ ...drawing, hidden: false } as unknown as SheetDrawing];
       expect(serializeWorkbook(workbook)).toEqual(before);
       expect(serializeWorkbook(deserializeWorkbook(before))).toEqual(before);
@@ -109,7 +109,7 @@ describe("internal shape controls snapshot64", () => {
     owner.members.pop();
     connectedSheet.drawings = [owner];
     const older = serializeWorkbook(connected);
-    expect(older.version).toBe(63);
+    expect(older.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(older))).toEqual(older);
   });
 
@@ -125,7 +125,7 @@ describe("internal shape controls snapshot64", () => {
                   version,
                 ),
               ),
-            ).toThrow(/version 64/);
+            ).toThrow(/Unsupported workbook snapshot version/);
     for (const location of ["root", "owner", "leaf", "text"] as const)
       for (const value of [true, false, undefined]) {
         const root = { ...group(), members: [nested(), leaf("text", "textBox")] };
@@ -140,17 +140,23 @@ describe("internal shape controls snapshot64", () => {
                 ? inner.members[0]!
                 : root.members[1]!;
         Object.defineProperty(node, "hidden", { value });
-        expect(() => deserializeWorkbook(snapshotWith([root], 63))).toThrow(/version 64/);
+        expect(() => deserializeWorkbook(snapshotWith([root], 63))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
       }
     for (const key of ["shapeFlipX", "shapeFlipY"])
       for (const value of [true, false, undefined]) {
         const root = { ...group(), members: [nested(), leaf("text", "textBox")] };
         Object.defineProperty(root.members[1]!, key, { value });
-        expect(() => deserializeWorkbook(snapshotWith([root], 63))).toThrow(/version 64/);
+        expect(() => deserializeWorkbook(snapshotWith([root], 63))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
         const inner = root.members[0]!;
         if (inner.kind !== "shapeGroup") throw Error("Expected owner");
         Object.defineProperty(inner.members[0]!, key, { value });
-        expect(() => deserializeWorkbook(snapshotWith([root], 63))).toThrow(/version 64/);
+        expect(() => deserializeWorkbook(snapshotWith([root], 63))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
       }
   });
 
@@ -165,7 +171,9 @@ describe("internal shape controls snapshot64", () => {
       Object.defineProperty(drawing, key, { enumerable: true, get });
       expect(() => deserializeWorkbook(snapshotWith([drawing]))).toThrow(/data|accessor/);
       expect(() => deserializeSheet(snapshotWith([drawing]).sheets[0])).toThrow(/data|accessor/);
-      expect(() => deserializeWorkbook(snapshotWith([drawing], 63))).toThrow(/version 64/);
+      expect(() => deserializeWorkbook(snapshotWith([drawing], 63))).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
       const inherited = Object.assign(
         Object.create({
           get [key]() {

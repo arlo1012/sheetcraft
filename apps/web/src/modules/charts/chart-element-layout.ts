@@ -1,7 +1,7 @@
 import { chartPlotSeries } from "./chart-bubble";
 import { createChartTextPlan, measureChartText, type ChartFontContext } from "./chart-script-fonts";
 import type { EChartsOption, LegendComponentOption } from "echarts";
-import { format } from "echarts/core";
+import { measureChartTextWidth } from "./chart-text-format";
 import type { ChartData, SheetChart } from "@sheetcraft/core/sheet-charts";
 import { getChartElementCapabilities, getChartElementSettings } from "./chart-elements";
 type ChartDimensions = { width: number; height: number } & ChartFontContext;
@@ -26,7 +26,7 @@ function legendMetrics(
   const fontWeight = text?.bold ? "bold" : "normal";
   const fontStyle = text?.italic ? "italic" : "normal";
   const measure = (value: string, family: string) =>
-    format.getTextRect(value, `${fontStyle} ${fontWeight} ${fontSize}px ${family}`).width;
+    measureChartTextWidth(value, `${fontStyle} ${fontWeight} ${fontSize}px ${family}`);
   const lineHeight = settings ? Math.ceil(fontSize * 1.2) : fontSize;
   const measuredWidth =
     Math.ceil(
@@ -252,7 +252,7 @@ export function getChartLegendLayout(
   // Native scroll legends retain their pager's cross-axis footprint even when
   // its controls are hidden. Its fixed layout placeholder is "xx/xx".
   const controllerWidth =
-    2 * pageIconSize + 4 + format.getTextRect("xx/xx", `${pageFontSize}px Arial, sans-serif`).width;
+    2 * pageIconSize + 4 + measureChartTextWidth("xx/xx", `${pageFontSize}px Arial, sans-serif`);
   const tightWidth = Math.min(
     viewport.width,
     (vertical ? Math.max(entryWidth, controllerWidth) : names.length * (entryWidth + 8) - 8) +

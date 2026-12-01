@@ -148,7 +148,7 @@ describe("dashboard worksheet commands", () => {
       expect(f.owner.dashboard).toEqual(before);
       expect(f.owner.drawings ?? []).toEqual([]);
       const snapshot = serializeWorkbook(f.session.workbook);
-      expect(snapshot.version).toBe(99);
+      expect(snapshot.version).toBe(116);
       const reloaded = deserializeWorkbook(snapshot);
       expect(reloaded.sheets.get(f.owner.id)!.dashboard).toEqual(before);
       expect(serializeWorkbook(reloaded)).toEqual(snapshot);

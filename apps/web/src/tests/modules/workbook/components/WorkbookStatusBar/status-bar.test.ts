@@ -2,16 +2,16 @@ import { DOMWrapper, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import WorkbookStatusBar from "../../../../../modules/workbook/components/WorkbookStatusBar.vue";
 import { createSheet } from "@sheetcraft/core/workbook";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18nAsync } from "../../../../../shared/i18n";
 import { STATUS_BAR_SETTINGS_STORAGE_KEY } from "../../../../../modules/workbook/composables/useStatusBarSettings";
 
 beforeEach(() => localStorage.removeItem(STATUS_BAR_SETTINGS_STORAGE_KEY));
 afterEach(() => localStorage.removeItem(STATUS_BAR_SETTINGS_STORAGE_KEY));
 
-function mountStatusBar(locale: "en-US" | "zh-CN" = "en-US") {
+async function mountStatusBar(locale: "en-US" | "zh-CN" = "en-US") {
   const sheets = [createSheet("Sheet1", "sheet-1"), createSheet("Sheet2", "sheet-2")];
   return mount(WorkbookStatusBar, {
-    global: { plugins: [createAppI18n(locale)] },
+    global: { plugins: [await createAppI18nAsync(locale)] },
     props: {
       sheets,
       activeSheetId: "sheet-2",
@@ -39,7 +39,7 @@ describe("WorkbookStatusBar", () => {
         numericCount: true,
       }),
     );
-    const wrapper = mountStatusBar();
+    const wrapper = await mountStatusBar();
     await wrapper.setProps({
       selectionSummary: {
         selectedCellCount: 2,
@@ -54,10 +54,10 @@ describe("WorkbookStatusBar", () => {
     expect(wrapper.get("[data-selection-summary]").text()).toBe("Numeric count=0");
     wrapper.unmount();
   });
-  test("keeps sheet tabs and the supplied horizontal scrollbar in the top row", () => {
+  test("keeps sheet tabs and the supplied horizontal scrollbar in the top row", async () => {
     const sheets = [createSheet("Sheet1", "sheet-1")];
     const wrapper = mount(WorkbookStatusBar, {
-      global: { plugins: [createAppI18n("en-US")] },
+      global: { plugins: [await createAppI18nAsync("en-US")] },
       props: {
         sheets,
         activeSheetId: "sheet-1",
@@ -88,7 +88,7 @@ describe("WorkbookStatusBar", () => {
   });
 
   test("renders real workbook state and forwards sheet commands", async () => {
-    const wrapper = mountStatusBar();
+    const wrapper = await mountStatusBar();
 
     expect(wrapper.get("footer").attributes("aria-label")).toBe("Workbook status");
     expect(wrapper.find('[aria-live="polite"]').exists()).toBe(false);
@@ -120,8 +120,16 @@ describe("WorkbookStatusBar", () => {
     expect(wrapper.emitted("move")?.[0]).toEqual([{ sheetId: "sheet-1", toIndex: 1 }]);
   });
 
-  test("localizes status labels without changing sheet content", () => {
-    const wrapper = mountStatusBar("zh-CN");
+  test("copies a selection summary stat on click", async () => {
+    const wrapper = await mountStatusBar();
+    const sumStat = wrapper.get('[data-stat-key="sum"]');
+    await sumStat.trigger("click");
+    expect(sumStat.attributes("data-copied")).toBe("true");
+    wrapper.unmount();
+  });
+
+  test("localizes status labels without changing sheet content", async () => {
+    const wrapper = await mountStatusBar("zh-CN");
 
     expect(wrapper.get("footer").attributes("aria-label")).toBe("工作簿状态");
     expect(wrapper.get("[data-selection-summary]").text()).toContain("均值=15");
@@ -130,9 +138,9 @@ describe("WorkbookStatusBar", () => {
     expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe("Sheet2");
   });
 
-  test("keeps the status quiet when a single empty cell is selected", () => {
+  test("keeps the status quiet when a single empty cell is selected", async () => {
     const wrapper = mount(WorkbookStatusBar, {
-      global: { plugins: [createAppI18n("en-US")] },
+      global: { plugins: [await createAppI18nAsync("en-US")] },
       props: {
         sheets: [createSheet("Sheet1", "sheet-1")],
         activeSheetId: "sheet-1",
@@ -155,9 +163,9 @@ describe("WorkbookStatusBar", () => {
     expect(wrapper.findAll('.workbook-sheet-tabs__scroll[aria-disabled="true"]')).toHaveLength(4);
   });
 
-  test("shows count alone for a multi-cell text selection", () => {
+  test("shows count alone for a multi-cell text selection", async () => {
     const wrapper = mount(WorkbookStatusBar, {
-      global: { plugins: [createAppI18n("en-US")] },
+      global: { plugins: [await createAppI18nAsync("en-US")] },
       props: {
         sheets: [createSheet("Sheet1", "sheet-1")],
         activeSheetId: "sheet-1",
@@ -180,7 +188,7 @@ describe("WorkbookStatusBar", () => {
   });
 
   test("configures displayed statistics and persists the selection", async () => {
-    const wrapper = mountStatusBar();
+    const wrapper = await mountStatusBar();
 
     await wrapper.get("[data-status-bar-settings-trigger]").trigger("click");
     const menu = new DOMWrapper(document.body).get("[data-status-bar-settings-menu]");

@@ -1,11 +1,31 @@
 import { createPictureSheetMetrics, locatePictureAxisPoint } from "./picture-axis-metrics.js";
+import { validateShapeConnectorReferences } from "./shape-connector-validate.js";
 import { resolveShapeFrame } from "./shape-frame.js";
 import { isShapeGroupDrawing, traverseShapeGroup } from "./shape-group.js";
 import { resolveShapeGroup } from "./shape-group-layout.js";
-import { resolveSheetShapeConnections } from "./shape-connector-layout.js";
 import { hasShapeObjectFrame, type SheetDrawing } from "./sheet-drawings.js";
 import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from "./sheet-limits.js";
 import type { CellAddress, Sheet } from "./workbook.js";
+
+/** Returns whether any root or owned descendant carries a live shape connector. */
+export function hasSheetConnector(drawings: readonly SheetDrawing[] | undefined): boolean {
+  if (!drawings?.length) return false;
+  for (const drawing of drawings) {
+    if (!hasShapeObjectFrame(drawing)) continue;
+    if (isShapeGroupDrawing(drawing)) {
+      if (
+        traverseShapeGroup(drawing).some(
+          ({ node }) => node.kind === "shape" && "shapeConnector" in node,
+        )
+      ) {
+        return true;
+      }
+    } else if (drawing.kind === "shape" && "shapeConnector" in drawing) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** Derived geometry is checked before the owning workbook mutation. Hidden collapse is valid. */
 export function assertShapeObjectsForSheet(
@@ -27,9 +47,8 @@ export function assertShapeObjectsForSheet(
       hasConnector ||= drawing.kind === "shape" && "shapeConnector" in drawing;
     }
   }
-  // The stored carrier can stay within budget while its derived route does not.
-  // Apply connector budgets only to forests that actually use this feature.
-  if (hasConnector) resolveSheetShapeConnections(drawings!, metrics);
+  // Structural connector budgets & references are validated lightly without pulling preset geometry.
+  if (hasConnector) validateShapeConnectorReferences(drawings!);
 }
 
 /** Navigation only. Never persist this projection as canonical object placement. */

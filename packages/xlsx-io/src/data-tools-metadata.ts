@@ -1,4 +1,5 @@
-import { strFromU8, strToU8, unzipSync } from "fflate/browser";
+import { strFromU8, strToU8 } from "fflate/browser";
+import { OoxmlPackage } from "./ooxml-package.js";
 import { readXlsxDxfEntries, readXlsxDxfStyle, xlsxDxfXml } from "./conditional-formatting.js";
 import { appendNativeWorksheetExtension } from "./native/worksheet-order.js";
 
@@ -127,8 +128,6 @@ export type XlsxDataMetadata = {
   unsupportedValidations: boolean;
 };
 
-type WorksheetXml = { path: string; xml: string };
-
 function decodeXml(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|amp|apos|gt|lt|quot);/gi, (entity, token: string) => {
     const normalized = token.toLowerCase();
@@ -197,42 +196,6 @@ function parseRange(reference: string): XlsxRange | null {
 
 function rangeReference(range: XlsxRange): string {
   return `${columnLabel(range.start.column)}${range.start.row + 1}:${columnLabel(range.end.column)}${range.end.row + 1}`;
-}
-
-function worksheetParts(bytes: Uint8Array): WorksheetXml[] {
-  const entries = unzipSync(bytes);
-  const workbook = entries["xl/workbook.xml"];
-  const relationships = entries["xl/_rels/workbook.xml.rels"];
-  if (!workbook || !relationships) return [];
-  const targets = new Map<string, string>();
-  for (const relation of strFromU8(relationships).matchAll(/<Relationship\b([^>]*)\/?\s*>/gi)) {
-    const attributes = relation[1] ?? "";
-    const id = attribute(attributes, "Id");
-    const target = attribute(attributes, "Target");
-    const type = attribute(attributes, "Type");
-    if (!id || !target || !/\/worksheet$/i.test(type ?? "")) continue;
-    const pathSegments = target.replace(/^\/+/, "").split("/");
-    const segments = target.startsWith("/") ? pathSegments : ["xl", ...pathSegments];
-    const normalized = segments
-      .reduce<string[]>((path, segment) => {
-        if (!segment || segment === ".") return path;
-        if (segment === "..") {
-          path.pop();
-          return path;
-        }
-        path.push(segment);
-        return path;
-      }, [])
-      .join("/");
-    if (/^xl\/worksheets\/[^/]+\.xml$/i.test(normalized)) targets.set(id, normalized);
-  }
-  const parts: WorksheetXml[] = [];
-  for (const sheet of strFromU8(workbook).matchAll(/<sheet\b([^>]*)\/?\s*>/gi)) {
-    const path = targets.get(attribute(sheet[1] ?? "", "r:id") ?? "");
-    const bytesForSheet = path ? entries[path] : undefined;
-    if (path && bytesForSheet) parts.push({ path, xml: strFromU8(bytesForSheet) });
-  }
-  return parts;
 }
 
 function readInlineList(formula: string): string[] | undefined {
@@ -728,10 +691,10 @@ function readOutlineGroups(xml: string): XlsxOutlineGroup[] {
   ];
 }
 
-export function readXlsxDataMetadata(bytes: Uint8Array): XlsxDataMetadata[] {
-  const entries = unzipSync(bytes);
-  const dxfs = readXlsxDxfEntries(strFromU8(entries["xl/styles.xml"] ?? new Uint8Array()));
-  return worksheetParts(bytes).map(({ xml }) => {
+export function readXlsxDataMetadata(source: OoxmlPackage | Uint8Array): XlsxDataMetadata[] {
+  const pkg = OoxmlPackage.resolve(source);
+  const dxfs = readXlsxDxfEntries(pkg.stylesText ?? "");
+  return pkg.worksheetParts.map(({ xml }) => {
     const filter = readXlsxAutoFilter(xml, dxfs);
     const validations = readDataValidations(xml);
     return {

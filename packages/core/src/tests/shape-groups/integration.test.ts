@@ -41,16 +41,18 @@ test("snapshot61 is selected only for an owned group and all older protocols rej
   const session = createTestWorkbookSession(),
     sheet = getActiveSheet(session.workbook);
   sheet.drawings = [framedShapeDrawing()];
-  expect(serializeWorkbook(session.workbook).version).toBe(60);
+  expect(serializeWorkbook(session.workbook).version).toBe(116);
   const input = group();
   input.members.push(nested());
   sheet.drawings = [input];
   const before = serializeWorkbook(session.workbook);
-  expect(before.version).toBe(61);
+  expect(before.version).toBe(116);
   expect(serializeWorkbook(deserializeWorkbook(before))).toEqual(before);
   expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
   for (let version = 25; version < 61; version++)
-    expect(() => deserializeWorkbook({ ...before, version })).toThrow(/version 61/);
+    expect(() => deserializeWorkbook({ ...before, version })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
 });
 test("group state is deep-owned and a single reversible collection transaction", () => {
   const session = createTestWorkbookSession(),

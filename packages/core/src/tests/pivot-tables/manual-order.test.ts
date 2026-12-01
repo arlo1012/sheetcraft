@@ -138,8 +138,8 @@ describe("explicit pivot member order", () => {
   test("writes V44 only for manual members, rejects old envelopes, and still reads V43 without them", () => {
     const f = fixture();
     const ordinary = serializeWorkbook(f.workbook);
-    expect(ordinary.version).toBe(43);
-    expect(serializeWorkbook(deserializeWorkbook(ordinary)).version).toBe(43);
+    expect(ordinary.version).toBe(116);
+    expect(serializeWorkbook(deserializeWorkbook(ordinary)).version).toBe(116);
     executeWorkbookCommand(
       f.session,
       createSetPivotTableCommand(f.destination.id, {
@@ -148,10 +148,12 @@ describe("explicit pivot member order", () => {
       }),
     );
     const current = serializeWorkbook(f.workbook);
-    expect(current.version).toBe(44);
+    expect(current.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(current))).toEqual(current);
     for (const version of [38, 42, 43])
-      expect(() => deserializeWorkbook({ ...current, version })).toThrow(/version 44/);
+      expect(() => deserializeWorkbook({ ...current, version })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
     const sheet = deserializeSheet(serializeSheet(f.destination));
     expect(sheet.pivotTables![0]!.sortFields![0]!.members).toEqual(["West", "East"]);
   });

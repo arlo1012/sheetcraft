@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { flushPromises } from "@vue/test-utils";
+import { describe, expect, test, vi } from "vitest";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
 import {
   getFloatingMenu,
@@ -36,7 +37,13 @@ describe("SheetGrid axis quick tools", () => {
   test("keeps axis context actions available from a canvas header", async () => {
     const { wrapper } = mountSheetGrid({ showAxisQuickTools: true });
     await triggerAxisHeader(wrapper, "column", 1, "contextmenu", { button: 2 });
-    expect(getFloatingMenu().classes()).toContain("sheet-axis-context-menu");
+    await vi.waitFor(
+      async () => {
+        await flushPromises();
+        expect(getFloatingMenu().classes()).toContain("sheet-axis-context-menu");
+      },
+      { timeout: 8000 },
+    );
   });
 
   test("shows quick tools only while feature state permits them", async () => {

@@ -6,8 +6,8 @@ import GallerySection from "../../../shared/gallery/GallerySection.vue";
 import { provideNativePopupScope } from "../../../shared/floating/useNativePopupOwnership";
 import { useShapeTextFieldDraft } from "../shape-text-field-drafts";
 import { useMenu } from "../../../shared/menu/useMenu";
-import PicturePaintEditor from "../../sheet-images/components/format-pane/PicturePaintEditor.vue";
-import PictureLineEditor from "../../sheet-images/components/format-pane/PictureLineEditor.vue";
+import PicturePaintEditor from "../../../shared/drawing-format/PicturePaintEditor.vue";
+import PictureLineEditor from "../../../shared/drawing-format/PictureLineEditor.vue";
 import ShapeFormatEffects from "./shape-format/ShapeFormatEffects.vue";
 import WordArtStyleGallery from "./WordArtStyleGallery.vue";
 import type { ShapeFormatController } from "./shape-format/useShapeFormatPane";
@@ -37,8 +37,11 @@ const disabled = computed(() => {
   return !c.styleCapability(props.target, props.category).enabled;
 });
 const popupScopeActive = ref(false);
+const popupScopeOwner = computed(() =>
+  props.controller.props.snapshot ? props.controller.ownerKey.value : undefined,
+);
 const popups = provideNativePopupScope({
-  owner: () => (props.controller.props.snapshot ? props.controller.ownerKey.value : undefined),
+  owner: () => popupScopeOwner.value,
   active: () => popupScopeActive.value,
 });
 useShapeTextFieldDraft({

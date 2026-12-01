@@ -51,7 +51,7 @@ describe("typed shape style cloning and command history", () => {
       expect(sheet.drawings).toEqual([expected]);
       expect(session.history.undoStack).toHaveLength(1);
       const after = serializeWorkbook(session.workbook);
-      expect(after.version).toBe(58);
+      expect(after.version).toBe(116);
       mutateNestedStyle((command.drawings[0] as SheetGraphicDrawing).shapeStyle!);
       expect(sheet.drawings).toEqual([expected]);
       expect(undoWorkbookCommand(session)).toBe(true);
@@ -122,7 +122,7 @@ describe("typed shape style cloning and command history", () => {
       true,
     );
     expect(sheet.drawings).toEqual([none]);
-    expect(serializeWorkbook(session.workbook).version).toBe(58);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     expect(session.history.undoStack).toHaveLength(1);
     expect(
       executeWorkbookCommand(
@@ -131,7 +131,7 @@ describe("typed shape style cloning and command history", () => {
       ),
     ).toBe(true);
     expect(sheet.drawings).toEqual([plain]);
-    expect(serializeWorkbook(session.workbook).version).toBe(43);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     expect(session.history.undoStack).toHaveLength(2);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(sheet.drawings).toEqual([none]);

@@ -69,26 +69,25 @@ describe("workbook JSON transfer", () => {
     expect(getCellValue(getActiveSheet(parsed), { row: 0, column: 0 })).toBe("January");
   });
 
-  test("accepts Core's version 1 workbook snapshot migration", () => {
-    const parsed = parseWorkbookJson(
-      JSON.stringify({
-        version: 1,
-        id: "legacy-workbook",
-        activeSheetId: "legacy-sheet",
-        sheets: [
-          {
-            id: "legacy-sheet",
-            name: "Legacy",
-            cells: [{ address: { row: 0, column: 0 }, value: "Imported" }],
-            rowHeights: [],
-            columnWidths: [],
-          },
-        ],
-      }),
-    );
-
-    expect(parsed.id).toBe("legacy-workbook");
-    expect(getCellValue(getActiveSheet(parsed), { row: 0, column: 0 })).toBe("Imported");
+  test("rejects legacy version 1 workbook snapshots unsupported by Core", () => {
+    expect(() =>
+      parseWorkbookJson(
+        JSON.stringify({
+          version: 1,
+          id: "legacy-workbook",
+          activeSheetId: "legacy-sheet",
+          sheets: [
+            {
+              id: "legacy-sheet",
+              name: "Legacy",
+              cells: [{ address: { row: 0, column: 0 }, value: "Imported" }],
+              rowHeights: [],
+              columnWidths: [],
+            },
+          ],
+        }),
+      ),
+    ).toThrow(expect.objectContaining({ code: "invalid-snapshot" }) as WorkbookFileError);
   });
 
   test("classifies malformed JSON, invalid snapshots, and file-read failures", async () => {

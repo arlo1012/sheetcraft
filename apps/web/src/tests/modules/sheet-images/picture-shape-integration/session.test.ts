@@ -47,7 +47,7 @@ test.each(["legacy0", "legacy90", "framed", "owned-group"])(
     expect(f.crop.apply()).toBe(true);
     expect(f.session.history.undoStack).toHaveLength(1);
     const after = serializeWorkbook(f.session.workbook);
-    expect(after.version).toBe(52);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(serializeWorkbook(f.session.workbook)).toEqual(before);
     expect(redoWorkbookCommand(f.session)).toBe(true);

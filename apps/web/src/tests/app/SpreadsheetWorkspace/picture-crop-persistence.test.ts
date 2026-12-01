@@ -42,7 +42,9 @@ async function fixture() {
   api.selectFloatingImages([legacyPicture().id]);
   await wrapper.vm.$nextTick();
   expect(api.cropImage()).toBe(true);
-  await wrapper.vm.$nextTick();
+  await vi.waitFor(() =>
+    expect(wrapper.findComponent(SheetPictureCropOverlay).exists()).toBe(true),
+  );
   await wrapper.getComponent(SheetPictureCropOverlay).trigger("keydown", { key: "ArrowRight" });
   return { wrapper, grid, api, store, before };
 }
@@ -56,7 +58,7 @@ describe("workspace crop draft persistence boundary", () => {
     await flushPromises();
     expect(f.store.save).toHaveBeenCalledOnce();
     const saved = f.store.save.mock.calls[0]![0];
-    expect(saved.version).toBe(47);
+    expect(saved.version).toBe(116);
     expect(saved.sheets[0]!.floatingImages?.[0]).toMatchObject({
       assetId: legacyPicture().assetId,
       frame: { source: { offsetXRatio: 1 / legacyPicture().width } },
@@ -71,7 +73,7 @@ describe("workspace crop draft persistence boundary", () => {
     await flushPromises();
     expect(event.defaultPrevented).toBe(true);
     expect(f.store.save).toHaveBeenCalledOnce();
-    expect(f.store.save.mock.calls[0]![0].version).toBe(47);
+    expect(f.store.save.mock.calls[0]![0].version).toBe(116);
   });
   test("a rejected crop flush blocks save and retains the draft and unload warning", async () => {
     const f = await fixture();

@@ -1,6 +1,6 @@
 import type { ImageTransform } from "@sheetcraft/core/workbook";
-import { readEncodedImageSource } from "../image-assets/readEncodedImageSource";
-import { assertImagePixelBudget } from "../image-assets/imageAssetValidation";
+import { readEncodedImageSource } from "../../shared/image-assets/readEncodedImageSource";
+import { assertImagePixelBudget } from "../../shared/image-assets/imageAssetValidation";
 import { createPictureCanvas } from "../../shared/images/imageAppearance";
 export type PictureFileFormat = "png" | "jpeg" | "webp";
 export type PictureCompression = {

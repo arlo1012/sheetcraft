@@ -216,18 +216,25 @@ function selectIssues(keys: Array<string | number>): void {
         :status-role="footerAlert.role"
         aria-live="polite"
       >
-        <TButton theme="default" :disabled="busy" @click="emit('close')">{{
+        <TButton theme="default" variant="base" :disabled="busy" @click="emit('close')">{{
           t("proofreading.close")
         }}</TButton>
         <TButton
+          theme="default"
+          variant="base"
+          :loading="busy"
+          :disabled="busy"
+          @click="emit('scan', draft)"
+        >
+          {{ hasScanned ? t("proofreading.rescan") : t("proofreading.scan") }}
+        </TButton>
+        <TButton
           theme="primary"
+          variant="base"
           :disabled="busy || safeSelectedCount === 0"
           @click="emit('applySelected')"
         >
           {{ t("proofreading.applySelected") }}
-        </TButton>
-        <TButton :loading="busy" :disabled="busy" @click="emit('scan', draft)">
-          {{ hasScanned ? t("proofreading.rescan") : t("proofreading.scan") }}
         </TButton>
       </DialogFooter>
     </template>

@@ -24,9 +24,11 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 function metrics(wrapper: ReturnType<typeof mountSheetGrid>["wrapper"], sheet: Sheet) {
-  return (wrapper.vm as unknown as {
-    getShapeFrameContext(sheet: Sheet): { metrics: PictureSheetMetrics };
-  }).getShapeFrameContext(sheet).metrics;
+  return (
+    wrapper.vm as unknown as {
+      getShapeFrameContext(sheet: Sheet): { metrics: PictureSheetMetrics };
+    }
+  ).getShapeFrameContext(sheet).metrics;
 }
 
 test("drawing revision and equivalent evaluator refresh retain the current geometry metrics", async () => {

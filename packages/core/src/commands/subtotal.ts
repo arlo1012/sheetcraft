@@ -7,9 +7,10 @@ import {
   setCellContent,
   type CellRange,
   type DefinedName,
+  type SheetEvaluator,
   type Workbook,
 } from "../workbook.js";
-import { applySheetAxisCommand } from "./structure.js";
+import { applyBatchInsertSheetRows, applySheetAxisCommand } from "./structure.js";
 import type {
   ApplySubtotalsCommand,
   RemoveSubtotalsCommand,
@@ -66,8 +67,7 @@ function functionCode(operation: ApplySubtotalsCommand["operation"]): number {
   }
 }
 
-function keyForRow(workbook: Workbook, command: ApplySubtotalsCommand, row: number): string {
-  const evaluator = createWorkbookEvaluator(workbook, command.sheetId);
+function keyForRow(evaluator: SheetEvaluator, command: ApplySubtotalsCommand, row: number): string {
   return JSON.stringify(
     command.groupByColumns.map((column) => evaluator.getComputedValue({ row, column })),
   );
@@ -345,12 +345,13 @@ export function applyApplySubtotalsCommand(
     range = prepared.range;
     const labelPlacement = prepared.placement;
     const generatedColumns = prepared.generatedColumns;
+    const evaluator = createWorkbookEvaluator(workbook, command.sheetId);
     const breaks: number[] = [];
     const groupStarts: number[] = [firstDataRow];
-    let previousKey = keyForRow(workbook, command, firstDataRow);
+    let previousKey = keyForRow(evaluator, command, firstDataRow);
     let previousRow = firstDataRow;
     for (const row of candidateRows.slice(1)) {
-      const key = keyForRow(workbook, command, row);
+      const key = keyForRow(evaluator, command, row);
       if (key !== previousKey) {
         breaks.push(previousRow);
         groupStarts.push(row);
@@ -359,6 +360,12 @@ export function applyApplySubtotalsCommand(
       previousRow = row;
     }
     breaks.push(candidateRows.at(-1)!);
+    const groupLabels =
+      command.labels && labelPlacement
+        ? groupStarts.map((start) =>
+            evaluator.getComputedValue({ row: start, column: labelPlacement.source }),
+          )
+        : undefined;
     if (command.summaryBelow === false)
       return applyAboveSubtotals(
         workbook,
@@ -370,60 +377,47 @@ export function applyApplySubtotalsCommand(
         firstDataRow,
         subtotalId,
         labelPlacement,
+        groupLabels,
         generatedColumns,
         before,
         workbookFormulaSources,
         definedNames,
       );
-    let insertedBelow = 0;
-    for (let groupIndex = breaks.length - 1; groupIndex >= 0; groupIndex -= 1) {
-      const endBeforeInsert = breaks[groupIndex]!;
-      const insertAt = endBeforeInsert + 1;
-      applySheetAxisCommand(workbook, {
-        type: "insertSheetAxis",
-        sheetId: command.sheetId,
-        axis: "row",
-        index: insertAt,
-        count: 1,
-      });
-      const startWithShifts = groupStarts[groupIndex]!;
-      const end = insertAt - 1;
+    applyBatchInsertSheetRows(workbook, command.sheetId, [
+      ...breaks.map((end) => end + 1),
+      range.end.row + 1,
+    ]);
+    for (let groupIndex = 0; groupIndex < breaks.length; groupIndex += 1) {
+      const subtotalRow = breaks[groupIndex]! + groupIndex + 1;
+      const startRow = groupStarts[groupIndex]! + groupIndex;
+      const endRow = breaks[groupIndex]! + groupIndex;
       for (const column of command.summaryColumns) {
         setCellContent(
           sheet,
-          { row: insertAt, column },
+          { row: subtotalRow, column },
           {
             kind: "formula",
             formula: {
-              source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${startWithShifts + 1}:${columnName(column)}${end + 1})`,
+              source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${startRow + 1}:${columnName(column)}${endRow + 1})`,
             },
           },
         );
       }
-      if (command.labels && labelPlacement) {
-        const value = createWorkbookEvaluator(workbook, command.sheetId).getComputedValue({
-          row: startWithShifts,
-          column: labelPlacement.source,
-        });
+      if (command.labels && labelPlacement && groupLabels) {
+        const value = groupLabels[groupIndex];
         setCellContent(
           sheet,
-          { row: insertAt, column: labelPlacement.target },
+          { row: subtotalRow, column: labelPlacement.target },
           {
             kind: "literal",
-            value: `${value === null ? "" : String(value)} ${command.labels.subtotal}`.trim(),
+            value:
+              `${value === null || value === undefined ? "" : String(value)} ${command.labels.subtotal}`.trim(),
           },
         );
       }
-      insertedBelow += 1;
     }
-    const grandTotalRow = range.end.row + insertedBelow + 1;
-    applySheetAxisCommand(workbook, {
-      type: "insertSheetAxis",
-      sheetId: command.sheetId,
-      axis: "row",
-      index: grandTotalRow,
-      count: 1,
-    });
+    const insertedBelow = breaks.length + 1;
+    const grandTotalRow = range.end.row + insertedBelow;
     for (const column of command.summaryColumns) {
       setCellContent(
         sheet,
@@ -442,7 +436,6 @@ export function applyApplySubtotalsCommand(
         { row: grandTotalRow, column: labelPlacement.target },
         { kind: "literal", value: command.labels.grandTotal },
       );
-    insertedBelow += 1;
     // Insertions were made bottom-up; stored row coordinates are already final.
     const metadata: SubtotalMetadata = {
       id: subtotalId,
@@ -499,6 +492,7 @@ function applyAboveSubtotals(
   firstDataRow: number,
   subtotalId: string,
   labelPlacement: SubtotalLabelPlacement | null,
+  groupLabels: ReturnType<SheetEvaluator["getComputedValue"]>[] | undefined,
   generatedColumns: number[],
   before: ReturnType<typeof createSheetSparseState>,
   workbookFormulaSources: Array<{
@@ -508,15 +502,9 @@ function applyAboveSubtotals(
   }>,
   definedNames: DefinedName[],
 ): RestoreFullSheetStateCommand {
-  for (let index = groupStarts.length - 1; index >= 0; index -= 1) {
-    const row = groupStarts[index]!;
-    applySheetAxisCommand(workbook, {
-      type: "insertSheetAxis",
-      sheetId: command.sheetId,
-      axis: "row",
-      index: row,
-      count: 1,
-    });
+  applyBatchInsertSheetRows(workbook, command.sheetId, [firstDataRow, ...groupStarts]);
+  for (let index = 0; index < groupStarts.length; index += 1) {
+    const row = groupStarts[index]! + index + 1;
     for (const column of command.summaryColumns)
       setCellContent(
         sheet,
@@ -524,32 +512,23 @@ function applyAboveSubtotals(
         {
           kind: "formula",
           formula: {
-            source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${row + 2}:${columnName(column)}${breaks[index]! + 2})`,
+            source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${row + 2}:${columnName(column)}${breaks[index]! + index + 3})`,
           },
         },
       );
-    if (command.labels && labelPlacement) {
-      const value = createWorkbookEvaluator(workbook, command.sheetId).getComputedValue({
-        row: row + 1,
-        column: labelPlacement.source,
-      });
+    if (command.labels && labelPlacement && groupLabels) {
+      const value = groupLabels[index];
       setCellContent(
         sheet,
         { row, column: labelPlacement.target },
         {
           kind: "literal",
-          value: `${value === null ? "" : String(value)} ${command.labels.subtotal}`.trim(),
+          value:
+            `${value === null || value === undefined ? "" : String(value)} ${command.labels.subtotal}`.trim(),
         },
       );
     }
   }
-  applySheetAxisCommand(workbook, {
-    type: "insertSheetAxis",
-    sheetId: command.sheetId,
-    axis: "row",
-    index: firstDataRow,
-    count: 1,
-  });
   const grandRow = firstDataRow;
   const totalEnd = range.end.row + groupStarts.length + 1;
   for (const column of command.summaryColumns)

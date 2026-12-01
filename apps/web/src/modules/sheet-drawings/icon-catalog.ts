@@ -1,4 +1,4 @@
-import { iconPaths, type SheetIconId } from "@sheetcraft/core/sheet-icons";
+import type { SheetIconId } from "@sheetcraft/core/sheet-icons";
 
 export const iconCategories = ["arrows", "letters", "math", "basic", "buildings"] as const;
 export type IconCategory = (typeof iconCategories)[number];
@@ -26,12 +26,10 @@ const entries: Record<IconCategory, readonly IconEntry[]> = {
     ["arrow-return", "返回箭头", "Return arrow", "撤销"],
     ["arrow-turn", "转向箭头", "Turn arrow"],
   ],
-  letters: Object.keys(iconPaths)
-    .filter((id): id is SheetIconId => id.startsWith("letter-"))
-    .map((id) => {
-      const letter = id.slice(-1).toUpperCase();
-      return [id, "字母 " + letter, "Letter " + letter];
-    }),
+  letters: Array.from("abcdefghijklmnopqrstuvwxyz", (letter) => {
+    const upper = letter.toUpperCase();
+    return [`letter-${letter}` as SheetIconId, "字母 " + upper, "Letter " + upper];
+  }),
   math: [
     ["plus", "加号", "Plus", "加法 +"],
     ["minus", "减号", "Minus", "减法 -"],

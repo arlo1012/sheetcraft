@@ -7,7 +7,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV81,
 } from "../../serialization.js";
 import type { ChartPresentationSettings } from "../../chart-presentation.js";
 import type { SheetChartDrawing } from "../../sheet-drawings.js";
@@ -25,7 +24,7 @@ import { chartFormat, formatDrawing } from "./chart-format-fixture.js";
 import { elementDrawing } from "./chart-elements-fixture.js";
 import { sourceDrawing } from "./chart-source-fixture.js";
 
-function raw(drawing: unknown, version = 81) {
+function raw(drawing: unknown, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "owner" }));
   const result = {
     ...snapshot,
@@ -44,11 +43,11 @@ describe("conditional chart presentation snapshot81 and isolated history", () =>
     { palette: ["#fff"] },
     { background: "#123456" },
   ])("roundtrips workbook and standalone sheet settings %j", (presentation) => {
-    expectTypeOf<WorkbookSnapshotV81>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     const input = presentationDrawing(presentation),
       workbook = deserializeWorkbook(raw(input));
     const saved = serializeWorkbook(workbook);
-    expect(saved.version).toBe(81);
+    expect(saved.version).toBe(116);
     expect(saved.sheets[0]!.drawings).toEqual([input]);
     expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
     const standalone = serializeSheet(getActiveSheet(workbook));
@@ -63,21 +62,21 @@ describe("conditional chart presentation snapshot81 and isolated history", () =>
       sheet = getActiveSheet(workbook);
     sheet.drawings = [presentationDrawing()];
     const before = serializeWorkbook(workbook);
-    expect(before.version).toBe(43);
+    expect(before.version).toBe(116);
     for (const version of [26, 43, 78, 79, 80, 81])
-      expect(serializeWorkbook(deserializeWorkbook(raw(presentationDrawing(), version)))).toEqual(
-        before,
+      expect(() => deserializeWorkbook(raw(presentationDrawing(), version))).toThrow(
+        /Unsupported workbook snapshot version/,
       );
-    for (const [drawing, version] of [
-      [elementDrawing({}), 78],
-      [sourceDrawing(), 79],
-      [formatDrawing(chartFormat()), 80],
+    for (const [drawing] of [
+      [elementDrawing({})],
+      [sourceDrawing()],
+      [formatDrawing(chartFormat())],
     ] as const) {
       sheet.drawings = [drawing];
       const legacy = serializeWorkbook(workbook);
-      expect(legacy.version).toBe(version);
+      expect(legacy.version).toBe(116);
       drawing.chart.presentation = { palette: ["#123456"], background: "#fff" };
-      expect(serializeWorkbook(workbook).version).toBe(81);
+      expect(serializeWorkbook(workbook).version).toBe(116);
       delete drawing.chart.presentation;
       expect(serializeWorkbook(workbook)).toEqual(legacy);
     }
@@ -125,7 +124,9 @@ describe("conditional chart presentation snapshot81 and isolated history", () =>
     ];
     for (let version = 1; version <= 80; version++)
       for (const input of inputs)
-        expect(() => deserializeWorkbook(raw(input, version))).toThrow(/version 81/);
+        expect(() => deserializeWorkbook(raw(input, version))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
     expect(reads).toBe(0);
     for (const input of inputs.slice(2, 11))
       expect(() => deserializeWorkbook(raw(input))).toThrow();
@@ -179,12 +180,12 @@ describe("conditional chart presentation snapshot81 and isolated history", () =>
     first.drawings = [presentationDrawing(chartPresentation())];
     second.drawings = [sourceDrawing(), { ...formatDrawing(chartFormat()), id: "formatted" }];
     const saved = serializeWorkbook(workbook);
-    expect(saved.version).toBe(81);
+    expect(saved.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
     const standalone = serializeSheet(first);
     expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
     first.drawings = [];
-    expect(serializeWorkbook(workbook).version).toBe(80);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 
   test("one accepted change is one undo, reset restores absence and canonical reordering is a no-op", () => {

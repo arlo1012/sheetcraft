@@ -33,8 +33,10 @@ import { useSparklineDateAxis } from "../../modules/sparklines/useSparklineDateA
 import { useSparklineTools } from "../../modules/sparklines/useSparklineTools";
 import type { MessageKey, MessageParams } from "../../shared/i18n";
 import { useRangeReferencePicker } from "../../shared/range-reference/useRangeReferencePicker";
+import type { WorkspaceRuntime } from "../../shared/runtime/workspace-runtime";
 
 type WorkspacePivotAndObjectsOptions = {
+  runtime?: WorkspaceRuntime;
   getWorkbook: () => Workbook;
   getActiveSheet: () => Sheet;
   getActiveAddress: () => CellAddress;
@@ -137,6 +139,16 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     return pivotActions.selected();
   });
   const pivotFieldsVisible = ref(false);
+  options.runtime?.coordinator.registerPane("pivotFields", () => {
+    pivotFieldsVisible.value = false;
+  });
+  watch(
+    pivotFieldsVisible,
+    (visible) => {
+      if (visible) options.runtime?.coordinator.notifyPaneOpened("pivotFields");
+    },
+    { flush: "sync" },
+  );
   const pivotFieldSettingsOpen = ref(false);
   const pivotFieldsPaneRef = shallowRef<InstanceType<typeof PivotFieldsPaneType>>();
   const pivotStyles = computed(() => [

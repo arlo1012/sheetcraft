@@ -1,6 +1,6 @@
 import type { ChartData, ChartType, SheetChart, ChartSeries } from "@sheetcraft/core/sheet-charts";
 import type { ScatterSeriesOption } from "echarts";
-import { color } from "echarts/core";
+import { lerpCssColor } from "./chart-color";
 
 export function isXYChart(type: ChartType): boolean {
   return type === "scatter" || type === "bubble";
@@ -70,7 +70,7 @@ export function bubbleSeries(
               colorStops: [
                 { offset: 0, color: "#ffffff" },
                 { offset: 0.45, color: base },
-                { offset: 1, color: color.lerp(0.4, [base, "#000000"])! },
+                { offset: 1, color: lerpCssColor(0.4, [base, "#000000"])! },
               ],
             }
           : base,

@@ -156,7 +156,11 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
   <div
     ref="toolbarRef"
     class="ribbon-toolbar"
-    :class="{ 'has-overflow': isOverflowing }"
+    :class="{
+      'has-overflow': isOverflowing,
+      'can-scroll-left': canScrollLeft,
+      'can-scroll-right': canScrollRight,
+    }"
     role="group"
     data-ribbon-tools
     :aria-label="label"
@@ -242,6 +246,55 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
   &.has-overflow &__viewport {
     padding-right: 32px;
     padding-left: 32px;
+  }
+
+  &.can-scroll-left &__viewport {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      transparent 28px,
+      #000 52px,
+      #000 100%
+    );
+    mask-image: linear-gradient(to right, transparent 0, transparent 28px, #000 52px, #000 100%);
+  }
+
+  &.can-scroll-right &__viewport {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      #000 0,
+      #000 calc(100% - 52px),
+      transparent calc(100% - 28px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      #000 0,
+      #000 calc(100% - 52px),
+      transparent calc(100% - 28px),
+      transparent 100%
+    );
+  }
+
+  &.can-scroll-left.can-scroll-right &__viewport {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      transparent 28px,
+      #000 52px,
+      #000 calc(100% - 52px),
+      transparent calc(100% - 28px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      transparent 28px,
+      #000 52px,
+      #000 calc(100% - 52px),
+      transparent calc(100% - 28px),
+      transparent 100%
+    );
   }
 
   &__rail {

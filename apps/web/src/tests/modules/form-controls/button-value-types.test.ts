@@ -3,10 +3,12 @@ import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Dialog } from "tdesign-vue-next/es/dialog";
+import { Button } from "tdesign-vue-next/es/button";
 import { Input } from "tdesign-vue-next/es/input";
 import { InputNumber } from "tdesign-vue-next/es/input-number";
 import { Select } from "tdesign-vue-next/es/select";
 import type { SheetControlDrawing } from "@sheetcraft/core/sheet-drawings";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import FormControlDialog from "../../../modules/form-controls/components/FormControlDialog.vue";
 import { createAppI18n } from "../../../shared/i18n";
 import { controlDrawing } from "./fixture";
@@ -47,8 +49,11 @@ async function chooseType(wrapper: Wrapper, value: "empty" | "text" | "number" |
   select(wrapper, "Value type").vm.$emit("update:modelValue", value);
   await nextTick();
 }
+function confirmButton(wrapper: Wrapper) {
+  return wrapper.getComponent(DialogFooter).findAllComponents(Button).at(-1)!;
+}
 function confirm(wrapper: Wrapper) {
-  wrapper.getComponent(Dialog).vm.$emit("confirm");
+  return confirmButton(wrapper).trigger("click");
 }
 function submittedValue(wrapper: Wrapper) {
   return (wrapper.emitted("confirm")!.at(-1)![0] as SheetControlDrawing).control.resetValue;
@@ -57,9 +62,9 @@ function submittedValue(wrapper: Wrapper) {
 describe("button click value types", () => {
   test.each([null, "", "001", "true", 1, true, false])(
     "preserves the exact existing value %j when confirming without edits",
-    (value) => {
+    async (value) => {
       const wrapper = fixture(value);
-      confirm(wrapper);
+      await confirm(wrapper);
       expect(submittedValue(wrapper)).toBe(value);
     },
   );
@@ -73,7 +78,7 @@ describe("button click value types", () => {
     expect(input).toBeDefined();
     input!.vm.$emit("update:modelValue", value);
     await nextTick();
-    confirm(wrapper);
+    await confirm(wrapper);
     expect(submittedValue(wrapper)).toBe(value);
   });
 
@@ -86,7 +91,7 @@ describe("button click value types", () => {
     expect(input).toBeDefined();
     input!.vm.$emit("update:modelValue", -2.5);
     await nextTick();
-    confirm(wrapper);
+    await confirm(wrapper);
     expect(submittedValue(wrapper)).toBe(-2.5);
   });
 
@@ -95,7 +100,7 @@ describe("button click value types", () => {
     await chooseType(wrapper, "boolean");
     select(wrapper, valueLabel).vm.$emit("update:modelValue", value);
     await nextTick();
-    confirm(wrapper);
+    await confirm(wrapper);
     expect(submittedValue(wrapper)).toBe(value);
   });
 
@@ -113,7 +118,7 @@ describe("button click value types", () => {
     expect(
       wrapper.findAllComponents(Select).some((item) => item.vm.$attrs["aria-label"] === valueLabel),
     ).toBe(false);
-    confirm(wrapper);
+    await confirm(wrapper);
     expect(submittedValue(wrapper)).toBeNull();
   });
 
@@ -127,11 +132,11 @@ describe("button click value types", () => {
         .find((item) => item.vm.$attrs["aria-label"] === valueLabel);
       input!.vm.$emit("update:modelValue", value);
       await nextTick();
-      expect(wrapper.getComponent(Dialog).props("confirmBtn")).toMatchObject({ disabled: true });
+      expect(confirmButton(wrapper).props("disabled")).toBe(true);
       expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
         "Enter a valid number.",
       );
-      confirm(wrapper);
+      await confirm(wrapper);
       expect(wrapper.emitted("confirm")).toBeUndefined();
     },
   );
@@ -144,7 +149,7 @@ describe("button click value types", () => {
     expect(type).toBeDefined();
     type!.vm.$emit("update:modelValue", "checkbox");
     await nextTick();
-    confirm(wrapper);
+    await confirm(wrapper);
     expect(submittedValue(wrapper)).toBeNull();
   });
 

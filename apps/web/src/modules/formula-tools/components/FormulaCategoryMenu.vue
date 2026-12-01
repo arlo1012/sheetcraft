@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { Input as TInput } from "tdesign-vue-next/es/input";
 import { computed, nextTick, ref, useId, watch } from "vue";
-import { useDismissibleFloatingPanel } from "../../../shared/floating/useDismissibleFloatingPanel";
-import { useAppI18n } from "../../../shared/i18n";
+import { loadFormulaFunctionMessages, useAppI18n, type AppLocale } from "../../../shared/i18n";
 import RibbonMenuButton from "../../../shared/ribbon/RibbonMenuButton.vue";
 import {
   getFormulaCatalogEntries,
@@ -10,24 +8,25 @@ import {
   type FormulaCatalogTranslator,
 } from "../../../shared/formula-editing/function-catalog";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
+import MenuSearch from "../../../shared/menu/MenuSearch.vue";
 import MenuSurface from "../../../shared/menu/MenuSurface.vue";
+import { useMenu } from "../../../shared/menu/useMenu";
 
 const props = withDefaults(
   defineProps<{
     category: string;
+    variant?: "compact" | "tall";
     disabled?: boolean;
     editSessionId?: string;
   }>(),
-  { disabled: false, editSessionId: undefined },
+  { variant: "tall", disabled: false, editSessionId: undefined },
 );
 const emit = defineEmits<{ insertFunction: [name: string] }>();
-const { t } = useAppI18n();
+const { t, locale } = useAppI18n();
 const triggerRef = ref<InstanceType<typeof RibbonMenuButton> | null>(null);
 const triggerElement = computed(() => triggerRef.value?.rootElement ?? null);
 const menuRef = ref<InstanceType<typeof MenuSurface> | null>(null);
-const panelRef = computed(() => menuRef.value?.rootElement ?? null);
-const searchInputRef = ref<{ focus(): void } | null>(null);
-const open = ref(false);
+const searchInputRef = ref<InstanceType<typeof MenuSearch> | null>(null);
 const query = ref("");
 const panelId = `formula-category-${props.category.toLowerCase()}-${useId().replaceAll(":", "")}`;
 const translate = ((key) => t(key)) as FormulaCatalogTranslator;
@@ -45,11 +44,18 @@ const matchingFunctions = computed(() => {
       .includes(normalizedQuery),
   );
 });
-const { floatingStyles, dismiss } = useDismissibleFloatingPanel(triggerElement, panelRef, open, {
+const { open, floatingStyles, dismiss, toggleMenu, onTriggerKeydown } = useMenu({
+  triggerRef: triggerElement,
+  menuSurfaceRef: menuRef,
+  disabled: computed(() => props.disabled || !functions.value.length),
   placement: "bottom-start",
-  offset: 4,
+  defaultFocus: "menu",
+  onOpen: () => {
+    query.value = "";
+    void loadFormulaFunctionMessages(locale.value as AppLocale);
+  },
   onDismiss: () => {
-    open.value = false;
+    query.value = "";
   },
 });
 
@@ -58,49 +64,27 @@ function choose(name: string): void {
   emit("insertFunction", name);
 }
 
-function openMenu(): void {
-  query.value = "";
-  open.value = true;
-  if (hasSearch.value) void nextTick(() => searchInputRef.value?.focus());
-}
-
-function toggle(): void {
+function toggle(event?: MouseEvent): void {
   if (props.disabled || !functions.value.length) return;
-  if (open.value) dismiss("programmatic", true);
-  else openMenu();
+  const opening = !open.value;
+  toggleMenu(event);
+  if (opening && hasSearch.value) void nextTick(() => searchInputRef.value?.focus());
 }
 
-function onTriggerKeydown(event: KeyboardEvent): void {
-  if (
-    props.disabled ||
-    !functions.value.length ||
-    (event.key !== "ArrowDown" && event.key !== "ArrowUp")
-  ) {
-    return;
-  }
-  event.preventDefault();
-  openMenu();
-  void nextTick(() => {
-    if (event.key === "ArrowDown") menuRef.value?.focusFirstItem();
-    else menuRef.value?.focusLastItem();
-  });
+function onCategoryTriggerKeydown(event: KeyboardEvent): void {
+  if (props.disabled || !functions.value.length) return;
+  onTriggerKeydown(event);
 }
 
-function onSearchKeydown(_value: string | number, { e: event }: { e: KeyboardEvent }): void {
+function onSearchKeydown(event: KeyboardEvent): void {
   if (event.key === "ArrowDown" && matchingFunctions.value.length) {
     event.preventDefault();
     menuRef.value?.focusFirstItem();
   }
 }
 
-watch(
-  () => props.disabled,
-  (disabled) => {
-    if (disabled) open.value = false;
-  },
-);
-watch(open, (isOpen) => {
-  if (!isOpen) query.value = "";
+watch([open, locale], ([isOpen, currentLocale]) => {
+  if (isOpen) void loadFormulaFunctionMessages(currentLocale as AppLocale);
 });
 </script>
 
@@ -108,14 +92,15 @@ watch(open, (isOpen) => {
   <div v-if="functions.length" class="formula-category-menu">
     <RibbonMenuButton
       ref="triggerRef"
-      variant="tall"
+      class="formula-category-menu__trigger"
+      :variant="variant"
       :label="label"
       :text="label"
       :disabled="disabled"
       :expanded="open"
       :menu-id="panelId"
       @activate="toggle"
-      @keydown="onTriggerKeydown"
+      @keydown="onCategoryTriggerKeydown"
     >
       <slot name="icon" />
     </RibbonMenuButton>
@@ -130,21 +115,15 @@ watch(open, (isOpen) => {
         :style="floatingStyles"
         :data-cell-edit-session="editSessionId"
       >
-        <template v-if="hasSearch" #header>
-          <div class="formula-category-menu__search">
-            <TInput
-              ref="searchInputRef"
-              v-model="query"
-              type="search"
-              clearable
-              :aria-label="t('formulaTools.searchFunctions')"
-              :placeholder="t('formulaTools.searchFunctions')"
-              data-formula-category-search
-              @keydown="onSearchKeydown"
-            />
-          </div>
-        </template>
         <template #items>
+          <MenuSearch
+            v-if="hasSearch"
+            ref="searchInputRef"
+            v-model="query"
+            :label="t('formulaTools.searchFunctions')"
+            data-formula-category-search
+            @keydown="onSearchKeydown"
+          />
           <MenuItem
             v-for="entry in matchingFunctions"
             :key="entry.name"
@@ -178,11 +157,6 @@ watch(open, (isOpen) => {
     &--searchable {
       width: min(320px, calc(100vw - var(--sheetcraft-space-4) - var(--sheetcraft-space-4)));
     }
-  }
-
-  &__search {
-    flex: none;
-    padding: 0 8px 6px;
   }
 
   &__empty {

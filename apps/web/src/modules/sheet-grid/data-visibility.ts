@@ -1,5 +1,5 @@
 import { createSheetFilterHiddenRowIntervals } from "@sheetcraft/core/commands";
-import { getOutlineHiddenIntervals } from "@sheetcraft/core";
+import { getOutlineHiddenIntervals } from "@sheetcraft/core/data-outline";
 import type { Sheet, SheetEvaluator } from "@sheetcraft/core/workbook";
 
 export type HiddenAxisInterval = Readonly<{ start: number; end: number }>;

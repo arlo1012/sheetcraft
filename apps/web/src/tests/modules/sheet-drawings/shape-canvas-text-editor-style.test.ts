@@ -87,10 +87,10 @@ describe("shape canvas uniform text editing style", () => {
       fontSize: "20px",
       lineHeight: "normal",
       textAlign: "center",
-      paddingTop: "6px",
-      paddingRight: "6px",
-      paddingBottom: "6px",
-      paddingLeft: "6px",
+      paddingTop: "7px",
+      paddingRight: "7px",
+      paddingBottom: "7px",
+      paddingLeft: "7px",
       writingMode: "vertical-rl",
     });
     expect(source.shapeText).toBeUndefined();

@@ -19,10 +19,10 @@ import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { useSheetImageActions } from "../../../modules/sheet-images/useSheetImageActions";
 import { analyzePictureNameMatches } from "../../../modules/sheet-images/picture-name-matching";
 import type { PictureBatchInsertion } from "../../../modules/sheet-images/picture-batch-layout";
-import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
-import { prepareImageAsset } from "../../../modules/image-assets/prepareImageAsset";
+import { createMemoryImageAssetStore } from "../../../shared/image-assets/imageAssetStore";
+import { prepareImageAsset } from "../../../shared/image-assets/prepareImageAsset";
 
-vi.mock("../../../modules/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
+vi.mock("../../../shared/image-assets/prepareImageAsset", () => ({ prepareImageAsset: vi.fn() }));
 const files = ["alpha.png", "missing.png", "beta.jpg"].map(
   (name) => new File([name], name, { type: "image/png" }),
 );

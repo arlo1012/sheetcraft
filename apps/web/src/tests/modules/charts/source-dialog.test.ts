@@ -160,7 +160,7 @@ function fixture(
     },
   };
 }
-function element<T extends HTMLElement = HTMLElement>(selector: string): T {
+function element<T extends Element = HTMLElement>(selector: string): T {
   const found = document.querySelector<T>(selector);
   if (!found) throw new Error(`Missing native DOM element: ${selector}`);
   return found;
@@ -170,7 +170,9 @@ async function settle() {
   await flushPromises();
 }
 async function click(selector: string) {
-  element<HTMLButtonElement>(selector).click();
+  const target = element<Element>(selector);
+  if (target instanceof HTMLElement) target.click();
+  else target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   await settle();
 }
 async function input(selector: string, text: string) {
@@ -296,7 +298,7 @@ describe("Select Data actual TDesign DOM", () => {
     await click("[data-source-remove]");
     expect(names()).toEqual([]);
     expect(element(parent).textContent).toContain("Confirming keeps a blank chart");
-    expect(element(parent).querySelectorAll(".chart-source-editor__categories li")).toHaveLength(1);
+    expect(element(parent).querySelectorAll(".chart-source-categories__list li")).toHaveLength(1);
     await footer(parent, "confirm");
     expect(f.commit.mock.calls[0]![0].chart.source!.series).toEqual([]);
     expect(f.commit.mock.calls[0]![0].chart.title).toBe("Untouched title");
@@ -344,9 +346,9 @@ describe("Select Data actual TDesign DOM", () => {
     await input(`${series} [data-series-values] input`, "=Sheet2!A2:B4");
     await footer(series, "confirm");
     expect(f.wrapper.findComponent(ChartSeriesDialog).exists()).toBe(true);
-    expect(element(`${series} [role="alert"]`).textContent).toContain(
-      "valid name and numeric vector",
-    );
+    expect(
+      element(series).closest(".t-dialog")!.querySelector('[role="alert"]')?.textContent,
+    ).toContain("valid name and numeric vector");
     await input(`${series} [data-series-values] input`, "={10,20}");
     await footer(series, "confirm");
     expect(f.wrapper.findComponent(ChartSeriesDialog).exists()).toBe(true);
@@ -374,7 +376,9 @@ describe("Select Data actual TDesign DOM", () => {
     );
     await footer(series, "confirm");
     expect(f.wrapper.findComponent(ChartSeriesDialog).exists()).toBe(true);
-    expect(element(`${series} [role="alert"]`).textContent).toContain("Finish composing");
+    expect(
+      element(series).closest(".t-dialog")!.querySelector('[role="alert"]')?.textContent,
+    ).toContain("Finish composing");
     target.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
     await settle();
     await footer(series, "confirm");

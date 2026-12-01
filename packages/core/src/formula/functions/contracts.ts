@@ -1,10 +1,19 @@
 import type { ExcelDateParts, ExcelDateSystem } from "../date-system.js";
 import type {
   FormulaAddress,
+  FormulaError,
   FormulaRangeBounds,
   FormulaRuntimeValue,
   FormulaValue,
 } from "../types.js";
+
+export type FormulaRangeLookupIndex = Readonly<{
+  totalLength: number;
+  firstErrorIndex: number;
+  firstError: FormulaError | null;
+  byNumber: ReadonlyMap<number, number>;
+  byText: ReadonlyMap<string, number>;
+}>;
 
 export type FormulaRangeEntry = Readonly<{
   address: FormulaAddress;
@@ -26,6 +35,8 @@ export type FormulaFunctionMetadata = Readonly<{
   lazy: boolean;
   /** The function can return a dynamic array without an array input. */
   arrayResult?: boolean;
+  /** The function depends on volatile state (clock/RNG) and must recompute on workbook changes. */
+  volatile?: boolean;
 }>;
 
 /** A range is enumerated in row-major order. getValue uses sheet coordinates. */
@@ -49,7 +60,12 @@ export type FormulaFunctionArgument =
       values: Iterable<FormulaValue>;
       entries?: Iterable<FormulaRangeEntry>;
       bounds?: FormulaRangeBounds;
+      usedBounds?: FormulaRangeBounds;
       getValue?: (row: number, column: number) => FormulaValue;
+      getExactLookupIndex?: (
+        direction: "column" | "row",
+        reverse: boolean,
+      ) => FormulaRangeLookupIndex | undefined;
     }>;
 
 /** Arguments are evaluated only when the function requests them. */

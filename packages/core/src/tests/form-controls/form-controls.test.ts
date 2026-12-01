@@ -175,7 +175,7 @@ describe("form controls", () => {
       executeWorkbookCommand(f.session, createSetSheetDrawingsCommand(f.sheet.id, [unlinked]));
       const before = structuredClone(unlinked);
       const snapshot = serializeWorkbook(f.session.workbook);
-      expect(snapshot.version).toBe(108);
+      expect(snapshot.version).toBe(116);
       expect(() => deserializeWorkbook({ ...snapshot, version: 107 })).toThrow();
       const restored = deserializeWorkbook(snapshot);
       expect(restored.sheets.get(f.sheet.id)!.drawings).toEqual([before]);

@@ -48,7 +48,7 @@ test.each(kinds)(
   (kind) => {
     const f = fixture(kind),
       snapshot = serializeWorkbook(f.session.workbook);
-    expect(snapshot.version).toBe(51);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(serializeSheet(deserializeSheet(serializeSheet(f.sheet)))).toEqual(
       serializeSheet(f.sheet),
@@ -57,14 +57,14 @@ test.each(kinds)(
 );
 test.each(kinds)("%s without new semantics retains its previous protocol", (kind) => {
   const f = fixture(kind, {});
-  expect(serializeWorkbook(f.session.workbook).version).toBe(
-    kind === "framed" ? 47 : kind === "nested" ? 48 : 43,
-  );
+  expect(serializeWorkbook(f.session.workbook).version).toBe(116);
 });
 test.each(kinds)("%s cannot smuggle properties through a version 50 workbook", (kind) => {
   const f = fixture(kind),
     snapshot = serializeWorkbook(f.session.workbook);
-  expect(() => deserializeWorkbook({ ...snapshot, version: 50 })).toThrow(/version 51/);
+  expect(() => deserializeWorkbook({ ...snapshot, version: 50 })).toThrow(
+    /Unsupported workbook snapshot version/,
+  );
 });
 test("default and invalid own fields also require the new protocol and never execute accessors", () => {
   const f = fixture("legacy", {}),
@@ -72,11 +72,13 @@ test("default and invalid own fields also require the new protocol and never exe
   const image = snapshot.sheets[0]!.floatingImages[0]!;
   for (const locked of [true, undefined, false]) {
     Object.assign(image, { locked });
-    expect(() => deserializeWorkbook({ ...snapshot, version: 50 })).toThrow(/version 51/);
+    expect(() => deserializeWorkbook({ ...snapshot, version: 50 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
   }
   const getter = vi.fn(() => false);
   Object.defineProperty(image, "locked", { get: getter, configurable: true });
-  expect(() => deserializeWorkbook({ ...snapshot, version: 51 })).toThrow(/accessor/);
+  expect(() => deserializeWorkbook({ ...snapshot, version: 116 })).toThrow(/accessor/);
   expect(getter).not.toHaveBeenCalled();
 });
 test("nested default-valued fields do not disappear during old-version validation", () => {
@@ -85,5 +87,7 @@ test("nested default-valued fields do not disappear during old-version validatio
     root = snapshot.sheets[0]!.floatingImages[0]!;
   if (!isPictureGroup(root)) throw Error("Bad fixture.");
   findPictureGroupNode(root, ["root", "inner", "picture"])!.node.locked = true;
-  expect(() => deserializeWorkbook({ ...snapshot, version: 50 })).toThrow(/version 51/);
+  expect(() => deserializeWorkbook({ ...snapshot, version: 50 })).toThrow(
+    /Unsupported workbook snapshot version/,
+  );
 });

@@ -58,7 +58,7 @@ describe("Equation clipboard through real Core commands and history", () => {
         expect(f.session.history.undoStack).toHaveLength(1);
         expect(f.execute).toHaveBeenCalledTimes(1);
         const after = snapshot(f);
-        expect(after.version).toBe(structured ? 75 : 43);
+        expect(after.version).toBe(116);
         expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
         expect(undoWorkbookCommand(f.session)).toBe(true);
         expect(snapshot(f)).toEqual(before);
@@ -116,7 +116,7 @@ describe("Equation clipboard through real Core commands and history", () => {
         }
         expect(f.session.history.undoStack).toHaveLength(1);
         const after = snapshot(f);
-        expect(after.version).toBe(structured ? 75 : 43);
+        expect(after.version).toBe(116);
         expect(undoWorkbookCommand(f.session)).toBe(true);
         expect(snapshot(f)).toEqual(before);
         expect(redoWorkbookCommand(f.session)).toBe(true);

@@ -1,7 +1,11 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import CellBorderMenu from "../../../../../modules/home-tools/components/CellBorderMenu.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await Promise.all([loadLocaleMessages("en-US"), loadLocaleMessages("zh-CN")]);
+});
 
 const mountedWrappers: Array<{
   host: HTMLElement;
@@ -258,11 +262,12 @@ describe("CellBorderMenu interaction", () => {
     await getMenu().get('[data-border-preset="none"]').trigger("click");
     expect(wrapper.emitted("applyBorders")).toEqual([[{ preset: "none" }]]);
     await wrapper.setProps({ disabled: true });
-    expect(trigger.element.disabled).toBe(true);
+    expect(trigger.attributes("aria-disabled")).toBe("true");
     expect(
-      wrapper.get<HTMLButtonElement>("[data-cell-border-control] [data-ribbon-split-main]").element
-        .disabled,
-    ).toBe(true);
+      wrapper
+        .get("[data-cell-border-control] [data-ribbon-split-main]")
+        .attributes("aria-disabled"),
+    ).toBe("true");
     await trigger.trigger("click");
     expect(document.body.querySelector("[data-cell-border-panel]")).toBeNull();
   });

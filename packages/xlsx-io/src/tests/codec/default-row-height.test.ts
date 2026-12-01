@@ -78,7 +78,7 @@ describe("XLSX sparse worksheet default row heights", () => {
 
     for (let pass = 0; pass < 2; pass += 1) {
       const before = serializeWorkbook(decoded.workbook);
-      expect(before.version).toBe(87);
+      expect(before.version).toBe(116);
       const encoded = await encodeXlsx(decoded.workbook);
       const xml = sheetXml(encoded.bytes);
       expect(xml).toContain('defaultRowHeight="15"');

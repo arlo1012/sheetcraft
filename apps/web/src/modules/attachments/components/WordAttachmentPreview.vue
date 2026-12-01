@@ -50,7 +50,7 @@ watch(
   width: 100%;
   height: min(55dvh, 540px);
   border: 0;
-  background: #fff;
+  background: var(--sheetcraft-surface-panel);
 }
 .word-preview--inline {
   height: 100%;

@@ -104,24 +104,60 @@ describe("attributed automatic row height", () => {
     expect(measure.mock.calls.length).toBeGreaterThan(calls);
   });
 
-  test("fingerprints actual family extents and grows tall unwrapped text", () => {
+  test("invalidates cached metrics extents on measurementVersion without re-measuring cache hits", () => {
     let ascent = 30;
-    const calculator = createAutoRowHeightCalculator({
-      ...widths,
-      measureMetrics: (text, currentFont) => ({
-        width: widths.measure(text, currentFont),
-        ascent: currentFont.family === "Tall" ? ascent : 7,
-        descent: 3,
-      }),
-    });
+    const measure = vi.fn(widths.measure);
+    const measureMetrics = vi.fn((text: string, currentFont: AutoRowHeightFont) => ({
+      width: widths.measure(text, currentFont),
+      ascent: currentFont.family === "Tall" ? ascent : 7,
+      descent: 3,
+    }));
+    const calculator = createAutoRowHeightCalculator({ measure, measureMetrics });
     const document = { text: "ab", fontRuns: [{ start: 1, end: 2, fontFamily: "Tall" }] };
     const layout = input(document, {});
     expect(calculator.reconcile(layout).get(0)).toBe(38);
+    const initialMeasureCalls = measure.mock.calls.length;
+    const initialMetricsCalls = measureMetrics.mock.calls.length;
+    expect(initialMetricsCalls).toBeGreaterThan(0);
+
     ascent = 40;
-    expect(calculator.reconcile(layout).get(0)).toBe(48);
+    // Cache hit with unchanged measurementVersion must not invoke measurer at all.
+    expect(calculator.reconcile(layout).get(0)).toBe(38);
+    expect(measure).toHaveBeenCalledTimes(initialMeasureCalls);
+    expect(measureMetrics).toHaveBeenCalledTimes(initialMetricsCalls);
+
+    // Bumping measurementVersion invalidates cached extents and picks up updated font metrics.
+    expect(calculator.reconcile({ ...layout, measurementVersion: 1 }).get(0)).toBe(48);
+    expect(measureMetrics.mock.calls.length).toBeGreaterThan(initialMetricsCalls);
     expect(mergeRowHeightOverrides(calculator.reconcile(layout), new Map([[0, 24]])).get(0)).toBe(
       24,
     );
+  });
+
+  test("skips text measurement in O(1) for plain single-line cells even when measureMetrics is provided", () => {
+    const measure = vi.fn(widths.measure);
+    const measureMetrics = vi.fn((text: string, currentFont: AutoRowHeightFont) => ({
+      width: widths.measure(text, currentFont),
+      ascent: 7,
+      descent: 3,
+    }));
+    const calculator = createAutoRowHeightCalculator({ measure, measureMetrics });
+    const plainLayout: AutoRowHeightInput = {
+      cells: new Map([
+        ["0:0", { content: { kind: "literal", value: "plain" }, style: { fontSize: 10 } }],
+        ["1:0", { content: { kind: "literal", value: "also plain" } }],
+      ]),
+      getComputedValue: (_address, cell) =>
+        cell.content?.kind === "literal" ? cell.content.value : null,
+      columnWidths: new Map([[0, 51]]),
+      rowCount: 2,
+      columnCount: 1,
+      defaultRowHeight: 24,
+    };
+
+    expect(calculator.reconcile(plainLayout).size).toBe(0);
+    expect(measure).not.toHaveBeenCalled();
+    expect(measureMetrics).not.toHaveBeenCalled();
   });
 
   test("uses formatted projected runs before legacy formatValue", () => {

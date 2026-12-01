@@ -342,7 +342,7 @@ test("real multi-select toolbar groups atomically; Undo/Redo and snapshot retain
   expect(f.wrapper.findAll("[data-shape-group-id]")).toHaveLength(1);
   expect(f.wrapper.findAll("[data-standard-shape-selection]")).toHaveLength(0);
   const grouped = serializeWorkbook(f.workbook);
-  expect(grouped.version).toBe(61);
+  expect(grouped.version).toBe(116);
   expect(serializeWorkbook(deserializeWorkbook(grouped))).toEqual(grouped);
   expect(undoWorkbookCommand(f.session)).toBe(true);
   await f.sync();

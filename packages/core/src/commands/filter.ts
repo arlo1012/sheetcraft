@@ -23,8 +23,6 @@ export {
 } from "../filter-values.js";
 import {
   createSheetEvaluator,
-  createSheetSparseState,
-  replaceSheetSparseState,
   type CellAddress,
   type CellRange,
   type Sheet,
@@ -33,7 +31,8 @@ import {
   type SheetFilterValue,
   type Workbook,
 } from "../workbook.js";
-import type { RestoreFullSheetStateCommand, SetSheetFilterCommand } from "./contracts.js";
+import { cloneSheetFilter, normalizeSheetFilterForSheet } from "../sheet-metadata.js";
+import type { SetSheetFilterCommand } from "./contracts.js";
 import {
   assertCellAddress,
   assertCellRange,
@@ -457,19 +456,19 @@ export function createClearSheetFilterCommand(sheetId: string): SetSheetFilterCo
 export function applySetSheetFilterCommand(
   workbook: Workbook,
   command: SetSheetFilterCommand,
-): RestoreFullSheetStateCommand | null {
+): SetSheetFilterCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
-  const filter = validateCommandPayload("filter", command.filter, () =>
+  const cloned = validateCommandPayload("filter", command.filter, () =>
     command.filter === null ? null : cloneFilter(command.filter),
   );
   if (
-    filter &&
-    filter.allowMergedCells === false &&
-    filter.columns.some((column) =>
+    cloned &&
+    cloned.allowMergedCells === false &&
+    cloned.columns.some((column) =>
       sheet.mergedCells.some(
         (merged) =>
-          merged.end.row >= filter.range.start.row + 1 &&
-          merged.start.row <= filter.range.end.row &&
+          merged.end.row >= cloned.range.start.row + 1 &&
+          merged.start.row <= cloned.range.end.row &&
           column.column >= merged.start.column &&
           column.column <= merged.end.column,
       ),
@@ -480,26 +479,53 @@ export function applySetSheetFilterCommand(
       command.filter,
       "Filtering a column containing merged cells requires allowMergedCells.",
     );
-  const previous = createSheetSparseState(sheet);
-  const tableIndex = (sheet.tables ?? []).findIndex(
-    (table) =>
-      table.range.start.row === filter?.range.start.row &&
-      table.range.end.row - (table.totalRow ? 1 : 0) === filter?.range.end.row &&
-      table.range.start.column === filter?.range.start.column &&
-      table.range.end.column === filter?.range.end.column,
+  const filter = validateCommandPayload("filter", command.filter, () =>
+    normalizeSheetFilterForSheet(cloned, sheet.mergedCells),
   );
-  const state =
-    tableIndex < 0
-      ? { ...previous, filter }
-      : {
-          ...previous,
-          tables: (previous.tables ?? []).map((table, index) =>
-            index === tableIndex ? { ...table, filter } : table,
-          ),
-        };
-  return validateCommandPayload("filter", command.filter, () =>
-    replaceSheetSparseState(sheet, state),
-  )
-    ? { type: "restoreSheetState", sheetId: command.sheetId, state: previous }
-    : null;
+  const tableIndex = command.tableId
+    ? (sheet.tables ?? []).findIndex((table) => table.id === command.tableId)
+    : (sheet.tables ?? []).findIndex(
+        (table) =>
+          table.range.start.row === filter?.range.start.row &&
+          table.range.end.row - (table.totalRow ? 1 : 0) === filter?.range.end.row &&
+          table.range.start.column === filter?.range.start.column &&
+          table.range.end.column === filter?.range.end.column,
+      );
+  if (tableIndex >= 0) {
+    const table = sheet.tables![tableIndex]!;
+    if (
+      filter &&
+      (filter.range.start.row < table.range.start.row ||
+        filter.range.end.row > table.range.end.row ||
+        filter.range.start.column < table.range.start.column ||
+        filter.range.end.column > table.range.end.column)
+    ) {
+      throw invalidCommandPayload(
+        "filter",
+        command.filter,
+        "A table filter must remain inside its table range.",
+      );
+    }
+    const previous = table.filter ? cloneSheetFilter(table.filter) : null;
+    const next = filter ? cloneSheetFilter(filter) : null;
+    if (JSON.stringify(previous) === JSON.stringify(next)) return null;
+    sheet.tables = sheet.tables!.map((entry, index) =>
+      index === tableIndex ? { ...entry, filter: next } : entry,
+    );
+    return {
+      type: "setSheetFilter",
+      sheetId: command.sheetId,
+      tableId: table.id,
+      filter: previous,
+    };
+  }
+  const previous = sheet.filter ? cloneSheetFilter(sheet.filter) : null;
+  const next = filter ? cloneSheetFilter(filter) : null;
+  if (JSON.stringify(previous) === JSON.stringify(next)) return null;
+  sheet.filter = next;
+  return {
+    type: "setSheetFilter",
+    sheetId: command.sheetId,
+    filter: previous,
+  };
 }

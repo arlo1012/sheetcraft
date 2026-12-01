@@ -106,7 +106,8 @@ function location(cell: ReviewTextCell) {
               v-for="word in current.suggestions"
               :key="word"
               size="small"
-              variant="outline"
+              theme="default"
+              variant="base"
               @click="replacement = word"
               >{{ word }}</TButton
             >
@@ -116,13 +117,13 @@ function location(cell: ReviewTextCell) {
             <TButton @click="emit('replace', replacement, false)">{{
               t("review.replace")
             }}</TButton>
-            <TButton variant="outline" @click="emit('replace', replacement, true)">{{
+            <TButton theme="default" variant="base" @click="emit('replace', replacement, true)">{{
               t("review.replaceAll")
             }}</TButton>
-            <TButton variant="outline" @click="emit('ignore', false)">{{
+            <TButton theme="default" variant="base" @click="emit('ignore', false)">{{
               t("review.ignoreOnce")
             }}</TButton>
-            <TButton variant="outline" @click="emit('ignore', true)">{{
+            <TButton theme="default" variant="base" @click="emit('ignore', true)">{{
               t("review.ignoreAll")
             }}</TButton>
           </div>

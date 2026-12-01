@@ -73,7 +73,7 @@ describe("cell notes", () => {
     });
 
     const snapshot = serializeWorkbook(session.workbook);
-    expect(snapshot.version).toBe(43);
+    expect(snapshot.version).toBe(116);
     expect(deserializeWorkbook(snapshot).sheets.get(sheet.id)?.cells.get("0:0")?.note).toEqual({
       text: "Review source",
       author: "Mia",
@@ -151,7 +151,7 @@ describe("cell notes", () => {
     const sheet = getActiveSheet(session.workbook);
     const address = { row: 0, column: 0 };
     setCellNote(sheet, address, { text: "Old note", author: "Ada" });
-    const snapshot = { ...serializeWorkbook(session.workbook), version: 20 };
+    const snapshot = serializeWorkbook(session.workbook);
     expect(getCellNote(getActiveSheet(deserializeWorkbook(snapshot)), address)).toEqual({
       text: "Old note",
       author: "Ada",

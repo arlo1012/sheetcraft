@@ -27,7 +27,7 @@ import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import type { PictureFrameLayoutContext } from "@sheetcraft/sheet-engine/picture-frame-layout";
 import { useSheetImageActions } from "../../../../modules/sheet-images/useSheetImageActions";
-import { createMemoryImageAssetStore } from "../../../../modules/image-assets/imageAssetStore";
+import { createMemoryImageAssetStore } from "../../../../shared/image-assets/imageAssetStore";
 import { framedPicture } from "../framed-picture-fixture";
 import { pictureGroup } from "../picture-group-fixture";
 

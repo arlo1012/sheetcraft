@@ -821,4 +821,97 @@ describe("sheet axis structure commands", () => {
     expect(createSheetSparseState(source)).toEqual(sourceBefore);
     expect(createSheetSparseState(other)).toEqual(otherBefore);
   });
+
+  test("undoes insert and delete row/col cleanly with subtotalMetadata and rich filter options", () => {
+    const session = createTestWorkbookSession();
+    const sheet = getActiveSheet(session.workbook);
+    executeWorkbookCommand(
+      session,
+      createAddSheetCommand(session.workbook, { id: "criteria", name: "Criteria" }),
+    );
+    const subtotalEntry = {
+      id: "sub-1",
+      range: { start: { row: 1, column: 1 }, end: { row: 5, column: 3 } },
+      generatedRows: [3, 5],
+      generatedColumns: [1],
+      summaryBelow: true,
+      pageBreakRows: [4],
+    };
+    setSheetMetadata(sheet, {
+      freezePanes: { rows: 0, columns: 0 },
+      mergedCells: [],
+      subtotalMetadata: [subtotalEntry],
+      filter: {
+        range: { start: { row: 1, column: 1 }, end: { row: 6, column: 3 } },
+        allowMergedCells: true,
+        advanced: {
+          criteria: {
+            sheetId: "criteria",
+            range: { start: { row: 0, column: 0 }, end: { row: 1, column: 0 } },
+          },
+          uniqueOnly: true,
+          hiddenRows: [{ start: 2, end: 3 }],
+        },
+        columns: [
+          {
+            column: 1,
+            allowedValues: [],
+            condition: {
+              kind: "compound",
+              operator: "and",
+              conditions: [
+                { kind: "number", operator: "greaterThan", value: 10 },
+                { kind: "number", operator: "lessThan", value: 50 },
+              ],
+            },
+          },
+          {
+            column: 2,
+            allowedValues: [],
+            condition: {
+              kind: "color-set",
+              target: "fill",
+              colors: ["#ff0000", null],
+            },
+          },
+        ],
+      },
+    });
+    const before = createSheetSparseState(sheet);
+
+    expect(
+      executeWorkbookCommand(session, createInsertSheetAxisCommand(sheet.id, "column", 1, 1)),
+    ).toBe(true);
+    expect(sheet.subtotalMetadata?.[0]?.range.start.column).toBe(2);
+    expect(sheet.filter?.allowMergedCells).toBe(true);
+    expect(sheet.filter?.advanced?.uniqueOnly).toBe(true);
+    expect(sheet.filter?.columns[0]?.condition).toEqual({
+      kind: "compound",
+      operator: "and",
+      conditions: [
+        { kind: "number", operator: "greaterThan", value: 10 },
+        { kind: "number", operator: "lessThan", value: 50 },
+      ],
+    });
+    expect(undoWorkbookCommand(session)).toBe(true);
+    expect(createSheetSparseState(sheet)).toEqual(before);
+
+    expect(
+      executeWorkbookCommand(session, createDeleteSheetAxisCommand(sheet.id, "column", 1, 1)),
+    ).toBe(true);
+    expect(undoWorkbookCommand(session)).toBe(true);
+    expect(createSheetSparseState(sheet)).toEqual(before);
+
+    // Move column band preserves allowMergedCells, advanced, and column.condition
+    expect(
+      executeWorkbookCommand(session, createMoveSheetAxisCommand(sheet.id, "column", 1, 3, 2)),
+    ).toBe(true);
+    expect(sheet.filter?.allowMergedCells).toBe(true);
+    expect(sheet.filter?.advanced).toEqual(before.filter?.advanced);
+    expect(sheet.filter?.columns.map((c) => c.column)).toEqual([2, 3]);
+    expect(sheet.filter?.columns[0]?.condition).toEqual(before.filter?.columns[0]?.condition);
+    expect(sheet.filter?.columns[1]?.condition).toEqual(before.filter?.columns[1]?.condition);
+    expect(undoWorkbookCommand(session)).toBe(true);
+    expect(createSheetSparseState(sheet)).toEqual(before);
+  });
 });

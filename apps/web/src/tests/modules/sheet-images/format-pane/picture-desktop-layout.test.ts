@@ -71,7 +71,7 @@ test.each(["shadow", "reflection", "glow", "softEdges", "rotation3d"] as const)(
         format3d: { enabled: true },
       },
     });
-    const headings = wrapper.findAll(".picture-format-effects .picture-format-section__heading");
+    const headings = wrapper.findAll(".picture-format-effects .format-section__heading");
     expect(headings).toHaveLength(6);
     expect(headings.every((heading) => heading.attributes("aria-expanded") === "false")).toBe(true);
     const presets = wrapper.findAllComponents(PictureEffectPresetField);
@@ -107,7 +107,7 @@ test("shared disabled reasons are centralized while unique descriptions stay bes
       sizeHeightPt: { enabled: false, reason },
       scaleWidthPercent: { enabled: false, reason: unique },
     },
-    detailed: { shadow: { enabled: false, reason } },
+    detailed: { shadow: { enabled: false, reason }, reflection: { enabled: false, reason } },
   });
   expect(wrapper.get(".picture-format-pane__status").text()).toBe(reason);
   const numericDescriptions = wrapper
@@ -137,7 +137,7 @@ test("shared disabled reasons are centralized while unique descriptions stay bes
   expect(onIntent).not.toHaveBeenCalled();
 });
 
-test("all remaining capability outlets keep a real accessible description while shared reasons are visually centralized", () => {
+test("all remaining capability outlets keep a real accessible description while shared reasons are visually centralized", async () => {
   const reason = "The sheet is protected";
   const { wrapper, onIntent } = fixture({
     fields: { lockAspectRatio: { enabled: false, reason }, anchor: { enabled: false, reason } },
@@ -145,24 +145,28 @@ test("all remaining capability outlets keep a real accessible description while 
     detailed: { fill: { enabled: false, reason }, line: { enabled: false, reason } },
     cropShape: { enabled: false, reason },
   });
+  await wrapper
+    .findAll('[role="tab"]')
+    .find((tab) => tab.text() === "fillLineTab")!
+    .trigger("click");
   expect(wrapper.get(".picture-format-pane__status").text()).toBe(reason);
   const checkbox = wrapper
     .findAllComponents(PictureFormatCheckbox)
     .find((field) => field.props("field") === "lockAspectRatio")!;
   const controls = [
-    checkbox.get("input"),
-    wrapper.get('[data-picture-format-reset="reset-size"]'),
-    wrapper.get('[role="radiogroup"][aria-label="anchor"]'),
-    wrapper.get('[role="group"][aria-label="fillSection"]'),
-    wrapper.get('[role="group"][aria-label="lineSection"]'),
-    wrapper.get('[role="group"][aria-label="Crop to shape"]'),
+    { control: checkbox.get("input"), sharedHidden: false },
+    { control: wrapper.get('[data-picture-format-reset="reset-size"]'), sharedHidden: true },
+    { control: wrapper.get('[role="radiogroup"][aria-label="anchor"]'), sharedHidden: true },
+    { control: wrapper.get('[role="group"][aria-label="fillSection"]'), sharedHidden: true },
+    { control: wrapper.get('[role="group"][aria-label="lineSection"]'), sharedHidden: true },
+    { control: wrapper.get('[role="group"][aria-label="Crop to shape"]'), sharedHidden: true },
   ];
-  for (const control of controls) {
+  for (const { control, sharedHidden } of controls) {
     const id = control.attributes("aria-describedby");
     expect(id).toBeTruthy();
     const description = wrapper.get(`#${id}`);
     expect(description.text()).toBe(reason);
-    expect(description.classes()).toContain("is-description-only");
+    if (sharedHidden) expect(description.classes()).toContain("is-description-only");
     expect(description.attributes("aria-hidden")).toBeUndefined();
     expect(description.attributes("hidden")).toBeUndefined();
   }

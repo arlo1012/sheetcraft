@@ -8,6 +8,7 @@ import { Select as TSelect } from "tdesign-vue-next/es/select";
 import { Textarea as TTextarea } from "tdesign-vue-next/es/textarea";
 import { TabPanel as TTabPanel, Tabs as TTabs } from "tdesign-vue-next/es/tabs";
 import { useAppI18n } from "../../../shared/i18n";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import type { RangeReferenceSelectionOptions } from "../../../shared/range-reference/useRangeReferencePicker";
 import type { ExcelDateSystem } from "@sheetcraft/core/formula";
@@ -82,6 +83,7 @@ watch(
     activeTab.value = "settings";
     draft.value = createValidationDraft(props.initial, props.dateSystem, empty);
   },
+  { immediate: true },
 );
 const needsSecond = computed(
   () => draft.value.operator === "between" || draft.value.operator === "notBetween",
@@ -285,22 +287,23 @@ function onDialogKeydown(event: KeyboardEvent): void {
       </TTabPanel>
     </TTabs>
     <template #footer>
-      <div class="validation-dialog__footer">
-        <TButton variant="text" class="validation-dialog__clear" @click="emit('clear')">{{
-          t("dataTools.validation.clear")
-        }}</TButton>
-        <div class="validation-dialog__footer-actions">
-          <TButton theme="default" @click="emit('close')">{{
-            t("dataTools.common.cancel")
+      <DialogFooter>
+        <template #leading>
+          <TButton variant="text" class="validation-dialog__clear" @click="emit('clear')">{{
+            t("dataTools.validation.clear")
           }}</TButton>
-          <TButton
-            theme="primary"
-            :disabled="!canApply"
-            @click="emit('apply', serializeValidationDraft(draft, dateSystem))"
-            >{{ t("dataTools.validation.confirm") }}</TButton
-          >
-        </div>
-      </div>
+        </template>
+        <TButton theme="default" variant="base" @click="emit('close')">{{
+          t("dataTools.common.cancel")
+        }}</TButton>
+        <TButton
+          theme="primary"
+          variant="base"
+          :disabled="!canApply"
+          @click="emit('apply', serializeValidationDraft(draft, dateSystem))"
+          >{{ t("dataTools.validation.confirm") }}</TButton
+        >
+      </DialogFooter>
     </template>
   </Dialog>
 </template>
@@ -353,21 +356,8 @@ function onDialogKeydown(event: KeyboardEvent): void {
     padding-top: 2px;
   }
 
-  &__footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sheetcraft-space-4);
-  }
-
   &__clear {
     color: var(--sheetcraft-text-secondary);
-  }
-
-  &__footer-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sheetcraft-space-3);
   }
 
   @media (max-width: 480px) {

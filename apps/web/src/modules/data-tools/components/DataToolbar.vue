@@ -136,36 +136,6 @@ const { t } = useAppI18n();
       data-ribbon-group="data-cleanup"
       :aria-label="t('dataTools.groups.cleanup')"
     >
-      <RibbonButton
-        variant="tall"
-        :disabled="disabled || !capabilities.split"
-        :label="t('dataTools.textToColumns.title')"
-        :text="t('dataTools.textToColumns.title')"
-        data-data-action="split"
-        @activate="emit('openTextToColumns')"
-        ><Columns3 /></RibbonButton
-      ><DataDuplicatesTool
-        :disabled="disabled"
-        :remove-duplicates="capabilities.removeDuplicates"
-        @open="emit('openDuplicateValues', $event)"
-        @clear-highlights="emit('clearDuplicateHighlights')"
-        @clear-rejections="emit('clearDuplicateRejections')"
-        @remove="emit('openRemoveDuplicates')"
-        @error-check-options="emit('errorCheckOptions')"
-      />
-      <RibbonButton
-        variant="tall"
-        :disabled="disabled"
-        :label="t('dataTools.lookupFill.title')"
-        :text="t('dataTools.lookupFill.title')"
-        data-data-action="lookup-fill"
-        @activate="emit('openLookupFill')"
-        ><Search
-      /></RibbonButton>
-      <DataComparisonTool
-        :disabled="comparisonDisabled ?? disabled"
-        @open="emit('openComparison', $event)"
-      />
       <DataFillTool
         :disabled="disabled || fillDisabled"
         :can-fill-rows="canFillRows"
@@ -179,15 +149,59 @@ const { t } = useAppI18n();
         @rank="emit('openFillRank')"
         @flash-fill="emit('flashFill')"
       />
-      <RibbonButton
-        variant="tall"
-        :disabled="disabled"
-        :label="t('dataTools.dropdownList')"
-        :text="t('dataTools.dropdownList')"
-        data-data-action="dropdown-list"
-        @activate="emit('openDropdownList')"
-        ><DropdownListIcon
-      /></RibbonButton>
+      <div class="data-toolbar__stack">
+        <RibbonButton
+          :disabled="disabled || !capabilities.split"
+          :label="t('dataTools.textToColumns.title')"
+          :text="t('dataTools.textToColumns.title')"
+          data-data-action="split"
+          @activate="emit('openTextToColumns')"
+          ><Columns3
+        /></RibbonButton>
+        <RibbonButton
+          :disabled="disabled"
+          :label="t('dataTools.consolidate.title')"
+          :text="t('dataTools.consolidate.title')"
+          data-data-action="consolidate"
+          @activate="emit('openConsolidate')"
+          ><Combine
+        /></RibbonButton>
+      </div>
+      <div class="data-toolbar__stack">
+        <DataDuplicatesTool
+          variant="compact"
+          :disabled="disabled"
+          :remove-duplicates="capabilities.removeDuplicates"
+          @open="emit('openDuplicateValues', $event)"
+          @clear-highlights="emit('clearDuplicateHighlights')"
+          @clear-rejections="emit('clearDuplicateRejections')"
+          @remove="emit('openRemoveDuplicates')"
+          @error-check-options="emit('errorCheckOptions')"
+        />
+        <DataComparisonTool
+          variant="compact"
+          :disabled="comparisonDisabled ?? disabled"
+          @open="emit('openComparison', $event)"
+        />
+      </div>
+      <div class="data-toolbar__stack">
+        <RibbonButton
+          :disabled="disabled"
+          :label="t('dataTools.lookupFill.title')"
+          :text="t('dataTools.lookupFill.title')"
+          data-data-action="lookup-fill"
+          @activate="emit('openLookupFill')"
+          ><Search
+        /></RibbonButton>
+        <RibbonButton
+          :disabled="disabled"
+          :label="t('dataTools.dropdownList')"
+          :text="t('dataTools.dropdownList')"
+          data-data-action="dropdown-list"
+          @activate="emit('openDropdownList')"
+          ><DropdownListIcon
+        /></RibbonButton>
+      </div>
       <RibbonButton
         variant="tall"
         :disabled="disabled"
@@ -196,15 +210,6 @@ const { t } = useAppI18n();
         data-data-action="validation"
         @activate="emit('openValidation')"
         ><ListChecks
-      /></RibbonButton>
-      <RibbonButton
-        variant="tall"
-        :disabled="disabled"
-        :label="t('dataTools.consolidate.title')"
-        :text="t('dataTools.consolidate.title')"
-        data-data-action="consolidate"
-        @activate="emit('openConsolidate')"
-        ><Combine
       /></RibbonButton>
     </section>
     <section

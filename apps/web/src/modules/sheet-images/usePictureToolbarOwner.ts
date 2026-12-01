@@ -1,7 +1,7 @@
 import type { PictureEffectEdit } from "./picture-effect-edit";
 import { computed, getCurrentScope, onScopeDispose, watch } from "vue";
 import { arePictureObjectsEqual } from "@sheetcraft/core/picture-object";
-import { isPictureGroup } from "@sheetcraft/core";
+import { isPictureGroup } from "@sheetcraft/core/picture-group";
 import {
   cloneFloatingImage,
   normalizeImageTransform,

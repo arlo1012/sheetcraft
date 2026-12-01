@@ -70,7 +70,7 @@ describe("chart layout lifecycle and unchanged authoritative data", () => {
       range: vectorRange(1, 1, 4),
     });
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(82);
+    expect(after.version).toBe(116);
     expect(undoWorkbookCommand(session)).toBe(true);
     expect(serializeWorkbook(session.workbook)).toEqual(before);
     expect(redoWorkbookCommand(session)).toBe(true);
@@ -269,7 +269,7 @@ describe("chart layout lifecycle and unchanged authoritative data", () => {
     expect(current().dataCache).toEqual(expected);
     expect(read()).toEqual(expected);
     const after = serializeWorkbook(f.workbook);
-    expect(after.version).toBe(82);
+    expect(after.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(after))).toEqual(after);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(serializeWorkbook(f.workbook)).toEqual(before);

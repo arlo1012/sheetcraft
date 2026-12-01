@@ -125,9 +125,9 @@ describe("RowColumnOperationsMenu", () => {
 
   test("disables protected-sheet operations while retaining multi-axis dimension actions", async () => {
     const wrapper = mountMenu({ disabled: true });
-    expect(wrapper.get('[data-ribbon-action="row-column-operations"]').attributes("disabled")).toBe(
-      "",
-    );
+    expect(
+      wrapper.get('[data-ribbon-action="row-column-operations"]').attributes("aria-disabled"),
+    ).toBe("true");
     await wrapper.get('[data-ribbon-action="row-column-operations"]').trigger("click");
     expect(document.body.querySelector('ul[role="menu"]')).toBeNull();
 

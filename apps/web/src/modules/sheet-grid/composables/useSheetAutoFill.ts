@@ -50,6 +50,7 @@ export function useSheetAutoFill(options: {
   getScroller: () => HTMLDivElement | null;
   getViewportSize: () => Size;
   getScale: () => number;
+  getFrozenOffset?: () => Point;
   getContentRowCount: () => number;
   getCellAtClientPoint: (x: number, y: number) => CellAddress | null;
   apply: (request: GridFillRequest) => GridFillResult;
@@ -86,6 +87,7 @@ export function useSheetAutoFill(options: {
     getScroller: options.getScroller,
     getViewportSize: options.getViewportSize,
     getScale: options.getScale,
+    getFrozenOffset: options.getFrozenOffset,
     onDragStart: () => {
       clear();
       dragging.value = true;
@@ -117,7 +119,12 @@ export function useSheetAutoFill(options: {
     drag.start(event);
   }
 
-  function complete(fill: FillRange, copy: boolean, revision: number): void {
+  function complete(
+    fill: FillRange,
+    copy: boolean,
+    revision: number,
+    selectedRange = fill.range,
+  ): void {
     if (!options.getCanFill()) return;
     const result = options.apply({
       type: "fill",
@@ -135,7 +142,7 @@ export function useSheetAutoFill(options: {
     }
     state.value = result.session;
     options.onResult(
-      fill.range,
+      selectedRange,
       fill.source,
       fill.direction === "up" || fill.direction === "left" ? fill.target.start : fill.target.end,
     );
@@ -183,8 +190,46 @@ export function useSheetAutoFill(options: {
     if (!options.getCanFill()) return false;
     const range = options.getRange();
     const vertical = direction === "down" || direction === "up";
-    if (vertical ? range.start.row === range.end.row : range.start.column === range.end.column)
+    const singleAxisSpan = vertical
+      ? range.start.row === range.end.row
+      : range.start.column === range.end.column;
+    if (singleAxisSpan) {
+      if (direction === "down") {
+        if (range.start.row === 0) return false;
+        const source: CellRange = {
+          start: { row: range.start.row - 1, column: range.start.column },
+          end: { row: range.start.row - 1, column: range.end.column },
+        };
+        const target: CellRange = { start: { ...range.start }, end: { ...range.end } };
+        options.onBeforeStart();
+        clear();
+        complete(
+          { direction, source, target, range: { start: source.start, end: target.end } },
+          true,
+          options.getRevision(),
+          range,
+        );
+        return true;
+      }
+      if (direction === "right") {
+        if (range.start.column === 0) return false;
+        const source: CellRange = {
+          start: { row: range.start.row, column: range.start.column - 1 },
+          end: { row: range.end.row, column: range.start.column - 1 },
+        };
+        const target: CellRange = { start: { ...range.start }, end: { ...range.end } };
+        options.onBeforeStart();
+        clear();
+        complete(
+          { direction, source, target, range: { start: source.start, end: target.end } },
+          true,
+          options.getRevision(),
+          range,
+        );
+        return true;
+      }
       return false;
+    }
     const source: CellRange = { start: { ...range.start }, end: { ...range.end } };
     const target: CellRange = { start: { ...range.start }, end: { ...range.end } };
     switch (direction) {

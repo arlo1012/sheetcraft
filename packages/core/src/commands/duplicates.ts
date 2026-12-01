@@ -1,7 +1,5 @@
 import {
   createSheet,
-  createSheetSparseState,
-  replaceSheetSparseState,
   setCellContent,
   setCellStyle,
   setColumnWidth,
@@ -10,10 +8,10 @@ import {
   type SheetDuplicateRule,
   type Workbook,
 } from "../workbook.js";
+import { cloneSheetDuplicateRule, normalizeSheetDuplicateRules } from "../sheet-metadata.js";
 import { getDuplicateValueSummaries } from "../duplicate-values.js";
 import type {
   ClearSheetDuplicateRulesCommand,
-  RestoreFullSheetStateCommand,
   SetSheetDuplicateRulesCommand,
 } from "./contracts.js";
 import {
@@ -60,27 +58,32 @@ function intersects(a: CellRange, b: CellRange): boolean {
 export function applySetSheetDuplicateRulesCommand(
   workbook: Workbook,
   command: SetSheetDuplicateRulesCommand,
-): RestoreFullSheetStateCommand | null {
+): SetSheetDuplicateRulesCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
-  const state = createSheetSparseState(sheet);
-  if (!replaceSheetSparseState(sheet, { ...state, duplicateRules: command.rules })) return null;
-  return { type: "restoreSheetState", sheetId: sheet.id, state };
+  const previous = (sheet.duplicateRules ?? []).map(cloneSheetDuplicateRule);
+  const next = normalizeSheetDuplicateRules(command.rules);
+  if (JSON.stringify(previous) === JSON.stringify(next)) return null;
+  sheet.duplicateRules = next.map(cloneSheetDuplicateRule);
+  return { type: "setSheetDuplicateRules", sheetId: sheet.id, rules: previous };
 }
 export function applyClearSheetDuplicateRulesCommand(
   workbook: Workbook,
   command: ClearSheetDuplicateRulesCommand,
-): RestoreFullSheetStateCommand | null {
+): SetSheetDuplicateRulesCommand | null {
   if (command.kind !== "highlight" && command.kind !== "reject")
     throw invalidCommandPayload("kind", command.kind);
   const range = command.range ? normalizeRange(command.range) : undefined;
   if (range) assertCellRange(range);
   const sheet = getSheetOrThrow(workbook, command.sheetId);
-  const state = createSheetSparseState(sheet);
-  const duplicateRules = (state.duplicateRules ?? []).filter(
-    (rule) => rule.kind !== command.kind || (range && !intersects(rule.range, range)),
+  const previous = (sheet.duplicateRules ?? []).map(cloneSheetDuplicateRule);
+  const next = normalizeSheetDuplicateRules(
+    previous.filter(
+      (rule) => rule.kind !== command.kind || (range && !intersects(rule.range, range)),
+    ),
   );
-  if (!replaceSheetSparseState(sheet, { ...state, duplicateRules })) return null;
-  return { type: "restoreSheetState", sheetId: sheet.id, state };
+  if (JSON.stringify(previous) === JSON.stringify(next)) return null;
+  sheet.duplicateRules = next;
+  return { type: "setSheetDuplicateRules", sheetId: sheet.id, rules: previous };
 }
 function getUniqueSheetName(workbook: Workbook, requestedName: string): string {
   const base = requestedName.trim();

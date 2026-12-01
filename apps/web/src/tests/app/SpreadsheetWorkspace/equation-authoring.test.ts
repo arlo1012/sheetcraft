@@ -89,9 +89,14 @@ async function fixture(drawings: SheetDrawing[] = []) {
 }
 async function insertBlank(wrapper: VueWrapper) {
   await wrapper.get('[data-ribbon-category="insert"]').trigger("click");
+  await vi.waitFor(() =>
+    expect(wrapper.find('[data-insert-tool="equation"] [data-ribbon-split-menu]').exists()).toBe(
+      true,
+    ),
+  );
   await wrapper.get('[data-insert-tool="equation"] [data-ribbon-split-menu]').trigger("click");
   document.body.querySelector<HTMLElement>("[data-equation-new]")!.click();
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(EquationTools).exists()).toBe(true));
 }
 test("real Workspace initializes, inserts inline math from actual menu, keeps private history, finishes/Undo and reopens", async () => {
   const { wrapper, current } = await fixture();
@@ -116,7 +121,7 @@ test("real Workspace initializes, inserts inline math from actual menu, keeps pr
   expect(current.equationEdit.snapshot.value).toBeUndefined();
   expect(sheet.drawings![0]).toMatchObject({ text: "x+y" });
   expect(current.session.history.undoStack).toHaveLength(history + 1);
-  expect(serializeWorkbook(current.session.workbook).version).toBe(75);
+  expect(serializeWorkbook(current.session.workbook).version).toBe(116);
   current.undo();
   await flushPromises();
   expect(sheet.drawings![0]).toEqual(source);
@@ -329,7 +334,7 @@ test("real Workspace opens the canonical Equation owner, commits its math draft 
     shapeProperties: source.shapeProperties,
   });
   expect(sheet.drawings![0]).not.toHaveProperty("anchor");
-  expect(serializeWorkbook(current.session.workbook).version).toBe(76);
+  expect(serializeWorkbook(current.session.workbook).version).toBe(116);
   expect(current.session.history.undoStack).toHaveLength(history + 1);
   expect(cb.commit()).toBe(false);
   current.undo();
@@ -491,7 +496,7 @@ test.each([true, false])(
     if (structured)
       expect(changedSource.text).toBe(serializeEquationDocument(changedSource.equationDocument!));
     else expect(changedSource).not.toHaveProperty("equationDocument");
-    expect(serializeWorkbook(current.session.workbook).version).toBe(77);
+    expect(serializeWorkbook(current.session.workbook).version).toBe(116);
     expect(current.session.history.undoStack).toHaveLength(history + 1);
     expect(oldCallbacks.commit()).toBe(false);
     current.undo();

@@ -25,7 +25,7 @@ describe("SheetCellContextMenu filtered selection", () => {
       await nextTick();
       const body = new DOMWrapper(document.body);
       const cut = body.get<HTMLElement>('[data-context-clipboard-action="cut"]');
-      expect(cut.attributes("disabled")).toBe("");
+      expect(cut.attributes("aria-disabled")).toBe("true");
       expect(cut.attributes("title")).toBe(reason);
       expect(cut.attributes("aria-description")).toBe(reason);
 

@@ -1,5 +1,27 @@
-import { pinyin } from "pinyin-pro";
+import { ref } from "vue";
 import type { FilterValueOption } from "./filter-types";
+
+type PinyinFn = (typeof import("pinyin-pro"))["pinyin"];
+
+let pinyinFn: PinyinFn | null = null;
+let pinyinLoadPromise: Promise<PinyinFn | null> | null = null;
+const pinyinRevision = ref(0);
+const CJK_PATTERN = /\p{Script=Han}/u;
+
+/** Lazily loads pinyin-pro only when a non-empty filter search encounters CJK labels. */
+export async function loadFilterPinyin(): Promise<PinyinFn | null> {
+  if (pinyinFn) return pinyinFn;
+  if (!pinyinLoadPromise) {
+    pinyinLoadPromise = import("pinyin-pro")
+      .then((module) => {
+        pinyinFn = module.pinyin;
+        pinyinRevision.value += 1;
+        return pinyinFn;
+      })
+      .catch(() => null);
+  }
+  return pinyinLoadPromise;
+}
 
 export interface FilterSearchOptions {
   mode: "all" | "any" | "phrase";
@@ -29,12 +51,15 @@ function getSearchableLabel(label: string, includePinyin: boolean): SearchableLa
     searchableLabels.set(label, searchableLabel);
   }
 
-  if (!includePinyin || searchableLabel.pinyin) return searchableLabel;
+  if (!includePinyin || searchableLabel.pinyin || !pinyinFn) return searchableLabel;
 
-  const pinyinLabel = pinyin(label, { toneType: "none", nonZh: "consecutive" }).toLocaleLowerCase();
+  const pinyinLabel = pinyinFn(label, {
+    toneType: "none",
+    nonZh: "consecutive",
+  }).toLocaleLowerCase();
   searchableLabel.pinyin = pinyinLabel;
   searchableLabel.pinyinCompact = pinyinLabel.replaceAll(" ", "");
-  searchableLabel.initials = pinyin(label, {
+  searchableLabel.initials = pinyinFn(label, {
     pattern: "first",
     toneType: "none",
     nonZh: "consecutive",
@@ -74,21 +99,29 @@ export function getMatchingFilterValues<T extends FilterValueOption>(
   const normalizedQuery = query.trim().toLocaleLowerCase();
   if (!normalizedQuery) return [...values];
 
+  const includePinyin = options.pinyin;
+  if (includePinyin && !pinyinFn) {
+    void pinyinRevision.value;
+    if (values.some((option) => CJK_PATTERN.test(option.label))) {
+      void loadFilterPinyin();
+    }
+  }
+
   if (options.mode === "phrase") {
     return values.filter((option) =>
       matchesPhrase(
-        getSearchableLabel(option.label, options.pinyin),
+        getSearchableLabel(option.label, includePinyin),
         normalizedQuery,
-        options.pinyin,
+        includePinyin,
       ),
     );
   }
 
   const tokens = normalizedQuery.split(/\s+/);
   return values.filter((option) => {
-    const label = getSearchableLabel(option.label, options.pinyin);
+    const label = getSearchableLabel(option.label, includePinyin);
     return options.mode === "any"
-      ? tokens.some((token) => matchesToken(label, token, options.pinyin))
-      : tokens.every((token) => matchesToken(label, token, options.pinyin));
+      ? tokens.some((token) => matchesToken(label, token, includePinyin))
+      : tokens.every((token) => matchesToken(label, token, includePinyin));
   });
 }

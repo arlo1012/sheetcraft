@@ -1,7 +1,12 @@
 import type { CellAddress, CellRange } from "@sheetcraft/core/workbook";
 import type { FreezePanes, FrozenPaneId } from "./frozen-layout.js";
 import type { Point, Rect, SheetGeometry, Size } from "./geometry.js";
-import type { RowVisibilityIndex, VisibleRow } from "./visibility.js";
+import type {
+  ColumnVisibilityIndex,
+  RowVisibilityIndex,
+  VisibleColumn,
+  VisibleRow,
+} from "./visibility.js";
 
 export type ViewportAxisItem = {
   index: number;
@@ -108,17 +113,22 @@ function toAxisItem(row: VisibleRow): ViewportAxisItem {
   return { index: row.logicalRow, offset: row.offset, size: row.height };
 }
 
+function columnToAxisItem(column: VisibleColumn): ViewportAxisItem {
+  return { index: column.logicalColumn, offset: column.offset, size: column.width };
+}
+
 /**
- * Composes discontinuous visible rows, continuous columns, frozen panes and
+ * Composes discontinuous visible rows, columns, frozen panes and
  * body-relative scrolling into one runtime-neutral viewport coordinate system.
  *
- * The supplied row visibility index must use the same row count and row-height
- * overrides as geometry. Geometry supplies column metrics only in this layout;
- * all row coordinates are read from the visibility index.
+ * The supplied row/column visibility indexes must use the same axis counts and
+ * dimension overrides as geometry. When `columns` is omitted, column metrics are
+ * read from geometry.
  */
 export function createSheetViewportLayout(options: {
   geometry: SheetGeometry;
   rows: RowVisibilityIndex;
+  columns?: ColumnVisibilityIndex;
   /**
    * Resolves a column from a sheet-space x coordinate. Projection layouts may
    * have no meaningful y=0 (for example, a page top margin), so they can
@@ -133,8 +143,12 @@ export function createSheetViewportLayout(options: {
 }): SheetViewportLayout {
   const geometry = options.geometry;
   const rows = options.rows;
+  const columns = options.columns;
   if (rows.rowCount !== geometry.rowCount) {
     throw new RangeError("Row visibility count must match geometry row count.");
+  }
+  if (columns && columns.columnCount !== geometry.columnCount) {
+    throw new RangeError("Column visibility count must match geometry column count.");
   }
 
   const viewportSize = { ...options.viewportSize };
@@ -152,9 +166,15 @@ export function createSheetViewportLayout(options: {
     ? Math.max(0, Math.floor(options.overscan ?? 0))
     : 0;
   const geometrySize = geometry.getTotalSize();
-  const totalSize = { width: geometrySize.width, height: rows.getTotalHeight() };
-  const frozenWidth =
-    freeze.columns === geometry.columnCount
+  const totalSize = {
+    width: columns ? columns.getTotalWidth() : geometrySize.width,
+    height: rows.getTotalHeight(),
+  };
+  const frozenWidth = columns
+    ? freeze.columns === 0
+      ? 0
+      : (columns.getBoundaryOffset(freeze.columns) ?? 0)
+    : freeze.columns === geometry.columnCount
       ? totalSize.width
       : freeze.columns === 0
         ? 0
@@ -270,23 +290,42 @@ export function createSheetViewportLayout(options: {
     bounds: AxisBounds,
   ): ViewportAxisItem[] {
     if (width <= 0 || bounds.start >= bounds.end) return [];
+    if (columns) {
+      return columns
+        .getVisibleColumnsInViewport(offset, width, overscan)
+        .filter(
+          (column) => column.logicalColumn >= bounds.start && column.logicalColumn < bounds.end,
+        )
+        .map(columnToAxisItem);
+    }
     const range = geometry.getVisibleRange({ x: offset, y: 0 }, { width, height: 1 }, overscan);
     const start = Math.max(range.startColumn, bounds.start);
     const end = Math.min(range.endColumn, bounds.end - 1);
     if (start > end) return [];
-    const columns: ViewportAxisItem[] = [];
+    const items: ViewportAxisItem[] = [];
     let columnOffset = geometry.getColumnOffset(start);
-    for (let column = start; column <= end; column += 1) {
+    let column = start;
+    while (column <= end) {
       const size = geometry.getColumnWidth(column);
-      if (size === 0) continue;
-      columns.push({
+      if (size === 0) {
+        if (!options.getColumnAtOffset) {
+          const nextVisible = geometry.getCellAtPoint({ x: columnOffset, y: 0 })?.column;
+          if (nextVisible === undefined || nextVisible <= column) break;
+          column = nextVisible;
+          continue;
+        }
+        column += 1;
+        continue;
+      }
+      items.push({
         index: column,
         offset: columnOffset,
         size,
       });
       columnOffset += size;
+      column += 1;
     }
-    return columns;
+    return items;
   }
 
   const panes: Record<FrozenPaneId, SheetViewportPane> = {
@@ -343,10 +382,11 @@ export function createSheetViewportLayout(options: {
   function getCellRect(address: CellAddress): Rect | null {
     assertAddress(address);
     const row = rows.getVisibleRow(address.row);
-    const width = geometry.getColumnWidth(address.column);
+    const visibleCol = columns ? columns.getVisibleColumn(address.column) : null;
+    const width = columns ? (visibleCol?.width ?? 0) : geometry.getColumnWidth(address.column);
     if (!row || width === 0) return null;
     return {
-      x: geometry.getColumnOffset(address.column),
+      x: visibleCol ? visibleCol.offset : geometry.getColumnOffset(address.column),
       y: row.offset,
       width,
       height: row.height,
@@ -412,7 +452,9 @@ export function createSheetViewportLayout(options: {
         : frozenHeight + bodyScrollPosition.y + point.y - frozenViewportHeight;
     const column = options.getColumnAtOffset
       ? options.getColumnAtOffset(x)
-      : (geometry.getCellAtPoint({ x, y: 0 })?.column ?? null);
+      : columns
+        ? columns.getLogicalColumnAtOffset(x)
+        : (geometry.getCellAtPoint({ x, y: 0 })?.column ?? null);
     const row = rows.getLogicalRowAtOffset(y);
     if (row === null || column === null || column === undefined) return null;
     return getAnchorForAddress({ row, column });
@@ -432,7 +474,9 @@ export function createSheetViewportLayout(options: {
     );
     const column = options.getColumnAtOffset
       ? options.getColumnAtOffset(x)
-      : (geometry.getCellAtPoint({ x, y: 0 })?.column ?? null);
+      : columns
+        ? columns.getLogicalColumnAtOffset(x)
+        : (geometry.getCellAtPoint({ x, y: 0 })?.column ?? null);
     const row = rows.getLogicalRowAtOffset(y);
     if (row === null || column === null || column === undefined) return null;
     return getAnchorForAddress({ row, column });
@@ -452,13 +496,51 @@ export function createSheetViewportLayout(options: {
     return previous === null || previous < bounds.start ? null : rows.getVisibleRow(previous);
   }
 
+  function getFirstVisibleColumn(
+    columnIndex: ColumnVisibilityIndex,
+    bounds: AxisBounds,
+  ): VisibleColumn | null {
+    if (bounds.start >= bounds.end) return null;
+    const column = columnIndex.getVisibleColumn(bounds.start);
+    const next = column ? bounds.start : columnIndex.getNextVisibleColumn(bounds.start);
+    return next === null || next >= bounds.end ? null : columnIndex.getVisibleColumn(next);
+  }
+
+  function getLastVisibleColumn(
+    columnIndex: ColumnVisibilityIndex,
+    bounds: AxisBounds,
+  ): VisibleColumn | null {
+    if (bounds.start >= bounds.end) return null;
+    const column = columnIndex.getVisibleColumn(bounds.end - 1);
+    const previous = column ? bounds.end - 1 : columnIndex.getPreviousVisibleColumn(bounds.end - 1);
+    return previous === null || previous < bounds.start
+      ? null
+      : columnIndex.getVisibleColumn(previous);
+  }
+
   function getRangeRectFromBounds(range: NormalizedRange): Rect | null {
     const firstRow = getFirstVisibleRow({ start: range.start.row, end: range.end.row + 1 });
     const lastRow = getLastVisibleRow({ start: range.start.row, end: range.end.row + 1 });
     if (!firstRow || !lastRow) return null;
-    const x = geometry.getColumnOffset(range.start.column);
-    const right =
-      geometry.getColumnOffset(range.end.column) + geometry.getColumnWidth(range.end.column);
+    let x: number;
+    let right: number;
+    if (columns) {
+      const firstColumn = getFirstVisibleColumn(columns, {
+        start: range.start.column,
+        end: range.end.column + 1,
+      });
+      const lastColumn = getLastVisibleColumn(columns, {
+        start: range.start.column,
+        end: range.end.column + 1,
+      });
+      if (!firstColumn || !lastColumn) return null;
+      x = firstColumn.offset;
+      right = lastColumn.offset + lastColumn.width;
+    } else {
+      x = geometry.getColumnOffset(range.start.column);
+      right =
+        geometry.getColumnOffset(range.end.column) + geometry.getColumnWidth(range.end.column);
+    }
     if (right <= x) return null;
     return {
       x,

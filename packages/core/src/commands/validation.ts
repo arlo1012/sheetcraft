@@ -1,24 +1,11 @@
-import {
-  createSheetSparseState,
-  replaceSheetSparseState,
-  type CellRange,
-  type SheetDataValidation,
-  type Workbook,
-} from "../workbook.js";
+import { type CellRange, type SheetDataValidation, type Workbook } from "../workbook.js";
+import { cloneSheetDataValidationRule, normalizeSheetDataValidations } from "../sheet-metadata.js";
 import type {
   ClearSheetDataValidationsCommand,
-  RestoreFullSheetStateCommand,
   SetSheetDataValidationsCommand,
 } from "./contracts.js";
 import { getSheetOrThrow, normalizeRange, validateCommandPayload } from "./helpers.js";
 import { translateFormulaForCopy } from "../formula/references.js";
-function restore(sheetId: string, workbook: Workbook): RestoreFullSheetStateCommand {
-  return {
-    type: "restoreSheetState",
-    sheetId,
-    state: createSheetSparseState(getSheetOrThrow(workbook, sheetId)),
-  };
-}
 export function createSetSheetDataValidationsCommand(
   sheetId: string,
   rules: SheetDataValidation[],
@@ -46,18 +33,15 @@ export function createClearSheetDataValidationsCommand(
 export function applySetSheetDataValidationsCommand(
   workbook: Workbook,
   command: SetSheetDataValidationsCommand,
-): RestoreFullSheetStateCommand | null {
+): SetSheetDataValidationsCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
-  const inverse = restore(command.sheetId, workbook);
-  validateCommandPayload("rules", command.rules, () =>
-    replaceSheetSparseState(sheet, {
-      ...createSheetSparseState(sheet),
-      dataValidations: command.rules,
-    }),
+  const previous = (sheet.dataValidations ?? []).map(cloneSheetDataValidationRule);
+  const next = validateCommandPayload("rules", command.rules, () =>
+    normalizeSheetDataValidations(command.rules),
   );
-  return JSON.stringify(inverse.state) === JSON.stringify(createSheetSparseState(sheet))
-    ? null
-    : inverse;
+  if (JSON.stringify(previous) === JSON.stringify(next)) return null;
+  sheet.dataValidations = next.map(cloneSheetDataValidationRule);
+  return { type: "setSheetDataValidations", sheetId: command.sheetId, rules: previous };
 }
 function intersects(a: CellRange, b: CellRange): boolean {
   const x = normalizeRange(a),
@@ -120,19 +104,20 @@ export function subtractSheetDataValidation(
 export function applyClearSheetDataValidationsCommand(
   workbook: Workbook,
   command: ClearSheetDataValidationsCommand,
-): RestoreFullSheetStateCommand | null {
+): SetSheetDataValidationsCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
-  const current = createSheetSparseState(sheet);
-  const rules = current.dataValidations ?? [];
+  const rules = (sheet.dataValidations ?? []).map(cloneSheetDataValidationRule);
   if (!command.range && rules.length === 0) return null;
   const ids = new Set(rules.map((rule) => rule.id));
   const next = command.range
-    ? rules.flatMap((rule) => {
-        ids.delete(rule.id);
-        return subtractSheetDataValidation(rule, command.range!, ids);
-      })
+    ? normalizeSheetDataValidations(
+        rules.flatMap((rule) => {
+          ids.delete(rule.id);
+          return subtractSheetDataValidation(rule, command.range!, ids);
+        }),
+      )
     : [];
   if (JSON.stringify(next) === JSON.stringify(rules)) return null;
-  replaceSheetSparseState(sheet, { ...current, dataValidations: next });
-  return { type: "restoreSheetState", sheetId: command.sheetId, state: current };
+  sheet.dataValidations = next;
+  return { type: "setSheetDataValidations", sheetId: command.sheetId, rules };
 }

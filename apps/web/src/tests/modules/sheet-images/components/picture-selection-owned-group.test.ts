@@ -19,8 +19,11 @@ describe("selection pane owned roots", () => {
       global: { plugins: [createAppI18n("en-US")] },
     });
     mounted.push(wrapper);
-    expect(wrapper.findAll(".picture-selection-pane__row")).toHaveLength(2);
-    expect(wrapper.find('[aria-label="Owned source"]').exists()).toBe(false);
+    expect(wrapper.findAll(".sheet-object-selection-pane__row")).toHaveLength(3);
+    const leafCheckbox = wrapper
+      .findAllComponents(Checkbox)
+      .find((entry) => entry.attributes("aria-label") === "Owned source")!;
+    expect(leafCheckbox.props("disabled")).toBe(true);
     const checkbox = wrapper
       .findAllComponents(Checkbox)
       .find((entry) => entry.attributes("aria-label") === "Owned group")!;
@@ -40,7 +43,10 @@ describe("selection pane owned roots", () => {
       .find((entry) => entry.attributes("aria-label") === "Show picture")!;
     visibility.vm.$emit("click");
     expect(wrapper.emitted("visibility")).toEqual([[container]]);
-    await wrapper.get(".picture-selection-pane > button").trigger("click");
+    await wrapper
+      .get(".sheet-object-selection-pane__toolbar")
+      .findComponent(Button)
+      .trigger("click");
     expect(wrapper.emitted("select")?.[2]).toEqual([["picture", "owner"]]);
     expect(container.hidden).toBe(true);
     expect(container.altText).toBe("Owned group");

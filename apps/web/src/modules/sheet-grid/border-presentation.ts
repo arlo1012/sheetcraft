@@ -1,4 +1,4 @@
-import { MergedCellRangeResolver } from "@sheetcraft/core";
+import { MergedCellRangeResolver } from "@sheetcraft/core/merged-cells";
 import type { CellBorder, CellStyle } from "@sheetcraft/core/style";
 import {
   getCellStyle,

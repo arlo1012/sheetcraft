@@ -1,4 +1,4 @@
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, shallowRef, type ComputedRef, type ShallowRef } from "vue";
 import type { WorkbookCommand } from "@sheetcraft/core/commands";
 import type { PictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
 import {
@@ -10,17 +10,34 @@ import {
 } from "@sheetcraft/core/shape-group";
 import { normalizeSheetDrawing, type SheetDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { CellAddress, Sheet, Workbook } from "@sheetcraft/core/workbook";
-import {
-  createEquationPreset,
-  createEquationTemplate,
-  type EquationPresetId,
-  type EquationSymbolInsertion,
+import type {
+  EquationPresetId,
+  EquationSymbolInsertion,
 } from "../../modules/sheet-drawings/equation/equation-catalog";
 import type { EquationDraftAction } from "../../modules/sheet-drawings/equation/equation-draft";
-import {
+import type {
+  EquationEditCallbacks,
+  EquationEditSnapshot,
+  EquationRootEditSource,
   useEquationEditSession,
-  type EquationRootEditSource,
 } from "../../modules/sheet-drawings/equation/useEquationEditSession";
+
+type EquationSessionModule =
+  typeof import("../../modules/sheet-drawings/equation/useEquationEditSession");
+type EquationCatalogModule =
+  typeof import("../../modules/sheet-drawings/equation/equation-catalog");
+
+export type EquationEditFacade = {
+  readonly snapshot: ComputedRef<EquationEditSnapshot | undefined>;
+  readonly callbacks: ComputedRef<EquationEditCallbacks | undefined>;
+  readonly selectedStructure: ComputedRef<
+    ReturnType<typeof useEquationEditSession>["selectedStructure"]["value"]
+  >;
+  createId: () => string;
+  insert: (doc: Parameters<ReturnType<typeof useEquationEditSession>["insert"]>[0]) => boolean;
+  begin: (source: EquationRootEditSource) => boolean;
+  beginOwned: (root: ShapeGroupDrawing, path: ShapeGroupPath) => boolean;
+};
 
 type WorkspaceEquationEditingOptions = {
   getWorkbook: () => Workbook;
@@ -37,24 +54,59 @@ type WorkspaceEquationEditingOptions = {
   editGroupLeafDrawing: (root: ShapeGroupDrawing, path: ShapeGroupPath) => boolean;
 };
 
-/** Owns equation edit session lifecycle, owned-group equation opening, preset/template/symbol insertion, and matrix slot lookup. */
+/** Owns lazy equation edit session lifecycle, owned-group equation opening, preset/template/symbol insertion, and matrix slot lookup. */
 export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOptions) {
   const equationPlaceholdersHidden = ref(false);
   let equationOpenRequest = 0;
 
-  const equationEdit = useEquationEditSession({
-    getWorkbook: options.getWorkbook,
-    getSheet: options.getActiveSheet,
-    getGeneration: options.getWorkbookGeneration,
-    getRevision: options.getWorkbookRevision,
-    getAddress: options.getActiveAddress,
-    getMetrics: options.getMetrics,
-    isBusy: options.isBusy,
-    flush: options.flush,
-    execute: options.executeCommand,
-    name: options.getEquationName,
-    openInserted: (source) => beginPreparedEquation(++equationOpenRequest, source, undefined, true),
-  });
+  const sessionRef: ShallowRef<ReturnType<typeof useEquationEditSession> | null> = shallowRef(null);
+  let catalogModule: EquationCatalogModule | null = null;
+  let loadPromise: Promise<{
+    session: ReturnType<typeof useEquationEditSession>;
+    catalog: EquationCatalogModule;
+  }> | null = null;
+
+  function ensureEquationLoaded() {
+    if (sessionRef.value && catalogModule) {
+      return Promise.resolve({ session: sessionRef.value, catalog: catalogModule });
+    }
+    if (!loadPromise) {
+      loadPromise = Promise.all([
+        import("../../modules/sheet-drawings/equation/useEquationEditSession") as Promise<EquationSessionModule>,
+        import("../../modules/sheet-drawings/equation/equation-catalog") as Promise<EquationCatalogModule>,
+      ]).then(([sessionMod, catalogMod]) => {
+        catalogModule = catalogMod;
+        if (!sessionRef.value) {
+          sessionRef.value = sessionMod.useEquationEditSession({
+            getWorkbook: options.getWorkbook,
+            getSheet: options.getActiveSheet,
+            getGeneration: options.getWorkbookGeneration,
+            getRevision: options.getWorkbookRevision,
+            getAddress: options.getActiveAddress,
+            getMetrics: options.getMetrics,
+            isBusy: options.isBusy,
+            flush: options.flush,
+            execute: options.executeCommand,
+            name: options.getEquationName,
+            openInserted: (source) =>
+              beginPreparedEquation(++equationOpenRequest, source, undefined, true),
+          });
+        }
+        return { session: sessionRef.value, catalog: catalogMod };
+      });
+    }
+    return loadPromise;
+  }
+
+  const equationEdit: EquationEditFacade = {
+    snapshot: computed(() => sessionRef.value?.snapshot.value),
+    callbacks: computed(() => sessionRef.value?.callbacks.value),
+    selectedStructure: computed(() => sessionRef.value?.selectedStructure.value),
+    createId: () => sessionRef.value?.createId() ?? "",
+    insert: (doc) => sessionRef.value?.insert(doc) ?? false,
+    begin: (source) => sessionRef.value?.begin(source) ?? false,
+    beginOwned: (root, path) => sessionRef.value?.beginOwned(root, path) ?? false,
+  };
 
   function cancelPendingEquationOpen(): void {
     equationOpenRequest++;
@@ -75,7 +127,9 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
       fingerprint = JSON.stringify(normalizeSheetDrawing(root));
     const open = () => {
       try {
+        const session = sessionRef.value;
         if (
+          !session ||
           request !== equationOpenRequest ||
           options.getActiveSheet() !== sheet ||
           options.getWorkbook() !== workbook ||
@@ -86,8 +140,8 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
         )
           return false;
         const opened = path
-          ? isShapeGroupDrawing(root) && equationEdit.beginOwned(root, path)
-          : root.kind === "equation" && equationEdit.begin(root);
+          ? isShapeGroupDrawing(root) && session.beginOwned(root, path)
+          : root.kind === "equation" && session.begin(root);
         if (!opened) return false;
         options.closeCompetingDrawingsAndPanes();
         return true;
@@ -102,18 +156,19 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
     return open();
   }
 
-  function beginEquationEdit(drawing: EquationRootEditSource): boolean {
-    const request = ++equationOpenRequest,
-      sheet = options.getActiveSheet(),
-      workbook = options.getWorkbook(),
-      generation = options.getWorkbookGeneration(),
-      revision = options.getWorkbookRevision();
-    if (!sheet.drawings?.includes(drawing)) return false;
-    const fingerprint = JSON.stringify(normalizeSheetDrawing(drawing));
-    const current = equationEdit.snapshot.value;
-    if (current && current.source !== drawing && !equationEdit.callbacks.value?.commit())
-      return false;
-    // Finishing a sibling normalizes the full collection and replaces untouched root instances too.
+  function beginEquationEditWithSession(
+    request: number,
+    drawing: EquationRootEditSource,
+    sheet: Sheet,
+    workbook: Workbook,
+    generation: number,
+    revision: number,
+    fingerprint: string,
+  ): boolean {
+    const session = sessionRef.value;
+    if (!session || request !== equationOpenRequest) return false;
+    const current = session.snapshot.value;
+    if (current && current.source !== drawing && !session.callbacks.value?.commit()) return false;
     const target = sheet.drawings?.find((root) => root.id === drawing.id);
     if (
       options.getActiveSheet() !== sheet ||
@@ -131,24 +186,63 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
     );
   }
 
-  function editOwnedDrawing(root: ShapeGroupDrawing, path: ShapeGroupPath): boolean {
-    const request = ++equationOpenRequest;
-    const node = findShapeGroupNode(root, path)?.node;
-    if (!isSheetGroupedEquationDrawing(node)) return options.editGroupLeafDrawing(root, path);
-    const sheet = options.getActiveSheet(),
+  function beginEquationEdit(drawing: EquationRootEditSource): boolean {
+    const request = ++equationOpenRequest,
+      sheet = options.getActiveSheet(),
       workbook = options.getWorkbook(),
       generation = options.getWorkbookGeneration(),
-      revision = options.getWorkbookRevision(),
-      fingerprint = JSON.stringify(node);
-    if (!sheet.drawings?.includes(root)) return false;
-    const current = equationEdit.snapshot.value;
+      revision = options.getWorkbookRevision();
+    if (!sheet.drawings?.includes(drawing)) return false;
+    const fingerprint = JSON.stringify(normalizeSheetDrawing(drawing));
+    if (sessionRef.value) {
+      return beginEquationEditWithSession(
+        request,
+        drawing,
+        sheet,
+        workbook,
+        generation,
+        revision,
+        fingerprint,
+      );
+    }
+    void ensureEquationLoaded().then(() => {
+      beginEquationEditWithSession(
+        request,
+        drawing,
+        sheet,
+        workbook,
+        generation,
+        revision,
+        fingerprint,
+      );
+    });
+    return true;
+  }
+
+  function editOwnedDrawingWithSession(
+    request: number,
+    root: ShapeGroupDrawing,
+    path: ShapeGroupPath,
+    node: ReturnType<typeof findShapeGroupNode> extends infer R
+      ? R extends { node: infer N }
+        ? N
+        : never
+      : never,
+    sheet: Sheet,
+    workbook: Workbook,
+    generation: number,
+    revision: number,
+    fingerprint: string,
+  ): boolean {
+    const session = sessionRef.value;
+    if (!session || request !== equationOpenRequest) return false;
+    const current = session.snapshot.value;
     if (
       current &&
       (current.root !== root || current.source !== node) &&
-      !equationEdit.callbacks.value?.commit()
+      !session.callbacks.value?.commit()
     )
       return false;
-    // Finishing another mathematical leaf may replace this same outer owner.
     const owner = sheet.drawings?.find((drawing) => drawing.id === root.id);
     if (
       options.getActiveSheet() !== sheet ||
@@ -166,12 +260,55 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
     );
   }
 
+  function editOwnedDrawing(root: ShapeGroupDrawing, path: ShapeGroupPath): boolean {
+    const request = ++equationOpenRequest;
+    const node = findShapeGroupNode(root, path)?.node;
+    if (!isSheetGroupedEquationDrawing(node)) return options.editGroupLeafDrawing(root, path);
+    const sheet = options.getActiveSheet(),
+      workbook = options.getWorkbook(),
+      generation = options.getWorkbookGeneration(),
+      revision = options.getWorkbookRevision(),
+      fingerprint = JSON.stringify(node);
+    if (!sheet.drawings?.includes(root)) return false;
+    if (sessionRef.value) {
+      return editOwnedDrawingWithSession(
+        request,
+        root,
+        path,
+        node,
+        sheet,
+        workbook,
+        generation,
+        revision,
+        fingerprint,
+      );
+    }
+    void ensureEquationLoaded().then(() => {
+      editOwnedDrawingWithSession(
+        request,
+        root,
+        path,
+        node,
+        sheet,
+        workbook,
+        generation,
+        revision,
+        fingerprint,
+      );
+    });
+    return true;
+  }
+
   const equationInsertHandler = computed(() => {
     const workbook = options.getWorkbook(),
       sheet = options.getActiveSheet(),
       generation = options.getWorkbookGeneration(),
       revision = options.getWorkbookRevision();
-    return (preset: EquationPresetId | null): boolean => {
+    const applyInsert = (
+      preset: EquationPresetId | null,
+      session: ReturnType<typeof useEquationEditSession>,
+      catalog: EquationCatalogModule,
+    ): boolean => {
       if (
         options.getWorkbook() !== workbook ||
         options.getActiveSheet() !== sheet ||
@@ -179,14 +316,23 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
         options.getWorkbookRevision() !== revision
       )
         return false;
-      if (equationEdit.snapshot.value && !equationEdit.callbacks.value?.commit()) return false;
+      if (session.snapshot.value && !session.callbacks.value?.commit()) return false;
       const textDocument = preset
-        ? createEquationPreset(preset, equationEdit.createId)
+        ? catalog.createEquationPreset(preset, session.createId)
         : {
             kind: "equation-document-v1" as const,
-            body: { kind: "sequence" as const, id: equationEdit.createId(), children: [] },
+            body: { kind: "sequence" as const, id: session.createId(), children: [] },
           };
-      return equationEdit.insert(textDocument);
+      return session.insert(textDocument);
+    };
+    return (preset: EquationPresetId | null): boolean => {
+      if (sessionRef.value && catalogModule) {
+        return applyInsert(preset, sessionRef.value, catalogModule);
+      }
+      void ensureEquationLoaded().then(({ session, catalog }) => {
+        applyInsert(preset, session, catalog);
+      });
+      return true;
     };
   });
 
@@ -202,14 +348,15 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
   });
 
   function insertEquationTemplate(id: string): boolean {
-    const state = equationEdit.snapshot.value;
-    if (!state?.draft || state.mode !== "structured") return false;
+    const session = sessionRef.value,
+      state = session?.snapshot.value;
+    if (!session || !catalogModule || !state?.draft || state.mode !== "structured") return false;
     try {
       return (
-        equationEdit.callbacks.value?.action({
+        session.callbacks.value?.action({
           type: "insert-nodes",
           selection: state.draft.selection,
-          nodes: [createEquationTemplate(id, equationEdit.createId)],
+          nodes: [catalogModule.createEquationTemplate(id, session.createId)],
         }) === true
       );
     } catch {
@@ -218,13 +365,14 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
   }
 
   function insertEquationSymbol(payload: EquationSymbolInsertion): boolean {
-    const state = equationEdit.snapshot.value;
-    if (!state?.draft || state.mode !== "structured") return false;
+    const session = sessionRef.value,
+      state = session?.snapshot.value;
+    if (!session || !state?.draft || state.mode !== "structured") return false;
     return (
-      equationEdit.callbacks.value?.action({
+      session.callbacks.value?.action({
         type: "insert-nodes",
         selection: state.draft.selection,
-        nodes: [{ kind: payload.kind, id: equationEdit.createId(), value: payload.value }],
+        nodes: [{ kind: payload.kind, id: session.createId(), value: payload.value }],
       }) === true
     );
   }

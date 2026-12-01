@@ -24,7 +24,7 @@ import type { FloatingImage, LegacyFloatingImage } from "@sheetcraft/core/workbo
 import type { PictureFrameLayoutContext } from "@sheetcraft/sheet-engine/picture-frame-layout";
 import { getPictureViewportFragments } from "./picture-viewport-fragments";
 import { resolveOwnedPictureNode } from "./picture-group-interaction";
-import type { ImageAsset } from "../image-assets/imageAssetStore";
+import type { ImageAsset } from "../../shared/image-assets/imageAssetStore";
 
 export type PictureReplacementSource = {
   kind: "legacy" | "framed" | "owned";

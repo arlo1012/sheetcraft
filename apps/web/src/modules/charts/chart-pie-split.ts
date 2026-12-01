@@ -5,7 +5,7 @@ import {
   piePathPaint,
   pieOutsideLabels,
 } from "./chart-pie-appearance";
-import { color } from "echarts/core";
+import { lerpCssColor } from "./chart-color";
 import type { EChartsOption, PieSeriesOption, CustomSeriesOption } from "echarts";
 import type { PieSector } from "./chart-pie-perspective";
 
@@ -34,7 +34,7 @@ export function splitPieOption(
     left = plot.x + plot.width * 0.27,
     right = plot.x + plot.width * 0.76;
   const outsideLabel = outside ? { bleedMargin: 2, distanceToLabelLine: 2, fontSize: 11 } : {};
-  const aggregateColor = color.lerp(0.56, [sectors[0]?.color ?? "#4472c4", "#ffffff"])!;
+  const aggregateColor = lerpCssColor(0.56, [sectors[0]?.color ?? "#4472c4", "#ffffff"])!;
   const totalLabel = percentLabels
     ? `${Math.round(share * 100)}%`
     : String(Number(sum.toPrecision(12)));

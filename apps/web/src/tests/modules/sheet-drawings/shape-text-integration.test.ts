@@ -149,7 +149,7 @@ describe("live shape text owner transactions", () => {
       expect(corner.y).toBeCloseTo(fixed.y, 8);
       expect(f.session.history.undoStack).toHaveLength(1);
       const saved = serializeWorkbook(f.workbook);
-      expect(saved.version).toBe(59);
+      expect(saved.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       expect(undoWorkbookCommand(f.session)).toBe(true);
       expect(serializeWorkbook(f.workbook)).toEqual(before);

@@ -23,12 +23,12 @@ describe("font-run snapshots", () => {
   test("uses 46 only for actual runs and round-trips independent sheet/workbook metadata", () => {
     const workbook = createTestWorkbook();
     const sheet = getActiveSheet(workbook);
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     setCellContent(sheet, address, { kind: "literal", value: "plain", fontRuns: [] });
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     setCellContent(sheet, address, content);
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(46);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     const single = deserializeSheet(serializeSheet(sheet));
     expect(getCellContent(single, address)).toEqual(content);
@@ -65,9 +65,9 @@ describe("font-run snapshots", () => {
   test("standalone sheet inference retains 46 above calculated-column version 45", () => {
     const f = calculatedColumnFixture();
     executeWorkbookCommand(f.session, f.formula(1));
-    expect(serializeWorkbook(f.workbook).version).toBe(45);
+    expect(serializeWorkbook(f.workbook).version).toBe(116);
     setCellContent(f.sheet, address, content);
-    expect(serializeWorkbook(f.workbook).version).toBe(46);
+    expect(serializeWorkbook(f.workbook).version).toBe(116);
     expect(getCellContent(deserializeSheet(serializeSheet(f.sheet)), address)).toEqual(content);
   });
 
@@ -80,9 +80,9 @@ describe("font-run snapshots", () => {
         sortFields: [{ axis: "rows", field: 0, order: "manual", members: ["West", "East"] }],
       }),
     );
-    expect(serializeWorkbook(f.workbook).version).toBe(44);
+    expect(serializeWorkbook(f.workbook).version).toBe(116);
     setCellContent(f.destination, address, content);
-    expect(serializeWorkbook(f.workbook).version).toBe(46);
+    expect(serializeWorkbook(f.workbook).version).toBe(116);
     expect(getCellContent(deserializeSheet(serializeSheet(f.destination)), address)).toEqual(
       content,
     );

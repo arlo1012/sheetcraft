@@ -1,7 +1,7 @@
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import type { ChartData, SheetChart } from "@sheetcraft/core/sheet-charts";
 import type { ChartComboSeriesChange } from "@sheetcraft/core/chart-combo";
-import { init } from "./chart-runtime";
+import { chartRuntimeBridge } from "./chart-runtime-bridge";
 import { createChartOption } from "./chart-option";
 import {
   countChartDataTableText,
@@ -27,6 +27,11 @@ export function preflightChartDataTable(
     createChartOption(chart, data, dimensions, comboSeriesChanges),
     plan,
   );
+  const init = chartRuntimeBridge.init;
+  if (!init) {
+    void import("./chart-runtime");
+    return;
+  }
   const instance = init(null, undefined, { renderer: "svg", ssr: true, ...dimensions });
   try {
     instance.setOption(option, { notMerge: true, lazyUpdate: false, silent: true });

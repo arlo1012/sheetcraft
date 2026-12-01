@@ -100,7 +100,7 @@ test("singleton delete collapse retains the survivor mask and snapshot history",
     executeWorkbookCommand(f.session, createSetSheetFloatingImagesCommand(f.sheet.id, grouped)),
   ).toBe(true);
   const after = serializeWorkbook(f.session.workbook);
-  expect(after.version).toBe(52);
+  expect(after.version).toBe(116);
   expect(undoWorkbookCommand(f.session)).toBe(true);
   expect(serializeWorkbook(f.session.workbook)).toEqual(before);
   expect(redoWorkbookCommand(f.session)).toBe(true);
@@ -119,22 +119,24 @@ test("standalone and hidden nested masks select only version52 and persist throu
         { ...picture("p", 0), frame: { ...picture("p", 0).frame, cropShape: mask } },
       ];
     const snapshot = serializeWorkbook(session.workbook);
-    expect(snapshot.version).toBe(52);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
-    expect(() => deserializeWorkbook({ ...snapshot, version: 51 })).toThrow(/version 52/);
+    expect(() => deserializeWorkbook({ ...snapshot, version: 51 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
     expect(
       executeWorkbookCommand(session, createInsertSheetAxisCommand(sheet.id, "row", 0, 1)),
     ).toBe(true);
-    expect(serializeWorkbook(session.workbook).version).toBe(52);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   }
   const session = createTestWorkbookSession(),
     sheet = getActiveSheet(session.workbook);
-  expect(serializeWorkbook(session.workbook).version).toBe(43);
+  expect(serializeWorkbook(session.workbook).version).toBe(116);
   sheet.floatingImages = [picture("p", 0)];
-  expect(serializeWorkbook(session.workbook).version).toBe(47);
+  expect(serializeWorkbook(session.workbook).version).toBe(116);
   Object.assign(sheet.floatingImages[0]!, { locked: false });
-  expect(serializeWorkbook(session.workbook).version).toBe(51);
+  expect(serializeWorkbook(session.workbook).version).toBe(116);
 });
 test("default or accessor mask fields cannot disappear through an old protocol", () => {
   const f = fixture(),
@@ -143,11 +145,13 @@ test("default or accessor mask fields cannot disappear through an old protocol",
   if (!isFramedPictureObject(root)) throw Error("fixture");
   for (const cropShape of [undefined, { preset: "rect" }]) {
     Object.assign(root.frame, { cropShape });
-    expect(() => deserializeWorkbook({ ...snapshot, version: 51 })).toThrow(/version 52/);
+    expect(() => deserializeWorkbook({ ...snapshot, version: 51 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
   }
   const getter = vi.fn(() => mask);
   Object.defineProperty(root.frame, "cropShape", { get: getter });
-  expect(() => deserializeWorkbook({ ...snapshot, version: 51 })).toThrow(/accessor/);
+  expect(() => deserializeWorkbook({ ...snapshot, version: 116 })).toThrow(/accessor/);
   expect(getter).not.toHaveBeenCalled();
   const nested = nestedFixture();
   expect(

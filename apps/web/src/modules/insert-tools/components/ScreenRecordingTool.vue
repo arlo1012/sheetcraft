@@ -13,7 +13,7 @@ import { useScreenRecorder } from "../useScreenRecorder";
 import ScreenCaptureDialog from "./ScreenCaptureDialog.vue";
 const props = defineProps<{ canInsert: boolean }>();
 const emit = defineEmits<{ close: []; insert: [file: File]; modal: [visible: boolean] }>();
-const { t, locale } = useAppI18n();
+const { t } = useAppI18n();
 const {
   stage,
   regionFrame,
@@ -109,7 +109,8 @@ function openFile(event: Event) {
       <div class="record-tool__actions">
         <Button variant="text" @click="reset">{{ t("drawing.recordNew") }}</Button>
         <Button
-          variant="outline"
+          theme="default"
+          variant="base"
           :disabled="!props.canInsert || result.size > MAX_ATTACHMENT_BYTES"
           @click="emit('insert', result)"
           >{{ t("drawing.recordInsert") }}</Button
@@ -120,12 +121,7 @@ function openFile(event: Event) {
       </div>
     </div>
     <div v-else class="record-tool">
-      <Form
-        class="sheetcraft-form-grid"
-        label-align="left"
-        :label-width="locale === 'zh-CN' ? 76 : 112"
-        :prevent-submit-default="true"
-      >
+      <Form class="sheetcraft-form-grid" label-align="top" :prevent-submit-default="true">
         <FormItem :label="t('drawing.recordMode')">
           <Select
             v-model="area"
@@ -194,7 +190,7 @@ function openFile(event: Event) {
   &__preview {
     width: 100%;
     max-height: 50dvh;
-    background: #171717;
+    background: var(--sheetcraft-text-primary);
   }
 }
 .record-dock {

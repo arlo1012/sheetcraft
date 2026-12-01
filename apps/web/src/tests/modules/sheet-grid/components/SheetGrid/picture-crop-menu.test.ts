@@ -15,7 +15,13 @@ vi.mock("../../../../../modules/sheet-grid/gridClipboardPort", async (importOrig
 
 async function openCropMenu(f: Awaited<ReturnType<typeof fixture>>) {
   f.api.cropImage();
-  await f.wrapper.vm.$nextTick();
+  await vi.waitFor(
+    async () => {
+      await flushPromises();
+      expect(f.wrapper.findComponent(SheetPictureCropOverlay).exists()).toBe(true);
+    },
+    { timeout: 8000 },
+  );
   await keyboardSourceMove(f);
   await f.wrapper.getComponent(SheetPictureCropOverlay).trigger("contextmenu", {
     button: 2,

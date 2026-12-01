@@ -53,7 +53,7 @@ const emit = defineEmits<{
   delete: [id: string];
   reorder: [ids: string[]];
 }>();
-const { t, locale } = useAppI18n();
+const { t } = useAppI18n();
 const contentRef = ref<HTMLElement | null>(null);
 const filterPopupProps = {
   attach: () => contentRef.value ?? document.body,
@@ -283,7 +283,7 @@ watch(
           />
         </div>
         <div class="named-ranges-dialog__actions">
-          <TButton variant="outline" data-name-action="new" @click="createRange">{{
+          <TButton theme="default" variant="base" data-name-action="new" @click="createRange">{{
             t("formulaTools.newName")
           }}</TButton>
         </div>
@@ -359,12 +359,7 @@ watch(
           </template>
         </TTable>
       </TableHeightWrapper>
-      <TForm
-        class="sheetcraft-form-grid"
-        layout="vertical"
-        label-align="left"
-        :label-width="locale === 'zh-CN' ? 64 : 80"
-      >
+      <TForm class="sheetcraft-form-grid" label-align="top">
         <TFormItem :label="t('formulaTools.reference')">
           <div class="named-ranges-dialog__reference-controls">
             <RangeReferenceInput

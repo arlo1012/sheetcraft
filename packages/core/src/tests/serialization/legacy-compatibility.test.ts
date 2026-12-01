@@ -1,98 +1,55 @@
 import { describe, expect, test } from "vitest";
-import { deserializeWorkbook, serializeWorkbook } from "../../serialization.js";
+import {
+  CURRENT_SNAPSHOT_VERSION,
+  deserializeWorkbook,
+  serializeWorkbook,
+} from "../../serialization.js";
 import {
   DEFAULT_COLUMN_WIDTH,
   getActiveSheet,
-  getCellContent,
   getCellValue,
+  setCellValue,
+  setColumnWidth,
+  setRowHeight,
 } from "../../workbook.js";
+import { createTestWorkbook } from "../helpers.js";
 
-function legacySnapshot(version: number, dimensions: Record<string, unknown> = {}) {
-  return {
-    version,
-    id: "legacy-book",
-    activeSheetId: "legacy-sheet",
-    ...(version >= 3 ? { dateSystem: "1900" } : {}),
-    ...(version >= 8 ? { definedNames: [] } : {}),
-    ...(version >= 9
-      ? {
-          calculation: {
-            mode: "automatic",
-            iterative: false,
-            maxIterations: 100,
-            maxChange: 0.001,
-          },
-        }
-      : {}),
-    sheets: [
-      {
-        id: "legacy-sheet",
-        name: "Old data",
-        cells: [
-          {
-            address: { row: 0, column: 0 },
-            ...(version === 1
-              ? { value: "keep me" }
-              : { content: { kind: "literal", value: "keep me" } }),
-          },
-          ...(version >= 2
-            ? [
-                {
-                  address: { row: 0, column: 1 },
-                  content: { kind: "formula", formula: { source: "=1+2" } },
-                },
-              ]
-            : []),
-        ],
-        rowHeights: [{ index: 2, size: 36 }],
-        columnWidths: [{ index: 2, size: 140 }],
-        ...(version >= 4 ? { floatingImages: [] } : {}),
-        ...(version >= 7 ? { properties: { pinned: false, hidden: false, protected: false } } : {}),
-        ...dimensions,
-      },
-    ],
-  };
-}
+describe("single-version workbook snapshot compatibility", () => {
+  test.each([1, 2, 3, 9, 43, 86, 115])("rejects legacy snapshot version V%s cleanly", (version) => {
+    const current = serializeWorkbook(createTestWorkbook());
+    expect(() => deserializeWorkbook({ ...current, version })).toThrow(
+      expect.objectContaining({
+        data: { code: "unsupported_snapshot_version", details: { version } },
+      }),
+    );
+  });
 
-describe("legacy workbook compatibility", () => {
-  test.each([1, 2, 3, 4, 5, 6, 7, 8, 9])(
-    "opens V%s without later optional dimensions and preserves content",
-    (version) => {
-      const snapshot = legacySnapshot(version);
-      const before = structuredClone(snapshot);
-      const workbook = deserializeWorkbook(snapshot);
-      const sheet = getActiveSheet(workbook);
-      expect(getCellValue(sheet, { row: 0, column: 0 })).toBe("keep me");
-      if (version >= 2)
-        expect(getCellContent(sheet, { row: 0, column: 1 })).toEqual({
-          kind: "formula",
-          formula: { source: "=1+2" },
-        });
-      expect(sheet.rowHeights.get(2)).toBe(36);
-      expect(sheet.columnWidths.get(2)).toBe(140);
-      expect(sheet.defaultColumnWidth).toBe(DEFAULT_COLUMN_WIDTH);
-      expect(snapshot).toEqual(before);
-      expect(serializeWorkbook(deserializeWorkbook(serializeWorkbook(workbook)))).toEqual(
-        serializeWorkbook(workbook),
-      );
-    },
-  );
+  test("roundtrips CURRENT_SNAPSHOT_VERSION and defaults optional dimension fields cleanly", () => {
+    const workbook = createTestWorkbook();
+    const sheet = getActiveSheet(workbook);
+    setCellValue(sheet, { row: 0, column: 0 }, "keep me");
+    setRowHeight(sheet, 2, 36);
+    setColumnWidth(sheet, 2, 140);
+    const base = serializeWorkbook(workbook);
+    expect(base.version).toBe(CURRENT_SNAPSHOT_VERSION);
 
-  test.each([1, 2, 3, 4, 5, 6, 7])(
-    "defaults only missing optional dimension fields (combination %s)",
-    (mask) => {
-      const dimensions = {
-        ...(mask & 1 ? { hiddenRows: [3] } : {}),
-        ...(mask & 2 ? { hiddenColumns: [4] } : {}),
-        ...(mask & 4 ? { defaultColumnWidth: 120 } : {}),
-      };
-      const sheet = getActiveSheet(deserializeWorkbook(legacySnapshot(9, dimensions)));
-      expect(sheet.hiddenRows).toEqual(new Set(mask & 1 ? [3] : []));
-      expect(sheet.hiddenColumns).toEqual(new Set(mask & 2 ? [4] : []));
-      expect(sheet.defaultColumnWidth).toBe(mask & 4 ? 120 : DEFAULT_COLUMN_WIDTH);
-      expect(getCellValue(sheet, { row: 0, column: 0 })).toBe("keep me");
-    },
-  );
+    for (const mask of [1, 2, 3, 4, 5, 6, 7]) {
+      const snapshot = structuredClone(base);
+      const target = snapshot.sheets[0]!;
+      target.hiddenRows = mask & 1 ? [3] : [];
+      target.hiddenColumns = mask & 2 ? [4] : [];
+      if (mask & 4) {
+        target.defaultColumnWidth = 120;
+      } else {
+        delete target.defaultColumnWidth;
+      }
+      const restored = getActiveSheet(deserializeWorkbook(snapshot));
+      expect(restored.hiddenRows).toEqual(new Set(mask & 1 ? [3] : []));
+      expect(restored.hiddenColumns).toEqual(new Set(mask & 2 ? [4] : []));
+      expect(restored.defaultColumnWidth).toBe(mask & 4 ? 120 : DEFAULT_COLUMN_WIDTH);
+      expect(getCellValue(restored, { row: 0, column: 0 })).toBe("keep me");
+    }
+  });
 
   test.each([
     { hiddenRows: null },
@@ -102,6 +59,8 @@ describe("legacy workbook compatibility", () => {
     { hiddenColumns: [1.5] },
     { defaultColumnWidth: 0 },
   ])("does not silently discard an invalid supplied setting: %j", (dimensions) => {
-    expect(() => deserializeWorkbook(legacySnapshot(9, dimensions))).toThrow();
+    const snapshot = serializeWorkbook(createTestWorkbook());
+    Object.assign(snapshot.sheets[0]!, dimensions);
+    expect(() => deserializeWorkbook(snapshot)).toThrow();
   });
 });

@@ -9,7 +9,7 @@ import {
   createDataTableCommand,
   type DataTableRequest,
   type DataTablePreviewResult,
-} from "@sheetcraft/core";
+} from "@sheetcraft/core/data-table";
 import type { DataTableDraft, DataTablePreview } from "./data-table-types";
 import type { WorkbookCommand } from "@sheetcraft/core/commands";
 import {

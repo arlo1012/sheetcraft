@@ -70,7 +70,9 @@ const draft = ref({ ...props.initial });
       </section>
       <p>{{ t("tables.structuredHint", { name: draft.name }) }}</p>
       <div class="table-settings-dialog__convert">
-        <Button variant="outline" @click="emit('convert')">{{ t("tables.convertToRange") }}</Button>
+        <Button theme="default" variant="base" @click="emit('convert')">{{
+          t("tables.convertToRange")
+        }}</Button>
         <p>{{ t("tables.convertHint") }}</p>
       </div>
       <TAlert v-if="error" theme="error" :message="error" role="alert" />

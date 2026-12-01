@@ -72,7 +72,7 @@ describe("eleven concrete Quick Layout choices", () => {
     const source = chart({ type: "bar" });
     const before = structuredClone(source);
     const f = gallery({ chart: source }, "zh-CN");
-    expect(f.wrapper.findAll("button").map((button) => button.text())).toEqual([
+    expect(f.wrapper.findAll("button > span").map((label) => label.text())).toEqual([
       "布局1",
       "布局2",
       "布局3",

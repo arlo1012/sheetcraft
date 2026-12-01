@@ -25,6 +25,7 @@ import {
 } from "@sheetcraft/sheet-engine/page-layout";
 import { DEFAULT_SHEET_PAGE_SETUP, type SheetPageSetup } from "@sheetcraft/core/page-setup";
 import {
+  createColumnVisibilityIndex,
   createRowVisibilityIndex,
   type HiddenRowInterval,
 } from "@sheetcraft/sheet-engine/visibility";
@@ -33,7 +34,7 @@ import {
   createSheetGridViewState,
   type SheetGridViewState,
 } from "@sheetcraft/sheet-engine/view-state";
-import { MergedCellRangeResolver } from "@sheetcraft/core";
+import { MergedCellRangeResolver } from "@sheetcraft/core/merged-cells";
 import {
   DEFAULT_ROW_HEIGHT,
   DEFAULT_COLUMN_WIDTH,
@@ -129,6 +130,14 @@ export function useSheetViewport(options: {
       hiddenRows: options.getHiddenRows?.(),
     }),
   );
+  const extentColumns = computed(() =>
+    createColumnVisibilityIndex({
+      columnCount: MAX_SHEET_COLUMNS,
+      defaultColumnWidth: options.getDefaultColumnWidth?.() ?? DEFAULT_COLUMN_WIDTH,
+      columnWidths: options.getColumnWidths(),
+      hiddenColumns: options.getHiddenColumns?.(),
+    }),
+  );
   const viewMode = computed(() => options.getViewMode?.() ?? "normal");
 
   function getSelectionExtent(): GridExtent {
@@ -184,10 +193,19 @@ export function useSheetViewport(options: {
         }
       : gridExtent,
   );
-  const baseExtent = computed<GridExtent>(() => ({
-    rowCount: Math.max(gridExtent.rowCount, renderExtent.value.rowCount),
-    columnCount: Math.max(gridExtent.columnCount, renderExtent.value.columnCount),
-  }));
+  const baseExtent = computed<GridExtent>(() => {
+    const freeze = options.getFreezePanes();
+    return {
+      rowCount: Math.min(
+        MAX_SHEET_ROWS,
+        Math.max(gridExtent.rowCount, renderExtent.value.rowCount, freeze.rows),
+      ),
+      columnCount: Math.min(
+        MAX_SHEET_COLUMNS,
+        Math.max(gridExtent.columnCount, renderExtent.value.columnCount, freeze.columns),
+      ),
+    };
+  });
 
   function ensurePageLayoutContains(address: CellAddress): void {
     if (address.row >= renderExtent.value.rowCount)
@@ -217,6 +235,14 @@ export function useSheetViewport(options: {
       hiddenRows: options.getHiddenRows?.(),
     }),
   );
+  const baseColumns = computed(() =>
+    createColumnVisibilityIndex({
+      columnCount: baseExtent.value.columnCount,
+      defaultColumnWidth: options.getDefaultColumnWidth?.() ?? DEFAULT_COLUMN_WIDTH,
+      columnWidths: options.getColumnWidths(),
+      hiddenColumns: options.getHiddenColumns?.(),
+    }),
+  );
   const pagination = computed(() => {
     if (viewMode.value === "normal" && !options.getShowPageBreaks?.()) return undefined;
     const setup = options.getPageSetup?.() ?? DEFAULT_SHEET_PAGE_SETUP;
@@ -224,6 +250,7 @@ export function useSheetViewport(options: {
     return createSheetPagination({
       geometry: baseGeometry.value,
       rows: baseRows.value,
+      columns: baseColumns.value,
       setup,
       printRange: options.getPrintRange?.() ??
         setup.printArea ?? {
@@ -280,6 +307,7 @@ export function useSheetViewport(options: {
     return createSheetViewportLayout({
       geometry: geometry.value,
       rows: rowVisibility.value,
+      columns: viewMode.value === "page-layout" ? undefined : baseColumns.value,
       freeze: options.getFreezePanes(),
       bodyScrollPosition: scrollPosition,
       viewportSize,
@@ -430,14 +458,23 @@ export function useSheetViewport(options: {
   }
 
   watch(
-    [options.getFreezePanes, options.getMergedCells, options.getContentExtent],
+    [
+      () => {
+        const freeze = options.getFreezePanes();
+        return `${freeze.rows}:${freeze.columns}`;
+      },
+      () => {
+        const extent = options.getContentExtent();
+        return `${extent.rowCount}:${extent.columnCount}`;
+      },
+      () => options.getMergedCells(),
+    ],
     () => {
       ensureGridExtentContainsMetadata();
       ensureGridExtentCoversViewport(false);
       compactUnusedExtent();
       setNativeScrollPosition(layout.value.bodyScrollPosition);
     },
-    { deep: true },
   );
   watch(
     viewMode,
@@ -598,12 +635,14 @@ export function useSheetViewport(options: {
     const next = viewState
       ? createSheetGridViewState(viewState)
       : createSheetGridViewState({ gridExtent: options.initialExtent });
-    applyGridExtent(next.gridExtent);
+    const growth = options.getGridExtentPolicy().growth;
+    let initialExtent = next.gridExtent;
+    for (const address of [next.selection.focus, next.selection.anchor, next.selection.active]) {
+      initialExtent = expandGridExtentForAddress(initialExtent, address, growth);
+    }
+    initialExtent = expandGridExtent(initialExtent, options.getContentExtent(), growth);
+    applyGridExtent(initialExtent);
     Object.assign(pageLayoutExtent, getSelectionExtent());
-    ensureGridExtentContains(next.selection.focus);
-    ensureGridExtentContains(next.selection.anchor);
-    ensureGridExtentContains(next.selection.active);
-    ensureGridExtentContainsMetadata();
     setNativeScrollPosition(next.scrollPosition);
     setNativeScrollPosition(layout.value.bodyScrollPosition);
     ensureGridExtentCoversViewport(false);
@@ -637,7 +676,7 @@ export function useSheetViewport(options: {
         pageLayoutExtent.rowCount = Math.max(pageLayoutExtent.rowCount, selected.rowCount);
         pageLayoutExtent.columnCount = Math.max(pageLayoutExtent.columnCount, selected.columnCount);
       },
-      { deep: true, flush: "sync" },
+      { flush: "sync" },
     );
     stopGeometryWatch = watch(
       [geometry, rowVisibility],
@@ -696,6 +735,7 @@ export function useSheetViewport(options: {
     restore,
     rowVisibility,
     navigationRows: extentRows,
+    navigationColumns: extentColumns,
     scrollPosition,
     scrollHorizontally,
     scrollerRef,

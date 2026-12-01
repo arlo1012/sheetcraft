@@ -1,9 +1,13 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { defineComponent, h, ref } from "vue";
 import AdvancedFilterDialog from "../../../../modules/data-tools/components/AdvancedFilterDialog.vue";
 import type { AdvancedFilterDraft } from "../../../../modules/data-tools/data-tools-types";
-import { createAppI18n } from "../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const initial = {
   mode: "inPlace" as const,
@@ -47,7 +51,7 @@ describe("AdvancedFilterDialog", () => {
       props: { visible: true, initial },
     });
     mounted.push(wrapper);
-    await wrapper.get('[aria-label="Select range：List range"]').trigger("click");
+    await wrapper.get('[aria-label="Select range: List range"]').trigger("click");
     expect(wrapper.emitted("pickRange")?.[0]).toEqual(["listRange"]);
     await wrapper.setProps({ picking: "criteriaRange" });
     expect(wrapper.findComponent({ name: "TDialog" }).props("visible")).toBe(false);

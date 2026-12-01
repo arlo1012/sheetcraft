@@ -1,7 +1,15 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { expect, test } from "vitest";
+import { beforeAll, expect, test } from "vitest";
 import FormulaFunctionBrowser from "../../../../modules/formula-tools/components/FormulaFunctionBrowser.vue";
-import { createAppI18n } from "../../../../shared/i18n";
+import {
+  createAppI18n,
+  loadFormulaFunctionMessages,
+  loadLocaleMessages,
+} from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await Promise.all([loadLocaleMessages("en-US"), loadFormulaFunctionMessages("en-US")]);
+});
 
 test("filters within a category, updates the details, and inserts on confirmation", async () => {
   const wrapper = mount(FormulaFunctionBrowser, {

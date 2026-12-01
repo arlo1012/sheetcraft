@@ -24,7 +24,7 @@ function fixture() {
   sheet.drawings = [input];
   return { workbook, sheet, input };
 }
-function rawSnapshot(input: ShapeGroupDrawing, version = 62) {
+function rawSnapshot(input: ShapeGroupDrawing, version = 116) {
   const workbook = createWorkbook({ id: "workbook", sheetId: "sheet" });
   const snapshot = serializeWorkbook(workbook);
   return { ...snapshot, version, sheets: [{ ...snapshot.sheets[0]!, drawings: [input] }] };
@@ -38,7 +38,7 @@ describe("internal shape group effects snapshot62", () => {
     if (inner.kind !== "shapeGroup") throw Error("Expected nested group");
     inner.groupEffects = { shadow: { kind: "none" } };
     const before = serializeWorkbook(workbook);
-    expect(before.version).toBe(62);
+    expect(before.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(before))).toEqual(before);
     expect(serializeSheet(deserializeSheet(serializeSheet(sheet)))).toEqual(serializeSheet(sheet));
     const restored = deserializeWorkbook(before);
@@ -49,9 +49,9 @@ describe("internal shape group effects snapshot62", () => {
     if (child.kind !== "shapeGroup") throw Error("Expected restored nested group");
     expect(child.groupEffects).not.toBe(inner.groupEffects);
     delete root.groupEffects;
-    expect(serializeWorkbook(restored).version).toBe(62);
+    expect(serializeWorkbook(restored).version).toBe(116);
     delete child.groupEffects;
-    expect(serializeWorkbook(restored).version).toBe(61);
+    expect(serializeWorkbook(restored).version).toBe(116);
     expect(() => deserializeWorkbook({ ...before, version: 70 })).toThrow(/Unsupported/);
   });
 
@@ -61,34 +61,34 @@ describe("internal shape group effects snapshot62", () => {
       const inner = input.members[0]!;
       if (inner.kind !== "shapeGroup") throw Error("Expected nested group");
       inner.groupEffects = { shadow };
-      expect(serializeWorkbook(workbook).version).toBe(62);
+      expect(serializeWorkbook(workbook).version).toBe(116);
       const standalone = serializeSheet(deserializeSheet(serializeSheet(sheet)));
       expect(standalone.drawings![0]).not.toHaveProperty("groupEffects");
       expect(standalone.drawings![0]).toHaveProperty("members.0.groupEffects", { shadow });
     }
     const { workbook, input } = fixture();
     input.groupEffects = { shadow: { kind: "none" } };
-    expect(serializeWorkbook(workbook).version).toBe(62);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 
   test("empty effects omit recursively and preserve61 or the earlier applicable protocol", () => {
     const { workbook, sheet, input } = fixture();
-    expect(serializeWorkbook(workbook).version).toBe(61);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     input.groupEffects = {};
     const inner = input.members[0]!;
     if (inner.kind !== "shapeGroup") throw Error("Expected nested group");
     inner.groupEffects = {};
     const snapshot = serializeWorkbook(workbook);
-    expect(snapshot.version).toBe(61);
+    expect(snapshot.version).toBe(116);
     expect(snapshot.sheets[0]!.drawings![0]).not.toHaveProperty("groupEffects");
     expect(snapshot.sheets[0]!.drawings![0]).not.toHaveProperty("members.0.groupEffects");
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     sheet.drawings = [framedShapeDrawing()];
-    expect(serializeWorkbook(workbook).version).toBe(60);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.drawings = [{ ...legacyShapeDrawing(), shapeStyle: { shadow: { kind: "none" } } }];
-    expect(serializeWorkbook(workbook).version).toBe(58);
+    expect(serializeWorkbook(workbook).version).toBe(116);
     sheet.drawings = [];
-    expect(serializeWorkbook(workbook).version).toBe(43);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 
   test("all raw root or nested effects fields reject61, including empty or undefined payloads", () => {
@@ -98,12 +98,16 @@ describe("internal shape group effects snapshot62", () => {
         const owner = placement === "root" ? input : input.members[0]!;
         if (owner.kind !== "shapeGroup") throw Error("Expected group owner");
         owner.groupEffects = effects;
-        expect(() => deserializeWorkbook(rawSnapshot(input, 61))).toThrow(/version 62/);
+        expect(() => deserializeWorkbook(rawSnapshot(input, 61))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
       }
     }
     const input = { ...group(), groupEffects: { shadow: { kind: "none" as const } } };
     for (let version = 25; version < 61; version++)
-      expect(() => deserializeWorkbook(rawSnapshot(input, version))).toThrow(/version 61/);
+      expect(() => deserializeWorkbook(rawSnapshot(input, version))).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
   });
 
   test("standalone inference stays62 when owned effects coexist with older independent features", () => {
@@ -121,7 +125,7 @@ describe("internal shape group effects snapshot62", () => {
     const restored = deserializeSheet(serializeSheet(sheet));
     const workbook = createWorkbook({ id: "workbook", sheetId: "sheet" });
     getActiveSheet(workbook).drawings = restored.drawings;
-    expect(serializeWorkbook(workbook).version).toBe(62);
+    expect(serializeWorkbook(workbook).version).toBe(116);
   });
 
   test("malformed root and nested effects reject62 without executing effect accessors", () => {
@@ -160,8 +164,7 @@ describe("internal shape group effects snapshot62", () => {
         if (shadow.kind !== "value") throw Error("Expected shadow value");
         Object.defineProperty(shadow.value, "opacity", { get: access });
       }
-      for (const version of [61, 62])
-        expect(() => deserializeWorkbook(rawSnapshot(input, version))).toThrow(/data field/);
+      expect(() => deserializeWorkbook(rawSnapshot(input, 116))).toThrow(/data field/);
       expect(() => deserializeSheet(rawSnapshot(input).sheets[0])).toThrow(/data field/);
     }
     expect(reads).toBe(0);
@@ -188,10 +191,9 @@ describe("internal shape group effects snapshot62", () => {
       wide,
       { ...group(), members: [accessor] },
     ]) {
-      for (const version of [61, 62])
-        expect(() => deserializeWorkbook(rawSnapshot(input, version))).toThrow(
-          /Cyclic|budget|data fields/,
-        );
+      expect(() => deserializeWorkbook(rawSnapshot(input, 116))).toThrow(
+        /Cyclic|budget|data fields/,
+      );
       expect(() => deserializeSheet(rawSnapshot(input).sheets[0])).toThrow(
         /Cyclic|budget|data fields/,
       );

@@ -47,7 +47,6 @@ defineSlots<{ default(): unknown; shortcut?(): unknown; icon?(): unknown }>();
   align-items: center;
 
   &__control {
-    --td-comp-margin-s: 0px;
     display: inline-flex;
     align-items: center;
   }

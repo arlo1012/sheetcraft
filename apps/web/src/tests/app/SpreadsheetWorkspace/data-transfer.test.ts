@@ -75,8 +75,13 @@ test("picks a lookup source across sheets, preserves the target and fills throug
     .getComponent(SpreadsheetRibbon)
     .get('[data-ribbon-category="data"]')
     .trigger("click");
+  await vi.waitFor(() => expect(wrapper.findComponent(DataToolbar).exists()).toBe(true), {
+    timeout: 10000,
+  });
   await wrapper.getComponent(DataToolbar).get('[data-data-action="lookup-fill"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(LookupFillDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
   const dialog = wrapper.getComponent(LookupFillDialog);
   dialog.vm.$emit("draftChange", {
     ...dialog.props("initial"),
@@ -93,7 +98,7 @@ test("picks a lookup source across sheets, preserves the target and fills throug
   await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mousemove", { buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mouseup", { button: 0 });
   expect(wrapper.getComponent(RangeReferencePicker).props("reference")).toBe("=Details!$A$1:$B$1");
-  await wrapper.trigger("keydown", { key: "Enter" });
+  await wrapper.get(".spreadsheet-workspace").trigger("keydown", { key: "Enter" });
   await flushPromises();
   expect(dialog.props("picking")).toBe(false);
   expect(dialog.props("initial").targetRange).toBe("Summary!A1:B1");
@@ -107,7 +112,7 @@ test("picks a lookup source across sheets, preserves the target and fills throug
   expect(dialog.props("preview")).toMatchObject({ matchedRows: 1, writeCount: 1 });
   dialog.vm.$emit("apply", draft);
   await flushPromises();
-  expect(dialog.props("visible")).toBe(false);
+  expect(wrapper.findComponent(LookupFillDialog).exists()).toBe(false);
   wrapper.getComponent(WorkbookStatusBar).vm.$emit(
     "select",
     wrapper
@@ -119,7 +124,7 @@ test("picks a lookup source across sheets, preserves the target and fills throug
   expect(
     getCellContent(wrapper.getComponent(SheetGrid).props("sheet"), { row: 0, column: 1 }),
   ).toEqual({ kind: "literal", value: 8 });
-});
+}, 15000);
 
 test("picks a consolidation destination as one cell and applies the previewed result", async () => {
   const wrapper = await mountWorkspace();
@@ -127,8 +132,13 @@ test("picks a consolidation destination as one cell and applies the previewed re
     .getComponent(SpreadsheetRibbon)
     .get('[data-ribbon-category="data"]')
     .trigger("click");
+  await vi.waitFor(() => expect(wrapper.findComponent(DataToolbar).exists()).toBe(true), {
+    timeout: 10000,
+  });
   await wrapper.getComponent(DataToolbar).get('[data-data-action="consolidate"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ConsolidateDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
   const dialog = wrapper.getComponent(ConsolidateDialog);
   dialog.vm.$emit("draftChange", {
     ...dialog.props("initial"),
@@ -146,7 +156,7 @@ test("picks a consolidation destination as one cell and applies the previewed re
   expect(dialog.props("preview")).toMatchObject({ rows: 1, columns: 1, sample: [[16]] });
   dialog.vm.$emit("apply", dialog.props("initial"));
   await flushPromises();
-  expect(dialog.props("visible")).toBe(false);
+  expect(wrapper.findComponent(ConsolidateDialog).exists()).toBe(false);
   expect(
     getCellContent(wrapper.getComponent(SheetGrid).props("sheet"), { row: 0, column: 2 }),
   ).toEqual({ kind: "literal", value: 16 });
@@ -158,8 +168,13 @@ test("stages a cross-sheet consolidation reference without changing the source l
     .getComponent(SpreadsheetRibbon)
     .get('[data-ribbon-category="data"]')
     .trigger("click");
+  await vi.waitFor(() => expect(wrapper.findComponent(DataToolbar).exists()).toBe(true), {
+    timeout: 10000,
+  });
   await wrapper.getComponent(DataToolbar).get('[data-data-action="consolidate"]').trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(ConsolidateDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
   const dialog = wrapper.getComponent(ConsolidateDialog);
   const initialSources = [...dialog.props("initial").sources];
   const pending = dialog.props("selectSourceReference")!("Summary!A1");

@@ -1,5 +1,6 @@
-import { strToU8, zipSync, type Zippable } from "fflate/browser";
+import { strToU8 } from "fflate/browser";
 import { MAIN_NS, PACKAGE_NS, REL_NS, addRelationship, xml } from "../pivot-xml.js";
+import { OoxmlPackageBuilder } from "../ooxml-package.js";
 import type { NativeCell, NativeSheetData, NativeWorkbookData } from "./model.js";
 import { NativeStyleWriter } from "./writer-styles.js";
 import { writeNativeSheetAttachments, type NativePartType } from "./writer-attachments.js";
@@ -222,8 +223,8 @@ function workbookXml(workbook: NativeWorkbookData, sheetIds: string[]): string {
   return `${HEADER}<workbook xmlns="${MAIN_NS}" xmlns:r="${REL_NS}"><fileVersion appName="Sheetcraft"/><workbookPr date1904="${workbook.properties.date1904 ? 1 : 0}"/><bookViews>${views}</bookViews><sheets>${sheets}</sheets><calcPr calcId="171027" fullCalcOnLoad="${workbook.calcProperties.fullCalcOnLoad ? 1 : 0}"/></workbook>`;
 }
 
-/** Generate the package directly; higher-level feature writers extend these parts. */
-export function writeNativeWorkbook(workbook: NativeWorkbookData): Uint8Array {
+/** Generate the mutable package builder directly; finalizers patch entries before one zipSync. */
+export function buildNativeWorkbookPackage(workbook: NativeWorkbookData): OoxmlPackageBuilder {
   assertNativeVisibleSheets(workbook.sheets);
   for (const view of workbook.views ?? []) {
     const activeTab = view.activeTab;
@@ -291,8 +292,10 @@ export function writeNativeWorkbook(workbook: NativeWorkbookData): Uint8Array {
   entries["[Content_Types].xml"] = strToU8(
     `${HEADER}<Types xmlns="${CONTENT_NS}">${defaults}${partTypes.map(({ part, contentType }) => `<Override PartName="/${part}" ContentType="${contentType}"/>`).join("")}</Types>`,
   );
-  const files: Zippable = {};
-  for (const [name, bytes] of Object.entries(entries))
-    files[name] = [bytes, { level: name.startsWith("xl/media/") ? 0 : 6 }];
-  return zipSync(files);
+  return new OoxmlPackageBuilder(entries);
+}
+
+/** Generate the package directly; higher-level feature writers extend these parts. */
+export function writeNativeWorkbook(workbook: NativeWorkbookData): Uint8Array {
+  return buildNativeWorkbookPackage(workbook).toZipBytes();
 }

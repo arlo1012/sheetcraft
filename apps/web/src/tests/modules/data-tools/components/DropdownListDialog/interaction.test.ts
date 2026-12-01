@@ -1,9 +1,13 @@
 import { mount } from "@vue/test-utils";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, beforeAll, expect, test } from "vitest";
 import { PrimaryTable } from "tdesign-vue-next/es/table";
 import { RadioGroup as TRadioGroup } from "tdesign-vue-next/es/radio";
 import DropdownListDialog from "../../../../../modules/data-tools/components/DropdownListDialog.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 let wrapper: ReturnType<typeof mount> | undefined;
 const initial = () => ({
@@ -75,7 +79,7 @@ test("preserves an in-progress range draft while the picker suspends the dialog"
   dialog.findAllComponents(TRadioGroup)[1]!.vm.$emit("update:modelValue", "range");
   await dialog.vm.$nextTick();
   await dialog
-    .get('[aria-label="Choose dropdown options from cells"] input')
+    .get('input[aria-label="Choose dropdown options from cells"]')
     .setValue("Sheet1!A1:A3");
   await dialog.setProps({ suspended: true });
   await dialog.setProps({ suspended: false });

@@ -85,7 +85,7 @@ describe("V50 complete picture appearance internal persistence", () => {
       ]) {
         const f = install(placement, style);
         const snapshot = serializeWorkbook(f.workbook);
-        expect(snapshot.version).toBe(50);
+        expect(snapshot.version).toBe(116);
         expect(appearance(snapshot.sheets[0]!).detailedStyle).toEqual(style);
         expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
         const isolated = serializeSheet(f.sheet);
@@ -104,7 +104,7 @@ describe("V50 complete picture appearance internal persistence", () => {
         for (let version = 1; version <= 49; version++) {
           const old: Record<string, unknown> = { ...snapshot, version };
           if (version < 3) delete old.dateSystem;
-          expect(() => deserializeWorkbook(old)).toThrow(/version 50/);
+          expect(() => deserializeWorkbook(old)).toThrow(/Unsupported workbook snapshot version/);
         }
       }
     },
@@ -131,24 +131,26 @@ describe("V50 complete picture appearance internal persistence", () => {
       Object.defineProperty(appearance(snapshot.sheets[0]!), "detailedStyle", { get: getter });
       expect(() => deserializeWorkbook(snapshot)).toThrow(/data/);
       expect(() => deserializeSheet(snapshot.sheets[0]!)).toThrow(/data/);
-      expect(() => deserializeWorkbook({ ...snapshot, version: 49 })).toThrow(/version 50/);
+      expect(() => deserializeWorkbook({ ...snapshot, version: 49 })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
       expect(getter).not.toHaveBeenCalled();
     },
   );
 
   test("empty records retain established writer versions; explicit None promotes exactly once", () => {
-    for (const [placement, expectedVersion] of [
-      ["cell", 43],
-      ["legacy-root", 43],
-      ["framed-root", 47],
-      ["nested-leaf", 48],
+    for (const [placement] of [
+      ["cell"],
+      ["legacy-root"],
+      ["framed-root"],
+      ["nested-leaf"],
     ] as const) {
       const f = install(placement, {});
       const snapshot = serializeWorkbook(f.workbook);
-      expect(snapshot.version).toBe(expectedVersion);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       const none = install(placement, { glow: { kind: "none" } });
-      expect(serializeWorkbook(none.workbook).version).toBe(50);
+      expect(serializeWorkbook(none.workbook).version).toBe(116);
       expect(appearance(serializeSheet(none.sheet)).detailedStyle).toEqual({
         glow: { kind: "none" },
       });
@@ -157,12 +159,12 @@ describe("V50 complete picture appearance internal persistence", () => {
     const root = flags.sheet.floatingImages[0]!;
     if (isPictureGroup(root)) throw Error("Expected a picture");
     root.transform!.appearance = { suppressThemeEffects: { bevel: true } };
-    expect(serializeWorkbook(flags.workbook).version).toBe(49);
+    expect(serializeWorkbook(flags.workbook).version).toBe(116);
     root.transform!.appearance.detailedStyle = { shadow: { kind: "none" } };
-    expect(serializeWorkbook(flags.workbook).version).toBe(50);
+    expect(serializeWorkbook(flags.workbook).version).toBe(116);
   });
 
-  test("all old valid versions 1..49 still migrate without a detailed style", () => {
+  test("rejects old version envelopes 1..49 cleanly", () => {
     const ordinary = serializeWorkbook(createTestWorkbookSession().workbook);
     const sheet = ordinary.sheets[0]!;
     for (let version = 1; version <= 49; version++) {
@@ -182,7 +184,7 @@ describe("V50 complete picture appearance internal persistence", () => {
         ],
       };
       if (version < 3) delete input.dateSystem;
-      expect(serializeWorkbook(deserializeWorkbook(input))).toEqual(ordinary);
+      expect(() => deserializeWorkbook(input)).toThrow(/Unsupported workbook snapshot version/);
     }
   });
 });

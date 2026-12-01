@@ -54,11 +54,13 @@ describe("sparkline point-style snapshot version 94", () => {
     const f = fixture(patch);
     const snapshot = serializeWorkbook(f.workbook);
 
-    expect(snapshot.version).toBe(94);
+    expect(snapshot.version).toBe(116);
     expect(getCellSparkline(getActiveSheet(deserializeWorkbook(snapshot)), address)).toEqual(
       f.sparkline,
     );
-    expect(() => deserializeWorkbook({ ...snapshot, version: 93 })).toThrow(/version 94/);
+    expect(() => deserializeWorkbook({ ...snapshot, version: 93 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
   });
 
   test("round trips every point field including false values and disabled colors", () => {
@@ -73,18 +75,21 @@ describe("sparkline point-style snapshot version 94", () => {
     const snapshot = serializeWorkbook(f.workbook);
     const restored = deserializeWorkbook(snapshot);
 
-    expect(snapshot.version).toBe(94);
+    expect(snapshot.version).toBe(116);
     expect(getCellSparkline(getActiveSheet(restored), address)).toEqual(f.sparkline);
     expect(serializeWorkbook(restored)).toEqual(snapshot);
   });
 
-  test("keeps a legacy basic sparkline at its previous protocol without adding optional fields", () => {
+  test("keeps a basic sparkline without adding optional fields and rejects legacy envelopes", () => {
     const f = fixture();
     const snapshot = serializeWorkbook(f.workbook);
-    const restored = deserializeWorkbook({ ...snapshot, version: 93 });
+    expect(() => deserializeWorkbook({ ...snapshot, version: 93 })).toThrow(
+      /Unsupported workbook snapshot version/,
+    );
+    const restored = deserializeWorkbook(snapshot);
     const sparkline = getCellSparkline(getActiveSheet(restored), address)!;
 
-    expect(snapshot.version).toBeLessThan(94);
+    expect(snapshot.version).toBe(116);
     expect(sparkline).toEqual(f.sparkline);
     for (const field of pointFields) expect(Object.hasOwn(sparkline, field)).toBe(false);
     expect(serializeWorkbook(restored)).toEqual(snapshot);
@@ -107,6 +112,6 @@ describe("sparkline point-style snapshot version 94", () => {
     expect(serializeSheet(restoredSheet)).toEqual(standalone);
     const rebuilt = createWorkbook({ id: "rebuilt", sheetId: restoredSheet.id });
     rebuilt.sheets.set(restoredSheet.id, restoredSheet);
-    expect(serializeWorkbook(rebuilt).version).toBe(94);
+    expect(serializeWorkbook(rebuilt).version).toBe(116);
   });
 });

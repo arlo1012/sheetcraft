@@ -1,5 +1,4 @@
-import { strFromU8, unzipSync } from "fflate/browser";
-import { attr, child, nodes, parseXml, relationships } from "./pivot-xml.js";
+import { decodeXmlEntities, OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 
 /**
  * Returns numeric worksheet values as they are stored in the XLSX XML.
@@ -10,16 +9,12 @@ import { attr, child, nodes, parseXml, relationships } from "./pivot-xml.js";
  * view only to restore a raw number when ExcelJS produced a Date.
  */
 export function readRawWorksheetNumericValues(
-  bytes: Uint8Array,
+  source: OoxmlPackage | Uint8Array,
 ): readonly ReadonlyMap<string, number>[] {
-  const entries = unzipSync(bytes);
-  const workbook = entries["xl/workbook.xml"];
-  const relationships = entries["xl/_rels/workbook.xml.rels"];
-  if (!workbook || !relationships) return [];
-  const targets = readXlsxWorksheetPartTargets(entries);
-  return targets.map((target) => {
-    const worksheet = entries[target];
-    return worksheet ? readRawNumericValues(strFromU8(worksheet)) : new Map<string, number>();
+  const pkg = OoxmlPackage.resolve(source);
+  return pkg.worksheetTargets.map((target) => {
+    const xml = pkg.getText(target);
+    return xml !== undefined ? readRawNumericValues(xml) : new Map<string, number>();
   });
 }
 
@@ -32,41 +27,35 @@ export function readRawWorksheetNumericValues(
  * the distinction without replacing the normal style parser.
  */
 export function readRawWorksheetTextDirections(
-  bytes: Uint8Array,
+  source: OoxmlPackage | Uint8Array,
 ): readonly ReadonlyMap<string, "context" | "ltr" | "rtl">[] {
-  const entries = unzipSync(bytes);
-  const workbook = entries["xl/workbook.xml"];
-  const relationships = entries["xl/_rels/workbook.xml.rels"];
-  const styles = entries["xl/styles.xml"];
-  if (!workbook || !relationships || !styles) return [];
-  const directionsByStyle = readTextDirectionsByStyle(strFromU8(styles));
+  const pkg = OoxmlPackage.resolve(source);
+  const styles = pkg.stylesText;
+  if (!pkg.workbookBytes || !pkg.has("xl/_rels/workbook.xml.rels") || !styles) return [];
+  const directionsByStyle = readTextDirectionsByStyle(styles);
   if (!directionsByStyle.size) return [];
-  const targets = readXlsxWorksheetPartTargets(entries);
-  return targets.map((target) => {
-    const worksheet = entries[target];
-    return worksheet
-      ? readRawTextDirections(strFromU8(worksheet), directionsByStyle)
+  return pkg.worksheetTargets.map((target) => {
+    const xml = pkg.getText(target);
+    return xml !== undefined
+      ? readRawTextDirections(xml, directionsByStyle)
       : new Map<string, "context" | "ltr" | "rtl">();
   });
 }
 
 /** ExcelJS exposes a hyperlink cell as a link object and can hide its formula. */
 export function readRawWorksheetFormulas(
-  bytes: Uint8Array,
+  source: OoxmlPackage | Uint8Array,
 ): readonly ReadonlyMap<string, string>[] {
-  const entries = unzipSync(bytes);
-  const workbook = entries["xl/workbook.xml"];
-  const relationships = entries["xl/_rels/workbook.xml.rels"];
-  if (!workbook || !relationships) return [];
-  const targets = readXlsxWorksheetPartTargets(entries);
-  return targets.map((target) => {
-    const worksheet = entries[target];
+  const pkg = OoxmlPackage.resolve(source);
+  return pkg.worksheetTargets.map((target) => {
+    const xml = pkg.getText(target);
     const formulas = new Map<string, string>();
-    if (!worksheet) return formulas;
-    for (const cell of strFromU8(worksheet).matchAll(/<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/gi)) {
+    if (xml === undefined) return formulas;
+    for (const cell of xml.matchAll(/<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/gi)) {
       const address = readAttribute(cell[1] ?? "", "r");
       const formula = /<f\b[^>]*>([\s\S]*?)<\/f>/i.exec(cell[2] ?? "")?.[1];
-      if (address && formula !== undefined) formulas.set(address.toUpperCase(), `=${formula}`);
+      if (address && formula !== undefined)
+        formulas.set(address.toUpperCase(), `=${decodeXmlEntities(formula)}`);
     }
     return formulas;
   });
@@ -74,22 +63,9 @@ export function readRawWorksheetFormulas(
 
 /** Workbook-order worksheet part names resolved through workbook relationships. */
 export function readXlsxWorksheetPartTargets(
-  entries: Record<string, Uint8Array>,
+  source: OoxmlPackage | ArchiveEntries,
 ): readonly string[] {
-  const workbook = entries["xl/workbook.xml"];
-  if (!workbook || !entries["xl/_rels/workbook.xml.rels"]) return [];
-  const root = child(parseXml(workbook), "workbook");
-  const rels = relationships(entries, "xl/workbook.xml");
-  const targets: string[] = [];
-  for (const sheet of nodes(child(root, "sheets").sheet)) {
-    const relation = rels.get(attr(sheet, "id"));
-    if (
-      relation?.type.endsWith("/worksheet") &&
-      /^xl\/worksheets\/[^/]+\.xml$/i.test(relation.target)
-    )
-      targets.push(relation.target);
-  }
-  return targets;
+  return OoxmlPackage.resolve(source).worksheetTargets;
 }
 
 function readAttribute(attributes: string, name: string): string | undefined {

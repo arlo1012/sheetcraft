@@ -176,7 +176,7 @@ describe("sparkline main-data sheet and anchors", () => {
       setCellSparkline(f.owner, position, local);
     }
     const snapshot = serializeWorkbook(f.session.workbook);
-    expect(snapshot.version).toBe(111);
+    expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(() => deserializeWorkbook({ ...snapshot, version: 110 })).toThrow();
   });

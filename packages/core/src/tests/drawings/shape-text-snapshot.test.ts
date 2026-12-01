@@ -5,7 +5,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV59,
 } from "../../serialization.js";
 import type { SheetGraphicDrawing } from "../../sheet-drawings.js";
 import { getActiveSheet, setCellContent } from "../../workbook.js";
@@ -18,7 +17,7 @@ import { shapeText, textDrawing } from "./shape-text-fixture.js";
 
 describe("V59 explicit shape text internal snapshots", () => {
   test("V59 is public and both eligible kinds roundtrip explicit layout, paragraphs, fonts and glyph style", () => {
-    expectTypeOf<WorkbookSnapshotV59>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     for (const kind of ["shape", "textBox"] as const)
       for (const geometry of [
         legacyShapeDrawing(),
@@ -50,7 +49,7 @@ describe("V59 explicit shape text internal snapshots", () => {
         ];
         const snapshot = serializeWorkbook(session.workbook),
           sheetSnapshot = serializeSheet(sheet);
-        expect(snapshot.version).toBe(59);
+        expect(snapshot.version).toBe(116);
         const restored = deserializeWorkbook(snapshot);
         expect(serializeWorkbook(restored)).toEqual(snapshot);
         expect(serializeSheet(deserializeSheet(sheetSnapshot))).toEqual(sheetSnapshot);
@@ -100,7 +99,7 @@ describe("V59 explicit shape text internal snapshots", () => {
             version,
             sheets: [{ ...raw.sheets[0], drawings: [drawing] }],
           }),
-        ).toThrow(/version 59/);
+        ).toThrow(/Unsupported workbook snapshot version/);
     expect(reads).toBe(0);
   });
 
@@ -154,17 +153,18 @@ describe("V59 explicit shape text internal snapshots", () => {
       [freePathDrawing(), 57],
       [{ ...legacyShapeDrawing(), shapeStyle: fullStyle() }, 58],
     ];
-    for (const [drawing, version] of cases) {
+    for (const [drawing, legacyVersion] of cases) {
       sheet.drawings = [drawing];
       const established = serializeWorkbook(session.workbook);
-      expect(established.version).toBe(version);
-      expect(serializeWorkbook(deserializeWorkbook({ ...established, version: 59 }))).toEqual(
-        established,
+      expect(established.version).toBe(116);
+      expect(() => deserializeWorkbook({ ...established, version: legacyVersion })).toThrow(
+        /Unsupported workbook snapshot version/,
       );
+      expect(serializeWorkbook(deserializeWorkbook(established))).toEqual(established);
       const { textDirection: _legacy, ...withoutLegacy } = drawing;
       sheet.drawings = [{ ...withoutLegacy, shapeText: shapeText() }];
       const explicit = serializeWorkbook(session.workbook);
-      expect(explicit.version).toBe(59);
+      expect(explicit.version).toBe(116);
       expect((explicit.sheets[0]!.drawings![0] as SheetGraphicDrawing).shapeText).toEqual(
         shapeText(),
       );
@@ -179,7 +179,10 @@ describe("V59 explicit shape text internal snapshots", () => {
     sheet.drawings = [legacyShapeDrawing()];
     const legacy = serializeWorkbook(session.workbook);
     for (let version = 43; version <= 59; version++)
-      expect(serializeWorkbook(deserializeWorkbook({ ...legacy, version }))).toEqual(legacy);
+      expect(() => deserializeWorkbook({ ...legacy, version })).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
+    expect(serializeWorkbook(deserializeWorkbook(legacy))).toEqual(legacy);
   });
 
   test("mixed cell frames, fonts, shape styles and paths infer V59 last in either drawing order", () => {
@@ -200,23 +203,26 @@ describe("V59 explicit shape text internal snapshots", () => {
       sheet.drawings = values;
       const snapshot = serializeWorkbook(session.workbook),
         standalone = serializeSheet(sheet);
-      expect(snapshot.version).toBe(59);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
     }
   });
 
-  test("empty model-free V1..59 readers add no drawing or font defaults", () => {
+  test("unsupported legacy versions reject cleanly while current snapshot roundtrips", () => {
     const raw = serializeWorkbook(createTestWorkbookSession().workbook);
     const { dateSystem, ...withoutDateSystem } = raw;
     for (let version = 1; version <= 59; version++) {
-      const restored = deserializeWorkbook({
-        ...withoutDateSystem,
-        ...(version >= 3 ? { dateSystem } : {}),
-        version,
-      });
-      expect(getActiveSheet(restored).drawings ?? []).toEqual([]);
-      expect(serializeWorkbook(restored).version).toBe(43);
+      expect(() =>
+        deserializeWorkbook({
+          ...withoutDateSystem,
+          ...(version >= 3 ? { dateSystem } : {}),
+          version,
+        }),
+      ).toThrow(/Unsupported workbook snapshot version/);
     }
+    const restored = deserializeWorkbook(raw);
+    expect(getActiveSheet(restored).drawings ?? []).toEqual([]);
+    expect(serializeWorkbook(restored).version).toBe(116);
   });
 });

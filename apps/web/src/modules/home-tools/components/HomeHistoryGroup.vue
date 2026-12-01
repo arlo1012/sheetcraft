@@ -4,14 +4,15 @@ import { createClearCellStylePatch, type CellStylePatch } from "@sheetcraft/core
 import { useAppI18n } from "../../../shared/i18n";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
 
-defineProps<{
+const props = defineProps<{
   disabled: boolean;
   formatPainterActive?: boolean;
+  formatPainterSticky?: boolean;
 }>();
 
 const emit = defineEmits<{
   applyStyle: [patch: CellStylePatch];
-  activateFormatPainter: [];
+  activateFormatPainter: [sticky?: boolean];
   undo: [];
   redo: [];
 }>();
@@ -39,8 +40,10 @@ const { t } = useAppI18n();
         :label="t('ribbon.formatPainter')"
         :disabled="disabled"
         :pressed="formatPainterActive"
+        :data-format-painter-sticky="formatPainterSticky ? 'true' : undefined"
         data-ribbon-action="format-painter"
         @activate="emit('activateFormatPainter')"
+        @dblclick="!props.disabled && emit('activateFormatPainter', true)"
       >
         <Paintbrush aria-hidden="true" />
       </RibbonButton>

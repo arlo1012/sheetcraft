@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { UnsupportedPictureDocumentError } from "../../sheet-images/picture-document-support";
 import { getPrintPictureAssetIds } from "../page-print-pictures";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, toRaw, watch } from "vue";
 import { Dialog as TDialog } from "tdesign-vue-next/es/dialog";
 import { MessagePlugin } from "tdesign-vue-next/es/message";
 import { Button as TButton } from "tdesign-vue-next/es/button";
@@ -19,6 +19,7 @@ import { ChartPrintUnavailableError } from "../page-print-charts";
 import type { SheetPageSetup } from "@sheetcraft/core/page-setup";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { useAppI18n } from "../../../shared/i18n";
+import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import {
   createPrintPreviewDocument,
   createPrintPreviewRenderer,
@@ -63,10 +64,10 @@ const pageTo = ref(1);
 const effectiveSetup = computed(() =>
   scope.value === "selection" && props.selection
     ? {
-        ...props.setup,
+        ...toRaw(props.setup),
         printArea: { start: { ...props.selection.start }, end: { ...props.selection.end } },
       }
-    : props.setup,
+    : toRaw(props.setup),
 );
 const printing = ref(false);
 const resourcePreparing = ref(false);
@@ -101,13 +102,21 @@ function rendererFor(sheet: Sheet) {
 }
 const printSources = computed<readonly PrintSheetSource[]>(() =>
   scope.value === "workbook"
-    ? (props.workbookSheets ?? []).filter(({ sheet }) => !sheet.properties.hidden)
+    ? (props.workbookSheets ?? [])
+        .map((source) => ({
+          ...source,
+          sheet: toRaw(source.sheet),
+          evaluator: toRaw(source.evaluator),
+          setup: toRaw(source.setup),
+          displayedNoteKeys: source.displayedNoteKeys ? toRaw(source.displayedNoteKeys) : undefined,
+        }))
+        .filter(({ sheet }) => !sheet.properties.hidden)
     : [
         {
-          sheet: props.sheet,
-          evaluator: props.evaluator,
+          sheet: toRaw(props.sheet),
+          evaluator: toRaw(props.evaluator),
           setup: effectiveSetup.value,
-          displayedNoteKeys: props.displayedNoteKeys,
+          displayedNoteKeys: props.displayedNoteKeys ? toRaw(props.displayedNoteKeys) : undefined,
         },
       ],
 );
@@ -474,9 +483,11 @@ watch(
     renderFailure.value = undefined;
     const sourceCurrent = captureChartOwner();
     const isCurrent = () => request === resourceGeneration && sourceCurrent();
+    let stage: "images" | "chartFonts" | "equations" | "charts" = "images";
     try {
       for (const document of documents) {
         const renderer = rendererFor(document.sheet);
+        stage = "images";
         const urls = [
           ...getPrintPictureAssetIds(
             document.sheet,
@@ -491,8 +502,11 @@ watch(
           renderer.prepareShapes(document),
         ]);
         if (!isCurrent()) return;
+        stage = "chartFonts";
         await renderer.prepareChartFonts(document, { isCurrent });
+        stage = "equations";
         await renderer.prepareEquations(document, { isCurrent });
+        stage = "charts";
         await renderer.prepareCharts(document, { isCurrent });
         if (!isCurrent()) return;
       }
@@ -501,8 +515,9 @@ watch(
       if (isCurrent()) {
         resourceFailure.value = error instanceof Error ? error.message : String(error);
         renderFailure.value = resourceFailure.value;
-        if (error instanceof ChartPrintUnavailableError) chartFailure.value = renderFailure.value;
-        else if (error instanceof EquationPrintUnavailableError)
+        if (error instanceof ChartPrintUnavailableError || stage === "charts")
+          chartFailure.value = renderFailure.value;
+        else if (error instanceof EquationPrintUnavailableError || stage === "equations")
           equationFailure.value = renderFailure.value;
       }
     } finally {
@@ -588,7 +603,6 @@ onBeforeUnmount(() => {
         >{{ t("pageLayout.pageSetup") }}</TButton
       >
     </div>
-    <p v-if="!validPageRange && pages.length" role="alert">{{ t("pagePrint.invalidPages") }}</p>
     <div class="page-print-preview__body">
       <aside class="page-print-preview__thumbnails" :aria-label="t('pagePrint.thumbnails')">
         <button
@@ -636,17 +650,22 @@ onBeforeUnmount(() => {
       </section>
     </div>
     <template #footer>
-      <div class="page-print-preview__footer">
-        <TButton theme="default" variant="base" :disabled="!canPrevious" @click="selected -= 1"
-          ><ChevronLeft :size="15" aria-hidden="true" />{{ t("pagePrint.previous") }}</TButton
-        >
-        <TButton theme="default" variant="base" :disabled="!canNext" @click="selected += 1"
-          >{{ t("pagePrint.next") }}<ChevronRight :size="15" aria-hidden="true"
-        /></TButton>
-        <span />
+      <DialogFooter
+        :status="!validPageRange && pages.length ? t('pagePrint.invalidPages') : undefined"
+        theme="error"
+      >
+        <template #leading>
+          <TButton theme="default" variant="base" :disabled="!canPrevious" @click="selected -= 1"
+            ><ChevronLeft :size="15" aria-hidden="true" />{{ t("pagePrint.previous") }}</TButton
+          >
+          <TButton theme="default" variant="base" :disabled="!canNext" @click="selected += 1"
+            >{{ t("pagePrint.next") }}<ChevronRight :size="15" aria-hidden="true"
+          /></TButton>
+        </template>
         <TButton theme="default" variant="base" @click="close">{{ t("pagePrint.close") }}</TButton>
         <TButton
           theme="primary"
+          variant="base"
           :loading="printing"
           :disabled="
             !documentsPreview.length ||
@@ -660,12 +679,14 @@ onBeforeUnmount(() => {
           @click="print"
           ><Printer :size="15" aria-hidden="true" />{{ t("pagePrint.print") }}</TButton
         >
-      </div>
+      </DialogFooter>
     </template>
   </TDialog>
 </template>
 
 <style scoped lang="scss">
+@use "../../../shared/gallery/gallery-choice";
+
 .page-print-preview {
   &__options {
     display: flex;
@@ -700,18 +721,16 @@ onBeforeUnmount(() => {
     border-right: 1px solid var(--sheetcraft-border-subtle);
   }
   &__thumbnails button {
+    @include gallery-choice.choice(6px);
+
     display: grid;
     justify-items: center;
     gap: 4px;
-    padding: 6px;
     border: 1px solid transparent;
-    background: transparent;
     color: var(--sheetcraft-text-secondary);
-    cursor: pointer;
   }
   &__thumbnails button.is-active {
     border-color: var(--sheetcraft-action-primary);
-    background: var(--sheetcraft-action-primary-subtle);
     color: var(--sheetcraft-action-primary);
   }
   &__thumbnails canvas {
@@ -735,12 +754,6 @@ onBeforeUnmount(() => {
   &__page p {
     margin: 0;
     color: var(--sheetcraft-text-secondary);
-  }
-  &__footer {
-    display: grid;
-    grid-template-columns: auto auto 1fr auto auto;
-    gap: 8px;
-    align-items: center;
   }
 }
 </style>

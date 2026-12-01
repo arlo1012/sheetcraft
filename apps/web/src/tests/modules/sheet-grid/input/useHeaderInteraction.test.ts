@@ -37,6 +37,7 @@ function createFixture(options?: {
     selectAll: vi.fn(),
     resizeStart: vi.fn(),
     resize: vi.fn(),
+    autoFitAxis: vi.fn(),
     quickInsert: vi.fn(),
     quickInsertHover: vi.fn(),
     axisDragStart: vi.fn(),
@@ -257,5 +258,14 @@ describe("useHeaderInteraction", () => {
 
     expect(trigger.focus).not.toHaveBeenCalled();
     expect(interaction.state.focused).toBeUndefined();
+  });
+
+  test("double-clicking a resize boundary triggers autoFitAxis", () => {
+    const { callbacks, interaction } = createFixture();
+    const dblClickEvent = { preventDefault: vi.fn() } as unknown as MouseEvent;
+
+    const hit = interaction.onDoubleClick({ x: 75, y: 12 }, dblClickEvent);
+    expect(hit).toEqual({ axis: "column", index: 0, action: "resize" });
+    expect(callbacks.autoFitAxis).toHaveBeenCalledWith("column", 0);
   });
 });

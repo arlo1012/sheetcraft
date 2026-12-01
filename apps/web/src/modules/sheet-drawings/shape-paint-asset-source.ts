@@ -1,10 +1,10 @@
-import { prepareImageAsset } from "../image-assets/prepareImageAsset";
-import type { ImageAssetStore, ImageAsset } from "../image-assets/imageAssetStore";
+import { prepareImageAsset } from "../../shared/image-assets/prepareImageAsset";
+import type { ImageAssetStore, ImageAsset } from "../../shared/image-assets/imageAssetStore";
 import {
   PICTURE_TEXTURE_IDS,
   pictureTextureAssetId,
   type PictureTextureId,
-} from "../sheet-images/picture-texture";
+} from "../../shared/drawing-format/picture-texture";
 import { shapeFormatOwnerKey, type ShapeFormatSnapshot } from "./shape-format-pane-model";
 
 /** Explicit local source request; full owner/revision CAS surrounds decode and storage. */

@@ -1,5 +1,5 @@
 import { flushPromises } from "@vue/test-utils";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import SpreadsheetRibbon from "../../../../app/SpreadsheetRibbon.vue";
 import NamedRangesDialog from "../../../../modules/formula-tools/components/NamedRangesDialog.vue";
 import NamedRangeEditorDialog from "../../../../modules/formula-tools/components/NamedRangeEditorDialog.vue";
@@ -17,15 +17,19 @@ registerFormulaToolsCleanup();
 test("picks a reference from the manager list and saves only after applying the draft", async () => {
   const wrapper = await mountFormulaToolsWorkspace(createFormulaToolsStore().store);
   wrapper.getComponent(SpreadsheetRibbon).vm.$emit("openNames");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(NamedRangesDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
   const manager = wrapper.getComponent(NamedRangesDialog);
-  expect(manager.get("[data-select-formula-reference]").attributes("disabled")).toBeDefined();
+  expect(manager.get("[data-select-formula-reference]").attributes("aria-disabled")).toBe("true");
   manager.vm.$emit("save", { name: "Revenue", reference: "=Summary!$B$1:$C$1" });
   await flushPromises();
   await manager.get("[data-named-range]").trigger("click");
   const reference = manager.get<HTMLInputElement>("[data-name-reference] input");
   await manager.get("[data-select-formula-reference]").trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(NamedRangePicker).exists()).toBe(true), {
+    timeout: 10000,
+  });
   expect(manager.props("suspended")).toBe(true);
   expect(manager.findComponent(NamedRangeEditorDialog).exists()).toBe(false);
   await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mousedown", { button: 0, buttons: 1 });
@@ -69,7 +73,9 @@ test("suspends both dialogs, drags a range and restores the name draft without c
   await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mousedown", { button: 0, buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 2, column: 3 }, "mousemove", { buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 2, column: 3 }, "mouseup", { button: 0 });
-  await flushPromises();
+  await vi.waitFor(() => expect(wrapper.findComponent(NamedRangePicker).exists()).toBe(true), {
+    timeout: 10000,
+  });
   const picker = wrapper.getComponent(NamedRangePicker);
   expect(picker.props("reference")).toBe("=Summary!$B$1:$D$3");
   picker.vm.$emit("confirm");

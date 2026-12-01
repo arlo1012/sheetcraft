@@ -215,6 +215,14 @@ export type FormulaEvaluationResolver = {
   resolveRangeEntries?: (
     bounds: FormulaRangeBounds & { sheetName?: string },
   ) => Iterable<import("./functions/contracts.js").FormulaRangeEntry>;
+  getRangeUsedBounds?: (
+    bounds: FormulaRangeBounds & { sheetName?: string },
+  ) => FormulaRangeBounds | undefined;
+  getRangeLookupIndex?: (
+    bounds: FormulaRangeBounds & { sheetName?: string },
+    direction: "column" | "row",
+    reverse: boolean,
+  ) => import("./functions/contracts.js").FormulaRangeLookupIndex | undefined;
   resolveSpill?: (address: FormulaAddress & { sheetName?: string }) => FormulaRuntimeValue;
   resolveName?: (
     name: string,

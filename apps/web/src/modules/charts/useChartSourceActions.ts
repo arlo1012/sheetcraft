@@ -1,5 +1,5 @@
 import { getCurrentScope, nextTick, onScopeDispose, ref, shallowRef, watch } from "vue";
-import { canUseSheetPermission } from "@sheetcraft/core";
+import { canUseSheetPermission } from "@sheetcraft/core/protection";
 import { reconcileChartRangeSeriesForRange } from "@sheetcraft/core/chart-range-series";
 import {
   createChartSourceFromRange,

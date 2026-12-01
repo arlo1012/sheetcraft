@@ -1,12 +1,16 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import DuplicateErrorCheckOptionsDialog from "../../../../../modules/data-tools/components/DuplicateErrorCheckOptionsDialog.vue";
 import {
   DEFAULT_ERROR_CHECK_SETTINGS,
   ERROR_CHECK_RULE_KEYS,
 } from "../../../../../modules/data-tools/duplicate-error-preferences";
 import ColorPaletteSelect from "../../../../../shared/color/ColorPaletteSelect.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+beforeAll(async () => {
+  await loadLocaleMessages("en-US");
+});
 
 const settings = { ...DEFAULT_ERROR_CHECK_SETTINGS };
 const wrappers: ReturnType<typeof mount>[] = [];

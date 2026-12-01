@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, toRaw } from "vue";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Form, FormItem } from "tdesign-vue-next/es/form";
 import { Select } from "tdesign-vue-next/es/select";
@@ -32,7 +32,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ confirm: [file: File]; region: [region: CaptureRegion]; close: [] }>();
 const { t, locale } = useAppI18n();
-const source = URL.createObjectURL(props.file);
+const source = URL.createObjectURL(toRaw(props.file));
 const image = ref<HTMLImageElement>();
 const size = ref({ width: 0, height: 0 });
 const region = ref<CaptureRegion>({ x: 0, y: 0, width: 0, height: 0 });
@@ -181,7 +181,7 @@ async function confirm(): Promise<void> {
     crop.width === size.value.width &&
     crop.height === size.value.height
   ) {
-    emit("confirm", props.file);
+    emit("confirm", toRaw(props.file));
     return;
   }
   encoding.value = true;

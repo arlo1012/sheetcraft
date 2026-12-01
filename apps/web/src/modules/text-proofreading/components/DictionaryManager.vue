@@ -214,19 +214,11 @@ async function importFile(event: Event) {
             }}</Button>
           </Tooltip>
           <Tooltip :content="t('wordProof.importHint')"
-            ><Button
-              theme="default"
-              variant="outline"
-              :loading="reading"
-              @click="fileInput?.click()"
+            ><Button theme="default" variant="base" :loading="reading" @click="fileInput?.click()"
               ><template #icon><Upload :size="14" /></template>{{ t("wordProof.import") }}</Button
             ></Tooltip
           >
-          <Button
-            theme="default"
-            variant="outline"
-            :disabled="!entries.length"
-            @click="exportEntries"
+          <Button theme="default" variant="base" :disabled="!entries.length" @click="exportEntries"
             ><template #icon><Download :size="14" /></template
             >{{ t(selectedWords.length ? "wordProof.exportSelected" : "wordProof.export") }}</Button
           >
@@ -251,11 +243,11 @@ async function importFile(event: Event) {
           class="dictionary-manager__search"
           ><template #prefix-icon><Search :size="14" /></template
         ></Input>
-        <Button variant="outline" theme="default" @click="emit('add', category)"
+        <Button variant="base" theme="default" @click="emit('add', category)"
           ><template #icon><Plus :size="14" /></template>{{ t("wordProof.addEntry") }}</Button
         >
         <Button
-          variant="outline"
+          variant="base"
           theme="default"
           :disabled="!selectedWords.length"
           @click="emit('remove', category, selectedWords)"

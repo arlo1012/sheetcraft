@@ -1,10 +1,10 @@
+import { canEditRange } from "@sheetcraft/core/protection";
 import {
-  canEditRange,
   doMergedCellRangesIntersect,
   expandSelectionToMergedCellRanges,
   getMergedCellAnchor,
   normalizeMergedCellRange,
-} from "@sheetcraft/core";
+} from "@sheetcraft/core/merged-cells";
 import { areCellImagesEqual } from "@sheetcraft/core/cell-picture-frame";
 import type { CellContent } from "@sheetcraft/core/formula";
 import { areCellTextFontRunsEqual } from "@sheetcraft/core/text-font-runs";

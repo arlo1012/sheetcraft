@@ -575,7 +575,7 @@ function confirm(): void {
                     placeholder="5"
                     @enter="addBreakPosition"
                   />
-                  <TButton theme="primary" variant="outline" @click="addBreakPosition">{{
+                  <TButton theme="default" variant="base" @click="addBreakPosition">{{
                     t("dataTools.textToColumns.createBreak")
                   }}</TButton>
                 </div>

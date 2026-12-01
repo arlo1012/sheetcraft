@@ -42,7 +42,7 @@ describe("source-bearing cell internal content admission", () => {
     image.frame.cropShape = { preset: "ellipse" };
     setCellContent(sheet, { row: 3, column: 2 }, { kind: "image", image });
     const before = serializeWorkbook(workbook);
-    expect(before.version).toBe(53);
+    expect(before.version).toBe(116);
     expect(() => assertWorkbookPictureSupport(workbook)).not.toThrow();
     expect(serializeWorkbook(workbook)).toEqual(before);
   });

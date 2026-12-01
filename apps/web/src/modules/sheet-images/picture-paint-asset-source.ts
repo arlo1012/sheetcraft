@@ -3,8 +3,8 @@ import {
   pictureTextureAssetId,
   type PictureTextureId,
 } from "./picture-texture";
-import type { ImageAsset, ImageAssetStore } from "../image-assets/imageAssetStore";
-import { prepareImageAsset } from "../image-assets/prepareImageAsset";
+import type { ImageAsset, ImageAssetStore } from "../../shared/image-assets/imageAssetStore";
+import { prepareImageAsset } from "../../shared/image-assets/prepareImageAsset";
 import { pictureFormatOwnerKey, type PictureFormatSnapshot } from "./picture-format-pane-model";
 
 /** Local, validated assets only. Late file reads cannot become a new picture's paint source. */

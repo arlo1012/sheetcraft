@@ -313,7 +313,7 @@ const legacyBodyTransform = computed(() =>
     display: grid;
     place-items: center;
     overflow: hidden;
-    color: var(--color-text-secondary, #666);
+    color: var(--sheetcraft-text-secondary);
     font-size: 12px;
   }
   &__text {

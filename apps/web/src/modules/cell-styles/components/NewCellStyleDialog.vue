@@ -33,12 +33,12 @@ import { useAppI18n } from "../../../shared/i18n";
 const props = withDefaults(
   defineProps<{
     existingNames: readonly string[];
-    style?: CellStyleDefinition;
+    styleDefinition?: CellStyleDefinition;
     initialStyle: CellStylePatch;
     dateSystem?: "1900" | "1904";
     error?: string;
   }>(),
-  { style: undefined, dateSystem: "1900", error: "" },
+  { styleDefinition: undefined, dateSystem: "1900", error: "" },
 );
 const emit = defineEmits<{ confirm: [style: CellStyleDefinition]; cancel: [] }>();
 const { t } = useAppI18n();
@@ -49,7 +49,7 @@ const includes = ref<CellStyleInclude[]>([...CELL_STYLE_INCLUDES]);
 const draft = ref<CellStyleDefinition>(makeDraft());
 
 const title = computed(() =>
-  t(props.style ? "cellStyles.dialog.editTitle" : "cellStyles.dialog.newTitle"),
+  t(props.styleDefinition ? "cellStyles.dialog.editTitle" : "cellStyles.dialog.newTitle"),
 );
 const builtinNames = computed(() =>
   createBuiltinCellStyles().flatMap((style) => [style.name, cellStyleLabel(style, t)]),
@@ -59,7 +59,8 @@ const duplicateName = computed(() => {
   return (
     candidate.length > 0 &&
     [...props.existingNames, ...builtinNames.value].some(
-      (existing) => existing.toLocaleLowerCase() === candidate && existing !== props.style?.name,
+      (existing) =>
+        existing.toLocaleLowerCase() === candidate && existing !== props.styleDefinition?.name,
     )
   );
 });
@@ -75,8 +76,8 @@ function nextName(): string {
   return candidate;
 }
 function makeDraft(): CellStyleDefinition {
-  const style = props.style
-    ? (JSON.parse(JSON.stringify(toRaw(props.style))) as CellStyleDefinition)
+  const style = props.styleDefinition
+    ? (JSON.parse(JSON.stringify(toRaw(props.styleDefinition))) as CellStyleDefinition)
     : undefined;
   name.value = style?.name ?? nextName();
   includes.value = style?.includes ? [...style.includes] : [...CELL_STYLE_INCLUDES];
@@ -243,7 +244,7 @@ function fontSummary(style: CellStylePatch): string {
 }
 
 watch(
-  () => props.style,
+  () => props.styleDefinition,
   () => {
     draft.value = makeDraft();
   },
@@ -281,7 +282,7 @@ watch(
           :status="duplicateName ? 'error' : undefined"
           data-cell-style-name
         />
-        <TButton theme="default" variant="outline" @click="formatDialogOpen = true">{{
+        <TButton theme="default" variant="base" @click="formatDialogOpen = true">{{
           t("cellStyles.dialog.format")
         }}</TButton>
         <TAlert

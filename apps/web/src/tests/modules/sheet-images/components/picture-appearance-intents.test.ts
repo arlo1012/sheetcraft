@@ -230,7 +230,7 @@ describe("picture appearance union-safe intents", () => {
       .find((item) => item.text() === "Grayscale")!
       .vm.$emit("select");
     await wrapper.vm.$nextTick();
-    await openMenu(wrapper, "Set transparent color");
+    await openMenu(wrapper, "Transparent color options");
     wrapper.getComponent(ColorPalette).vm.$emit("select", "#AABBCC");
     expect(wrapper.emitted("change")).toEqual([
       [{ brightness: 1.25 }],

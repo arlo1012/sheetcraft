@@ -5,7 +5,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV71,
 } from "../../serialization.js";
 import { getActiveSheet } from "../../workbook.js";
 import type { SheetGraphicDrawing } from "../../sheet-drawings.js";
@@ -23,7 +22,7 @@ import {
 
 describe("conditional V71 standard text-warp internal snapshots", () => {
   test("root and deeply owned shape/text-box models roundtrip in V71 with detached overrides", () => {
-    expectTypeOf<WorkbookSnapshotV71>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     for (const drawing of [
       warpedDrawing(),
       warpedDrawing("textBox"),
@@ -35,7 +34,7 @@ describe("conditional V71 standard text-warp internal snapshots", () => {
         sheet = getActiveSheet(session.workbook);
       sheet.drawings = [drawing];
       const snapshot = serializeWorkbook(session.workbook);
-      expect(snapshot.version).toBe(71);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       const standalone = serializeSheet(sheet);
       expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
@@ -87,7 +86,7 @@ describe("conditional V71 standard text-warp internal snapshots", () => {
               version,
               sheets: [{ ...base.sheets[0]!, drawings: [drawing] }],
             }),
-          ).toThrow(/version 71/);
+          ).toThrow(/Unsupported workbook snapshot version/);
       }
     expect(reads).toBe(0);
   });
@@ -135,24 +134,24 @@ describe("conditional V71 standard text-warp internal snapshots", () => {
       const target = drawing.kind === "shapeGroup" ? textWarpLeaf(drawing) : drawing;
       target.shapeText!.warp = { preset: "textPlain" };
       sheet.drawings = [drawing];
-      expect(serializeWorkbook(session.workbook).version).toBe(71);
+      expect(serializeWorkbook(session.workbook).version).toBe(116);
       const { warp: _warp, ...none } = target.shapeText!;
       target.shapeText = none;
       const expected = structuredClone(drawing),
         snapshot = serializeWorkbook(session.workbook);
-      expect(snapshot.version).toBe(66);
+      expect(snapshot.version).toBe(116);
       expect(snapshot.sheets[0]!.drawings).toEqual([expected]);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     }
     const noWarp = { ...legacyShapeDrawing(), shapeText: shapeText() };
     sheet.drawings = [noWarp];
     const old = serializeWorkbook(session.workbook);
-    expect(old.version).toBe(59);
+    expect(old.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(old))).toEqual(old);
     const { shapeText: _model, ...legacy } = noWarp;
     sheet.drawings = [{ ...legacy, kind: "wordArt" }];
     const oldWordArt = serializeWorkbook(session.workbook);
-    expect(oldWordArt.version).toBe(43);
+    expect(oldWordArt.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(oldWordArt))).toEqual(oldWordArt);
   });
 
@@ -171,16 +170,16 @@ describe("conditional V71 standard text-warp internal snapshots", () => {
     };
     sheet.drawings = [drawing];
     const combined = serializeWorkbook(session.workbook);
-    expect(combined.version).toBe(71);
+    expect(combined.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(combined))).toEqual(combined);
     const { warp: _warp, ...none } = drawing.shapeText;
     drawing.shapeText = none;
     const modern = serializeWorkbook(session.workbook);
-    expect(modern.version).toBe(70);
+    expect(modern.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(modern))).toEqual(modern);
     expect(modern.sheets[0]!.drawings![0]).toMatchObject({ wordArt: true, shapeText: none });
     const { wordArt: _tag, ...runOnly } = drawing;
     sheet.drawings = [runOnly];
-    expect(serializeWorkbook(session.workbook).version).toBe(70);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
 });

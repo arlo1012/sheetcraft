@@ -19,6 +19,22 @@ const sharedSurfaceFiles = new Set([
   "apps/web/src/shared/menu/MenuSurface.vue",
 ]);
 const protectedSurfaceProperty = /^(?:(?:padding|border|background)(?:-|$)|box-shadow$)/u;
+const tokenDefinitionFiles = [
+  "apps/web/src/shared/styles/_foundation.scss",
+  "apps/web/src/shared/styles/_semantic.scss",
+  "apps/web/src/shared/styles/_tokens.scss",
+] as const;
+
+type TextRange = {
+  start: number;
+  text: string;
+};
+
+type ParsedTag = {
+  index: number;
+  tagName: string;
+  attrs: string;
+};
 
 function toPosixPath(path: string): string {
   return path.split(sep).join("/");
@@ -28,7 +44,7 @@ function collectSourceFiles(directory: string): string[] {
   if (!existsSync(directory)) return [];
 
   const files: string[] = [];
-  for (const entry of readdirSync(directory)) {
+  for (const entry of readdirSync(directory).sort()) {
     const path = resolve(directory, entry);
     const details = statSync(path);
     if (details.isDirectory()) {
@@ -69,6 +85,106 @@ function addViolation(
 
 function stripCssCommentsPreservingOffsets(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/gu, (match) => match.replace(/[^\n]/gu, " "));
+}
+
+function stripHtmlCommentsPreservingOffsets(html: string): string {
+  return html.replace(/<!--[\s\S]*?-->/gu, (match) => match.replace(/[^\n]/gu, " "));
+}
+
+function stripAllCommentsPreservingOffsets(source: string): string {
+  return source.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|(?<![:/])\/\/[^\n]*/gu, (match) =>
+    match.replace(/[^\n]/gu, " "),
+  );
+}
+
+function getStyleRanges(source: string, isVue: boolean): TextRange[] {
+  if (!isVue) return [{ start: 0, text: source }];
+  return [...source.matchAll(/<style(?:\s[^>]*)?>([\s\S]*?)<\/style>/gu)].map((match) => {
+    const headerLength = match[0].indexOf(">") + 1;
+    return { start: (match.index ?? 0) + headerLength, text: match[1] };
+  });
+}
+
+function getTemplateRange(source: string): TextRange {
+  const openMatch = /<template(?:\s[^>]*)?>/u.exec(source);
+  const closeIndex = source.lastIndexOf("</template>");
+  if (openMatch && closeIndex !== -1) {
+    const start = (openMatch.index ?? 0) + openMatch[0].length;
+    if (closeIndex >= start) {
+      return { start, text: source.slice(start, closeIndex) };
+    }
+  }
+  return { start: 0, text: source };
+}
+
+function scanOpeningTags(source: string, tagStartPattern: RegExp): ParsedTag[] {
+  const tags: ParsedTag[] = [];
+  const pattern = new RegExp(
+    tagStartPattern.source,
+    tagStartPattern.flags.includes("g") ? tagStartPattern.flags : `${tagStartPattern.flags}g`,
+  );
+  for (const match of source.matchAll(pattern)) {
+    const startIndex = match.index ?? 0;
+    const tagName = match[0].slice(1);
+    let cursor = startIndex + match[0].length;
+    let quote: '"' | "'" | undefined;
+    while (cursor < source.length) {
+      const ch = source[cursor];
+      if (quote) {
+        if (ch === "\\") {
+          cursor += 2;
+          continue;
+        }
+        if (ch === quote) quote = undefined;
+        cursor += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        cursor += 1;
+        continue;
+      }
+      if (ch === ">") {
+        tags.push({
+          index: startIndex,
+          tagName,
+          attrs: source.slice(startIndex + match[0].length, cursor),
+        });
+        break;
+      }
+      cursor += 1;
+    }
+  }
+  return tags;
+}
+
+function stripQuotedValues(attrs: string): string {
+  return attrs.replace(/"[^"]*"|'[^']*'/gu, '""');
+}
+
+function collectDefinedSheetcraftTokens(root: string, files: readonly string[]): Set<string> {
+  const tokens = new Set<string>();
+  const tokenDeclarationPattern = /['"]?(--sheetcraft-[a-z0-9-]+)['"]?\s*:/gu;
+
+  for (const relativeTokenFile of tokenDefinitionFiles) {
+    const path = resolve(root, relativeTokenFile);
+    if (!existsSync(path)) continue;
+    const stripped = stripCssCommentsPreservingOffsets(readFileSync(path, "utf8"));
+    for (const match of stripped.matchAll(tokenDeclarationPattern)) {
+      tokens.add(match[1]);
+    }
+  }
+
+  for (const file of files) {
+    const relativePath = toPosixPath(relative(root, file));
+    if (!relativePath.startsWith("apps/web/src/shared/")) continue;
+    const stripped = stripAllCommentsPreservingOffsets(readFileSync(file, "utf8"));
+    for (const match of stripped.matchAll(tokenDeclarationPattern)) {
+      tokens.add(match[1]);
+    }
+  }
+
+  return tokens;
 }
 
 function hasSharedFloatingOwnership(path: string): boolean {
@@ -182,12 +298,7 @@ function checkTDesignOverrides(
   const isStylesheet = relativePath.endsWith(".css") || relativePath.endsWith(".scss");
   if (!isVue && !isStylesheet) return;
 
-  const ranges: Array<{ start: number; text: string }> = isVue
-    ? [...source.matchAll(/<style(?:\s[^>]*)?>([\s\S]*?)<\/style>/gu)].map((match) => {
-        const headerLength = match[0].indexOf(">") + 1;
-        return { start: (match.index ?? 0) + headerLength, text: match[1] };
-      })
-    : [{ start: 0, text: source }];
+  const ranges = getStyleRanges(source, isVue);
 
   for (const range of ranges) {
     const stripped = stripCssCommentsPreservingOffsets(range.text);
@@ -204,6 +315,85 @@ function checkTDesignOverrides(
   }
 }
 
+function checkDisallowedFontSize(
+  root: string,
+  file: string,
+  source: string,
+  relativePath: string,
+  violations: WebUiViolation[],
+): void {
+  const isVue = relativePath.endsWith(".vue");
+  const isStylesheet = relativePath.endsWith(".css") || relativePath.endsWith(".scss");
+  if (!isVue && !isStylesheet) return;
+
+  const ranges: TextRange[] = [];
+  if (isStylesheet) {
+    ranges.push({ start: 0, text: stripCssCommentsPreservingOffsets(source) });
+  } else {
+    const styleRanges = getStyleRanges(source, true);
+    const hasTemplateTag = /<template(?:\s[^>]*)?>/u.test(source);
+    if (styleRanges.length === 0 && !hasTemplateTag) {
+      ranges.push({ start: 0, text: stripAllCommentsPreservingOffsets(source) });
+    } else {
+      for (const range of styleRanges) {
+        ranges.push({ start: range.start, text: stripCssCommentsPreservingOffsets(range.text) });
+      }
+      if (hasTemplateTag) {
+        const templateRange = getTemplateRange(source);
+        ranges.push({
+          start: templateRange.start,
+          text: stripHtmlCommentsPreservingOffsets(templateRange.text),
+        });
+      }
+    }
+  }
+
+  for (const range of ranges) {
+    for (const match of range.text.matchAll(/\bfont-size\s*:\s*11px\b/gu)) {
+      addViolation(
+        violations,
+        root,
+        file,
+        source,
+        range.start + (match.index ?? 0),
+        "Do not use 11px interface text; use --sheetcraft-font-size-body-small (12px) or product typography tokens.",
+      );
+    }
+  }
+}
+
+function checkSheetcraftTokenUsages(
+  root: string,
+  file: string,
+  source: string,
+  definedTokens: ReadonlySet<string>,
+  violations: WebUiViolation[],
+): void {
+  const stripped = stripAllCommentsPreservingOffsets(source);
+  const localDeclarations = new Set<string>();
+  for (const match of stripped.matchAll(/['"]?(--sheetcraft-[a-z0-9-]+)['"]?\s*:/gu)) {
+    localDeclarations.add(match[1]);
+  }
+
+  for (const match of stripped.matchAll(/\bvar\(\s*(--sheetcraft-(?:[a-z0-9-]+|\$\{[^}]*\})+)/gu)) {
+    const token = match[1];
+    if (token.startsWith("--sheetcraft-formula-reference-") && token.includes("${")) {
+      continue;
+    }
+    if (definedTokens.has(token) || localDeclarations.has(token)) {
+      continue;
+    }
+    addViolation(
+      violations,
+      root,
+      file,
+      source,
+      match.index ?? 0,
+      `Undefined CSS variable ${token}; define it in shared/styles/_{foundation,semantic,tokens}.scss or use an existing token.`,
+    );
+  }
+}
+
 function checkVueTemplates(
   root: string,
   file: string,
@@ -213,48 +403,92 @@ function checkVueTemplates(
 ): void {
   if (!relativePath.endsWith(".vue")) return;
 
-  for (const match of source.matchAll(/<details\b/gu)) {
+  const templateRange = getTemplateRange(source);
+  const templateText = stripHtmlCommentsPreservingOffsets(templateRange.text);
+  const offset = templateRange.start;
+
+  for (const match of templateText.matchAll(/<details\b/gu)) {
     addViolation(
       violations,
       root,
       file,
       source,
-      match.index ?? 0,
+      offset + (match.index ?? 0),
       "Use FormatSection or TDesign Collapse for disclosures; raw <details> elements are disallowed.",
     );
   }
 
   if (!hasSharedColorOwnership(relativePath)) {
-    for (const match of source.matchAll(/<input\b[^>]*\btype\s*=\s*(["'])color\1/gu)) {
+    for (const match of templateText.matchAll(/<input\b[^>]*\btype\s*=\s*(["'])color\1/gu)) {
       addViolation(
         violations,
         root,
         file,
         source,
-        match.index ?? 0,
+        offset + (match.index ?? 0),
         'Use ColorPaletteSelect or ColorPalette instead of raw <input type="color"> controls.',
       );
     }
   }
 
-  for (const match of source.matchAll(/<T?InputNumber\b([\s\S]*?)>/gu)) {
-    const attrs = match[1];
-    const hasPersistent = attrs.includes("sheetcraft-input-number--persistent-controls");
-    const hasColumn = /\btheme\s*=\s*(["'])column\1/u.test(attrs);
+  for (const tag of scanOpeningTags(templateText, /<T?InputNumber\b/gu)) {
+    const hasPersistent = tag.attrs.includes("sheetcraft-input-number--persistent-controls");
+    const hasColumn = /\btheme\s*=\s*(["'])column\1/u.test(tag.attrs);
     if (!hasPersistent || !hasColumn) {
       addViolation(
         violations,
         root,
         file,
         source,
-        match.index ?? 0,
+        offset + tag.index,
         'InputNumber must set theme="column" and class="sheetcraft-input-number--persistent-controls".',
       );
     }
   }
+
+  for (const tag of scanOpeningTags(templateText, /<[A-Za-z][A-Za-z0-9-]*(?=[\s/>])/gu)) {
+    const attrNames = stripQuotedValues(tag.attrs);
+    const hasVElse = /(?<![A-Za-z0-9_-])v-else(?![A-Za-z0-9_-])/u.test(attrNames);
+    const hasVIf = /(?<![A-Za-z0-9_-])v-if(?![A-Za-z0-9_-])/u.test(attrNames);
+    if (hasVElse && hasVIf) {
+      addViolation(
+        violations,
+        root,
+        file,
+        source,
+        offset + tag.index,
+        "Do not place v-else and v-if on the same element; use v-else-if or separate elements.",
+      );
+    }
+  }
+
+  const isDialogFile =
+    relativePath.endsWith("Dialog.vue") || /<(?:T?Dialog|t-dialog)\b/u.test(templateText);
+  if (isDialogFile) {
+    for (const tag of scanOpeningTags(templateText, /<(?:T?Button|t-button)\b/gu)) {
+      const hasStaticOutline = /\bvariant\s*=\s*(["'])outline\1/u.test(tag.attrs);
+      const hasDynamicOutline =
+        /:variant\s*=\s*(?:"[^"]*'outline'[^"]*"|'[^']*"outline"[^']*')/u.test(tag.attrs);
+      if (hasStaticOutline || hasDynamicOutline) {
+        addViolation(
+          violations,
+          root,
+          file,
+          source,
+          offset + tag.index,
+          'Use variant="base" instead of variant="outline" on TDesign buttons inside dialogs.',
+        );
+      }
+    }
+  }
 }
 
-function checkFile(root: string, file: string, violations: WebUiViolation[]): void {
+function checkFile(
+  root: string,
+  file: string,
+  definedTokens: ReadonlySet<string>,
+  violations: WebUiViolation[],
+): void {
   const source = readFileSync(file, "utf8");
   const relativePath = toPosixPath(relative(root, file));
 
@@ -314,6 +548,8 @@ function checkFile(root: string, file: string, violations: WebUiViolation[]): vo
 
   checkSurfaceStyles(root, file, source, relativePath, violations);
   checkTDesignOverrides(root, file, source, relativePath, violations);
+  checkDisallowedFontSize(root, file, source, relativePath, violations);
+  checkSheetcraftTokenUsages(root, file, source, definedTokens, violations);
   checkVueTemplates(root, file, source, relativePath, violations);
 
   const numericOverlayLayer = /\bz-index\s*:\s*(?:3[1-9]|[4-9]\d|[1-9]\d{2,})\b/gu;
@@ -331,10 +567,12 @@ function checkFile(root: string, file: string, violations: WebUiViolation[]): vo
 
 export function checkWebUi(root = workspaceRoot): WebUiViolation[] {
   const sourceDirectory = resolve(root, "apps/web/src");
+  const files = collectSourceFiles(sourceDirectory);
+  const definedTokens = collectDefinedSheetcraftTokens(root, files);
   const violations: WebUiViolation[] = [];
-  for (const file of collectSourceFiles(sourceDirectory)) {
+  for (const file of files) {
     if (toPosixPath(relative(root, file)).includes("/src/tests/")) continue;
-    checkFile(root, file, violations);
+    checkFile(root, file, definedTokens, violations);
   }
   return violations;
 }

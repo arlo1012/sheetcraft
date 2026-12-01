@@ -1,5 +1,5 @@
 import { assertPictureObjectsForSheet } from "../picture-object-sheet.js";
-import { assertShapeObjectsForSheet } from "../shape-object-sheet.js";
+import { assertShapeObjectsWithConnectorsForSheet } from "../shape-connector-layout.js";
 import {
   DEFAULT_COLUMN_WIDTH,
   getDefaultRowHeight,
@@ -149,7 +149,7 @@ function preflightDimensionMutation(sheet: Sheet, mutate: (shadow: Sheet) => voi
   };
   mutate(shadow);
   assertPictureObjectsForSheet(shadow.floatingImages, shadow);
-  assertShapeObjectsForSheet(shadow.drawings, shadow);
+  assertShapeObjectsWithConnectorsForSheet(shadow.drawings, shadow);
 }
 
 export function applyResizeSheetDimensionCommand(

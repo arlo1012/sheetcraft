@@ -76,6 +76,7 @@ const props = withDefaults(
     pasteSpecialDisabled: false,
     pasteFormatsDisabled: false,
     readOnly: false,
+    contentReadOnly: undefined,
     imageConversionDisabled: undefined,
   },
 );
@@ -297,8 +298,8 @@ function onSubmenuKeydown(event: KeyboardEvent): void {
           data-cell-action="choose-from-column"
           :disabled="readOnly"
           @select="dispatch({ type: 'chooseFromColumn' })"
-          ><template #icon><ListChecks :size="16" /></template
-          >{{ t("contextMenu.chooseFromColumn") }}</MenuItem
+          ><template #icon><ListChecks :size="16" /></template>{{ t("contextMenu.chooseFromColumn")
+          }}<template #shortcut>Alt+↓</template></MenuItem
         >
         <MenuItem
           data-cell-action="filter"
@@ -336,10 +337,10 @@ function onSubmenuKeydown(event: KeyboardEvent): void {
             >{{ t("image.convertToFloating") }}</MenuItem
           ><MenuSeparator
         /></template>
-        <MenuSeparator />
         <MenuItem data-cell-action="edit-note" :disabled="readOnly" @select="emit('editNote')"
           ><template #icon><MessageSquarePlus :size="16" /></template
-          >{{ t(hasNote ? "review.editNote" : "review.newNote") }}</MenuItem
+          >{{ t(hasNote ? "review.editNote" : "review.newNote")
+          }}<template #shortcut>Shift+F2</template></MenuItem
         >
         <MenuItem
           v-if="hasNote"
@@ -356,7 +357,8 @@ function onSubmenuKeydown(event: KeyboardEvent): void {
         </MenuItem>
         <MenuItem :disabled="hyperlinkDisabled" @select="emit('hyperlink', 'edit')">
           <template #icon><Link :size="16" /></template
-          >{{ t(hasHyperlink ? "hyperlinks.edit" : "hyperlinks.insert") }}
+          >{{ t(hasHyperlink ? "hyperlinks.edit" : "hyperlinks.insert")
+          }}<template #shortcut>Ctrl+K</template>
         </MenuItem>
         <MenuItem
           v-if="hasHyperlink"
@@ -377,8 +379,8 @@ function onSubmenuKeydown(event: KeyboardEvent): void {
           data-cell-action="format-cells"
           :disabled="formatActionDisabled"
           @select="dispatch({ type: 'formatCells' })"
-          ><template #icon><Settings2 :size="16" /></template
-          >{{ t("contextMenu.formatCells") }}</MenuItem
+          ><template #icon><Settings2 :size="16" /></template>{{ t("contextMenu.formatCells")
+          }}<template #shortcut>Ctrl+1</template></MenuItem
         >
       </MenuSurface>
     </div>
@@ -476,8 +478,8 @@ function onSubmenuKeydown(event: KeyboardEvent): void {
           data-cell-action="clear-contents"
           :disabled="contentReadOnly ?? readOnly"
           @select="requestClear('contents')"
-          ><template #icon><Delete :size="16" /></template
-          >{{ t("contextMenu.clearContents") }}</MenuItem
+          ><template #icon><Delete :size="16" /></template>{{ t("contextMenu.clearContents")
+          }}<template #shortcut>Del</template></MenuItem
         ><MenuItem
           data-cell-action="clear-formats"
           :disabled="readOnly"

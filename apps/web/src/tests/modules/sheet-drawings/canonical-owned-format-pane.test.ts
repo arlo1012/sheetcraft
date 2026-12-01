@@ -730,7 +730,7 @@ describe("plain TextBox detailed body and glyph owner", () => {
     expect(updated.stroke).toBe(source.stroke);
     expect(updated.rotation).toBe(source.rotation);
     expect(updated).not.toHaveProperty("shapeFrame");
-    expect(serializeWorkbook(f.workbook.value).version).toBe(73);
+    expect(serializeWorkbook(f.workbook.value).version).toBe(116);
     expect(undoWorkbookCommand(f.session)).toBe(true);
     expect(serializeWorkbook(f.workbook.value)).toEqual(before);
   });

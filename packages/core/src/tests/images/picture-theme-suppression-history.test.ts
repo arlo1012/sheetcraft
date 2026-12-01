@@ -30,7 +30,7 @@ describe("picture theme suppression history", () => {
     delete (flags as { shadow?: true }).shadow;
     expect(executeWorkbookCommand(session, command)).toBe(true);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(49);
+    expect(after.version).toBe(116);
     const read = getCellContent(sheet, { row: 0, column: 0 });
     if (read?.kind !== "image") throw Error("Expected an image");
     delete read.image.transform!.appearance!.suppressThemeEffects!.shadow;
@@ -53,7 +53,7 @@ describe("picture theme suppression history", () => {
     delete f.picture.transform!.appearance!.suppressThemeEffects.outline;
     expect(executeWorkbookCommand(session, command)).toBe(true);
     const after = serializeWorkbook(session.workbook);
-    expect(after.version).toBe(49);
+    expect(after.version).toBe(116);
     expect(session.history.undoStack).toHaveLength(1);
     const stored = sheet.floatingImages[1]!;
     if (!isPictureGroup(stored)) throw Error("Expected an owned group");

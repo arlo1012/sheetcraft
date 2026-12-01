@@ -126,11 +126,65 @@ export function isCellInRange(address: CellAddress, range: CellRange): boolean {
   );
 }
 
+function findMergedCellRange(
+  address: CellAddress,
+  mergedCells?: readonly CellRange[],
+): CellRange | null {
+  if (!mergedCells?.length) return null;
+  for (const merged of mergedCells) {
+    const normalized = normalizeCellRange(merged.start, merged.end);
+    if (isCellInRange(address, normalized)) {
+      return normalized;
+    }
+  }
+  return null;
+}
+
 export function isSingleCellSelection(selection: CellSelection): boolean {
   return (
     getSelectionMode(selection) === "cells" &&
     areCellAddressesEqual(selection.anchor, selection.focus)
   );
+}
+
+/**
+ * Returns true when the selection covers a single cell or exactly matches one
+ * merged cell range.
+ */
+export function isSingleLogicalCellSelection(
+  selection: CellSelection,
+  mergedCells?: readonly CellRange[],
+): boolean {
+  if (isSingleCellSelection(selection)) return true;
+  if (getSelectionMode(selection) !== "cells" || !mergedCells?.length) return false;
+  const range = normalizeCellRange(selection.anchor, selection.focus);
+  return mergedCells.some((merged) => {
+    const normalized = normalizeCellRange(merged.start, merged.end);
+    return (
+      areCellAddressesEqual(range.start, normalized.start) &&
+      areCellAddressesEqual(range.end, normalized.end)
+    );
+  });
+}
+
+/**
+ * Resolves the step origin for keyboard navigation so stepping out of a merged
+ * cell starts from its far edge in the travel direction.
+ */
+export function getMergedStepOrigin(
+  address: CellAddress,
+  delta: { rows?: number; columns?: number },
+  mergedCells?: readonly CellRange[],
+): CellAddress {
+  const merged = findMergedCellRange(address, mergedCells);
+  if (!merged) return { ...address };
+  const rowDelta = delta.rows ?? 0;
+  const columnDelta = delta.columns ?? 0;
+  return {
+    row: rowDelta > 0 ? merged.end.row : rowDelta < 0 ? merged.start.row : address.row,
+    column:
+      columnDelta > 0 ? merged.end.column : columnDelta < 0 ? merged.start.column : address.column,
+  };
 }
 
 export function extendCellSelection(selection: CellSelection, focus: CellAddress): CellSelection {
@@ -163,6 +217,7 @@ export function moveCellSelection(
   delta: { rows?: number; columns?: number },
   bounds: { rowCount: number; columnCount: number },
   extend: boolean,
+  mergedCells?: readonly CellRange[],
 ): CellSelection {
   if (getSelectionMode(selection) !== "cells") {
     return createCellSelection(moveCellAddress(selection.active, delta, bounds));
@@ -171,7 +226,8 @@ export function moveCellSelection(
     return extendCellSelection(selection, moveCellAddress(selection.focus, delta, bounds));
   }
 
-  return createCellSelection(moveCellAddress(selection.active, delta, bounds));
+  const origin = getMergedStepOrigin(selection.active, delta, mergedCells);
+  return createCellSelection(moveCellAddress(origin, delta, bounds));
 }
 
 export function moveActiveCellWithinSelection(

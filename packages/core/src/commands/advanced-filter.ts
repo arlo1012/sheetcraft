@@ -11,6 +11,7 @@ import {
   setCellStyle,
   type CellAddress,
   type CellRange,
+  type SheetEvaluator,
   type Workbook,
 } from "../workbook.js";
 import type { CellContent, FormulaValue } from "../formula/types.js";
@@ -66,14 +67,15 @@ function rangesIntersect(left: CellRange, right: CellRange): boolean {
     left.start.column > right.end.column
   );
 }
-function getValueText(workbook: Workbook, sheetId: string, address: CellAddress): string {
-  const value = createWorkbookEvaluator(workbook, sheetId).getComputedValue(address);
+function getValueText(evaluator: SheetEvaluator, address: CellAddress): string {
+  const value = evaluator.getComputedValue(address);
   return value === null ? "" : typeof value === "object" ? `#${value.code}!` : String(value);
 }
 function getHeaders(workbook: Workbook, sheetId: string, range: CellRange): Map<string, number> {
   const headers = new Map<string, number>();
+  const evaluator = createWorkbookEvaluator(workbook, sheetId);
   for (let column = range.start.column; column <= range.end.column; column += 1) {
-    const value = getValueText(workbook, sheetId, { row: range.start.row, column });
+    const value = getValueText(evaluator, { row: range.start.row, column });
     const key = value.toLocaleLowerCase();
     if (!value || headers.has(key))
       throw invalidCommandPayload("headers", range, "List headers must be non-empty and unique.");
@@ -101,12 +103,13 @@ function getCriteria(
     MAX_ADVANCED_FILTER_CELLS
   )
     throw invalidCommandPayload("criteria", criteria, "Criteria range is too large.");
+  const evaluator = createWorkbookEvaluator(workbook, sheet.id);
   const columns = Array.from({ length: range.end.column - range.start.column + 1 }, (_, offset) => {
     const column = range.start.column + offset;
     return {
       column,
       sourceColumn: headers.get(
-        getValueText(workbook, sheet.id, { row: range.start.row, column }).toLocaleLowerCase(),
+        getValueText(evaluator, { row: range.start.row, column }).toLocaleLowerCase(),
       ),
     };
   });

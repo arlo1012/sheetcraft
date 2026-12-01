@@ -130,11 +130,12 @@ describe("SheetSurface invalidation", () => {
     host.remove();
   });
 
-  test("repaints one canvas with cached content and borders when the selection changes", async () => {
+  test("repaints only the overlay canvas without rebuilding or repainting cell content when the selection changes", async () => {
     const host = installCanvasHost();
     const createScene = vi.spyOn(cellScene, "createSheetCanvasScene");
     const createBorders = vi.spyOn(borderPainter, "createBorderPaintPlan");
     const paint = vi.spyOn(scenePainter, "paintSheetScene");
+    const paintOverlay = vi.spyOn(overlayPainter, "paintSheetForeground");
     const { wrapper } = mountCanvasGrid();
     host.flush();
     await wrapper.vm.$nextTick();
@@ -142,14 +143,16 @@ describe("SheetSurface invalidation", () => {
     createScene.mockClear();
     createBorders.mockClear();
     paint.mockClear();
+    paintOverlay.mockClear();
 
     await triggerCell(wrapper, { row: 2, column: 3 }, "mousedown", { button: 0 });
     host.flush();
 
     expect(createScene).not.toHaveBeenCalled();
     expect(createBorders).not.toHaveBeenCalled();
-    expect(paint).toHaveBeenCalledOnce();
-    expect(wrapper.findAll("canvas")).toHaveLength(1);
+    expect(paint).not.toHaveBeenCalled();
+    expect(paintOverlay).toHaveBeenCalledOnce();
+    expect(wrapper.findAll("canvas")).toHaveLength(2);
   });
 
   test("repaints error markers without rebuilding document content", async () => {

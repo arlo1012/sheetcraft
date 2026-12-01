@@ -13,6 +13,8 @@ import {
   useFloatingPanel,
   type FloatingReference,
 } from "../../../shared/floating/useFloatingPanel";
+import { RotateCw } from "lucide-vue-next";
+import { directionalResizeCursor } from "../../../shared/sheet-objects/handle-geometry";
 
 const props = withDefaults(
   defineProps<{
@@ -248,7 +250,10 @@ const selectionActions = computed(() => {
         tabindex="-1"
         :disabled="disabled"
         class="shape-group-selection__handle"
-        :style="pointStyle(handle.point)"
+        :style="{
+          ...pointStyle(handle.point),
+          cursor: disabled ? 'default' : directionalResizeCursor(handle.direction, props.rotation),
+        }"
         :aria-label="label(resizeLabels[handle.direction])"
         :data-shape-group-resize="handle.direction"
         v-on="{ pointerdown: handle.resize }"
@@ -257,6 +262,7 @@ const selectionActions = computed(() => {
       <button
         v-if="showHandles && owns(rotation)"
         type="button"
+        :tabindex="disabled ? -1 : 0"
         :disabled="disabled"
         class="shape-group-selection__handle is-rotation"
         :style="pointStyle(rotation)"
@@ -265,7 +271,9 @@ const selectionActions = computed(() => {
         data-shape-group-rotate
         v-on="{ pointerdown: selectionActions.rotate, keydown: selectionActions.rotateKey }"
         @dblclick.prevent.stop
-      />
+      >
+        <RotateCw :size="12" aria-hidden="true" />
+      </button>
     </div>
     <Teleport to="body">
       <div
@@ -362,19 +370,33 @@ const selectionActions = computed(() => {
     transform: translate(-50%, -50%);
     pointer-events: auto;
     touch-action: none;
-    cursor: crosshair;
     &::after {
       content: "";
       position: absolute;
-      inset: 4px;
-      border: 1px solid var(--sheetcraft-action-primary);
-      border-radius: 50%;
-      background: var(--sheetcraft-surface-panel);
-      box-shadow: 0 0 0 1px var(--sheetcraft-surface-panel);
-    }
-    &.is-rotation::after {
       inset: 3px;
+      box-sizing: border-box;
+      border: 2px solid var(--sheetcraft-surface-panel);
+      border-radius: 50%;
       background: var(--sheetcraft-action-primary);
+      box-shadow: 0 0 1px 1px rgb(0 0 0 / 16%);
+    }
+    &.is-rotation {
+      display: grid;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      color: var(--sheetcraft-surface-panel);
+      background: var(--sheetcraft-action-primary);
+      border: 2px solid var(--sheetcraft-surface-panel);
+      border-radius: 50%;
+      box-shadow: 0 0 1px 1px rgb(0 0 0 / 16%);
+      cursor: grab;
+      &::after {
+        display: none;
+      }
+      &:active:not(:disabled) {
+        cursor: grabbing;
+      }
     }
     &:hover:not(:disabled)::after {
       box-shadow: 0 0 0 2px var(--sheetcraft-surface-hover);
@@ -382,7 +404,7 @@ const selectionActions = computed(() => {
     &:focus-visible {
       outline: 2px solid var(--sheetcraft-action-primary);
       outline-offset: 2px;
-      border-radius: var(--sheetcraft-radius-default);
+      border-radius: 50%;
     }
     &:disabled {
       cursor: default;

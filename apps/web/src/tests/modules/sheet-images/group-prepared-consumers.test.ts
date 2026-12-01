@@ -38,7 +38,7 @@ describe("owned group prepared-consumer safety", () => {
     const { workbook, sheet } = fixture();
     sheet.floatingImages[0]!.hidden = true;
     const before = serializeWorkbook(workbook);
-    expect(before.version).toBe(48);
+    expect(before.version).toBe(116);
     expect(() => assertWorkbookPictureSupport(workbook)).not.toThrow();
     expect(() => requireStandalonePictures(sheet.floatingImages)).toThrow(/does not support/);
     expect(() => assertExternalPictureGroupSupport(workbook)).not.toThrow();

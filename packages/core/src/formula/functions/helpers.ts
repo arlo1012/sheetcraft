@@ -81,8 +81,8 @@ export function compareValues(
   return a === b ? 0 : a < b ? -1 : 1;
 }
 
-/** Excel wildcard matching: * and ? match text, and ~ escapes either character. */
-export function wildcardMatch(value: string, pattern: string): boolean {
+/** Compiles an Excel wildcard pattern (*, ?, ~) into a case-insensitive RegExp. */
+export function compileWildcardRegExp(pattern: string): RegExp {
   let expression = "^";
   for (let index = 0; index < pattern.length; index += 1) {
     const character = pattern[index]!;
@@ -93,7 +93,12 @@ export function wildcardMatch(value: string, pattern: string): boolean {
       expression += character === "*" ? ".*" : character === "?" ? "." : escapeRegExp(character);
     }
   }
-  return new RegExp(`${expression}$`, "i").test(value);
+  return new RegExp(`${expression}$`, "i");
+}
+
+/** Excel wildcard matching: * and ? match text, and ~ escapes either character. */
+export function wildcardMatch(value: string, pattern: string): boolean {
+  return compileWildcardRegExp(pattern).test(value);
 }
 
 function escapeRegExp(value: string): string {

@@ -1,11 +1,11 @@
 import {
   cloneSheetPageSetup,
   getPagePaperSize,
-  type CellRange,
   type SheetPageSetup,
-} from "@sheetcraft/core";
+} from "@sheetcraft/core/page-setup";
+import type { CellRange } from "@sheetcraft/core/workbook";
 import type { Point, Rect, SheetGeometry, Size, VisibleCellRange } from "./geometry.js";
-import type { RowVisibilityIndex, VisibleRow } from "./visibility.js";
+import type { ColumnVisibilityIndex, RowVisibilityIndex, VisibleRow } from "./visibility.js";
 import {
   createSheetViewportLayout,
   type MergeResolver,
@@ -117,15 +117,38 @@ function lastVisibleRow(rows: RowVisibilityIndex, start: number, end: number): n
   const row = rows.isRowVisible(end) ? end : rows.getPreviousVisibleRow(end);
   return row !== null && row >= start ? row : null;
 }
-function firstVisibleColumn(geometry: SheetGeometry, start: number, end: number): number | null {
-  for (let column = start; column <= end; column += 1)
-    if (geometry.getColumnWidth(column) > 0) return column;
-  return null;
+function firstVisibleColumn(
+  geometry: SheetGeometry,
+  start: number,
+  end: number,
+  columns?: ColumnVisibilityIndex,
+): number | null {
+  if (start > end) return null;
+  if (columns) {
+    const column = columns.isColumnVisible(start) ? start : columns.getNextVisibleColumn(start);
+    return column !== null && column <= end ? column : null;
+  }
+  if (geometry.getColumnWidth(start) > 0) return start;
+  const offset = geometry.getColumnOffset(start);
+  const next = geometry.getCellAtPoint({ x: offset, y: 0 })?.column ?? null;
+  return next !== null && next >= start && next <= end ? next : null;
 }
-function lastVisibleColumn(geometry: SheetGeometry, start: number, end: number): number | null {
-  for (let column = end; column >= start; column -= 1)
-    if (geometry.getColumnWidth(column) > 0) return column;
-  return null;
+function lastVisibleColumn(
+  geometry: SheetGeometry,
+  start: number,
+  end: number,
+  columns?: ColumnVisibilityIndex,
+): number | null {
+  if (start > end) return null;
+  if (columns) {
+    const column = columns.isColumnVisible(end) ? end : columns.getPreviousVisibleColumn(end);
+    return column !== null && column >= start ? column : null;
+  }
+  if (geometry.getColumnWidth(end) > 0) return end;
+  const offset = geometry.getColumnOffset(end);
+  if (offset <= 0) return null;
+  const previous = geometry.getCellAtPoint({ x: offset - 0.5, y: 0 })?.column ?? null;
+  return previous !== null && previous >= start && previous <= end ? previous : null;
 }
 
 /**
@@ -151,15 +174,26 @@ function lastRowWithinCapacity(
   return rows.getPreviousVisibleRow(candidate) ?? first;
 }
 
-/** Column counterpart of `lastRowWithinCapacity`, using geometry's sparse lookup. */
+/** Column counterpart of `lastRowWithinCapacity`, using visibility or sparse geometry lookup. */
 function lastColumnWithinCapacity(
   geometry: SheetGeometry,
   start: number,
   limit: number,
   capacity: number,
+  columns?: ColumnVisibilityIndex,
 ): number | null {
-  const first = firstVisibleColumn(geometry, start, limit);
+  const first = firstVisibleColumn(geometry, start, limit, columns);
   if (first === null) return null;
+  if (columns) {
+    const startOffset = columns.getBoundaryOffset(start) ?? 0;
+    const limitOffset = columns.getBoundaryOffset(limit + 1) ?? startOffset;
+    const probe = Math.min(limitOffset - 0.000001, startOffset + capacity - 0.000001);
+    const candidate = columns.getLogicalColumnAtOffset(probe);
+    if (candidate === null || candidate < first) return first;
+    const candidateEnd = columns.getBoundaryOffset(candidate + 1) ?? startOffset;
+    if (candidateEnd <= startOffset + capacity) return Math.min(candidate, limit);
+    return columns.getPreviousVisibleColumn(candidate) ?? first;
+  }
   const startOffset = geometry.getColumnOffset(start);
   const limitOffset = geometry.getColumnOffset(limit) + geometry.getColumnWidth(limit);
   const probe = Math.min(limitOffset - 0.000001, startOffset + capacity - 0.000001);
@@ -168,7 +202,7 @@ function lastColumnWithinCapacity(
   const candidateEnd = geometry.getColumnOffset(candidate) + geometry.getColumnWidth(candidate);
   if (candidateEnd <= startOffset + capacity) return Math.min(candidate, limit);
   const previous = geometry.getCellAtPoint({
-    x: geometry.getColumnOffset(candidate) - 0.000001,
+    x: geometry.getColumnOffset(candidate) - 0.5,
     y: 0,
   })?.column;
   return previous !== undefined && previous >= first ? previous : first;
@@ -356,7 +390,11 @@ export function adjustSheetPageBoundary(options: {
   if (target === boundary.index) return null;
 
   const axes = boundary.axis === "row" ? pagination.pageRows : pagination.pageColumns;
-  const previous = axes.find((axis) => axis.end === boundary.index - 1);
+  const previousIndex = findAxisForLogicalIndex(axes, boundary.index - 1);
+  const previous =
+    previousIndex >= 0 && axes[previousIndex]!.end === boundary.index - 1
+      ? axes[previousIndex]
+      : undefined;
   if (!previous) return null;
   if (target > boundary.index) {
     const scale = getBoundaryScale({
@@ -421,53 +459,122 @@ export function adjustSheetPrintCorner(options: {
   return column ?? row;
 }
 
+type AxisInterval = { start: number; end: number };
+
+type AxisPageDriver = {
+  getStartOffset: (index: number) => number;
+  getEndOffset: (index: number) => number;
+  getLastVisible: (start: number, end: number) => number | null;
+  getLastWithinCapacity: (start: number, limit: number, capacity: number) => number | null;
+};
+
+function prepareManualBreaks(
+  manual: readonly number[],
+  minExclusive: number,
+  maxInclusive: number,
+): number[] {
+  if (manual.length === 0) return [];
+  const filtered = manual.filter((index) => index > minExclusive && index <= maxInclusive);
+  filtered.sort((left, right) => left - right);
+  return filtered;
+}
+
+function prepareAxisMerges(merged: readonly CellRange[], axis: "row" | "column"): AxisInterval[] {
+  if (merged.length === 0) return [];
+  const intervals = merged.map((range) =>
+    axis === "row"
+      ? {
+          start: Math.min(range.start.row, range.end.row),
+          end: Math.max(range.start.row, range.end.row),
+        }
+      : {
+          start: Math.min(range.start.column, range.end.column),
+          end: Math.max(range.start.column, range.end.column),
+        },
+  );
+  intervals.sort((left, right) => left.start - right.start || left.end - right.end);
+  return intervals;
+}
+
+function createAxisPages(
+  rangeStart: number,
+  rangeEnd: number,
+  capacity: number,
+  sortedManual: readonly number[],
+  sortedMerges: readonly AxisInterval[],
+  driver: AxisPageDriver,
+): { axes: PageAxis[]; breaks: PageBreak[] } {
+  const axes: PageAxis[] = [];
+  const breaks: PageBreak[] = [];
+  const starts = new Set(sortedManual);
+  let manualPointer = 0;
+  let mergePointer = 0;
+  let start = rangeStart;
+  while (start <= rangeEnd) {
+    while (manualPointer < sortedManual.length && sortedManual[manualPointer]! <= start) {
+      manualPointer += 1;
+    }
+    const nextManual =
+      manualPointer < sortedManual.length ? sortedManual[manualPointer] : undefined;
+    const limit = nextManual === undefined ? rangeEnd : nextManual - 1;
+    let end = start - 1;
+    const cursor = driver.getLastWithinCapacity(start, limit, capacity);
+    if (cursor === null) {
+      axes.push({ start, end: limit, offset: driver.getStartOffset(start), size: 0 });
+      start = limit + 1;
+      continue;
+    }
+    end = cursor;
+    const remaining = driver.getLastVisible(end + 1, limit);
+    if (end < limit && (remaining === null || remaining < end + 1)) end = limit;
+    // A break through a merge is moved past the merge whenever it does not make an empty page.
+    while (mergePointer < sortedMerges.length && sortedMerges[mergePointer]!.start < start) {
+      mergePointer += 1;
+    }
+    let crossingEnd: number | null = null;
+    for (let index = mergePointer; index < sortedMerges.length; index += 1) {
+      const item = sortedMerges[index]!;
+      if (item.start > end) break;
+      if (item.end > end) {
+        crossingEnd = item.end;
+        break;
+      }
+    }
+    if (crossingEnd !== null && crossingEnd <= limit) end = crossingEnd;
+    const last = driver.getLastVisible(start, end);
+    const startOffset = driver.getStartOffset(start);
+    const actualSize = last === null ? 0 : driver.getEndOffset(last) - startOffset;
+    axes.push({ start, end, offset: startOffset, size: actualSize });
+    const nextStart = end + 1;
+    if (nextStart <= rangeEnd) {
+      breaks.push({
+        index: nextStart,
+        kind: starts.has(nextStart) ? "manual" : "automatic",
+        offset: driver.getStartOffset(nextStart),
+      });
+    }
+    start = nextStart;
+  }
+  return { axes, breaks };
+}
+
 function createRowPages(
   rows: RowVisibilityIndex,
   range: CellRange,
   capacity: number,
   manual: readonly number[],
-  merged: readonly CellRange[],
+  sortedMerges: readonly AxisInterval[],
 ): { axes: PageAxis[]; breaks: PageBreak[] } {
-  const axes: PageAxis[] = [];
-  const breaks: PageBreak[] = [];
-  const starts = new Set(manual.filter((row) => row > range.start.row && row <= range.end.row));
-  let start = range.start.row;
-  while (start <= range.end.row) {
-    const nextManual = manual.find((row) => row > start && row <= range.end.row);
-    const limit = nextManual === undefined ? range.end.row : nextManual - 1;
-    let end = start - 1;
-    const cursor = lastRowWithinCapacity(rows, start, limit, capacity);
-    if (cursor === null) {
-      axes.push({ start, end: limit, offset: rows.getBoundaryOffset(start) ?? 0, size: 0 });
-      start = limit + 1;
-      continue;
-    }
-    end = cursor;
-    const remainingRow = lastVisibleRow(rows, end + 1, limit);
-    if (end < limit && (remainingRow === null || remainingRow < end + 1)) end = limit;
-    // A break through a merge is moved past the merge whenever it does not make an empty page.
-    const crossing = merged.find(
-      (item) => item.start.row <= end && item.end.row > end && item.start.row >= start,
-    );
-    if (crossing && crossing.end.row <= limit) end = crossing.end.row;
-    const last = lastVisibleRow(rows, start, end);
-    const actualSize =
-      last === null
-        ? 0
-        : rows.getVisibleRow(last)!.offset +
-          rows.getVisibleRow(last)!.height -
-          (rows.getBoundaryOffset(start) ?? 0);
-    axes.push({ start, end, offset: rows.getBoundaryOffset(start) ?? 0, size: actualSize });
-    const nextStart = end + 1;
-    if (nextStart <= range.end.row)
-      breaks.push({
-        index: nextStart,
-        kind: starts.has(nextStart) ? "manual" : "automatic",
-        offset: rows.getBoundaryOffset(nextStart) ?? 0,
-      });
-    start = nextStart;
-  }
-  return { axes, breaks };
+  const sortedManual = prepareManualBreaks(manual, range.start.row, range.end.row);
+  return createAxisPages(range.start.row, range.end.row, capacity, sortedManual, sortedMerges, {
+    getStartOffset: (row) => rows.getBoundaryOffset(row) ?? 0,
+    getEndOffset: (row) => {
+      const visible = rows.getVisibleRow(row)!;
+      return visible.offset + visible.height;
+    },
+    getLastVisible: (start, end) => lastVisibleRow(rows, start, end),
+    getLastWithinCapacity: (start, limit, cap) => lastRowWithinCapacity(rows, start, limit, cap),
+  });
 }
 
 function createColumnPages(
@@ -475,49 +582,31 @@ function createColumnPages(
   range: CellRange,
   capacity: number,
   manual: readonly number[],
-  merged: readonly CellRange[],
+  sortedMerges: readonly AxisInterval[],
+  columns?: ColumnVisibilityIndex,
 ): { axes: PageAxis[]; breaks: PageBreak[] } {
-  const axes: PageAxis[] = [];
-  const breaks: PageBreak[] = [];
-  const starts = new Set(
-    manual.filter((column) => column > range.start.column && column <= range.end.column),
+  const sortedManual = prepareManualBreaks(manual, range.start.column, range.end.column);
+  return createAxisPages(
+    range.start.column,
+    range.end.column,
+    capacity,
+    sortedManual,
+    sortedMerges,
+    {
+      getStartOffset: (column) =>
+        columns ? (columns.getBoundaryOffset(column) ?? 0) : geometry.getColumnOffset(column),
+      getEndOffset: (column) => {
+        if (columns) {
+          const visible = columns.getVisibleColumn(column)!;
+          return visible.offset + visible.width;
+        }
+        return geometry.getColumnOffset(column) + geometry.getColumnWidth(column);
+      },
+      getLastVisible: (start, end) => lastVisibleColumn(geometry, start, end, columns),
+      getLastWithinCapacity: (start, limit, cap) =>
+        lastColumnWithinCapacity(geometry, start, limit, cap, columns),
+    },
   );
-  let start = range.start.column;
-  while (start <= range.end.column) {
-    const nextManual = manual.find((column) => column > start && column <= range.end.column);
-    const limit = nextManual === undefined ? range.end.column : nextManual - 1;
-    let end = start - 1;
-    const cursor = lastColumnWithinCapacity(geometry, start, limit, capacity);
-    if (cursor === null) {
-      axes.push({ start, end: limit, offset: geometry.getColumnOffset(start), size: 0 });
-      start = limit + 1;
-      continue;
-    }
-    end = cursor;
-    const remainingColumn = lastVisibleColumn(geometry, end + 1, limit);
-    if (end < limit && (remainingColumn === null || remainingColumn < end + 1)) end = limit;
-    const crossing = merged.find(
-      (item) => item.start.column <= end && item.end.column > end && item.start.column >= start,
-    );
-    if (crossing && crossing.end.column <= limit) end = crossing.end.column;
-    const last = lastVisibleColumn(geometry, start, end);
-    const actualSize =
-      last === null
-        ? 0
-        : geometry.getColumnOffset(last) +
-          geometry.getColumnWidth(last) -
-          geometry.getColumnOffset(start);
-    axes.push({ start, end, offset: geometry.getColumnOffset(start), size: actualSize });
-    const nextStart = end + 1;
-    if (nextStart <= range.end.column)
-      breaks.push({
-        index: nextStart,
-        kind: starts.has(nextStart) ? "manual" : "automatic",
-        offset: geometry.getColumnOffset(nextStart),
-      });
-    start = nextStart;
-  }
-  return { axes, breaks };
 }
 
 function getPageDimensions(
@@ -562,20 +651,29 @@ function getPageDimensions(
 export function calculateSheetPrintScale(options: {
   geometry: SheetGeometry;
   rows: RowVisibilityIndex;
+  columns?: ColumnVisibilityIndex;
   setup: SheetPageSetup;
   printRange: CellRange;
   mergedCells?: readonly CellRange[];
 }): number {
-  const { setup, geometry, rows } = options;
+  const { setup, geometry, rows, columns } = options;
   if (!setup.fitToPage) return setup.scale / 100;
   const range = options.printRange;
   const merged = options.mergedCells ?? [];
+  const rowMerges = prepareAxisMerges(merged, "row");
+  const columnMerges = prepareAxisMerges(merged, "column");
   const fits = (scale: number) => {
     const dimensions = getPageDimensions(setup, scale);
-    const rowCount = createRowPages(rows, range, dimensions.contentSize.height, [], merged).axes
+    const rowCount = createRowPages(rows, range, dimensions.contentSize.height, [], rowMerges).axes
       .length;
-    const columnCount = createColumnPages(geometry, range, dimensions.contentSize.width, [], merged)
-      .axes.length;
+    const columnCount = createColumnPages(
+      geometry,
+      range,
+      dimensions.contentSize.width,
+      [],
+      columnMerges,
+      columns,
+    ).axes.length;
     return (
       (setup.fitToPage!.height === 0 || rowCount <= setup.fitToPage!.height) &&
       (setup.fitToPage!.width === 0 || columnCount <= setup.fitToPage!.width)
@@ -625,7 +723,7 @@ function extendFinalRowPage(options: {
   range: CellRange;
   capacity: number;
   manual: readonly number[];
-  merged: readonly CellRange[];
+  merged: readonly AxisInterval[];
 }): number {
   const { rows, range, capacity, manual, merged } = options;
   const last = createRowPages(rows, range, capacity, manual, merged).axes.at(-1)!;
@@ -645,23 +743,28 @@ function extendFinalRowPage(options: {
 
 function extendFinalColumnPage(options: {
   geometry: SheetGeometry;
+  columns?: ColumnVisibilityIndex;
   range: CellRange;
   capacity: number;
   manual: readonly number[];
-  merged: readonly CellRange[];
+  merged: readonly AxisInterval[];
 }): number {
-  const { geometry, range, capacity, manual, merged } = options;
-  const last = createColumnPages(geometry, range, capacity, manual, merged).axes.at(-1)!;
+  const { geometry, columns, range, capacity, manual, merged } = options;
+  const last = createColumnPages(geometry, range, capacity, manual, merged, columns).axes.at(-1)!;
   const nextManual = manual.find((column) => column > last.start && column < geometry.columnCount);
   const limit = nextManual === undefined ? geometry.columnCount - 1 : nextManual - 1;
-  const pageStart = geometry.getColumnOffset(last.start);
+  const pageStart = columns
+    ? (columns.getBoundaryOffset(last.start) ?? 0)
+    : geometry.getColumnOffset(last.start);
   let end = range.end.column;
-  let cursor = firstVisibleColumn(geometry, end + 1, limit);
+  let cursor = firstVisibleColumn(geometry, end + 1, limit, columns);
   while (cursor !== null) {
-    const cellEnd = geometry.getColumnOffset(cursor) + geometry.getColumnWidth(cursor);
+    const cellEnd = columns
+      ? (columns.getBoundaryOffset(cursor + 1) ?? pageStart)
+      : geometry.getColumnOffset(cursor) + geometry.getColumnWidth(cursor);
     if (cellEnd - pageStart > capacity) break;
     end = cursor;
-    cursor = firstVisibleColumn(geometry, cursor + 1, limit);
+    cursor = firstVisibleColumn(geometry, cursor + 1, limit, columns);
   }
   return end;
 }
@@ -674,12 +777,13 @@ function extendFinalColumnPage(options: {
 export function getPageLayoutRange(options: {
   geometry: SheetGeometry;
   rows: RowVisibilityIndex;
+  columns?: ColumnVisibilityIndex;
   setup: SheetPageSetup;
   printRange: CellRange;
   contentRange: CellRange;
   mergedCells?: readonly CellRange[];
 }): CellRange {
-  const { geometry, rows, setup } = options;
+  const { geometry, rows, columns, setup } = options;
   const printRange: CellRange = {
     start: {
       row: Math.min(options.printRange.start.row, options.printRange.end.row),
@@ -710,6 +814,7 @@ export function getPageLayoutRange(options: {
   const printScale = calculateSheetPrintScale({
     geometry,
     rows,
+    columns,
     setup,
     printRange,
     mergedCells: options.mergedCells,
@@ -730,6 +835,8 @@ export function getPageLayoutRange(options: {
     ...(printRange.start.column > 0 ? [printRange.start.column] : []),
   ].sort((left, right) => left - right);
   const merged = options.mergedCells ?? [];
+  const rowMerges = prepareAxisMerges(merged, "row");
+  const columnMerges = prepareAxisMerges(merged, "column");
   let range: CellRange = { start: { row: 0, column: 0 }, end: inputEnd };
   // A merge can extend one terminal axis, which in turn can expose another merge.
   // Repeat until both axes have a complete page band around all exposed merges.
@@ -743,14 +850,15 @@ export function getPageLayoutRange(options: {
         range,
         capacity: dimensions.contentSize.height,
         manual: rowManual,
-        merged,
+        merged: rowMerges,
       }),
       column: extendFinalColumnPage({
         geometry,
+        columns,
         range,
         capacity: dimensions.contentSize.width,
         manual: columnManual,
-        merged,
+        merged: columnMerges,
       }),
     };
     if (end.row === range.end.row && end.column === range.end.column) return range;
@@ -761,12 +869,13 @@ export function getPageLayoutRange(options: {
 export function createSheetPagination(options: {
   geometry: SheetGeometry;
   rows: RowVisibilityIndex;
+  columns?: ColumnVisibilityIndex;
   setup: SheetPageSetup;
   printRange: CellRange;
   /** Allocated cells to keep editable in page-layout mode. Defaults to printRange. */ layoutRange?: CellRange;
   mergedCells?: readonly CellRange[];
 }): SheetPagination {
-  const { geometry, rows, setup } = options;
+  const { geometry, rows, columns, setup } = options;
   const printRange: CellRange = {
     start: {
       row: Math.min(options.printRange.start.row, options.printRange.end.row),
@@ -786,9 +895,12 @@ export function createSheetPagination(options: {
     throw new RangeError("Print range is outside the grid.");
   if (rows.rowCount !== geometry.rowCount)
     throw new RangeError("Row visibility count must match geometry row count.");
+  if (columns && columns.columnCount !== geometry.columnCount)
+    throw new RangeError("Column visibility count must match geometry column count.");
   const printScale = calculateSheetPrintScale({
     geometry,
     rows,
+    columns,
     setup,
     printRange,
     mergedCells: options.mergedCells,
@@ -832,6 +944,8 @@ export function createSheetPagination(options: {
       range.start.column <= layoutRange.end.column &&
       range.end.column >= layoutRange.start.column,
   );
+  const rowMerges = prepareAxisMerges(merged, "row");
+  const columnMerges = prepareAxisMerges(merged, "column");
   // Force the first printable cell onto a paper boundary. The final printable band may
   // absorb following allocated blank cells until its physical content area is full.
   const rowPages = createRowPages(
@@ -844,7 +958,7 @@ export function createSheetPagination(options: {
         : setup.rowBreaks.filter((row) => row > printRange.start.row && row <= printRange.end.row)),
       ...(printRange.start.row > layoutRange.start.row ? [printRange.start.row] : []),
     ],
-    merged,
+    rowMerges,
   );
   const columnPages = createColumnPages(
     geometry,
@@ -858,7 +972,8 @@ export function createSheetPagination(options: {
           )),
       ...(printRange.start.column > layoutRange.start.column ? [printRange.start.column] : []),
     ],
-    merged,
+    columnMerges,
+    columns,
   );
   const pageGap = PAGE_GAP / printScale;
   const stride = { width: paperSize.width + pageGap, height: paperSize.height + pageGap };
@@ -868,6 +983,10 @@ export function createSheetPagination(options: {
   const printedColumns = columnPages.axes.filter(
     (axis) => axis.end >= printRange.start.column && axis.start <= printRange.end.column,
   );
+  const printedRowIndices = new Map<PageAxis, number>();
+  printedRows.forEach((axis, index) => printedRowIndices.set(axis, index));
+  const printedColumnIndices = new Map<PageAxis, number>();
+  printedColumns.forEach((axis, index) => printedColumnIndices.set(axis, index));
   function getPage(rowPage: number, columnPage: number): SheetPage | null {
     const row = rowPages.axes[rowPage];
     const column = columnPages.axes[columnPage];
@@ -889,8 +1008,8 @@ export function createSheetPagination(options: {
       row.start <= printRange.end.row &&
       column.end >= printRange.start.column &&
       column.start <= printRange.end.column;
-    const printedRow = printedRows.indexOf(row);
-    const printedColumn = printedColumns.indexOf(column);
+    const printedRow = printedRowIndices.get(row) ?? -1;
+    const printedColumn = printedColumnIndices.get(column) ?? -1;
     const pageNumber = !printable
       ? undefined
       : setup.pageOrder === "downThenOver"
@@ -904,14 +1023,17 @@ export function createSheetPagination(options: {
       start: Math.max(column.start, printRange.start.column),
       end: Math.min(column.end, printRange.end.column),
     };
+    const columnStartOffset = columns
+      ? (columns.getBoundaryOffset(clippedColumns.start) ?? 0)
+      : geometry.getColumnOffset(clippedColumns.start);
+    const columnEndOffset = columns
+      ? (columns.getBoundaryOffset(clippedColumns.end + 1) ?? columnStartOffset)
+      : geometry.getColumnOffset(clippedColumns.end) + geometry.getColumnWidth(clippedColumns.end);
     const sheetRect = printable
       ? {
-          x: geometry.getColumnOffset(clippedColumns.start),
+          x: columnStartOffset,
           y: rows.getBoundaryOffset(clippedRows.start) ?? 0,
-          width:
-            geometry.getColumnOffset(clippedColumns.end) +
-            geometry.getColumnWidth(clippedColumns.end) -
-            geometry.getColumnOffset(clippedColumns.start),
+          width: columnEndOffset - columnStartOffset,
           height:
             (rows.getBoundaryOffset(clippedRows.end + 1) ?? 0) -
             (rows.getBoundaryOffset(clippedRows.start) ?? 0),

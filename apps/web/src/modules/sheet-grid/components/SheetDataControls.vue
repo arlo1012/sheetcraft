@@ -61,6 +61,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useAppI18n();
+const rootRef = ref<HTMLElement | null>(null);
 const validationTriggerRef = ref<HTMLElement | null>(null);
 const validationMenuRef = ref<InstanceType<typeof MenuSurface> | null>(null);
 const validationMenuId = `sheet-validation-menu-${useId().replaceAll(":", "")}`;
@@ -113,10 +114,14 @@ const filterButtons = computed(() => {
     const end = Math.max(filter.range.start.column, filter.range.end.column);
     const row = Math.min(filter.range.start.row, filter.range.end.row);
     const visibleColumns = new Set<number>();
-    props.frame.layout.forEachVisibleCell((address) => {
-      if (address.row === row && address.column >= start && address.column <= end)
-        visibleColumns.add(address.column);
-    });
+    for (const pane of Object.values(props.frame.layout.panes)) {
+      if (!pane.rows.some((visibleRow) => visibleRow.index === row)) continue;
+      for (const visibleColumn of pane.columns) {
+        if (visibleColumn.index >= start && visibleColumn.index <= end) {
+          visibleColumns.add(visibleColumn.index);
+        }
+      }
+    }
     for (const column of visibleColumns) {
       const rect = surfaceRect({ row, column });
       if (!rect || rect.width < 22 || rect.height < 18) continue;
@@ -149,6 +154,7 @@ const {
   open: validationOpen,
   floatingStyles: validationMenuStyle,
   dismiss: dismissValidation,
+  openMenu: openValidationMenu,
   toggleMenu: toggleValidationMenu,
   onTriggerKeydown: onValidationTriggerKeydown,
 } = useMenu({
@@ -237,14 +243,54 @@ watch(
     dismissValidation("programmatic", false);
   },
 );
+
+function openValidationDropdown(): boolean {
+  if (
+    (props.contentReadOnly ?? props.readOnly) ||
+    !validationButtonStyle.value ||
+    !validationChoices.value.length
+  ) {
+    return false;
+  }
+  openValidationMenu("menu");
+  void nextTick(() => validationSearchRef.value?.focus());
+  return true;
+}
+
+function openFilterDropdownAtActiveCell(): boolean {
+  if (props.filterReadOnly ?? props.readOnly) return false;
+  const button = filterButtons.value.find(
+    (entry) =>
+      entry.column === props.activeCell.column &&
+      Math.min(entry.range.start.row, entry.range.end.row) === props.activeCell.row,
+  );
+  if (!button) return false;
+  const trigger = rootRef.value?.querySelector<HTMLElement>(
+    `[data-filter-column="${button.column}"]`,
+  );
+  const rect = trigger?.getBoundingClientRect() ?? new DOMRect(0, 0, 0, 0);
+  emit("filterColumnRequest", {
+    column: button.column,
+    range: { start: { ...button.range.start }, end: { ...button.range.end } },
+    ...(button.tableId ? { tableId: button.tableId } : {}),
+    anchor: rect,
+  });
+  return true;
+}
+
+defineExpose({
+  openValidationDropdown,
+  openFilterDropdownAtActiveCell,
+});
 </script>
 
 <template>
-  <div class="sheet-data-controls" aria-hidden="false">
+  <div ref="rootRef" class="sheet-data-controls" aria-hidden="false">
     <span
       v-for="button in filterButtons"
       :key="`${button.tableId ?? 'sheet'}:${button.column}`"
       v-icon-action="filterReadOnly ?? readOnly"
+      :data-filter-column="button.column"
       class="sheet-data-controls__filter"
       :style="button.style"
       :class="{ 'is-active': button.active }"

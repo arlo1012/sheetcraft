@@ -3,8 +3,8 @@ import type { PictureDetailedStyle } from "@sheetcraft/core/picture-detailed-sty
 import type {
   PictureFormatCapability,
   PictureFormatTranslate,
-} from "../../../sheet-images/picture-format-pane-model";
-import type { PictureTextureId } from "../../../sheet-images/picture-texture";
+} from "../../../../shared/drawing-format/drawing-format-types";
+import type { PictureTextureId } from "../../../../shared/drawing-format/picture-texture";
 import type { WordArtStylePreset } from "../../wordart-style-presets";
 import type {
   WordArtTransformPreset,

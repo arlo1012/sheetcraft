@@ -1,8 +1,16 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import FormulaCategoryMenu from "../../../../modules/formula-tools/components/FormulaCategoryMenu.vue";
-import { createAppI18n } from "../../../../shared/i18n";
+import {
+  createAppI18n,
+  loadFormulaFunctionMessages,
+  loadLocaleMessages,
+} from "../../../../shared/i18n";
+
+beforeAll(async () => {
+  await Promise.all([loadLocaleMessages("en-US"), loadFormulaFunctionMessages("en-US")]);
+});
 
 const mounted: Array<{ unmount(): void }> = [];
 

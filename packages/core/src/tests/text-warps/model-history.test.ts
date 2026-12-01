@@ -71,7 +71,7 @@ describe("standard text-warp Core commands and history", () => {
       expect(sheet.drawings).toEqual([expected]);
       expect(target(sheet.drawings[0]!).shapeText).not.toHaveProperty("warp");
       const after = serializeWorkbook(session.workbook);
-      expect(after.version).toBe(66);
+      expect(after.version).toBe(116);
       expect(
         executeWorkbookCommand(session, createSetSheetDrawingsCommand(sheet.id, [input])),
       ).toBe(false);

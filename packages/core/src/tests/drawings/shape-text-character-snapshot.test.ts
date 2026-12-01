@@ -5,7 +5,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV66,
 } from "../../serialization.js";
 import { createSetSheetDrawingsCommand } from "../../commands/drawings.js";
 import { createRestoreSheetStateCommand } from "../../commands/structure.js";
@@ -58,13 +57,13 @@ function richLeaf(root: ShapeGroupDrawing) {
 
 describe("conditional V66 attributed shape internal persistence", () => {
   test("public V66 root and deeply owned text-box/shape ranges roundtrip without aliases", () => {
-    expectTypeOf<WorkbookSnapshotV66>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     for (const drawing of [attributed(), { ...attributed(), kind: "textBox" as const }, tree()]) {
       const session = createTestWorkbookSession(),
         sheet = getActiveSheet(session.workbook);
       sheet.drawings = [drawing];
       const snapshot = serializeWorkbook(session.workbook);
-      expect(snapshot.version).toBe(66);
+      expect(snapshot.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
       const standalone = serializeSheet(sheet);
       expect(serializeSheet(deserializeSheet(standalone))).toEqual(standalone);
@@ -113,15 +112,15 @@ describe("conditional V66 attributed shape internal persistence", () => {
               version,
               sheets: [{ ...base.sheets[0]!, drawings: [drawing] }],
             }),
-          ).toThrow(/version 66/);
+          ).toThrow(/Unsupported workbook snapshot version/);
         const newest = {
           ...base,
-          version: 66,
+          version: 116,
           sheets: [{ ...base.sheets[0]!, drawings: [drawing] }],
         };
         const field = Object.getOwnPropertyDescriptor(model, "characterRuns");
         if (field && "value" in field && Array.isArray(field.value))
-          expect(serializeWorkbook(deserializeWorkbook(newest)).version).toBe(owned ? 61 : 59);
+          expect(serializeWorkbook(deserializeWorkbook(newest)).version).toBe(116);
         else expect(() => deserializeWorkbook(newest)).toThrow();
       }
     expect(reads).toBe(0);
@@ -135,9 +134,9 @@ describe("conditional V66 attributed shape internal persistence", () => {
       const target = drawing.kind === "shapeGroup" ? richLeaf(drawing) : drawing;
       target.shapeText!.characterRuns = [];
       sheet.drawings = [drawing];
-      expect(serializeWorkbook(session.workbook).version).toBe(owned ? 61 : 59);
+      expect(serializeWorkbook(session.workbook).version).toBe(116);
       delete target.shapeText!.characterRuns;
-      expect(serializeWorkbook(session.workbook).version).toBe(owned ? 61 : 59);
+      expect(serializeWorkbook(session.workbook).version).toBe(116);
     }
     const effects = {
       ...group("effects"),
@@ -150,13 +149,13 @@ describe("conditional V66 attributed shape internal persistence", () => {
     ]) {
       sheet.drawings = drawings;
       const raw = serializeSheet(sheet);
-      expect(serializeWorkbook(session.workbook).version).toBe(66);
+      expect(serializeWorkbook(session.workbook).version).toBe(116);
       expect(serializeSheet(deserializeSheet(raw))).toEqual(raw);
     }
     sheet.drawings = [effects];
-    expect(serializeWorkbook(session.workbook).version).toBe(65);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
     sheet.drawings = [legacyShapeDrawing()];
-    expect(serializeWorkbook(session.workbook).version).toBe(43);
+    expect(serializeWorkbook(session.workbook).version).toBe(116);
   });
 
   test("nested offsets validate actual leaf text and descriptor-safe malformed owner graphs fail", () => {

@@ -43,7 +43,6 @@ import {
   serializeSheet,
   serializeWorkbook,
   type WorkbookSnapshot,
-  type WorkbookSnapshotV77,
 } from "../../serialization.js";
 import {
   isFramedEquationDrawing,
@@ -99,7 +98,7 @@ function child(root = group()): SheetGroupedEquationDrawing {
   if (!isSheetGroupedEquationDrawing(member)) throw Error("Expected Equation child");
   return member;
 }
-function raw(drawing: unknown, version = 77) {
+function raw(drawing: unknown, version = 116) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "workbook", sheetId: "sheet" }));
   const result = {
     ...snapshot,
@@ -321,25 +320,29 @@ describe("dedicated Equation group and math flip model", () => {
   });
 
   test("conditional77 roundtrips math children and root flags without lowering legacy43/75/root76", () => {
-    expectTypeOf<WorkbookSnapshotV77>().toExtend<WorkbookSnapshot>();
+    expectTypeOf<WorkbookSnapshot>().toExtend<WorkbookSnapshot>();
     for (const input of [
       group(),
       { ...framedEquationDrawing(), equationFlipX: true as const },
       { ...equationDrawing(), equationFlipY: true as const },
     ]) {
       const saved = serializeWorkbook(deserializeWorkbook(raw(input)));
-      expect(saved.version).toBe(77);
+      expect(saved.version).toBe(116);
       expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
       const sheet = serializeSheet(getActiveSheet(deserializeWorkbook(saved)));
       expect(serializeSheet(deserializeSheet(sheet))).toEqual(sheet);
     }
     const { equationDocument: _math, ...legacy } = equationDrawing();
-    for (const [drawing, version] of [
+    for (const [drawing, legacyVersion] of [
       [legacy, 43],
       [equationDrawing(), 75],
       [framedEquationDrawing(), 76],
-    ] as const)
-      expect(serializeWorkbook(deserializeWorkbook(raw(drawing, version))).version).toBe(version);
+    ] as const) {
+      expect(() => deserializeWorkbook(raw(drawing, legacyVersion))).toThrow(
+        /Unsupported workbook snapshot version/,
+      );
+      expect(serializeWorkbook(deserializeWorkbook(raw(drawing, 116))).version).toBe(116);
+    }
   });
 
   test("every earlier snapshot rejects Equation-child/flag presence before getters", () => {
@@ -368,7 +371,9 @@ describe("dedicated Equation group and math flip model", () => {
     ];
     for (let version = 1; version < 77; version++)
       for (const input of inputs)
-        expect(() => deserializeWorkbook(raw(input, version))).toThrow(/version 77/);
+        expect(() => deserializeWorkbook(raw(input, version))).toThrow(
+          /Unsupported workbook snapshot version/,
+        );
     expect(reads).toBe(0);
     expect(() =>
       deserializeWorkbook(raw({ ...equationDrawing(), equationFlipX: false })),

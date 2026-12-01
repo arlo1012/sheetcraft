@@ -2,7 +2,7 @@ import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { describe, expect, test } from "vitest";
 import FormulaInputAssist from "../../../shared/formula-editing/FormulaInputAssist.vue";
-import { createAppI18n } from "../../../shared/i18n";
+import { createAppI18nAsync, loadFormulaFunctionMessages } from "../../../shared/i18n";
 
 type AssistHandle = {
   handleKeydown(event: KeyboardEvent): boolean;
@@ -18,16 +18,18 @@ type AssistHandle = {
   readonly inputAria: Readonly<Record<string, string | boolean | undefined>>;
 };
 
-function mountAssist(value = "=s", composing = false) {
+async function mountAssist(value = "=s", composing = false) {
   const host = document.createElement("div");
   document.body.append(host);
   const input = document.createElement("textarea");
   input.value = value;
   input.setSelectionRange(value.length, value.length);
   document.body.append(input);
+  const i18n = await createAppI18nAsync("en-US");
+  await loadFormulaFunctionMessages("en-US");
   const wrapper = mount(FormulaInputAssist, {
     attachTo: host,
-    global: { plugins: [createAppI18n("en-US")] },
+    global: { plugins: [i18n] },
     props: { value, input, active: true, composing },
   });
   return {
@@ -43,7 +45,7 @@ function mountAssist(value = "=s", composing = false) {
 
 describe("FormulaInputAssist", () => {
   test("hides dismissed nested candidates and removes help outside the active formula edit", async () => {
-    const fixture = mountAssist("=SUM(s");
+    const fixture = await mountAssist("=SUM(s");
     await nextTick();
     expect(document.querySelector('[role="option"]')).not.toBeNull();
     const assist = fixture.wrapper.vm as unknown as AssistHandle;
@@ -61,7 +63,7 @@ describe("FormulaInputAssist", () => {
   });
 
   test("handles completion keys before the owning editor", async () => {
-    const fixture = mountAssist();
+    const fixture = await mountAssist();
     await nextTick();
     const event = new KeyboardEvent("keydown", {
       key: "Enter",
@@ -75,7 +77,7 @@ describe("FormulaInputAssist", () => {
   });
 
   test("does not handle candidates while composing and keeps help after completion", async () => {
-    const fixture = mountAssist("=s", true);
+    const fixture = await mountAssist("=s", true);
     await nextTick();
     expect(
       (fixture.wrapper.vm as unknown as AssistHandle).handleKeydown(
@@ -95,7 +97,7 @@ describe("FormulaInputAssist", () => {
   });
 
   test("chooses with pointer without moving focus away from the textarea", async () => {
-    const fixture = mountAssist();
+    const fixture = await mountAssist();
     fixture.input.focus();
     await nextTick();
     const option = document.querySelector<HTMLButtonElement>("[data-formula-suggestion='SUM']");
@@ -108,7 +110,7 @@ describe("FormulaInputAssist", () => {
   });
 
   test("keeps keyboard focus and active-descendant navigation on the input until Tab completes", async () => {
-    const fixture = mountAssist("=if");
+    const fixture = await mountAssist("=if");
     try {
       fixture.input.focus();
       await nextTick();
@@ -145,14 +147,14 @@ describe("FormulaInputAssist", () => {
   });
 
   test("uses the first registered candidate by keyboard and lets a pointer choose its own candidate", async () => {
-    const fixture = mountAssist("=if");
+    const fixture = await mountAssist("=if");
     await nextTick();
     const assist = fixture.wrapper.vm as unknown as AssistHandle;
     expect(assist.handleKeydown(new KeyboardEvent("keydown", { key: "Enter" }))).toBe(true);
     expect(fixture.wrapper.emitted("textEdit")?.at(-1)).toEqual([{ value: "=IF(", caret: 4 }]);
     fixture.dispose();
 
-    const pointerFixture = mountAssist("=if");
+    const pointerFixture = await mountAssist("=if");
     await nextTick();
     const option = document.querySelector<HTMLButtonElement>("[data-formula-suggestion='IFERROR']");
     option?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
@@ -164,7 +166,7 @@ describe("FormulaInputAssist", () => {
   });
 
   test("keeps one replacement span across dragged references and cycles F4", async () => {
-    const fixture = mountAssist("=SUM(");
+    const fixture = await mountAssist("=SUM(");
     const assist = fixture.wrapper.vm as unknown as AssistHandle;
     expect(assist.canPickReference()).toBe(true);
     expect(
@@ -200,7 +202,7 @@ describe("FormulaInputAssist", () => {
   });
 
   test("uses the latest emitted source when drag update and end are synchronous", async () => {
-    const fixture = mountAssist("=SUM(B1)+2");
+    const fixture = await mountAssist("=SUM(B1)+2");
     fixture.input.setSelectionRange(6, 6);
     const assist = fixture.wrapper.vm as unknown as AssistHandle;
     expect(
@@ -215,6 +217,15 @@ describe("FormulaInputAssist", () => {
     expect(
       (fixture.wrapper.emitted("textEdit")?.at(-1)?.[0] as { value: string } | undefined)?.value,
     ).toBe("=SUM(A1:B2)+2");
+    fixture.dispose();
+  });
+
+  test("highlights the active argument parameter in bold", async () => {
+    const fixture = await mountAssist("=IF(A1, ");
+    await nextTick();
+    expect(document.querySelector("[data-active-formula-param]")?.textContent).toBe(
+      "value if true",
+    );
     fixture.dispose();
   });
 });

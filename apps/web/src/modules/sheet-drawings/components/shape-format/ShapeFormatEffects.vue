@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import FormatSection from "../../../../shared/format-pane/FormatSection.vue";
-import PictureShadowEditor from "../../../sheet-images/components/format-pane/PictureShadowEditor.vue";
-import PictureReflectionEditor from "../../../sheet-images/components/format-pane/PictureReflectionEditor.vue";
-import PictureGlowEditor from "../../../sheet-images/components/format-pane/PictureGlowEditor.vue";
-import PictureSoftEdgesEditor from "../../../sheet-images/components/format-pane/PictureSoftEdgesEditor.vue";
-import PictureFormat3dEditor from "../../../sheet-images/components/format-pane/PictureFormat3dEditor.vue";
-import PictureRotation3dEditor from "../../../sheet-images/components/format-pane/PictureRotation3dEditor.vue";
+import PictureShadowEditor from "../../../../shared/drawing-format/PictureShadowEditor.vue";
+import PictureReflectionEditor from "../../../../shared/drawing-format/PictureReflectionEditor.vue";
+import PictureGlowEditor from "../../../../shared/drawing-format/PictureGlowEditor.vue";
+import PictureSoftEdgesEditor from "../../../../shared/drawing-format/PictureSoftEdgesEditor.vue";
+import PictureFormat3dEditor from "../../../../shared/drawing-format/PictureFormat3dEditor.vue";
+import PictureRotation3dEditor from "../../../../shared/drawing-format/PictureRotation3dEditor.vue";
 import ShapeFormatCheckbox from "./ShapeFormatCheckbox.vue";
 import WordArtTransformGallery from "../WordArtTransformGallery.vue";
 import { WORDART_TRANSFORM_GALLERY_LABELS } from "../../wordart-transform-presets";

@@ -98,14 +98,14 @@ describe("existing icon and equation objects", () => {
       global: { plugins: [createAppI18n("en-US")] },
     });
     mounted.push(rendered);
-    expect(rendered.get("svg g").attributes()).toMatchObject({
+    const glyph = rendered.get('[data-icon-glyph="heart"]');
+    const path = glyph.element.tagName.toLowerCase() === "path" ? glyph : glyph.get("path");
+    expect(path.attributes()).toMatchObject({
+      d: iconPaths.heart,
       fill: "#abcdef",
       stroke: "#123456",
       "stroke-width": "3",
     });
-    const glyph = rendered.get('[data-icon-glyph="heart"]');
-    const path = glyph.element.tagName.toLowerCase() === "path" ? glyph : glyph.get("path");
-    expect(path.attributes("d")).toBe(iconPaths.heart);
     expect(rendered.get(".drawing-content__text").text()).toBe(original.text);
     expect(rendered.find("script").exists()).toBe(false);
     fill.vm.$emit("select", "#ffcc00");
