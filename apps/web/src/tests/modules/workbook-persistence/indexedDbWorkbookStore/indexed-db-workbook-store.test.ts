@@ -1,61 +1,7 @@
 import type { WorkbookSnapshot } from "@sheetcraft/core/serialization";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createIndexedDbWorkbookStore } from "../../../../modules/workbook-persistence/indexedDbWorkbookStore";
-
-type Request<T> = {
-  result: T;
-  onerror: ((event: Event) => unknown) | null;
-  onsuccess: ((event: Event) => unknown) | null;
-};
-
-function validRecord(revision: number) {
-  return { revision, savedAt: 10, snapshot: {} };
-}
-
-function installDatabase(existing: unknown) {
-  const abort = vi.fn();
-  const put = vi.fn(() => {
-    const request = { onerror: null } as unknown as IDBRequest<IDBValidKey>;
-    queueMicrotask(() => transaction.oncomplete?.(new Event("complete")));
-    return request;
-  });
-  const store = {
-    get: vi.fn(() => {
-      const request: Request<unknown> = { result: existing, onerror: null, onsuccess: null };
-      queueMicrotask(() => request.onsuccess?.(new Event("success")));
-      return request as unknown as IDBRequest<unknown>;
-    }),
-    put,
-  } as unknown as IDBObjectStore;
-  const transaction = {
-    abort,
-    objectStore: vi.fn(() => store),
-    onabort: null,
-    oncomplete: null,
-    onerror: null,
-  } as unknown as IDBTransaction;
-  const database = {
-    close: vi.fn(),
-    objectStoreNames: { contains: vi.fn(() => true) },
-    transaction: vi.fn(() => transaction),
-  } as unknown as IDBDatabase;
-  const openRequest = {
-    onblocked: null,
-    onerror: null,
-    onupgradeneeded: null,
-    onsuccess: null,
-    result: database,
-  } as unknown as IDBOpenDBRequest;
-
-  vi.stubGlobal("indexedDB", {
-    open: vi.fn(() => {
-      queueMicrotask(() => openRequest.onsuccess?.(new Event("success")));
-      return openRequest;
-    }),
-  });
-
-  return { abort, database, put };
-}
+import { installDatabase, validRecord } from "./fixture";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -122,43 +68,8 @@ describe("IndexedDB workbook store", () => {
   });
 
   test("checks revision via current:meta on save without reading the full snapshot", async () => {
-    const get = vi.fn((key: IDBValidKey) => {
-      const value = key === "current:meta" ? { revision: 3, savedAt: 20 } : validRecord(3);
-      const request: Request<unknown> = { result: value, onerror: null, onsuccess: null };
-      queueMicrotask(() => request.onsuccess?.(new Event("success")));
-      return request as unknown as IDBRequest<unknown>;
-    });
-    const put = vi.fn(() => {
-      const request = { onerror: null } as unknown as IDBRequest<IDBValidKey>;
-      queueMicrotask(() => transaction.oncomplete?.(new Event("complete")));
-      return request;
-    });
-    const store = { get, put } as unknown as IDBObjectStore;
-    const transaction = {
-      abort: vi.fn(),
-      objectStore: vi.fn(() => store),
-      onabort: null,
-      oncomplete: null,
-      onerror: null,
-    } as unknown as IDBTransaction;
-    const database = {
-      close: vi.fn(),
-      objectStoreNames: { contains: vi.fn(() => true) },
-      transaction: vi.fn(() => transaction),
-    } as unknown as IDBDatabase;
-    const openRequest = {
-      onblocked: null,
-      onerror: null,
-      onupgradeneeded: null,
-      onsuccess: null,
-      result: database,
-    } as unknown as IDBOpenDBRequest;
-    vi.stubGlobal("indexedDB", {
-      open: vi.fn(() => {
-        queueMicrotask(() => openRequest.onsuccess?.(new Event("success")));
-        return openRequest;
-      }),
-    });
+    const { get, put, rows } = installDatabase(validRecord(3));
+    rows.set("current:meta", { revision: 3, savedAt: 10, historyCheckedAt: Date.now() });
 
     const receipt = await createIndexedDbWorkbookStore().save({} as WorkbookSnapshot, 3);
     expect(receipt.revision).toBe(4);

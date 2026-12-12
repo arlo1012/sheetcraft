@@ -11,7 +11,26 @@ export type WorkbookSaveReceipt = {
   savedAt: number;
 };
 
+export type WorkbookHistoryEntry = {
+  id: string;
+  revision: number;
+  savedAt: number;
+  reason: "auto" | "replace" | "restore";
+};
+
+export type WorkbookHistoryStore = {
+  list: () => Promise<WorkbookHistoryEntry[]>;
+  read: (id: string) => Promise<PersistedWorkbook | undefined>;
+  /** Call after validating the selected snapshot. Skip backup only for corrupt current content. */
+  restore: (
+    id: string,
+    expectedRevision: number | undefined,
+    skipBackup?: boolean,
+  ) => Promise<WorkbookSaveReceipt>;
+};
+
 export type WorkbookStore = {
+  history?: WorkbookHistoryStore;
   load: () => Promise<PersistedWorkbook | undefined>;
   save: (
     snapshot: WorkbookSnapshot,

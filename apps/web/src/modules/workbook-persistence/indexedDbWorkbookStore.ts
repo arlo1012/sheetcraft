@@ -2,6 +2,8 @@ import type { WorkbookSnapshot } from "@sheetcraft/core/serialization";
 import {
   WorkbookStoreError,
   type PersistedWorkbook,
+  type WorkbookHistoryEntry,
+  type WorkbookHistoryStore,
   type WorkbookSaveReceipt,
   type WorkbookStore,
 } from "./workbookStore";
@@ -12,10 +14,11 @@ const STORE_NAME = "workbooks";
 const CURRENT_WORKBOOK_KEY = "current";
 const CURRENT_WORKBOOK_META_KEY = "current:meta";
 
-type PersistedWorkbookMeta = {
-  revision: number;
-  savedAt: number;
-};
+const HISTORY_INDEX_KEY = "history:index";
+const HISTORY_LIMIT = 5;
+const HISTORY_INTERVAL_MS = 5 * 60_000;
+
+type PersistedWorkbookMeta = WorkbookSaveReceipt & { historyCheckedAt?: number };
 
 function isPersistedWorkbookMeta(value: unknown): value is PersistedWorkbookMeta {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -24,7 +27,7 @@ function isPersistedWorkbookMeta(value: unknown): value is PersistedWorkbookMeta
     Number.isSafeInteger(record.revision) &&
     (record.revision as number) >= 1 &&
     typeof record.savedAt === "number" &&
-    Number.isFinite(record.savedAt)
+    Number.isFinite(new Date(record.savedAt).getTime())
   );
 }
 
@@ -39,18 +42,105 @@ function createTransactionError(cause?: unknown): WorkbookStoreError {
 }
 
 function isPersistedWorkbook(value: unknown): value is PersistedWorkbook {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
+  if (!isPersistedWorkbookMeta(value) || !("snapshot" in value)) return false;
   return (
-    Number.isSafeInteger(record.revision) &&
-    (record.revision as number) >= 1 &&
-    typeof record.savedAt === "number" &&
-    Number.isFinite(record.savedAt) &&
-    record.snapshot !== null &&
-    typeof record.snapshot === "object" &&
-    !Array.isArray(record.snapshot) &&
-    Object.hasOwn(record, "snapshot")
+    Object.hasOwn(value, "snapshot") &&
+    value.snapshot !== null &&
+    typeof value.snapshot === "object" &&
+    !Array.isArray(value.snapshot)
   );
+}
+
+function read(store: IDBObjectStore, key: string): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const request = store.get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function readCurrent(store: IDBObjectStore): Promise<PersistedWorkbook | undefined> {
+  const record = await read(store, CURRENT_WORKBOOK_KEY);
+  if (record === undefined) return undefined;
+  if (!isPersistedWorkbook(record)) throw new WorkbookStoreError("invalid-record");
+  return record;
+}
+
+function isHistoryEntry(value: unknown): value is WorkbookHistoryEntry {
+  return (
+    isPersistedWorkbookMeta(value) &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    "reason" in value &&
+    (value.reason === "auto" || value.reason === "replace" || value.reason === "restore")
+  );
+}
+
+async function readIndex(store: IDBObjectStore): Promise<WorkbookHistoryEntry[]> {
+  const index = await read(store, HISTORY_INDEX_KEY);
+  if (index === undefined) return [];
+  if (!Array.isArray(index) || index.length > HISTORY_LIMIT) {
+    throw new WorkbookStoreError("invalid-record");
+  }
+  const ids = new Set<string>();
+  for (const entry of index) {
+    if (!isHistoryEntry(entry) || ids.has(entry.id)) throw new WorkbookStoreError("invalid-record");
+    ids.add(entry.id);
+  }
+  return index;
+}
+
+function historyKey(id: string): string {
+  return `history:snapshot:${id}`;
+}
+
+async function readVersion(
+  store: IDBObjectStore,
+  index: WorkbookHistoryEntry[],
+  id: string,
+): Promise<PersistedWorkbook | undefined> {
+  const entry = index.find((item) => item.id === id);
+  if (!entry) return undefined;
+  const record = await read(store, historyKey(id));
+  if (
+    !isPersistedWorkbook(record) ||
+    record.revision !== entry.revision ||
+    record.savedAt !== entry.savedAt
+  ) {
+    throw new WorkbookStoreError("invalid-record");
+  }
+  return record;
+}
+
+function backUp(
+  store: IDBObjectStore,
+  index: WorkbookHistoryEntry[],
+  current: PersistedWorkbook,
+  reason: WorkbookHistoryEntry["reason"],
+): void {
+  // Immutable keys let the UI validate the exact version before a later restore transaction.
+  const id = crypto.getRandomValues(new Uint32Array(4)).join("-");
+  if (index.some((entry) => entry.id === id)) throw createUnavailableError();
+  const entry = { id, revision: current.revision, savedAt: current.savedAt, reason };
+  const oldest = index[HISTORY_LIMIT - 1];
+  if (oldest) store.delete(historyKey(oldest.id));
+  store.add(current, historyKey(id));
+  store.put([entry, ...index.slice(0, HISTORY_LIMIT - 1)], HISTORY_INDEX_KEY);
+}
+
+function writeCurrent(
+  store: IDBObjectStore,
+  snapshot: unknown,
+  previousRevision: number,
+  savedAt: number,
+  historyCheckedAt?: number,
+): WorkbookSaveReceipt {
+  const revision = previousRevision === Number.MAX_SAFE_INTEGER ? 1 : previousRevision + 1;
+  const receipt = { revision, savedAt };
+  store.put({ ...receipt, snapshot }, CURRENT_WORKBOOK_KEY);
+  store.put({ ...receipt, historyCheckedAt }, CURRENT_WORKBOOK_META_KEY);
+  return receipt;
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -111,192 +201,139 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
     return databasePromise;
   }
 
-  async function load(): Promise<PersistedWorkbook | undefined> {
+  // Keep all reads and writes of a change in one transaction. Only await IndexedDB
+  // requests in the callback, and never acknowledge a write before commit.
+  async function transact<T>(
+    mode: IDBTransactionMode,
+    operation: (store: IDBObjectStore) => Promise<T>,
+  ): Promise<T> {
     const database = await getDatabase();
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const settle = (callback: () => void): void => {
-        if (settled) return;
-        settled = true;
-        callback();
-      };
-      let transaction: IDBTransaction;
-      try {
-        transaction = database.transaction(STORE_NAME, "readonly");
-      } catch (error) {
-        settle(() => reject(createUnavailableError(error)));
-        return;
-      }
-      transaction.onerror = () => settle(() => reject(createTransactionError(transaction.error)));
-      transaction.onabort = () => settle(() => reject(createTransactionError(transaction.error)));
-      const request = transaction.objectStore(STORE_NAME).get(CURRENT_WORKBOOK_KEY);
-      request.onerror = () => settle(() => reject(createTransactionError(request.error)));
-      request.onsuccess = () => {
-        const record = request.result;
-        if (record === undefined) {
-          settle(() => resolve(undefined));
-          return;
-        }
-        if (!isPersistedWorkbook(record)) {
-          settle(() => reject(new WorkbookStoreError("invalid-record")));
-          return;
-        }
-        settle(() =>
-          resolve({
-            revision: record.revision,
-            savedAt: record.savedAt,
-            snapshot: record.snapshot,
-          }),
-        );
-      };
+    let transaction: IDBTransaction;
+    try {
+      transaction = database.transaction(STORE_NAME, mode);
+    } catch (error) {
+      throw createUnavailableError(error);
+    }
+    const committed = new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+      transaction.onerror = (event) =>
+        reject((event.target as IDBRequest)?.error ?? transaction.error);
     });
+    try {
+      const [result] = await Promise.all([
+        operation(transaction.objectStore(STORE_NAME)),
+        committed,
+      ]);
+      return result;
+    } catch (cause) {
+      try {
+        transaction.abort();
+      } catch {
+        // An IndexedDB error can have already aborted the transaction.
+      }
+      throw cause instanceof WorkbookStoreError ? cause : createTransactionError(cause);
+    }
   }
 
   async function save(
     snapshot: WorkbookSnapshot,
     expectedRevision: number | undefined,
   ): Promise<WorkbookSaveReceipt> {
-    const database = await getDatabase();
-    return new Promise((resolve, reject) => {
-      let receipt: WorkbookSaveReceipt | undefined;
-      let settled = false;
-      const settle = (callback: () => void): void => {
-        if (settled) return;
-        settled = true;
-        callback();
-      };
-      const fail = (error: WorkbookStoreError): void => {
-        settle(() => reject(error));
-        transaction.abort();
-      };
-      let transaction: IDBTransaction;
-      try {
-        transaction = database.transaction(STORE_NAME, "readwrite");
-      } catch (error) {
-        settle(() => reject(createUnavailableError(error)));
-        return;
-      }
-      transaction.onerror = () => settle(() => reject(createTransactionError(transaction.error)));
-      transaction.onabort = () => settle(() => reject(createTransactionError(transaction.error)));
-      transaction.oncomplete = () => {
-        if (receipt) {
-          settle(() => resolve(receipt!));
-        } else {
-          settle(() => reject(createUnavailableError()));
+    let backingUp = false;
+    const attempt = (skipBackup: boolean) =>
+      transact("readwrite", async (store) => {
+        const meta = await read(store, CURRENT_WORKBOOK_META_KEY);
+        if (meta !== undefined && !isPersistedWorkbookMeta(meta)) {
+          throw new WorkbookStoreError("invalid-record");
         }
-      };
+        // Stores predating current:meta need a full read once.
+        const legacy = meta === undefined ? await readCurrent(store) : undefined;
+        const revision = meta?.revision ?? legacy?.revision;
+        if (revision === Number.MAX_SAFE_INTEGER) throw new WorkbookStoreError("invalid-record");
+        if (revision !== expectedRevision) throw new WorkbookStoreError("conflict");
 
-      const store = transaction.objectStore(STORE_NAME);
-      const writeSnapshot = (existingRevision: number | undefined): void => {
-        if (existingRevision === Number.MAX_SAFE_INTEGER) {
-          fail(new WorkbookStoreError("invalid-record"));
-          return;
-        }
-        if (existingRevision !== expectedRevision) {
-          fail(new WorkbookStoreError("conflict"));
-          return;
-        }
         const savedAt = Date.now();
-        receipt = { revision: (existingRevision ?? 0) + 1, savedAt };
-        const putSnapshotRequest = store.put({ ...receipt, snapshot }, CURRENT_WORKBOOK_KEY);
-        putSnapshotRequest.onerror = () =>
-          settle(() => reject(createTransactionError(putSnapshotRequest.error)));
-        const putMetaRequest = store.put({ ...receipt }, CURRENT_WORKBOOK_META_KEY);
-        putMetaRequest.onerror = () =>
-          settle(() => reject(createTransactionError(putMetaRequest.error)));
-      };
-
-      const metaRequest = store.get(CURRENT_WORKBOOK_META_KEY);
-      metaRequest.onerror = () => settle(() => reject(createTransactionError(metaRequest.error)));
-      metaRequest.onsuccess = () => {
-        const meta = metaRequest.result;
-        if (meta !== undefined) {
-          if (!isPersistedWorkbookMeta(meta)) {
-            fail(new WorkbookStoreError("invalid-record"));
-            return;
+        let checkedAt = meta?.historyCheckedAt;
+        if (
+          revision !== undefined &&
+          (checkedAt === undefined ||
+            !Number.isFinite(checkedAt) ||
+            savedAt < checkedAt ||
+            savedAt - checkedAt >= HISTORY_INTERVAL_MS)
+        ) {
+          if (!skipBackup) {
+            const current = legacy ?? (await readCurrent(store));
+            if (current?.revision !== revision) throw new WorkbookStoreError("invalid-record");
+            backingUp = true;
+            backUp(store, await readIndex(store), current, "auto");
           }
-          writeSnapshot(meta.revision);
-          return;
+          checkedAt = savedAt;
         }
-        // Fallback once when upgrading from stores that only wrote "current".
-        const getRequest = store.get(CURRENT_WORKBOOK_KEY);
-        getRequest.onerror = () => settle(() => reject(createTransactionError(getRequest.error)));
-        getRequest.onsuccess = () => {
-          const existing = getRequest.result;
-          if (existing !== undefined && !isPersistedWorkbook(existing)) {
-            fail(new WorkbookStoreError("invalid-record"));
-            return;
-          }
-          writeSnapshot(existing?.revision);
-        };
-      };
+        return writeCurrent(store, snapshot, revision ?? 0, savedAt, checkedAt);
+      });
+
+    try {
+      return await attempt(false);
+    } catch (cause) {
+      if (
+        backingUp &&
+        cause instanceof WorkbookStoreError &&
+        (cause.code === "quota" || cause.code === "invalid-record")
+      ) {
+        // Leave prior history intact and retry once with a fresh revision check.
+        return attempt(true);
+      }
+      throw cause;
+    }
+  }
+
+  function replace(
+    change:
+      | { reason: "replace"; snapshot: WorkbookSnapshot }
+      | { reason: "restore"; id: string; expectedRevision?: number; skipBackup?: boolean },
+  ): Promise<WorkbookSaveReceipt> {
+    return transact("readwrite", async (store) => {
+      const record = await read(store, CURRENT_WORKBOOK_KEY);
+      const current = isPersistedWorkbook(record) ? record : undefined;
+      if (change.reason === "restore" && current?.revision !== change.expectedRevision) {
+        throw new WorkbookStoreError("conflict");
+      }
+
+      const meta = await read(store, CURRENT_WORKBOOK_META_KEY);
+      const index = await readIndex(store);
+      let snapshot: unknown;
+      if (change.reason === "restore") {
+        // Read first in case adding the current workbook will evict the selected version.
+        const selected = await readVersion(store, index, change.id);
+        if (!selected) throw new WorkbookStoreError("conflict");
+        snapshot = selected.snapshot;
+      } else {
+        snapshot = change.snapshot;
+      }
+
+      const savedAt = Date.now();
+      const backup = current && (change.reason === "replace" || !change.skipBackup);
+      if (backup) backUp(store, index, current, change.reason);
+      const revision =
+        current?.revision ??
+        (isPersistedWorkbookMeta(meta) ? meta.revision : (index[0]?.revision ?? 0));
+      return writeCurrent(store, snapshot, revision, savedAt, backup ? savedAt : undefined);
     });
   }
 
-  async function replace(snapshot: WorkbookSnapshot): Promise<WorkbookSaveReceipt> {
-    const database = await getDatabase();
-    return new Promise((resolve, reject) => {
-      let receipt: WorkbookSaveReceipt | undefined;
-      let settled = false;
-      const settle = (callback: () => void): void => {
-        if (settled) return;
-        settled = true;
-        callback();
-      };
-      let transaction: IDBTransaction;
-      try {
-        transaction = database.transaction(STORE_NAME, "readwrite");
-      } catch (error) {
-        settle(() => reject(createUnavailableError(error)));
-        return;
-      }
-      transaction.onerror = () => settle(() => reject(createTransactionError(transaction.error)));
-      transaction.onabort = () => settle(() => reject(createTransactionError(transaction.error)));
-      transaction.oncomplete = () => {
-        if (receipt) {
-          settle(() => resolve(receipt!));
-        } else {
-          settle(() => reject(createUnavailableError()));
-        }
-      };
+  const history: WorkbookHistoryStore = {
+    list: () => transact("readonly", readIndex),
+    read: (id) =>
+      transact("readonly", async (store) => readVersion(store, await readIndex(store), id)),
+    restore: (id, expectedRevision, skipBackup) =>
+      replace({ reason: "restore", id, expectedRevision, skipBackup }),
+  };
 
-      const store = transaction.objectStore(STORE_NAME);
-      const writeReplacement = (existingRevision: number): void => {
-        const savedAt = Date.now();
-        receipt = { revision: existingRevision + 1, savedAt };
-        const putSnapshotRequest = store.put({ ...receipt, snapshot }, CURRENT_WORKBOOK_KEY);
-        putSnapshotRequest.onerror = () =>
-          settle(() => reject(createTransactionError(putSnapshotRequest.error)));
-        const putMetaRequest = store.put({ ...receipt }, CURRENT_WORKBOOK_META_KEY);
-        putMetaRequest.onerror = () =>
-          settle(() => reject(createTransactionError(putMetaRequest.error)));
-      };
-
-      const metaRequest = store.get(CURRENT_WORKBOOK_META_KEY);
-      metaRequest.onerror = () => settle(() => reject(createTransactionError(metaRequest.error)));
-      metaRequest.onsuccess = () => {
-        const meta = metaRequest.result;
-        if (meta !== undefined) {
-          const existingRevision =
-            isPersistedWorkbookMeta(meta) && meta.revision < Number.MAX_SAFE_INTEGER
-              ? meta.revision
-              : 0;
-          writeReplacement(existingRevision);
-          return;
-        }
-        const getRequest = store.get(CURRENT_WORKBOOK_KEY);
-        getRequest.onerror = () => settle(() => reject(createTransactionError(getRequest.error)));
-        getRequest.onsuccess = () => {
-          const existing = getRequest.result;
-          const existingRevision =
-            isPersistedWorkbook(existing) && existing.revision < Number.MAX_SAFE_INTEGER
-              ? existing.revision
-              : 0;
-          writeReplacement(existingRevision);
-        };
-      };
-    });
-  }
-
-  return { load, save, replace };
+  return {
+    load: () => transact("readonly", readCurrent),
+    save,
+    replace: (snapshot) => replace({ reason: "replace", snapshot }),
+    history,
+  };
 }
