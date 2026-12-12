@@ -495,6 +495,29 @@ export function useSpreadsheetWorkspaceController(
     );
   }
 
+  function canApplyVisuals(command: WorkbookCommand, replaced?: WorkbookCommand): boolean {
+    try {
+      // Read the current document on every admission, without proxying every
+      // cell in a read-only scan. All writes still go through the reactive session.
+      const workbook = toRaw(session.workbook);
+      assertWorkbookShapeSupport(workbook);
+      assertShapeCommandSupport(command);
+      if (replaced) assertShapeCommandSupport(replaced);
+      assertWorkbookPictureSupport(workbook);
+      assertPictureCommandSupport(command, workbook);
+      return true;
+    } catch (error) {
+      if (error instanceof UnsupportedShapeFrameDocumentError) {
+        showWorkspaceStatus({ key: "persistence.unsupportedShapes" });
+      } else if (error instanceof UnsupportedPicturePaintError) {
+        showWorkspaceStatus({ key: "picture.groupReflectionUnsupported" });
+      } else {
+        throw error;
+      }
+      return false;
+    }
+  }
+
   function execute(
     command: WorkbookCommand,
     operation?: WorkbookOperation,
@@ -502,10 +525,7 @@ export function useSpreadsheetWorkspaceController(
   ): boolean {
     let changed: boolean;
     try {
-      assertWorkbookShapeSupport(session.workbook);
-      assertShapeCommandSupport(command);
-      assertWorkbookPictureSupport(session.workbook);
-      assertPictureCommandSupport(command, session.workbook);
+      if (!canApplyVisuals(command)) return false;
       if (
         !(
           executeOptions.allowDuplicateEntry &&
@@ -519,14 +539,6 @@ export function useSpreadsheetWorkspaceController(
       );
       changed = executeWorkbookCommand(session, command, operation);
     } catch (error) {
-      if (error instanceof UnsupportedShapeFrameDocumentError) {
-        showWorkspaceStatus({ key: "persistence.unsupportedShapes" });
-        return false;
-      }
-      if (error instanceof UnsupportedPicturePaintError) {
-        showWorkspaceStatus({ key: "picture.groupReflectionUnsupported" });
-        return false;
-      }
       if (
         error instanceof WorkbookDomainError &&
         (error.data.code === "sheet_protected" ||
@@ -563,21 +575,7 @@ export function useSpreadsheetWorkspaceController(
     const previous = session.history.undoStack.at(-1);
     const replaced =
       token && previous?.replacementToken === token.id ? previous.command : undefined;
-    try {
-      assertWorkbookShapeSupport(session.workbook);
-      assertShapeCommandSupport(command);
-      if (replaced) assertShapeCommandSupport(replaced);
-      assertWorkbookPictureSupport(session.workbook);
-      assertPictureCommandSupport(command, session.workbook);
-    } catch (error) {
-      if (error instanceof UnsupportedShapeFrameDocumentError) {
-        showWorkspaceStatus({ key: "persistence.unsupportedShapes" });
-        return { changed: false, accepted: false };
-      }
-      if (!(error instanceof UnsupportedPicturePaintError)) throw error;
-      showWorkspaceStatus({ key: "picture.groupReflectionUnsupported" });
-      return { changed: false, accepted: false };
-    }
+    if (!canApplyVisuals(command, replaced)) return { changed: false, accepted: false };
     assertDuplicateEntriesAreAllowed(command);
     calculation.prepareMutation();
     const result = executeReplaceableWorkbookCommand(session, token, command);

@@ -3,10 +3,13 @@ import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import {
+  createSetCellContentCommand,
   createSetFloatingImageCommand,
   createSetSheetFloatingImagesCommand,
 } from "@sheetcraft/core/commands";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
+import { getCellValue, setCellContent } from "@sheetcraft/core/workbook";
+import { framedCellPicture } from "../../modules/sheet-images/cell-picture-fixture";
 import { framedPicture } from "../../modules/sheet-images/framed-picture-fixture";
 import { pictureGroup } from "../../modules/sheet-images/picture-group-fixture";
 import { useSpreadsheetWorkspaceController } from "../../../app/composables/useSpreadsheetWorkspaceController";
@@ -48,6 +51,30 @@ afterEach(() => {
 });
 
 describe("owned picture controller atomic outcomes", () => {
+  test("numeric edits recheck cell pictures even after changes outside the command history", () => {
+    const { controller } = fixture();
+    const sheet = controller.activeSheet.value;
+    const address = { row: 2, column: 2 };
+    const input = (value: number) =>
+      createSetCellContentCommand(sheet.id, address, { kind: "literal", value });
+    expect(controller.executeCommand(input(1))).toBe(true);
+    const revision = controller.workbookRevision.value;
+    const image = framedCellPicture();
+    image.transform = { appearance: { reflection: true } };
+    const picture = { row: 90, column: 18 };
+    setCellContent(sheet, picture, { kind: "image", image });
+    expect(controller.executeCommand(input(2))).toBe(false);
+    expect(controller.executeReplaceableCommand(input(3))).toEqual({
+      changed: false,
+      accepted: false,
+    });
+    expect(getCellValue(sheet, address)).toBe(1);
+    expect(controller.workbookRevision.value).toBe(revision);
+    setCellContent(sheet, picture, null);
+    expect(controller.executeCommand(input(4))).toBe(true);
+    expect(getCellValue(sheet, address)).toBe(4);
+  });
+
   test("supported group ingress, undo, and redo preserve snapshot48 ownership", () => {
     const { controller } = fixture();
     expect(
