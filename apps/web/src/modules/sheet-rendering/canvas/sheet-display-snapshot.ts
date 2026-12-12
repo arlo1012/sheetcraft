@@ -23,7 +23,7 @@ import {
   type Sheet,
   type SheetEvaluator,
 } from "@sheetcraft/core/workbook";
-import type { FormulaValue } from "@sheetcraft/core/formula";
+import type { CellContent, FormulaValue } from "@sheetcraft/core/formula";
 import { getSheetContentExtent, type GridExtent } from "@sheetcraft/sheet-engine/extent";
 
 export type SpillProjection = Readonly<{
@@ -62,20 +62,43 @@ function parseAddress(key: string): CellAddress | undefined {
   return Number.isInteger(row) && Number.isInteger(column) ? { row, column } : undefined;
 }
 
-export function createSheetDisplaySnapshot(options: {
+export function isSingleLineLiteral(
+  content: CellContent | null | undefined,
+): content is Extract<CellContent, { kind: "literal" }> {
+  return (
+    content?.kind === "literal" &&
+    (typeof content.value !== "string" ||
+      (!content.fontRuns?.length && !/[\r\n\v\f\u0085\u2028\u2029]/u.test(content.value)))
+  );
+}
+
+type DisplayOptions = {
   sheet: Sheet;
   evaluator: SheetEvaluator;
   revision?: number;
   dateSystem?: ExcelDateSystem;
   theme?: WorkbookTheme;
-}): SheetDisplaySnapshot {
-  const contentExtent = getSheetContentExtent(options.sheet);
+};
+
+export function createSheetDisplaySnapshot(options: DisplayOptions): SheetDisplaySnapshot {
+  return buildDisplay(options);
+}
+
+function buildDisplay(
+  options: DisplayOptions,
+  previous?: SheetDisplaySnapshot,
+): SheetDisplaySnapshot {
+  // Spill projection can expand the new extent. Never mutate the preceding snapshot.
+  const contentExtent = previous
+    ? { ...previous.contentExtent }
+    : getSheetContentExtent(options.sheet);
   const hasTables = Boolean(options.sheet.tables?.length);
   const hasDuplicates = Boolean(options.sheet.duplicateRules?.length);
   const hasConditionalFormats = Boolean(options.sheet.conditionalFormats?.length);
-  // Plain, single-line General values fit the default row. Collect exceptions
-  // during the formula scan, never across revisions.
+  // Plain, single-line General values fit the default row. All formulas are
+  // retained in this subset, including roots that do not currently spill.
   let heightCells =
+    !previous &&
     !hasTables &&
     !hasDuplicates &&
     !hasConditionalFormats &&
@@ -85,22 +108,16 @@ export function createSheetDisplaySnapshot(options: {
   // Track Map replacements even on a same-size edit. With a revision, the
   // controller already invalidates nested edits; avoid a Vue proxy per cell.
   const cellCount = options.sheet.cells.size;
-  const cells = options.revision === undefined ? options.sheet.cells : toRaw(options.sheet.cells);
+  const cells =
+    previous?.autoRowHeightCells ??
+    (options.revision === undefined ? options.sheet.cells : toRaw(options.sheet.cells));
 
   // Evaluation creates the evaluator's spill projection index. This belongs to
   // document refreshes, never to canvas scene construction.
   const computedValues = new Map<string, FormulaValue>();
   for (const [key, cell] of cells) {
     const content = cell.content;
-    if (
-      heightCells &&
-      content?.kind === "literal" &&
-      !cell.style &&
-      !cell.namedStyle &&
-      (typeof content.value !== "string" ||
-        (!content.fontRuns?.length && !/[\r\n\v\f\u0085\u2028\u2029]/u.test(content.value)))
-    )
-      continue;
+    if (heightCells && !cell.style && !cell.namedStyle && isSingleLineLiteral(content)) continue;
     if (heightCells) {
       heightCells.set(key, cell);
       // Avoid retaining a second large map on text- or format-heavy sheets.
@@ -185,7 +202,9 @@ export function createSheetDisplaySnapshot(options: {
     evaluator: options.evaluator,
     revision: options.revision,
     contentExtent,
-    autoRowHeightCells: heightCells && !spills.size ? heightCells : options.sheet.cells,
+    autoRowHeightCells: spills.size
+      ? options.sheet.cells
+      : (previous?.autoRowHeightCells ?? heightCells ?? options.sheet.cells),
     getComputedValue: (address) =>
       computedValues.get(addressKey(address)) ?? options.evaluator.getComputedValue(address),
     getSpill: (address) => spills.get(addressKey(address)),
@@ -232,20 +251,36 @@ export function useSheetDisplaySnapshot(options: {
   getSheet: () => Sheet;
   getEvaluator: () => SheetEvaluator;
   getRevision?: () => number | undefined;
+  /** Latest revision that could change occupied coordinates or the row-height candidate set. */
+  getStructureRevision?: () => number;
   getDateSystem?: () => ExcelDateSystem;
   getTheme?: () => WorkbookTheme | undefined;
 }): ComputedRef<SheetDisplaySnapshot> {
-  return computed(() => {
+  return computed<SheetDisplaySnapshot>((previous) => {
     const sheet = options.getSheet();
     const evaluator = options.getEvaluator();
     const revision = options.getRevision?.();
     if (revision === undefined) trackSheetDisplayDocument(sheet);
-    return createSheetDisplaySnapshot({
-      sheet,
-      evaluator,
-      revision,
-      dateSystem: options.getDateSystem?.(),
-      theme: options.getTheme?.(),
-    });
+    const structure = options.getStructureRevision?.();
+    // A skipped render may include several edits. The last structural revision
+    // rules out a missed insert, format, deletion, history step or replacement.
+    const reuse =
+      previous?.sheet === sheet &&
+      previous.revision !== undefined &&
+      revision !== undefined &&
+      structure !== undefined &&
+      previous.revision >= structure &&
+      previous.revision < revision &&
+      previous.autoRowHeightCells !== sheet.cells;
+    return buildDisplay(
+      {
+        sheet,
+        evaluator,
+        revision,
+        dateSystem: options.getDateSystem?.(),
+        theme: options.getTheme?.(),
+      },
+      reuse ? previous : undefined,
+    );
   });
 }

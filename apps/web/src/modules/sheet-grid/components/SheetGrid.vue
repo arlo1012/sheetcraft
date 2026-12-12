@@ -194,7 +194,10 @@ import {
   type FloatingImagePaintState,
 } from "../../sheet-images/floating-image-painter";
 import { getDrawingThemeEffects } from "../../sheet-images/drawing-theme-effects";
-import { useSheetDisplaySnapshot } from "../../sheet-rendering/canvas/sheet-display-snapshot";
+import {
+  useSheetDisplaySnapshot,
+  type SheetDisplaySnapshot,
+} from "../../sheet-rendering/canvas/sheet-display-snapshot";
 import { createSheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import { useSheetRenderEnvironment } from "../rendering/useSheetRenderEnvironment";
 import { getOutlineGutterSize } from "../outline-layout";
@@ -236,6 +239,7 @@ const props = withDefaults(
     /** Workbook-level effects for drawable sheet objects. */
     theme?: WorkbookTheme;
     evaluator?: SheetEvaluator;
+    displaySnapshot?: SheetDisplaySnapshot;
     workbookRevision?: number;
     applyPaste?: (payload: GridPastePayload) => GridPasteResult;
     applyAxisMove?: (payload: AxisMovePayload) => boolean;
@@ -699,12 +703,20 @@ const sheetEvaluator = computed<SheetEvaluator>(() => {
   return createSheetEvaluator(props.sheet);
 });
 
-const display = useSheetDisplaySnapshot({
+const localDisplay = useSheetDisplaySnapshot({
   getSheet: () => props.sheet,
   getEvaluator: () => sheetEvaluator.value,
   getRevision: () => props.workbookRevision,
   getDateSystem: () => props.dateSystem,
   getTheme: () => props.theme,
+});
+const display = computed(() => {
+  const shared = props.displaySnapshot;
+  return shared?.sheet === props.sheet &&
+    shared.evaluator === sheetEvaluator.value &&
+    shared.revision === props.workbookRevision
+    ? shared
+    : localDisplay.value;
 });
 const contentExtent = computed(() => display.value.contentExtent);
 const {

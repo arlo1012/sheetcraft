@@ -26,6 +26,7 @@ import {
 } from "@sheetcraft/core/workbook";
 import { createSheetGridViewState } from "@sheetcraft/sheet-engine/view-state";
 import { useSpreadsheetWorkspaceController } from "../../../app/composables/useSpreadsheetWorkspaceController";
+import { useSheetDisplaySnapshot } from "../../../modules/sheet-rendering/canvas/sheet-display-snapshot";
 import { createAppI18n } from "../../../shared/i18n";
 import { createTypedEventBus, type TypedEventBus } from "../../../shared/runtime/typed-event-bus";
 import type { WorkspaceEvents } from "../../../shared/runtime/workspace-runtime";
@@ -61,6 +62,71 @@ afterEach(() => {
 });
 
 describe("spreadsheet workspace controller", () => {
+  test("plain overwrites reuse the display index across coalesced edits without a formula cache", () => {
+    const c = mountController();
+    const sheet = c.activeSheet.value;
+    const a1 = { row: 0, column: 0 };
+    for (let row = 0; row < 200; row++) setCellValue(sheet, { row, column: 0 }, row);
+    const display = useSheetDisplaySnapshot({
+      getSheet: () => c.activeSheet.value,
+      getEvaluator: () => c.activeSheetEvaluator.value,
+      getRevision: () => c.workbookRevision.value,
+      getStructureRevision: () => c.structureRevision.value,
+    });
+    const first = display.value;
+    const cells = toRaw(sheet.cells);
+    const extent = vi.spyOn(cells, "keys");
+    const scan = vi.spyOn(cells, Symbol.iterator);
+    try {
+      expect(c.commitCell({ address: a1, input: "13" })).toBe(true);
+      expect(c.commitCell({ address: a1, input: "item" })).toBe(true);
+      const current = display.value;
+      expect(current.autoRowHeightCells).toBe(first.autoRowHeightCells);
+      expect(current.getComputedValue(a1)).toBe("item");
+      expect(current.evaluator).not.toBe(first.evaluator);
+      expect(current.revision).toBe(c.workbookRevision.value);
+      expect(extent).not.toHaveBeenCalled();
+      expect(scan).not.toHaveBeenCalled();
+    } finally {
+      extent.mockRestore();
+      scan.mockRestore();
+    }
+    // A subsequent plain overwrite may not mask an earlier unrendered insert.
+    const added = { row: 299, column: 0 };
+    c.commitCell({ address: added, input: "1" });
+    c.commitCell({ address: added, input: "2" });
+    expect(display.value.contentExtent.rowCount).toBe(300);
+    c.undo();
+    c.undo();
+    expect(display.value.contentExtent.rowCount).toBe(200);
+    c.redo();
+    expect(display.value.contentExtent.rowCount).toBe(300);
+    c.replaceWorkbook(createWorkbook({ id: "replacement", sheetId: sheet.id }));
+    expect(display.value.contentExtent.rowCount).toBe(1);
+  });
+
+  test("retains formatted and multiline replacements in the height candidates", () => {
+    const c = mountController();
+    const sheet = c.activeSheet.value;
+    const a1 = { row: 0, column: 0 };
+    const a2 = { row: 1, column: 0 };
+    for (let row = 0; row < 10; row++) setCellValue(sheet, { row, column: 0 }, row);
+    setCellStyle(sheet, a1, { fontSize: 40 });
+    const display = useSheetDisplaySnapshot({
+      getSheet: () => c.activeSheet.value,
+      getEvaluator: () => c.activeSheetEvaluator.value,
+      getRevision: () => c.workbookRevision.value,
+      getStructureRevision: () => c.structureRevision.value,
+    });
+    const initial = display.value.autoRowHeightCells;
+    c.commitCell({ address: a1, input: "15" });
+    expect(display.value.autoRowHeightCells).not.toBe(initial);
+    expect(display.value.autoRowHeightCells.get("0:0")?.content).toMatchObject({ value: 15 });
+    c.commitCell({ address: a2, input: "one\ntwo" });
+    expect(display.value.autoRowHeightCells.has("1:0")).toBe(true);
+    c.commitCell({ address: a2, input: "one" });
+    expect(display.value.autoRowHeightCells.has("1:0")).toBe(false);
+  });
   test("a failing listener cannot interrupt off-sheet edits, later listeners or history", () => {
     const onError = vi.fn();
     const events = createTypedEventBus<WorkspaceEvents>(onError);

@@ -57,6 +57,35 @@ function paintScene(display: ReturnType<typeof createSheetDisplaySnapshot>, scro
 }
 
 describe("Sheet display snapshot", () => {
+  test("reuses only the sparse inputs and rebuilds formulas, projections and their extent", () => {
+    const sheet = createSheet("Display", "snapshot");
+    const revision = ref(1);
+    const a1 = { row: 0, column: 0 };
+    const b1 = { row: 0, column: 1 };
+    for (let column = 0; column < 10; column++) setCellValue(sheet, { row: 0, column }, 1);
+    setCellContent(sheet, b1, { kind: "formula", formula: { source: "=SEQUENCE(A1)" } });
+    setCellContent(sheet, { row: 0, column: 2 }, { kind: "formula", formula: { source: "=A1*2" } });
+    const display = useSheetDisplaySnapshot({
+      getSheet: () => sheet,
+      getEvaluator: () => createSheetEvaluator(sheet),
+      getRevision: () => revision.value,
+      getStructureRevision: () => 1,
+    });
+    const first = display.value;
+    expect(first.autoRowHeightCells.size).toBe(2);
+    setCellValue(sheet, a1, 4);
+    revision.value++;
+    const expanded = display.value;
+    expect(expanded.getComputedValue({ row: 0, column: 2 })).toBe(8);
+    expect(expanded.getSpill({ row: 3, column: 1 })?.value).toBe(4);
+    expect(expanded.autoRowHeightCells).toBe(sheet.cells);
+    expect(expanded.contentExtent.rowCount).toBe(4);
+    expect(first.contentExtent.rowCount).toBe(1);
+    setCellValue(sheet, a1, 1);
+    revision.value++;
+    expect(display.value.contentExtent.rowCount).toBe(1);
+    expect(display.value.getSpill({ row: 3, column: 1 })).toBeUndefined();
+  });
   test("matches full row heights while skipping plain numbers after edits", () => {
     const workbook = createWorkbook({ id: "test", sheetId: "snapshot" });
     const sheet = getActiveSheet(workbook);

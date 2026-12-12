@@ -23,6 +23,9 @@ describe("workspace display settings", () => {
       await flushPromises();
       const grid = wrapper.findComponent({ name: "SheetGrid" });
       const revision = grid.props("workbookRevision");
+      const shared = grid.props("displaySnapshot");
+      expect(shared).toBeDefined();
+      expect(wrapper.getComponent(SheetSurface).props("display")).toBe(shared);
       const trigger = wrapper.get('[data-view-control="display-settings"]');
       await trigger.trigger("keydown", { key: "ArrowDown" });
       const menu = new DOMWrapper(document.body).get("[data-display-settings-menu]");

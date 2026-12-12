@@ -268,6 +268,7 @@ const {
   executeReplaceableCommand,
   recalculate,
   workbookRevision,
+  structureRevision,
   workbookGeneration,
   replaceWorkbook,
   focusCellEditor,
@@ -650,6 +651,7 @@ const activeSheetDisplay = useSheetDisplaySnapshot({
   getSheet: () => activeSheet.value,
   getEvaluator: () => activeSheetEvaluator.value,
   getRevision: () => workbookRevision.value,
+  getStructureRevision: () => structureRevision.value,
   getDateSystem: () => session.workbook.dateSystem,
   getTheme: () => session.workbook.theme,
 });
@@ -868,7 +870,11 @@ const {
   sizes: imageAssetSizes,
   loading: loadingImageAssetIds,
   missing: missingImageAssetIds,
-} = useImageAssetUrls(() => session.workbook, assetStore);
+} = useImageAssetUrls(
+  () => session.workbook,
+  assetStore,
+  () => structureRevision.value,
+);
 const pictureOwnerGeneration = ref(0);
 watch(
   () => [session.workbook, activeSheet.value, workbookGeneration.value],
@@ -3241,6 +3247,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           "
           :workbook="session.workbook"
           :evaluator="activeSheetEvaluator"
+          :display-snapshot="activeSheetDisplay"
           :context-menu-state="contextMenuState"
           :validation-info="activeValidationInfo"
           :input-error="duplicateInputError"

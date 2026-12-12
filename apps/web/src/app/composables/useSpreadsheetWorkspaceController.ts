@@ -79,7 +79,6 @@ import {
   isCellStyleRangeSupported,
 } from "@sheetcraft/core/style-state";
 import {
-  createCellKey,
   getCellStyle,
   getCellHyperlink,
   getCellNamedStyle,
@@ -123,6 +122,7 @@ import type { TypedEventBus } from "../../shared/runtime/typed-event-bus";
 import type { WorkspaceEvents } from "../../shared/runtime/workspace-runtime";
 import { useDeferredSelectionSnapshot } from "../../modules/workbook/composables/useDeferredSelectionSnapshot";
 import { useDataValidationInput } from "../../modules/data-tools/useDataValidationInput";
+import { inspectLiteralOverwrites } from "../literal-overwrites";
 import { useWorkspaceControllerDataTools } from "./useWorkspaceControllerDataTools";
 import {
   useWorkspaceControllerFormatting,
@@ -160,59 +160,6 @@ export type SpreadsheetWorkspaceControllerOptions = {
   events?: TypedEventBus<WorkspaceEvents>;
 };
 
-function numericChanges(command?: WorkbookCommand) {
-  if (
-    command?.type !== "setCellContents" ||
-    !command.changes.length ||
-    command.clearRange ||
-    command.tableColumnFill ||
-    command.conditionalFormats ||
-    command.reconcileBorders
-  )
-    return;
-  const { changes } = command;
-  const sheetId = changes[0]!.sheetId;
-  for (const change of changes) {
-    if (
-      change.sheetId !== sheetId ||
-      change.content?.kind !== "literal" ||
-      !Number.isFinite(change.content.value) ||
-      "style" in change ||
-      "namedStyle" in change ||
-      "hyperlink" in change ||
-      "sparkline" in change ||
-      "note" in change
-    )
-      return;
-  }
-  return changes;
-}
-
-function numericOverwrites(session: WorkbookSession, command: WorkbookCommand) {
-  const next = numericChanges(command);
-  if (!next || session.history.maxEntries <= 0) return;
-  const sheet = session.workbook.sheets.get(next[0]!.sheetId);
-  if (
-    !sheet ||
-    sheet.tables?.length ||
-    sheet.filter ||
-    sheet.mergedCells.length ||
-    sheet.conditionalFormats?.length
-  )
-    return;
-
-  // Core records actual writes in reverse order, omitting unchanged cells.
-  const previous = numericChanges(toRaw(session.history).undoStack.at(-1)?.command);
-  if (!previous || previous.length > next.length || previous[0]!.sheetId !== sheet.id) return;
-  const targets = new Set<string>();
-  for (const { address } of next) targets.add(createCellKey(address));
-  if (targets.size !== next.length) return;
-  for (const { address } of previous) {
-    if (!targets.delete(createCellKey(address))) return;
-  }
-  return previous;
-}
-
 export function useSpreadsheetWorkspaceController(
   options: SpreadsheetWorkspaceControllerOptions = {},
 ) {
@@ -223,6 +170,7 @@ export function useSpreadsheetWorkspaceController(
   const viewStates = reactive(new Map<string, SheetGridViewState>());
   const gridRef = shallowRef<SheetGridNavigator>();
   const workbookVersion = ref(0);
+  const structureRevision = ref(0);
   const calculationVersion = ref(0);
   const workbookGeneration = ref(0);
   const selectionDragging = ref(false);
@@ -387,12 +335,14 @@ export function useSpreadsheetWorkspaceController(
     replaced?: WorkbookCommand,
   ): void {
     const overwrites =
-      source === "execute" &&
-      command.type === "setCellContents" &&
-      calculation.shouldTargetCells(command.changes.length) &&
-      numericOverwrites(session, command);
-    if (overwrites) calculation.invalidateCells(overwrites);
+      source === "execute" ? inspectLiteralOverwrites(toRaw(session), command) : undefined;
+    if (
+      overwrites?.numericChanges &&
+      calculation.shouldTargetCells(overwrites.numericChanges.length)
+    )
+      calculation.invalidateCells(overwrites.numericChanges);
     else calculation.invalidate();
+    if (!overwrites?.stableLayout) structureRevision.value = workbookVersion.value + 1;
     workbookVersion.value += 1;
     pruneViewStates();
     if (!options.events) return;
@@ -878,6 +828,7 @@ export function useSpreadsheetWorkspaceController(
     lastRepeatableAction = undefined;
     clearWorkspaceStatus();
     workbookGeneration.value += 1;
+    structureRevision.value = workbookVersion.value + 1;
     workbookVersion.value += 1;
     options.events?.emit("workbook:replaced", { generation: workbookGeneration.value });
   }
@@ -1292,6 +1243,7 @@ export function useSpreadsheetWorkspaceController(
       );
     },
     workbookRevision: readonly(workbookVersion),
+    structureRevision: readonly(structureRevision),
     workbookGeneration: readonly(workbookGeneration),
     replaceWorkbook,
     flushPendingGridEdit,
