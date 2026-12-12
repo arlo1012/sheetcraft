@@ -1,0 +1,259 @@
+import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
+import {
+  createWorkbook,
+  getCellValue,
+  setCellStyle,
+  setCellValue,
+} from "@sheetcraft/core/workbook";
+import { flushPromises, mount } from "@vue/test-utils";
+import { defineComponent } from "vue";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
+import { useSpreadsheetWorkspaceController } from "../../app/composables/useSpreadsheetWorkspaceController";
+import { createWorkspaceExtensions } from "../../app/workspace-extensions";
+import { createAppI18n } from "../../shared/i18n";
+import { createTypedEventBus } from "../../shared/runtime/typed-event-bus";
+import {
+  createWorkspaceRuntime,
+  type WorkspaceEvents,
+} from "../../shared/runtime/workspace-runtime";
+
+const first = { row: 0, column: 0 };
+const second = { row: 1, column: 0 };
+
+function setupWorkspace() {
+  const events = createTypedEventBus<WorkspaceEvents>();
+  const c = useSpreadsheetWorkspaceController({ events, idFactory: createSequentialIdFactory() });
+  const sheet = c.activeSheet.value;
+  setCellValue(sheet, first, 3.75);
+  setCellValue(sheet, second, -2.5);
+  const state = { range: { start: first, end: second }, stable: true, busy: false };
+  const runtime = createWorkspaceRuntime({
+    events,
+    getWorkbook: () => c.session.workbook,
+    getActiveSheet: () => c.activeSheet.value,
+    getActiveAddress: () => state.range.start,
+    getSelectionRange: () => state.range,
+    getEvaluator: () => c.activeSheetEvaluator.value,
+    workbookGeneration: c.workbookGeneration,
+    workbookRevision: c.workbookRevision,
+    isBusy: () => state.busy,
+    executeCommand: c.executeCommand,
+    executeReplaceableCommand: c.executeReplaceableCommand,
+    undo: c.undo,
+    redo: c.redo,
+    selectSheet: c.selectSheet,
+    focusGrid: c.focusCellEditor,
+    notify: vi.fn(),
+  });
+  const extensions = createWorkspaceExtensions(runtime, {
+    hasStableSelection: () => state.stable,
+    apply: c.applyExtensionEdit,
+  });
+  return { c, sheet, state, runtime, extensions };
+}
+
+type Workspace = ReturnType<typeof setupWorkspace>;
+
+function workspace() {
+  let instance!: Workspace;
+  const wrapper = mount(
+    defineComponent({
+      setup() {
+        instance = setupWorkspace();
+        return () => null;
+      },
+    }),
+    { global: { plugins: [createAppI18n()] } },
+  );
+  const unmount = () => {
+    if (wrapper.exists()) wrapper.unmount();
+  };
+  onTestFinished(unmount);
+  return { ...instance, unmount };
+}
+
+describe("workspace extensions", () => {
+  test("delivers change summaries asynchronously until unsubscribed", async () => {
+    const { c, extensions } = workspace();
+    const listener = vi.fn();
+    const stop = extensions.watchChanges(listener);
+    expect(c.commitCell({ address: first, input: "42" })).toBe(true);
+    expect(listener).not.toHaveBeenCalled();
+    await flushPromises();
+    expect(listener).toHaveBeenCalledWith({ generation: 0, revision: 1 });
+    c.undo();
+    stop();
+    c.redo();
+    await flushPromises();
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  test("revokes existing tools and drops pending notifications on unmount", async () => {
+    const { c, extensions, unmount } = workspace();
+    const listener = vi.fn();
+    extensions.watchChanges(listener);
+    expect(c.commitCell({ address: first, input: "1.5" })).toBe(true);
+    const { tools } = extensions.openNumberSelection();
+    unmount();
+    await flushPromises();
+    expect(listener).not.toHaveBeenCalled();
+    expect(() => tools.readNumbers()).toThrow();
+    expect(() => extensions.openNumberSelection()).toThrow();
+  });
+
+  test("exposes only read and preview tools and commits the approved values once", () => {
+    const { c, sheet, extensions } = workspace();
+    const { tools, approve, review } = extensions.openNumberSelection();
+    expect(Object.keys(tools).sort()).toEqual(["previewTruncate", "readNumbers"]);
+    const snapshot = tools.readNumbers();
+    expect(snapshot).toEqual({
+      generation: 0,
+      revision: 0,
+      sheetId: sheet.id,
+      cells: [
+        { ...first, value: 3.75 },
+        { ...second, value: -2.5 },
+      ],
+    });
+    expect(review()).toBeUndefined();
+    const plan = tools.previewTruncate(snapshot.revision)!;
+    expect(plan.changes).toEqual([
+      { ...first, before: 3.75, after: 3 },
+      { ...second, before: -2.5, after: -2 },
+    ]);
+    expect(Reflect.set(plan.changes[0]!, "after", 99)).toBe(false);
+    expect(review()).toEqual(plan);
+    expect(() => approve("unrecognized")).toThrow();
+    const values = () => [getCellValue(sheet, first), getCellValue(sheet, second)];
+    expect(values()).toEqual([3.75, -2.5]);
+    const receipt = approve(plan.planId);
+    expect(receipt).toEqual({ planId: plan.planId, revision: 1, count: 2 });
+    expect(approve(plan.planId)).toEqual(receipt);
+    expect(values()).toEqual([3, -2]);
+    expect(c.session.history.undoStack).toHaveLength(1);
+    expect(c.undo()).toBe(true);
+    expect(values()).toEqual([3.75, -2.5]);
+    expect(c.redo()).toBe(true);
+    expect(values()).toEqual([3, -2]);
+    const fresh = extensions.openNumberSelection().tools;
+    expect(fresh.previewTruncate(fresh.readNumbers().revision)).toBeUndefined();
+  });
+
+  test("F4 cannot copy a single approved value or replay the edit preceding it", () => {
+    const { c, sheet, extensions, state } = workspace();
+    expect(c.commitCell({ address: second, input: "8.5" })).toBe(true);
+    state.range = { start: second, end: second };
+    const { tools, approve } = extensions.openNumberSelection();
+    const plan = tools.previewTruncate(tools.readNumbers().revision)!;
+    approve(plan.planId);
+    expect(getCellValue(sheet, second)).toBe(8);
+    state.range = { start: first, end: first };
+    expect(c.activeAddress.value).toEqual(first);
+    c.repeatLastAction();
+    expect(getCellValue(sheet, first)).toBe(3.75);
+    expect(c.session.history.undoStack).toHaveLength(2);
+  });
+
+  test("rejects a mismatched base revision before preparing a plan", () => {
+    const { extensions } = workspace();
+    const { tools } = extensions.openNumberSelection();
+    expect(() => tools.previewTruncate(tools.readNumbers().revision + 1)).toThrow();
+  });
+
+  const invalidations: [string, (w: Workspace) => void][] = [
+    ["another edit", ({ c }) => c.commitCell({ address: { row: 3, column: 2 }, input: "7" })],
+    ["another grant", ({ extensions }) => extensions.openNumberSelection()],
+    ["a changed value without a revision", ({ sheet }) => setCellValue(sheet, second, -9.5)],
+    ["a newly hidden row", ({ sheet }) => sheet.hiddenRows!.add(second.row)],
+    [
+      "new protection",
+      ({ sheet }) => {
+        sheet.properties.protected = true;
+      },
+    ],
+    ["a merged range", ({ sheet }) => sheet.mergedCells.push({ start: first, end: second })],
+    [
+      "a changed selection",
+      ({ state }) => {
+        state.range = { start: first, end: first };
+      },
+    ],
+    [
+      "a replacement workbook",
+      ({ c, sheet }) => c.replaceWorkbook(createWorkbook({ id: "new", sheetId: sheet.id })),
+    ],
+  ];
+  test.each(invalidations)("rejects approval after %s", (_, invalidate) => {
+    const w = workspace();
+    const session = w.extensions.openNumberSelection();
+    const plan = session.tools.previewTruncate(session.tools.readNumbers().revision)!;
+    invalidate(w);
+    expect(() => session.approve(plan.planId)).toThrow();
+  });
+
+  test.each(["disposed", "expired"])("rejects %s plans", (reason) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const session = workspace().extensions.openNumberSelection();
+    const plan = session.tools.previewTruncate(session.tools.readNumbers().revision)!;
+    if (reason === "disposed") session.dispose();
+    else vi.advanceTimersByTime(60_001);
+    expect(() => session.approve(plan.planId)).toThrow();
+  });
+
+  test("allows 100 numeric cells and rejects 101", () => {
+    const { sheet, state, extensions } = workspace();
+    for (let row = 2; row <= 100; row++) setCellValue(sheet, { row, column: 0 }, 1.5);
+    state.range = { start: first, end: { row: 99, column: 0 } };
+    const session = extensions.openNumberSelection();
+    expect(session.tools.readNumbers().cells).toHaveLength(100);
+    session.dispose();
+    state.range = { start: first, end: { row: 100, column: 0 } };
+    expect(() => extensions.openNumberSelection().tools.readNumbers()).toThrow();
+  });
+
+  const blocked: [string, (w: Workspace) => void][] = [
+    [
+      "protected sheet",
+      ({ sheet }) => {
+        sheet.properties.protected = true;
+      },
+    ],
+    ["hidden row", ({ sheet }) => sheet.hiddenRows!.add(second.row)],
+    ["hidden column", ({ sheet }) => sheet.hiddenColumns!.add(first.column)],
+    ["a formula", ({ c }) => c.commitCell({ address: first, input: "=2+3" })],
+    [
+      "formatted value",
+      ({ sheet }) =>
+        setCellStyle(sheet, second, { numberFormat: { kind: "percent", fractionDigits: 1 } }),
+    ],
+    [
+      "active editor",
+      ({ runtime }) =>
+        runtime.coordinator.registerEditParticipant({
+          id: "cell",
+          isActive: () => true,
+          flush: () => false,
+        }),
+    ],
+    [
+      "unstable selection",
+      ({ state }) => {
+        state.stable = false;
+      },
+    ],
+    [
+      "busy workspace",
+      ({ state }) => {
+        state.busy = true;
+      },
+    ],
+  ];
+  test.each(blocked)("blocks access for %s", (_, block) => {
+    const w = workspace();
+    block(w);
+    expect(() => w.extensions.openNumberSelection().tools.readNumbers()).toThrow();
+  });
+});

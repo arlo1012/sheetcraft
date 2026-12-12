@@ -92,6 +92,7 @@ describe("spreadsheet workspace controller", () => {
         operation: "cells.edit",
         generation: controller.workbookGeneration.value,
         revision: revision + index + 1,
+        sheetId: activeSheetId,
         activeSheetId,
         targetSheetIds: [target.id],
       })),

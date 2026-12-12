@@ -52,6 +52,7 @@ import {
   type SortDirection,
   type CellMergeMode,
   getWorkbookOperation,
+  type SetCellContentsCommand,
   type WorkbookCommand,
   type WorkbookOperation,
 } from "@sheetcraft/core/commands";
@@ -122,6 +123,7 @@ import {
   createCellSelection,
   getSelectionMode,
   getSelectionRange,
+  isCellInRange,
   moveCellSelection,
   type SelectionMode,
 } from "@sheetcraft/sheet-engine/selection";
@@ -484,6 +486,7 @@ export function useSpreadsheetWorkspaceController(
       Object.freeze({
         source,
         operation,
+        sheetId: session.workbook.activeSheetId,
         activeSheetId: session.workbook.activeSheetId,
         targetSheetIds: Object.freeze([...targets]),
         generation: workbookGeneration.value,
@@ -495,7 +498,7 @@ export function useSpreadsheetWorkspaceController(
   function execute(
     command: WorkbookCommand,
     operation?: WorkbookOperation,
-    executeOptions: { allowDuplicateEntry?: boolean } = {},
+    executeOptions: { allowDuplicateEntry?: boolean; suppressRepeat?: boolean } = {},
   ): boolean {
     let changed: boolean;
     try {
@@ -543,7 +546,9 @@ export function useSpreadsheetWorkspaceController(
       throw error;
     }
     if (changed) {
-      if (repeatableCommandTypes.has(command.type)) {
+      if (executeOptions.suppressRepeat) {
+        lastRepeatableAction = undefined;
+      } else if (repeatableCommandTypes.has(command.type)) {
         lastRepeatableAction = { command, operation };
       }
       publishMutation("execute", command, operation);
@@ -647,15 +652,6 @@ export function useSpreadsheetWorkspaceController(
       : "cells";
   }
 
-  function isAddressInRange(address: CellAddress, range: CellRange): boolean {
-    return (
-      address.row >= range.start.row &&
-      address.row <= range.end.row &&
-      address.column >= range.start.column &&
-      address.column <= range.end.column
-    );
-  }
-
   function areRangesEqual(left: CellRange, right: CellRange): boolean {
     return (
       left.start.row === right.start.row &&
@@ -679,7 +675,7 @@ export function useSpreadsheetWorkspaceController(
   ): CellRange | null {
     if (selectionMode !== "cells") return null;
     const filter = getSheetFilters(activeSheet.value).find((candidate) =>
-      isAddressInRange(selectionAddress, candidate.range),
+      isCellInRange(selectionAddress, candidate.range),
     );
     if (filter) {
       return filter.range;
@@ -708,7 +704,7 @@ export function useSpreadsheetWorkspaceController(
       return range.end.row > range.start.row ? range : null;
     }
     const filter = activeSheet.value.filter;
-    if (filter && isAddressInRange(selectionAddress, filter.range)) {
+    if (filter && isCellInRange(selectionAddress, filter.range)) {
       const range = getFilterDataRange(filter.range);
       return range.end.row > range.start.row ? range : null;
     }
@@ -1556,6 +1552,9 @@ export function useSpreadsheetWorkspaceController(
     session,
     executeCommand: (command: WorkbookCommand, operation?: WorkbookOperation) =>
       execute(command, operation),
+    // A numeric result must not become an F4 paste action on an unrelated cell.
+    applyExtensionEdit: (command: SetCellContentsCommand) =>
+      execute(command, "cells.edit", { suppressRepeat: true }),
     executeReplaceableCommand,
     recalculate: () => {
       calculation.recalculate();
@@ -1590,6 +1589,7 @@ export function useSpreadsheetWorkspaceController(
     activeSheetEvaluator,
     activeSelectionRange,
     activeSelectionMode,
+    selectionDragging: readonly(selectionDragging),
     setSelectionDragging,
     isFormattingSupported,
     activeSelectionStyle,

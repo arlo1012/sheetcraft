@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createWorkspaceExtensions } from "./workspace-extensions";
 import { canEditPictureSelection } from "@sheetcraft/core/picture-protection";
 import { getCellContent, getCellStyle, createWorkbookEvaluator } from "@sheetcraft/core/workbook";
 import { isTextCellNumberFormat } from "@sheetcraft/core/number-format";
@@ -261,6 +262,8 @@ const workspaceEvents = createTypedEventBus<WorkspaceEvents>();
 const {
   session,
   executeCommand,
+  applyExtensionEdit,
+  selectionDragging,
   executeReplaceableCommand,
   recalculate,
   workbookRevision,
@@ -357,6 +360,10 @@ const {
   scrollGridHorizontally,
 } = useSpreadsheetWorkspaceController({ events: workspaceEvents });
 
+function isWorkspaceBusy(): boolean {
+  return loading.value || fileBusy.value || xlsxBusy.value;
+}
+
 const workspaceRuntime = createWorkspaceRuntime({
   events: workspaceEvents,
   getWorkbook: () => session.workbook,
@@ -366,7 +373,7 @@ const workspaceRuntime = createWorkspaceRuntime({
   getEvaluator: () => activeSheetEvaluator.value,
   workbookGeneration,
   workbookRevision,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   executeCommand,
   executeReplaceableCommand,
   undo,
@@ -393,7 +400,7 @@ const hyperlinkActions = useHyperlinksController({
   getSheet: () => activeSheet.value,
   getAddress: () => activeAddress.value,
   getGeneration: () => workbookGeneration.value,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   finishEditing: () => cellEditSession.finish(),
   execute: executeCommand,
   navigate: (sheetId, address) => {
@@ -412,7 +419,7 @@ const protectionActions = useProtectionController({
   getRange: () => activeSelectionRange.value,
   getRevision: () => workbookRevision.value,
   getGeneration: () => workbookGeneration.value,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   finishEditing: () => cellEditSession.finish(),
   execute: executeCommand,
 });
@@ -432,7 +439,7 @@ const reviewActions = useReviewController({
   getSelection: () => activeSelectionRange.value,
   getGeneration: () => workbookGeneration.value,
   getRevision: () => workbookRevision.value,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   finishEditing: () => cellEditSession.finish(),
   execute: executeCommand,
   navigate: (address) => navigateToAddress(formatCellAddress(address)),
@@ -455,7 +462,7 @@ const textReview = useTextReviewController({
   getSelection: () => activeSelectionRange.value,
   getGeneration: () => workbookGeneration.value,
   getRevision: () => workbookRevision.value,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   finishEditing: () => cellEditSession.finish(),
   execute: executeCommand,
 });
@@ -465,7 +472,7 @@ const wordProofreading = useWordProofreading({
   getSelection: () => activeSelectionRange.value,
   getGeneration: () => workbookGeneration.value,
   getRevision: () => workbookRevision.value,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   finishEditing: () => cellEditSession.finish(),
   execute: executeCommand,
   navigateToCell: (sheetId, address) => {
@@ -480,8 +487,7 @@ const cellStyleActions = useCellStylesController({
   getSelection: () => activeSelectionRange.value,
   getGeneration: () => workbookGeneration.value,
   getRevision: () => workbookRevision.value,
-  isBusy: () =>
-    loading.value || fileBusy.value || xlsxBusy.value || activeSheet.value.properties.protected,
+  isBusy: () => isWorkspaceBusy() || activeSheet.value.properties.protected,
   finishEditing: () => cellEditSession.finish(),
   execute: executeCommand,
   focus: focusCellEditor,
@@ -494,7 +500,7 @@ const tableActions = useTableStylesController({
   getSelection: () => activeSelectionRange.value,
   getGeneration: () => workbookGeneration.value,
   getRevision: () => workbookRevision.value,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   finishEditing: () => cellEditSession.finish(),
   execute: executeCommand,
   focus: focusCellEditor,
@@ -578,7 +584,7 @@ const {
   getSelectionRange: () => activeSelectionRange.value,
   getActiveAddress: () => activeAddress.value,
   getSelectionMode: () => activeSelectionMode.value,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   flushPendingEdit: () => sheetGridRef.value?.flushPendingEdit() !== false,
   executeCommand,
   focusCellEditor,
@@ -631,14 +637,7 @@ const canFillColumns = computed(
     activeSelectionRange.value.start.column < activeSelectionRange.value.end.column,
 );
 async function fillFromDataToolbar(direction: FillDirection): Promise<void> {
-  if (
-    loading.value ||
-    fileBusy.value ||
-    xlsxBusy.value ||
-    imageBusy.value ||
-    formatPainterActive.value
-  )
-    return;
+  if (isWorkspaceBusy() || imageBusy.value || formatPainterActive.value) return;
   if (!cellEditSession.finish()) return;
   const generation = workbookGeneration.value;
   const sheetId = activeSheet.value.id;
@@ -775,7 +774,7 @@ const {
   getActiveSheet: () => activeSheet.value,
   getSheets: () => sheets.value,
   getWorkbookGeneration: () => workbookGeneration.value,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   cellEditSession,
   selectSheet,
   focusCellEditor,
@@ -839,9 +838,7 @@ provide(workbookThemeKey, workbookTheme);
 const themeDialogVisible = ref(false);
 const pageThemeController = usePageThemeController({
   isBusy: () =>
-    loading.value ||
-    fileBusy.value ||
-    xlsxBusy.value ||
+    isWorkspaceBusy() ||
     [...session.workbook.sheets.values()].some((sheet) => sheet.properties.protected),
   finishEditing: () => cellEditSession.finish(),
   execute: executeCommand,
@@ -979,7 +976,7 @@ const pivotAndObjectsController = useWorkspacePivotAndObjects({
   getSelectedShapeObjectPaths: () => selectedShapeObjectPaths.value,
   workbookGeneration,
   workbookRevision,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   flushCellEdit: () => cellEditSession.finish(),
   executeCommand,
   selectSheet,
@@ -1061,7 +1058,7 @@ const chartsController = useWorkspaceCharts({
   getWorkbookGeneration: () => workbookGeneration.value,
   getWorkbookRevision: () => workbookRevision.value,
   selectedChartId,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   flushCellEdit: () => cellEditSession.finish(),
   flushGridOrCellEdit: () => sheetGridRef.value?.flushPendingEdit() ?? cellEditSession.finish(),
   executeCommand,
@@ -1153,7 +1150,7 @@ const {
   getActiveAddress: () => activeAddress.value,
   getActiveCellInput: () => activeCellInput.value,
   cellEditSession,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   isImageBusy: () => imageBusy.value,
   focusCellEditor,
   focusFormulaBarOrGrid,
@@ -1318,7 +1315,7 @@ const {
   getWorkbookRevision: () => workbookRevision.value,
   getActiveAddress: () => activeAddress.value,
   getMetrics: () => sheetGridRef.value?.getShapeFrameContext?.(activeSheet.value)?.metrics,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+  isBusy: isWorkspaceBusy,
   flush: () =>
     sheetGridRef.value
       ? sheetGridRef.value.flushPendingShapeTextEdit() && sheetGridRef.value.flushPendingCellEdit()
@@ -1376,9 +1373,8 @@ const {
     sheetGridRef.value?.getSelectedShapeObjects() ?? selectedShapeObjectPaths.value,
   getShapeObjectSelectionRevision: () => sheetGridRef.value?.getShapeObjectSelectionRevision(),
   selectShapeObjects: (paths) => sheetGridRef.value?.selectShapeObjects(paths) ?? false,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
-  isWordArtBusy: () =>
-    loading.value || fileBusy.value || xlsxBusy.value || shapeInteractionBlocked.value,
+  isBusy: isWorkspaceBusy,
+  isWordArtBusy: () => isWorkspaceBusy() || shapeInteractionBlocked.value,
   isShapeTextEditing: () => Boolean(shapeTextEdit.snapshot.value),
   flushPendingEdit: () => sheetGridRef.value?.flushPendingEdit() ?? cellEditSession.finish(),
   executeCommand,
@@ -1398,7 +1394,7 @@ const pictureAssetTools = usePictureAssetTools({
   getSelectedPath: () => selectedOwnedPicturePath.value,
   assetStore,
   getFrameContext: () => sheetGridRef.value?.getPictureFrameContext?.(activeSheet.value),
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value || imageActions.busy.value,
+  isBusy: () => isWorkspaceBusy() || imageActions.busy.value,
   execute: executeCommand,
   feedback: (key, error) => {
     void (error ? MessagePlugin.error(t(key)) : MessagePlugin.success(t(key)));
@@ -1409,7 +1405,7 @@ const pictureTools = usePictureTools({
   getSheet: () => activeSheet.value,
   getSelectedPath: () => selectedOwnedPicturePath.value,
   selectedIds: selectedPictureIds,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value || imageBusy.value,
+  isBusy: () => isWorkspaceBusy() || imageBusy.value,
   execute: executeCommand,
   getFrameContext: () => sheetGridRef.value?.getPictureFrameContext?.(activeSheet.value),
 });
@@ -1454,7 +1450,7 @@ const {
   selectedPicture,
   imageAssetUrls,
   assetStore,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value || imageBusy.value,
+  isBusy: () => isWorkspaceBusy() || imageBusy.value,
   isPageLayoutMode: () => activeViewMode.value === "page-layout",
   isPictureInteractionBlocked: () =>
     gridInert.value ||
@@ -1510,7 +1506,7 @@ watch(
 
 const encryptDocumentVisible = ref(false);
 function openDocumentEncryption(): void {
-  if (loading.value || fileBusy.value || xlsxBusy.value || !cellEditSession.finish()) return;
+  if (isWorkspaceBusy() || !cellEditSession.finish()) return;
   encryptDocumentVisible.value = true;
 }
 async function exportEncryptedDocument(password: string): Promise<void> {
@@ -1530,7 +1526,7 @@ const formulaTools = useFormulaToolsController({
   }),
   getSheetEvaluator: () => activeSheetEvaluator.value,
   editSession: cellEditSession,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value || imageBusy.value,
+  isBusy: () => isWorkspaceBusy() || imageBusy.value,
   execute: executeCommand,
   focusFormulaBar: focusFormulaBarOrGrid,
   recalculate,
@@ -1552,7 +1548,7 @@ const activeCellErrorKind = computed(() =>
   ),
 );
 function trimActiveCellErrorSpaces(): void {
-  if (loading.value || fileBusy.value || xlsxBusy.value || imageBusy.value) return;
+  if (isWorkspaceBusy() || imageBusy.value) return;
   if (!cellEditSession.finish()) return;
   const content = getCellContent(activeSheet.value, activeAddress.value);
   if (content?.kind !== "literal" || typeof content.value !== "string") return;
@@ -1571,7 +1567,7 @@ function trimActiveCellErrorSpaces(): void {
   void nextTick(focusCellEditor);
 }
 function recalculateFromCellError(): void {
-  if (loading.value || fileBusy.value || xlsxBusy.value || imageBusy.value) return;
+  if (isWorkspaceBusy() || imageBusy.value) return;
   if (!cellEditSession.finish()) return;
   recalculate();
   void nextTick(focusCellEditor);
@@ -1584,14 +1580,7 @@ const activeCellErrorDescription = computed(() =>
 );
 const duplicateErrorOptionsVisible = ref(false);
 function openDuplicateErrorOptions(): void {
-  if (
-    loading.value ||
-    fileBusy.value ||
-    xlsxBusy.value ||
-    imageBusy.value ||
-    !cellEditSession.finish()
-  )
-    return;
+  if (isWorkspaceBusy() || imageBusy.value || !cellEditSession.finish()) return;
   duplicateErrorOptionsVisible.value = true;
 }
 function closeDuplicateErrorOptions(): void {
@@ -1606,7 +1595,7 @@ function confirmDuplicateErrorOptions(payload: {
   closeDuplicateErrorOptions();
 }
 function convertCellErrorValues(scope: "cell" | "selection" | "sheet"): void {
-  if (loading.value || fileBusy.value || xlsxBusy.value || imageBusy.value) return;
+  if (isWorkspaceBusy() || imageBusy.value) return;
   if (!cellEditSession.finish()) return;
   convertNumberType("text-to-number", scope, { allowPrecisionLoss: true });
   void nextTick(focusCellEditor);
@@ -1641,7 +1630,7 @@ const dataTools = useDataToolsController({
     if (activeSheet.value.id !== sheetId) selectSheet(sheetId);
     void nextTick(() => navigateToAddress(formatCellAddress(address)));
   },
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value || imageBusy.value,
+  isBusy: () => isWorkspaceBusy() || imageBusy.value,
   execute: (command) => {
     const changed = executeCommand(command);
     if (changed) clearGridClipboard();
@@ -1837,7 +1826,7 @@ const formulaEditor = useFormulaEditorController({
   getRevision: () => workbookRevision.value,
   getAddress: () => activeAddress.value,
   editSession: cellEditSession,
-  isBusy: () => loading.value || fileBusy.value || xlsxBusy.value || imageBusy.value,
+  isBusy: () => isWorkspaceBusy() || imageBusy.value,
   focusFormulaBar: focusFormulaBarOrGrid,
 });
 const {
@@ -2181,22 +2170,10 @@ function setShowFormulaBar(visible: boolean): void {
   if (transferDraft) void nextTick(focusCellEditor);
 }
 
-const gridInert = computed(
+const gridAndStatusBarBlocked = computed(
   () =>
-    loading.value ||
-    fileBusy.value ||
-    xlsxBusy.value ||
-    recordingModal.value ||
-    !!screenCapture.value ||
-    !!imageActions.batchInsertion.value ||
-    (!!protectionDialog.value && !pickingProtectionRange.value) ||
-    !!textReview.mode.value ||
-    !!wordProofreading.panel.value ||
-    encryptDocumentVisible.value ||
-    xlsxActions.passwordRequired.value ||
+    isWorkspaceBusy() ||
     !!cellFormatSelection.value ||
-    !!findFormatDraft.value ||
-    dataToolsModalOpen.value ||
     !!hyperlinkDraft.value ||
     (!!editingCamera.value && !pickingCameraRange.value) ||
     (!!editingControl.value && !pickingControlRange.value) ||
@@ -2210,15 +2187,30 @@ const gridInert = computed(
     !!flowchartEditor.value ||
     !!insertingAttachment.value ||
     !!editingDrawing.value ||
-    (!!textBoxReferenceDialog.value && !pickingTextBoxReference.value) ||
     !!shapeClipboardTransferConfirmation.value ||
     symbolVisible.value ||
     ((!!editingChart.value || !!chartSourceDialog.value) && !pickingChartRange.value) ||
     ((!!sparklineDraft.value || !!sparklineDates.dialog.value) && !pickingSparklineRange.value) ||
+    cellStylesModalOpen.value ||
+    (tableModalOpen.value && !pickingTableRange.value),
+);
+
+const gridInert = computed(
+  () =>
+    gridAndStatusBarBlocked.value ||
+    recordingModal.value ||
+    !!screenCapture.value ||
+    !!imageActions.batchInsertion.value ||
+    (!!protectionDialog.value && !pickingProtectionRange.value) ||
+    !!textReview.mode.value ||
+    !!wordProofreading.panel.value ||
+    encryptDocumentVisible.value ||
+    xlsxActions.passwordRequired.value ||
+    !!findFormatDraft.value ||
+    dataToolsModalOpen.value ||
+    (!!textBoxReferenceDialog.value && !pickingTextBoxReference.value) ||
     !!sparklineDataOptions.dialog.value ||
     !!sparklineAxisLimit.dialog.value ||
-    cellStylesModalOpen.value ||
-    (tableModalOpen.value && !pickingTableRange.value) ||
     formulaEditorVisible.value ||
     formulaInsertVisible.value ||
     printPreviewVisible.value ||
@@ -2245,32 +2237,23 @@ const ribbonInert = computed(
     namesVisible.value,
 );
 const statusBarInert = computed(
-  () =>
-    loading.value ||
-    fileBusy.value ||
-    xlsxBusy.value ||
-    !!cellFormatSelection.value ||
-    !!hyperlinkDraft.value ||
-    (!!editingCamera.value && !pickingCameraRange.value) ||
-    (!!editingControl.value && !pickingControlRange.value) ||
-    (!!editingPivot.value && !pickingPivotRange.value) ||
-    pivotFieldSettingsOpen.value ||
-    !!pictureAnnotation.value ||
-    !!viewingAttachment.value ||
-    !!mindMapEditor.value ||
-    !!creatingDashboard.value ||
-    (!!editingDashboard.value && !pickingDashboardRange.value) ||
-    !!flowchartEditor.value ||
-    !!insertingAttachment.value ||
-    !!editingDrawing.value ||
-    !!textBoxReferenceDialog.value ||
-    !!shapeClipboardTransferConfirmation.value ||
-    symbolVisible.value ||
-    ((!!editingChart.value || !!chartSourceDialog.value) && !pickingChartRange.value) ||
-    ((!!sparklineDraft.value || !!sparklineDates.dialog.value) && !pickingSparklineRange.value) ||
-    cellStylesModalOpen.value ||
-    (tableModalOpen.value && !pickingTableRange.value),
+  () => gridAndStatusBarBlocked.value || !!textBoxReferenceDialog.value,
 );
+
+const extensions = createWorkspaceExtensions(workspaceRuntime, {
+  apply: applyExtensionEdit,
+  hasStableSelection: () =>
+    activeSheetViewState.value?.selection.mode === "cells" &&
+    !selectionDragging.value &&
+    !ribbonInert.value &&
+    !hasPendingGridEdit() &&
+    !imageBusy.value &&
+    !selectedPictureId.value &&
+    !selectedChartId.value &&
+    !selectedShapeObjectPaths.value.length,
+});
+defineExpose({ extensions });
+
 const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspaceKeydown } =
   useWorkspaceKeyboardShortcuts({
     getWorkbook: () => session.workbook,
@@ -2286,7 +2269,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
     selectedShapeObjectPaths,
     isEditingDashboard: () => Boolean(editingDashboard.value),
     isShortcutsSuppressedByDialog: () => gridInert.value || Boolean(noteDraft.value),
-    isBusy: () => loading.value || fileBusy.value || xlsxBusy.value,
+    isBusy: isWorkspaceBusy,
     hasChartModalOpen: () => Boolean(chartDialog.value || chartSourceDialog.value),
     hasCellFormatOpen: () => Boolean(cellFormatSelection.value),
     getActiveRangePicker: () => activeRangePicker.value,

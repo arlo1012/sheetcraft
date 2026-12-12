@@ -14,7 +14,7 @@ import { createAppI18n } from "../../../shared/i18n";
 
 const mounted: Array<{ unmount(): void }> = [];
 
-function snapshotWithValue(value: string): WorkbookSnapshot {
+function snapshotWithValue(value: string | number): WorkbookSnapshot {
   const workbook = createWorkbook({ idFactory: createSequentialIdFactory() });
   setCellValue(getActiveSheet(workbook), { row: 0, column: 0 }, value);
   return serializeWorkbook(workbook);
@@ -53,6 +53,29 @@ afterEach(() => {
 });
 
 describe("workspace persistence integration", () => {
+  test("only an approved selection proposal reaches the saved workbook and ribbon history", async () => {
+    const store = createStore(snapshotWithValue(4.75));
+    const wrapper = await mountWorkspace(store);
+    const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+    // A fallback A1 address during initial load cannot authorize a selection.
+    expect(() => wrapper.vm.extensions.openNumberSelection()).toThrow("selection-unavailable");
+    await editor.trigger("keydown", { key: "ArrowDown" });
+    await editor.trigger("keydown", { key: "ArrowUp" });
+    const grant = wrapper.vm.extensions.openNumberSelection();
+    grant.tools.previewTruncate(grant.tools.readNumbers().revision);
+    expect(store.save).not.toHaveBeenCalled();
+    expect(wrapper.get<HTMLTextAreaElement>("[data-formula-input]").element.value).toBe("4.75");
+    grant.approve(grant.review()!.planId);
+    await editor.trigger("keydown", { key: "s", ctrlKey: true });
+    await flushPromises();
+    expect(store.save).toHaveBeenCalledTimes(1);
+    expect(store.save.mock.calls[0]![0]).toMatchObject({
+      sheets: [{ cells: [{ content: { kind: "literal", value: 4 } }] }],
+    });
+    await wrapper.get('[data-ribbon-action="undo"]').trigger("click");
+    expect(wrapper.get<HTMLTextAreaElement>("[data-formula-input]").element.value).toBe("4.75");
+  });
+
   test("offers confirmed blank recovery without a JSON file and resumes saving", async () => {
     const store = createStore();
     store.load.mockRejectedValue(new WorkbookStoreError("invalid-record"));

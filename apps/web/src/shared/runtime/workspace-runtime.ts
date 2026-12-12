@@ -31,6 +31,8 @@ export type WorkspaceEvents = {
   "command:executed": Readonly<{
     source: "execute" | "replaceable" | "undo" | "redo";
     operation: WorkbookOperation;
+    /** Active sheet context retained for existing listeners. Use targetSheetIds for direct targets. */
+    sheetId: string;
     activeSheetId: string;
     /** Explicit command targets only. Workbook-wide changes can have no direct target. */
     targetSheetIds: readonly string[];
