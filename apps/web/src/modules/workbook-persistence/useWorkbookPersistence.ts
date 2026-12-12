@@ -98,13 +98,13 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
 } {
   const loading = ref(true);
   const dirty = ref(false);
-  const saving = ref(false);
+  const savingRevision = ref<number>();
   const error = ref<WorkbookPersistenceError>();
   const savedAt = ref<number>();
   const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const status = computed<WorkbookPersistenceStatus>(() => {
     if (loading.value) return "loading";
-    if (saving.value) return "saving";
+    if (savingRevision.value !== undefined) return "saving";
     if (error.value) return "error";
     if (dirty.value) return "pending";
     return savedAt.value === undefined ? "idle" : "saved";
@@ -121,15 +121,16 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   let suppressRevisionWatch = false;
   let automaticSavingBlocked = false;
   let disposed = false;
-  let documentOperationTail: Promise<void> = Promise.resolve();
+  let documentOperationTail: Promise<void> | undefined;
   const initialRevision = options.getRevision();
 
   function queueDocumentOperation<T>(operation: () => Promise<T>): Promise<T> {
-    const task = documentOperationTail.then(operation, operation);
-    documentOperationTail = task.then(
-      () => undefined,
-      () => undefined,
-    );
+    const task = (documentOperationTail ?? Promise.resolve()).then(operation);
+    const finish = () => {
+      if (documentOperationTail === tail) documentOperationTail = undefined;
+    };
+    const tail = task.then(finish, finish);
+    documentOperationTail = tail;
     return task;
   }
 
@@ -146,10 +147,13 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   }
 
   function queueCurrentSnapshot(): void {
-    saveRequest = {
-      revision: options.getRevision(),
-      snapshot: serializeWorkbook(options.getWorkbook()),
-    };
+    const revision = options.getRevision();
+    if (revision === savingRevision.value) return;
+    try {
+      saveRequest = { revision, snapshot: serializeWorkbook(options.getWorkbook()) };
+    } catch (cause) {
+      blockAutomaticSaving(toPersistenceError(cause, "unavailable"));
+    }
   }
 
   function blockAutomaticSaving(nextError: WorkbookPersistenceError): void {
@@ -161,7 +165,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   }
 
   function scheduleSave(): void {
-    if (disposed || loading.value || automaticSavingBlocked) {
+    if (disposed || loading.value || automaticSavingBlocked || savingRevision.value !== undefined) {
       return;
     }
     clearSaveTimer();
@@ -170,58 +174,49 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       if (!dirty.value) {
         return;
       }
-      queueCurrentSnapshot();
       void drainSaveQueue();
     }, debounceMs);
   }
 
   async function drainSaveQueue(): Promise<boolean> {
-    if (drainPromise) {
+    if (savingRevision.value !== undefined && drainPromise) {
       return drainPromise;
     }
 
-    drainPromise = (async () => {
-      let saved = true;
-      while (saveRequest && !automaticSavingBlocked && !disposed) {
+    queueCurrentSnapshot();
+    const current = (async () => {
+      while (saveRequest && !automaticSavingBlocked) {
         const request = saveRequest;
         saveRequest = undefined;
-        saving.value = true;
+        savingRevision.value = request.revision;
         try {
           const receipt = await options.store.save(request.snapshot, expectedRevision);
-          if (disposed) {
-            saved = false;
-            break;
-          }
           expectedRevision = receipt.revision;
+          // After disposal only the already captured final snapshot may follow this receipt.
+          if (disposed) continue;
           savedAt.value = receipt.savedAt;
           error.value = undefined;
           automaticSavingBlocked = false;
-          if (options.getRevision() === request.revision && !saveRequest) {
-            dirty.value = false;
-          } else {
-            dirty.value = true;
-            if (!saveRequest) {
-              // This immediate write takes over the pending debounce for the same revision.
-              clearSaveTimer();
-              queueCurrentSnapshot();
-            }
-          }
+          dirty.value = options.getRevision() !== request.revision;
+          if (dirty.value) queueCurrentSnapshot();
         } catch (cause) {
-          saved = false;
+          saveRequest = undefined;
           if (!disposed) {
             blockAutomaticSaving(toPersistenceError(cause, "unavailable"));
           }
+          return false;
         } finally {
-          saving.value = false;
+          savingRevision.value = undefined;
         }
       }
-      return saved && !dirty.value && error.value === undefined;
+      return !disposed && !dirty.value && error.value === undefined;
     })();
 
+    drainPromise = current;
     try {
-      return await drainPromise;
+      return await current;
     } finally {
-      drainPromise = undefined;
+      if (drainPromise === current) drainPromise = undefined;
     }
   }
 
@@ -324,7 +319,9 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     { flush: "sync" },
   );
 
-  async function saveCurrentWorkbook(): Promise<boolean> {
+  async function saveNow(): Promise<boolean> {
+    // Start the write in the leave event itself when no document switch is pending.
+    if (documentOperationTail) await documentOperationTail;
     if (disposed) {
       return false;
     }
@@ -342,21 +339,13 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     clearSaveTimer();
     if (
       !dirty.value &&
-      !saveRequest &&
-      !drainPromise &&
+      savingRevision.value === undefined &&
       error.value === undefined &&
       (expectedRevision !== undefined || savedAt.value !== undefined)
     ) {
       return true;
     }
-    queueCurrentSnapshot();
     return drainSaveQueue();
-  }
-
-  async function saveNow(): Promise<boolean> {
-    await ready;
-    await documentOperationTail;
-    return saveCurrentWorkbook();
   }
 
   async function reload(): Promise<boolean> {
@@ -370,6 +359,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       const result = await loadFromStore(options.getRevision());
       if (!disposed) {
         loading.value = false;
+        if (result === "empty" && dirty.value) scheduleSave();
       }
       return result === "loaded";
     });
@@ -476,8 +466,12 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   }
 
   onScopeDispose(() => {
+    clearSaveTimer();
+    if (!loading.value && dirty.value && !automaticSavingBlocked) {
+      if (savingRevision.value !== undefined) queueCurrentSnapshot();
+      else void drainSaveQueue();
+    }
     disposed = true;
-    cancelQueuedSave();
   });
 
   return {

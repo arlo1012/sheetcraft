@@ -94,16 +94,19 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
 
   function getDatabase(): Promise<IDBDatabase> {
     if (!databasePromise) {
-      databasePromise = openDatabase().then((database) => {
+      const invalidate = () => {
+        if (databasePromise === opening) databasePromise = undefined;
+      };
+      const opening = openDatabase().then((database) => {
+        database.onclose = invalidate;
         database.onversionchange = () => {
           database.close();
-          databasePromise = undefined;
+          invalidate();
         };
         return database;
       });
-      void databasePromise.catch(() => {
-        databasePromise = undefined;
-      });
+      databasePromise = opening;
+      void opening.catch(invalidate);
     }
     return databasePromise;
   }

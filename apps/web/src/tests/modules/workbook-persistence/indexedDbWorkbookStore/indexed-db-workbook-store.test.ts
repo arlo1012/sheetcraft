@@ -54,7 +54,7 @@ function installDatabase(existing: unknown) {
     }),
   });
 
-  return { abort, put };
+  return { abort, database, put };
 }
 
 afterEach(() => {
@@ -63,6 +63,23 @@ afterEach(() => {
 });
 
 describe("IndexedDB workbook store", () => {
+  test("reopens an unexpectedly closed connection and retains revision checks", async () => {
+    const { database } = installDatabase(validRecord(3));
+    const store = createIndexedDbWorkbookStore();
+    expect((await store.load())?.revision).toBe(3);
+    vi.mocked(database.transaction).mockImplementation(() => {
+      throw new DOMException("Database closed", "InvalidStateError");
+    });
+    database.onclose?.(new Event("close"));
+
+    const { put } = installDatabase(validRecord(4));
+    await expect(store.save({} as WorkbookSnapshot, 3)).rejects.toMatchObject({ code: "conflict" });
+    expect(put).not.toHaveBeenCalled();
+    expect((await store.load())?.revision).toBe(4);
+    expect((await store.save({} as WorkbookSnapshot, 4)).revision).toBe(5);
+    expect(indexedDB.open).toHaveBeenCalledOnce();
+  });
+
   test("rejects a blocked open even when the request error getter cannot be read", async () => {
     const request = {
       onblocked: null,
