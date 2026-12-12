@@ -32,7 +32,7 @@ import {
   paintSheetBorders,
   type SheetBorderPaintPlan,
 } from "../canvas/border-painter";
-import { createCanvasImageCache } from "../canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { clearCanvasTextMetrics } from "../canvas/cell-text-painter";
 import { paintSheetCellIndicators, paintSheetScene } from "../canvas/scene-painter";
 import type { SheetDisplaySnapshot } from "../canvas/sheet-display-snapshot";

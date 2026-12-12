@@ -22,7 +22,7 @@ import type {
 } from "@sheetcraft/core/sheet-drawings";
 import type { Sheet } from "@sheetcraft/core/workbook";
 import type { ImageAssetStore } from "../../modules/image-assets/imageAssetStore";
-import { createCanvasImageCache } from "../../modules/sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../shared/images/canvas-image-cache";
 import type ShapeFormatPaneType from "../../modules/sheet-drawings/components/shape-format/ShapeFormatPane.vue";
 import { iconName } from "../../modules/sheet-drawings/icon-catalog";
 import type { ShapeTextPreparationMode } from "../../modules/sheet-drawings/prepare-shape-text-update";

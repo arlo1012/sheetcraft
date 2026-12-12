@@ -36,7 +36,7 @@ import {
   getPicturePaintDensity,
   type PicturePaintResources,
 } from "../../shared/images/picture-detailed-render";
-import type { CanvasImageCache } from "../sheet-grid/canvas/image-painter";
+import type { CanvasImageCache } from "../../shared/images/canvas-image-cache";
 import {
   createSheetHiddenColumnIntervals,
   createSheetHiddenRowIntervals,

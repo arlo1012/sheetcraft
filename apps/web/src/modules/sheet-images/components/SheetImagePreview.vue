@@ -14,7 +14,7 @@ import {
   createPictureSourcePresentationCanvas,
   type PictureSourcePresentation,
 } from "../picture-source-presentation";
-import { createCanvasImageCache } from "../../sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { createPicturePaintResources } from "../../../shared/images/picture-paint-resources";
 import { getDetailedPictureStyleAssetIds } from "@sheetcraft/core/picture-detailed-style";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";

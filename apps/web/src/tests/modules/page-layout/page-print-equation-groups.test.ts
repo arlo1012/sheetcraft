@@ -26,7 +26,7 @@ import {
   paintPrintShapes,
   preparePrintShapeFonts,
 } from "../../../modules/page-layout/page-print-shapes";
-import { createCanvasImageCache } from "../../../modules/sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { resolveShapeForestForRender } from "../../../modules/sheet-drawings/resolved-shape-render-source";
 import * as shapePaint from "../../../modules/page-layout/page-print-shapes";
 import * as mathPixels from "../../../modules/page-layout/page-print-equation-pixels";

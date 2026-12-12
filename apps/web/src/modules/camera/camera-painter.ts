@@ -8,7 +8,7 @@ import {
   createCellPresentationCache,
   createSheetCanvasScene,
 } from "../sheet-grid/canvas/cell-scene";
-import { type CanvasImageCache } from "../sheet-grid/canvas/image-painter";
+import { type CanvasImageCache } from "../../shared/images/canvas-image-cache";
 import { paintSheetScene } from "../sheet-grid/canvas/scene-painter";
 import { createBorderPaintPlan, paintSheetBorders } from "../sheet-grid/canvas/border-painter";
 import { createCameraRangeLayout } from "./camera-range-layout";

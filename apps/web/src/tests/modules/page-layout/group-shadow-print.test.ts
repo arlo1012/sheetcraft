@@ -15,7 +15,7 @@ import * as bodyPaint from "../../../modules/sheet-drawings/shape-detailed-paint
 import * as groupPaint from "../../../modules/sheet-drawings/shape-group-paint";
 import * as textPaint from "../../../modules/sheet-drawings/shape-text-paint";
 import * as textRuntime from "../../../modules/sheet-drawings/shape-text-runtime";
-import { createCanvasImageCache } from "../../../modules/sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { resolveShapeForestForRender } from "../../../modules/sheet-drawings/resolved-shape-render-source";
 import { framedShape } from "../sheet-drawings/framed-shape-fixture";
 import { resolveShapeGroupProjection } from "../../../modules/sheet-drawings/resolved-shape-group";

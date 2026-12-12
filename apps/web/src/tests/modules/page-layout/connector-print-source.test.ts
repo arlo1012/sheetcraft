@@ -10,7 +10,7 @@ import * as bodyPaint from "../../../modules/sheet-drawings/shape-detailed-paint
 import * as groupPaint from "../../../modules/sheet-drawings/shape-group-paint";
 import * as markers from "../../../modules/sheet-drawings/shape-line-paint";
 import * as textRuntime from "../../../modules/sheet-drawings/shape-text-runtime";
-import { createCanvasImageCache } from "../../../modules/sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { getPrintPictureAssetIds } from "../../../modules/page-layout/page-print-pictures";
 import {
   createPrintPreviewDocument,

@@ -23,7 +23,7 @@ import {
 import { getShapeGroupPaintFragments } from "../../../modules/sheet-drawings/shape-group-fragments";
 import * as groupPaint from "../../../modules/sheet-drawings/shape-group-paint";
 import { getShapePresentationAllocatedBytes } from "../../../modules/sheet-drawings/shape-detailed-presentation";
-import type { CanvasImageCache } from "../../../modules/sheet-grid/canvas/image-painter";
+import type { CanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { createAppI18n } from "../../../shared/i18n";
 import { framedShape } from "./framed-shape-fixture";
 import { shapePageFixture } from "./shape-page-fixture";
@@ -36,7 +36,7 @@ vi.mock("../../../modules/sheet-drawings/shape-group-paint", async (original) =>
   ...(await original<typeof import("../../../modules/sheet-drawings/shape-group-paint")>()),
   prepareShapeGroupPaint: boundary.prepare,
 }));
-vi.mock("../../../modules/sheet-grid/canvas/image-painter", () => ({
+vi.mock("../../../shared/images/canvas-image-cache", () => ({
   createCanvasImageCache: boundary.images,
 }));
 vi.mock("../../../modules/sheet-drawings/shape-text-runtime", async (original) => ({

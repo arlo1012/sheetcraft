@@ -44,14 +44,14 @@ import {
   getSelectionRange,
   type CellSelection,
 } from "@sheetcraft/sheet-engine/selection";
+import { createBrowserGridClipboardPort } from "./gridClipboardPort";
 import {
-  createBrowserGridClipboardPort,
   areGridClipboardTextsEqual,
   SHEETCRAFT_CLIPBOARD_TYPE,
   readGridClipboardLocalToken,
   type GridClipboardPort,
   type GridClipboardTransfer,
-} from "./gridClipboardPort";
+} from "../../shared/clipboard/grid-clipboard";
 import {
   createGridClipboardRowVisibility,
   createVisibleGridPastePlan,

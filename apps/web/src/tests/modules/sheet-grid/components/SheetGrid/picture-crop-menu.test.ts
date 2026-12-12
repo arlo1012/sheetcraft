@@ -1,7 +1,7 @@
 import { flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { isFramedPictureObject } from "@sheetcraft/core/picture-object";
-import type { GridClipboardTransfer } from "../../../../../modules/sheet-grid/gridClipboardPort";
+import type { GridClipboardTransfer } from "../../../../../shared/clipboard/grid-clipboard";
 import SheetPictureCropOverlay from "../../../../../modules/sheet-images/components/SheetPictureCropOverlay.vue";
 import { createTestClipboardEvent } from "./clipboard-fixture";
 import { triggerCell } from "./fixture";

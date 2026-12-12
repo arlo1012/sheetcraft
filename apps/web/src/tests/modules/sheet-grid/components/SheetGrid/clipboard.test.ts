@@ -10,7 +10,7 @@ import {
 import {
   SHEETCRAFT_CLIPBOARD_TYPE,
   WEB_SHEETCRAFT_CLIPBOARD_TYPE,
-} from "../../../../../modules/sheet-grid/gridClipboardPort";
+} from "../../../../../shared/clipboard/grid-clipboard";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
 import { createTestClipboardEvent } from "./clipboard-fixture";
 import { mountSheetGrid, triggerCell } from "./fixture";

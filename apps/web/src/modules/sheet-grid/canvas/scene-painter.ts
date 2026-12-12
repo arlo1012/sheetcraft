@@ -12,7 +12,8 @@ import { paintConditionalFormatVisual } from "../../../shared/conditional-format
 import { paintCellText } from "./cell-text-painter";
 import type { CanvasCell, SheetCanvasScene } from "./cell-scene";
 import type { FrozenPaneId } from "@sheetcraft/sheet-engine/frozen-layout";
-import { paintCellImage, type CanvasImageCache } from "./image-painter";
+import type { CanvasImageCache } from "../../../shared/images/canvas-image-cache";
+import { paintCellImage } from "./image-painter";
 import { paintGridLines } from "./grid-line-painter";
 import { createCanvasPixelGrid } from "../../../shared/canvas/pixel-grid";
 

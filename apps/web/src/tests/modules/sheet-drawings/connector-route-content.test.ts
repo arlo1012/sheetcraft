@@ -47,7 +47,7 @@ vi.mock("../../../modules/sheet-drawings/shape-detailed-paint", async (importOri
     planShapeDetailedPaint: boundary.plan,
   };
 });
-vi.mock("../../../modules/sheet-grid/canvas/image-painter", () => ({
+vi.mock("../../../shared/images/canvas-image-cache", () => ({
   createCanvasImageCache: boundary.createImages,
 }));
 vi.mock("vue", async (importOriginal) => {

@@ -38,7 +38,7 @@ import {
   createMemoryImageAssetStore,
   type ImageAssetStore,
 } from "../../../modules/image-assets/imageAssetStore";
-import * as imagePainter from "../../../modules/sheet-grid/canvas/image-painter";
+import * as imagePainter from "../../../shared/images/canvas-image-cache";
 import { materializeDrawingShapeText } from "../../../modules/sheet-drawings/shape-text-options";
 import type { useShapeCreation } from "../../../modules/sheet-drawings/useShapeCreation";
 import { SHAPE_GALLERY } from "../../../modules/sheet-drawings/shape-gallery";

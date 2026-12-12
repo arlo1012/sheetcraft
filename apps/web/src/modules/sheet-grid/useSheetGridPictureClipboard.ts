@@ -17,11 +17,11 @@ import type { useFloatingImageClipboard } from "../sheet-images/useFloatingImage
 import type { useOwnedPictureClipboard } from "../sheet-images/useOwnedPictureClipboard";
 import {
   areGridClipboardTextsEqual,
-  createBrowserGridClipboardPort,
   readGridClipboardLocalToken,
-} from "./gridClipboardPort";
+  type GridClipboardPort,
+  type GridClipboardTransfer,
+} from "../../shared/clipboard/grid-clipboard";
 
-type BrowserClipboardPort = ReturnType<typeof createBrowserGridClipboardPort>;
 type FloatingImageClipboard = ReturnType<typeof useFloatingImageClipboard>;
 type OwnedPictureClipboard = ReturnType<typeof useOwnedPictureClipboard>;
 
@@ -41,7 +41,7 @@ export type SheetGridPictureClipboardOptions = {
   isPictureLayerReadOnly: () => boolean;
   requiresOwnedClipboard: () => boolean;
   currentOwnedClipboardPaths: () => PictureGroupPath[];
-  browserClipboard: BrowserClipboardPort;
+  browserClipboard: GridClipboardPort;
   floatingClipboard: FloatingImageClipboard;
   ownedClipboard: OwnedPictureClipboard;
   clearPendingClipboard: () => void;
@@ -162,7 +162,7 @@ export function useSheetGridPictureClipboard(options: SheetGridPictureClipboardO
     const address = { ...options.getActiveCell() };
     const textPresent = event.clipboardData?.types.includes("text/plain") === true;
     const text = event.clipboardData?.getData("text/plain") ?? "";
-    let transfer: Awaited<ReturnType<BrowserClipboardPort["read"]>> | undefined;
+    let transfer: GridClipboardTransfer | undefined;
     let unavailable = false;
     try {
       transfer = await options.browserClipboard.read({ preferAsync: true });

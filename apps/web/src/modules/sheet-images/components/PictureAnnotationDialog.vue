@@ -22,7 +22,7 @@ import {
   startPointerSession,
   type PointerSession,
 } from "../../../shared/sheet-input/pointer-session";
-import { createCanvasImageCache } from "../../sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import {
   assertImagePixelBudget,
   MAX_IMAGE_PIXELS,

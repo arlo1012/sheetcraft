@@ -1,5 +1,5 @@
 import { requireLegacyPictures } from "./picture-document-support";
-import { createCanvasImageCache } from "../sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../shared/images/canvas-image-cache";
 import type { FloatingImage, LegacyFloatingImage, ImageTransform } from "@sheetcraft/core/workbook";
 import { getDetailedPictureStyleAssetIds } from "@sheetcraft/core/picture-detailed-style";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";

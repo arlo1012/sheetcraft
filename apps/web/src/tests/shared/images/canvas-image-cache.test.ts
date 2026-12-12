@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { createCanvasImageCache } from "../../../../../modules/sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 
 class FakeImage {
   static instances: FakeImage[] = [];

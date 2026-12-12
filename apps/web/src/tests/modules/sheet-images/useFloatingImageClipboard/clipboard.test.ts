@@ -6,7 +6,7 @@ import {
   type LegacyFloatingImage as FloatingImage,
 } from "@sheetcraft/core/workbook";
 import type { MessageKey } from "../../../../shared/i18n";
-import type { GridClipboardPort } from "../../../../modules/sheet-grid/gridClipboardPort";
+import type { GridClipboardPort } from "../../../../shared/clipboard/grid-clipboard";
 import { useFloatingImageClipboard } from "../../../../modules/sheet-images/useFloatingImageClipboard";
 
 const image: FloatingImage = {

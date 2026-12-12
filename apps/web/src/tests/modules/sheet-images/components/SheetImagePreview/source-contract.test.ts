@@ -8,7 +8,7 @@ import {
   capturePictureSourcePresentation,
   createPictureSourcePresentationCanvas,
 } from "../../../../../modules/sheet-images/picture-source-presentation";
-import * as imageCache from "../../../../../modules/sheet-grid/canvas/image-painter";
+import * as imageCache from "../../../../../shared/images/canvas-image-cache";
 import { PicturePaintUnavailableError } from "../../../../../shared/images/picture-detailed-render";
 import { planDetailedPictureRaster } from "../../../../../shared/images/picture-detailed-compositor";
 import { framedPicture } from "../../framed-picture-fixture";

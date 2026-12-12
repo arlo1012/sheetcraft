@@ -60,7 +60,7 @@ import {
   createCellPresentationCache,
   createSheetCanvasScene,
 } from "../sheet-grid/canvas/cell-scene";
-import { createCanvasImageCache } from "../sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../shared/images/canvas-image-cache";
 import { paintSheetScene } from "../sheet-grid/canvas/scene-painter";
 import { createSheetDisplaySnapshot } from "../sheet-grid/canvas/sheet-display-snapshot";
 import {

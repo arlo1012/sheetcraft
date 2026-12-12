@@ -15,7 +15,7 @@ import type { ResolvedPictureFrame, PicturePoint } from "@sheetcraft/core/pictur
 import type { FramedPictureViewportFragment } from "@sheetcraft/sheet-engine/picture-frame-layout";
 import type { FloatingImageResizeDirection } from "@sheetcraft/sheet-engine/floating-image-layout";
 import type { SheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
-import { createCanvasImageCache } from "../../sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { useAppI18n } from "../../../shared/i18n";
 import {
   getPictureCropCanvasSize,

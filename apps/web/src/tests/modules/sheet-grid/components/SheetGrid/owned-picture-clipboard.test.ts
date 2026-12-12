@@ -14,8 +14,10 @@ import {
   getCellContent,
   type FloatingImage,
 } from "@sheetcraft/core/workbook";
-import type { GridClipboardTransfer } from "../../../../../modules/sheet-grid/gridClipboardPort";
-import { SHEETCRAFT_CLIPBOARD_TYPE } from "../../../../../modules/sheet-grid/gridClipboardPort";
+import {
+  SHEETCRAFT_CLIPBOARD_TYPE,
+  type GridClipboardTransfer,
+} from "../../../../../shared/clipboard/grid-clipboard";
 import SheetFloatingImageLayer from "../../../../../modules/sheet-images/components/SheetFloatingImageLayer.vue";
 import { FLOATING_IMAGE_CLIPBOARD_TYPE } from "../../../../../modules/sheet-images/imageClipboard";
 import { framedPicture } from "../../../sheet-images/framed-picture-fixture";

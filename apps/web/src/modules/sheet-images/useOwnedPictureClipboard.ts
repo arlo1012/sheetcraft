@@ -16,7 +16,7 @@ import {
   SHEETCRAFT_CLIPBOARD_TYPE,
   type GridClipboardPort,
   type GridClipboardTransfer,
-} from "../sheet-grid/gridClipboardPort";
+} from "../../shared/clipboard/grid-clipboard";
 import {
   createOwnedPictureClipboardSession,
   OwnedPictureClipboardError,

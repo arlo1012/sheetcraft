@@ -22,7 +22,7 @@ import {
 import type {
   GridClipboardPort,
   GridClipboardTransfer,
-} from "../../../../modules/sheet-grid/gridClipboardPort";
+} from "../../../../shared/clipboard/grid-clipboard";
 import { useOwnedPictureClipboard } from "../../../../modules/sheet-images/useOwnedPictureClipboard";
 import { framedPicture } from "../framed-picture-fixture";
 import { legacyPicture, nestedGroup } from "../owned-picture-clipboard/fixture";

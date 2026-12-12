@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import {
   SHEETCRAFT_CLIPBOARD_TYPE,
   type GridClipboardTransfer,
-} from "../../../../modules/sheet-grid/gridClipboardPort";
+} from "../../../../shared/clipboard/grid-clipboard";
 import { deferred, event, fixture } from "./fixture";
 
 describe("owned clipboard native boundary", () => {

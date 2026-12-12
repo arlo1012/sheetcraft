@@ -16,7 +16,7 @@ import { tracePictureShapePath } from "../../shared/images/picture-shape-mask";
 import { getLegacyShapeGeometry } from "../sheet-drawings/legacy-shape-geometry";
 import { attachmentText } from "../attachments/attachment-file";
 import { paintCameraContent } from "../camera/camera-painter";
-import type { CanvasImageCache } from "../sheet-grid/canvas/image-painter";
+import type { CanvasImageCache } from "../../shared/images/canvas-image-cache";
 
 function isWidget(drawing: SheetDrawing): drawing is SheetLegacyDrawing {
   return (

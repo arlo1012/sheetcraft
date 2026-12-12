@@ -19,7 +19,7 @@ import {
 import type {
   GridClipboardPort,
   GridClipboardTransfer,
-} from "../../../../modules/sheet-grid/gridClipboardPort";
+} from "../../../../shared/clipboard/grid-clipboard";
 import {
   useGridClipboard,
   type GridClipboardFeedback,

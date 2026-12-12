@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import type { SheetGraphicDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { getShapeTextAssetIds } from "@sheetcraft/core/shape-text";
-import { createCanvasImageCache } from "../../sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { createPicturePaintResources } from "../../../shared/images/picture-paint-resources";
 import { cellTextFontRevision } from "../../../shared/cell-text/text-metrics";
 import { ensureDrawingShapeTextFont, layoutDrawingShapeText } from "../shape-text-runtime";

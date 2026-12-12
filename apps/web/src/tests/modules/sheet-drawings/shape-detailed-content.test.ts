@@ -15,7 +15,7 @@ import {
   resizeShapePresentationCanvas,
   type ShapeDetailedPresentation,
 } from "../../../modules/sheet-drawings/shape-detailed-presentation";
-import type { CanvasImageCache } from "../../../modules/sheet-grid/canvas/image-painter";
+import type { CanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { createAppI18n } from "../../../shared/i18n";
 
 const boundary = vi.hoisted(() => ({ prepare: vi.fn(), createImages: vi.fn() }));
@@ -25,7 +25,7 @@ vi.mock("../../../modules/sheet-drawings/shape-detailed-paint", async (importOri
   >()),
   prepareShapeDetailedPaint: boundary.prepare,
 }));
-vi.mock("../../../modules/sheet-grid/canvas/image-painter", () => ({
+vi.mock("../../../shared/images/canvas-image-cache", () => ({
   createCanvasImageCache: boundary.createImages,
 }));
 

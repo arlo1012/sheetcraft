@@ -14,7 +14,7 @@ import {
   createPrintShapeMetrics,
   paintPrintShapes,
 } from "../../../modules/page-layout/page-print-shapes";
-import { createCanvasImageCache } from "../../../modules/sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import type {
   ShapeTextLayoutResult,
   ShapeTextRun,

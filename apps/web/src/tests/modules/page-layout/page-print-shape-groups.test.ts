@@ -16,7 +16,7 @@ import {
   getDrawingShapeGeometry,
   getStandardShapeGeometry,
 } from "../../../modules/sheet-drawings/shape-geometry";
-import { createCanvasImageCache } from "../../../modules/sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { getPrintPictureAssetIds } from "../../../modules/page-layout/page-print-pictures";
 import { createPrintPreviewDocument } from "../../../modules/page-layout/page-print-renderer";
 import {

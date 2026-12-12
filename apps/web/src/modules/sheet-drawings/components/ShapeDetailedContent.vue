@@ -4,7 +4,7 @@ import type { SheetGraphicDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { ReadyShapeConnectorRoute } from "@sheetcraft/core/shape-connector-route";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { getShapeStyleAssetIds } from "@sheetcraft/core/shape-style";
-import { createCanvasImageCache } from "../../sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { createPicturePaintResources } from "../../../shared/images/picture-paint-resources";
 import { prepareShapeDetailedPaint } from "../shape-detailed-paint";
 import { getDrawingShapeGeometry } from "../shape-geometry";

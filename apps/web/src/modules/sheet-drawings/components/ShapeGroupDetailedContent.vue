@@ -8,7 +8,7 @@ import type { PictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics"
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import type { PageLayoutProjection } from "@sheetcraft/sheet-engine/page-layout";
 import type { SheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
-import { createCanvasImageCache } from "../../sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { createPicturePaintResources } from "../../../shared/images/picture-paint-resources";
 import { cellTextFontRevision } from "../../../shared/cell-text/text-metrics";
 import { useAppI18n } from "../../../shared/i18n";

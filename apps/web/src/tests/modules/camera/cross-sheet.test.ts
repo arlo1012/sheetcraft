@@ -24,7 +24,7 @@ import {
 } from "@sheetcraft/core/workbook";
 import { useCameraActions } from "../../../modules/camera/useCameraActions";
 import { paintCameraContent } from "../../../modules/camera/camera-painter";
-import { createCanvasImageCache } from "../../../modules/sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 
 const scopes: EffectScope[] = [];
 afterEach(() => {

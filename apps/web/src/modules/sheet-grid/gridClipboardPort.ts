@@ -1,68 +1,19 @@
-import type { FloatingImage } from "@sheetcraft/core/workbook";
+import {
+  areGridClipboardTextsEqual,
+  readGridClipboardLocalToken,
+  SHEETCRAFT_CLIPBOARD_TYPE,
+  WEB_SHEETCRAFT_CLIPBOARD_TYPE,
+  type GridClipboardPort,
+  type GridClipboardTransfer,
+  type GridClipboardWrite,
+} from "../../shared/clipboard/grid-clipboard";
 import {
   FLOATING_IMAGE_CLIPBOARD_TYPE,
   readFloatingImageTransfer,
   serializeFloatingImageClipboard,
 } from "../sheet-images/imageClipboard";
-export const SHEETCRAFT_CLIPBOARD_TYPE = "application/x-sheetcraft-cells";
-export const WEB_SHEETCRAFT_CLIPBOARD_TYPE = `web ${SHEETCRAFT_CLIPBOARD_TYPE}`;
+
 export const WEB_FLOATING_IMAGE_CLIPBOARD_TYPE = `web ${FLOATING_IMAGE_CLIPBOARD_TYPE}`;
-
-export type GridClipboardTransfer = {
-  text?: string;
-  localToken?: string;
-  imageFile?: File;
-  floatingImage?: FloatingImage;
-  floatingImages?: readonly FloatingImage[];
-  invalidFloatingImage?: boolean;
-  unsupportedFloatingImage?: boolean;
-};
-
-export type GridClipboardWriteResult = {
-  localTokenWritten: boolean;
-};
-
-export type GridClipboardReadOptions = {
-  preferAsync?: boolean;
-};
-
-export type GridClipboardPort = {
-  write: (transfer: {
-    text: string;
-    localToken: string;
-    floatingImage?: FloatingImage;
-    floatingImages?: readonly FloatingImage[];
-  }) => Promise<GridClipboardWriteResult>;
-  /** Add an Async Clipboard custom format after a native copy/cut, without text-only fallback. */
-  writeNativeRich?: (transfer: {
-    text: string;
-    localToken: string;
-    floatingImage?: FloatingImage;
-    floatingImages?: readonly FloatingImage[];
-  }) => Promise<void>;
-  read: (options?: GridClipboardReadOptions) => Promise<GridClipboardTransfer>;
-};
-
-export function areGridClipboardTextsEqual(
-  left: string | undefined,
-  right: string | undefined,
-): boolean {
-  return (
-    left !== undefined &&
-    right !== undefined &&
-    left.replace(/\r\n?/g, "\n") === right.replace(/\r\n?/g, "\n")
-  );
-}
-
-export function readGridClipboardLocalToken(
-  data: Pick<DataTransfer, "getData">,
-): string | undefined {
-  return (
-    data.getData(SHEETCRAFT_CLIPBOARD_TYPE) ||
-    data.getData(WEB_SHEETCRAFT_CLIPBOARD_TYPE) ||
-    undefined
-  );
-}
 
 function restoreFocus(element: HTMLElement | null): void {
   if (element?.isConnected) {
@@ -82,12 +33,7 @@ function createClipboardProxy(): HTMLTextAreaElement {
   return proxy;
 }
 
-function writeWithClipboardEvent(transfer: {
-  text: string;
-  localToken: string;
-  floatingImage?: FloatingImage;
-  floatingImages?: readonly FloatingImage[];
-}): boolean {
+function writeWithClipboardEvent(transfer: GridClipboardWrite): boolean {
   const serialized = transfer.floatingImage
     ? serializeFloatingImageClipboard(transfer.floatingImage, transfer.floatingImages)
     : undefined;
@@ -168,12 +114,7 @@ function readWithClipboardEvent(): GridClipboardTransfer | undefined {
   }
 }
 
-async function writeWithAsyncClipboard(transfer: {
-  text: string;
-  localToken: string;
-  floatingImage?: FloatingImage;
-  floatingImages?: readonly FloatingImage[];
-}): Promise<void> {
+async function writeWithAsyncClipboard(transfer: GridClipboardWrite): Promise<void> {
   if (
     typeof navigator === "undefined" ||
     !navigator.clipboard ||

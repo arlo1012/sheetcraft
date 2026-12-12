@@ -14,7 +14,7 @@ import * as textPaint from "../../../modules/sheet-drawings/shape-text-paint";
 import * as textRuntime from "../../../modules/sheet-drawings/shape-text-runtime";
 import { getDrawingShapeGeometry } from "../../../modules/sheet-drawings/shape-geometry";
 import { resolveShapeDrawing } from "../../../modules/sheet-drawings/resolved-shape-drawing";
-import { createCanvasImageCache } from "../../../modules/sheet-grid/canvas/image-painter";
+import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { createPrintPreviewDocument } from "../../../modules/page-layout/page-print-renderer";
 import { getPrintPictureAssetIds } from "../../../modules/page-layout/page-print-pictures";
 import {
