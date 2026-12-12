@@ -5,7 +5,8 @@ import { computed, onBeforeUnmount, onMounted, readonly, ref, shallowRef } from 
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
 import type { MessageKey } from "../../shared/i18n";
-import type { useWorkbookPersistence } from "./useWorkbookPersistence";
+import type { RestoreResult, useWorkbookPersistence } from "./useWorkbookPersistence";
+import type { WorkbookHistoryEntry } from "./workbookStore";
 import {
   downloadWorkbookBundle,
   downloadWorkbookJson,
@@ -14,8 +15,16 @@ import {
   WorkbookFileError,
 } from "./workbookJsonTransfer";
 
-export type WorkbookFileConfirmation = "import" | "reload" | "reset";
+export type WorkbookFileConfirmation = "import" | "reload" | "reset" | "history";
 export type WorkbookFileFeedback = { key: MessageKey; error: boolean };
+
+const restoreErrors = {
+  conflict: "persistence.historyConflict",
+  failed: "persistence.historyFailed",
+  "missing-image": "persistence.historyMissingImage",
+  unsaved: "persistence.historyUnsaved",
+} as const satisfies Record<Exclude<RestoreResult, "restored">, MessageKey>;
+export type HistoryErrorKey = (typeof restoreErrors)[keyof typeof restoreErrors];
 
 function exportFailureKey(error: unknown): MessageKey {
   if (error instanceof UnsupportedShapeFrameDocumentError)
@@ -60,6 +69,8 @@ export function useWorkbookFileActions(options: {
   const busy = ref(false);
   const confirmation = ref<WorkbookFileConfirmation>();
   const pendingImport = shallowRef<Workbook>();
+  const versions = shallowRef<WorkbookHistoryEntry[]>([]);
+  const historyError = ref<HistoryErrorKey>();
   const feedback = ref<WorkbookFileFeedback>();
   const canReset = computed(
     () =>
@@ -146,10 +157,30 @@ export function useWorkbookFileActions(options: {
     confirmation.value = "reload";
   }
 
+  async function requestHistory(): Promise<void> {
+    if (!persistence.history || options.isBlocked?.()) return;
+    if (busy.value || persistence.loading.value || confirmation.value || !flushEdits()) return;
+    busy.value = true;
+    feedback.value = undefined;
+    historyError.value = undefined;
+    try {
+      const entries = await persistence.history.list();
+      if (disposed) return;
+      versions.value = entries;
+      confirmation.value = "history";
+    } catch {
+      feedback.value = { key: "persistence.historyUnavailable", error: true };
+    } finally {
+      busy.value = false;
+    }
+  }
+
   function cancel(): void {
     if (busy.value) return;
     confirmation.value = undefined;
     pendingImport.value = undefined;
+    versions.value = [];
+    historyError.value = undefined;
   }
 
   function requestReset(): void {
@@ -158,7 +189,7 @@ export function useWorkbookFileActions(options: {
     confirmation.value = "reset";
   }
 
-  async function confirm(): Promise<void> {
+  async function confirm(versionId?: string): Promise<void> {
     if (
       confirmation.value !== "reload" &&
       (persistence.error.value === "unsupported-picture-frame" ||
@@ -175,11 +206,38 @@ export function useWorkbookFileActions(options: {
     }
     if (options.isBlocked?.()) return;
     if (busy.value || !confirmation.value || !flushEdits()) return;
+    if (confirmation.value === "history") {
+      if (
+        !versionId ||
+        !persistence.history ||
+        !versions.value.some((entry) => entry.id === versionId)
+      )
+        return;
+      busy.value = true;
+      historyError.value = undefined;
+      try {
+        const result = await persistence.history.restore(versionId);
+        if (result === "restored") {
+          confirmation.value = undefined;
+          versions.value = [];
+          feedback.value = { key: "persistence.restored", error: false };
+        } else {
+          historyError.value = restoreErrors[result];
+        }
+      } finally {
+        busy.value = false;
+      }
+      return;
+    }
     busy.value = true;
     try {
       if (confirmation.value === "import" && pendingImport.value) {
-        await persistence.replaceDocument(pendingImport.value);
-        feedback.value = { key: "persistence.imported", error: false };
+        try {
+          await persistence.replaceDocument(pendingImport.value);
+          feedback.value = { key: "persistence.imported", error: false };
+        } catch {
+          feedback.value = { key: "persistence.importNotSaved", error: true };
+        }
       } else if (confirmation.value === "reset") {
         const reset = await persistence.resetDocument();
         feedback.value = {
@@ -247,6 +305,9 @@ export function useWorkbookFileActions(options: {
     confirmation: readonly(confirmation),
     feedback: readonly(feedback),
     canReset,
+    versions,
+    historyError,
+    requestHistory,
     save,
     exportJson,
     importJson,

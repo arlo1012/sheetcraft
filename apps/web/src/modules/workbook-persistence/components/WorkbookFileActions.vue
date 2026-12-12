@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { ChevronDown, Download, FilePlus2, Info, RotateCcw, Save, Upload } from "lucide-vue-next";
+import {
+  ChevronDown,
+  Download,
+  FilePlus2,
+  History,
+  Info,
+  RotateCcw,
+  Save,
+  Upload,
+} from "lucide-vue-next";
 import { computed, ref, useId } from "vue";
 import { Tooltip as TTooltip } from "tdesign-vue-next/es/tooltip";
 import { useAppI18n, type MessageKey } from "../../../shared/i18n";
@@ -19,6 +28,7 @@ const props = defineProps<{
   error?: WorkbookPersistenceError;
   feedback?: WorkbookFileFeedback;
   canReset?: boolean;
+  hasHistory?: boolean;
 }>();
 const emit = defineEmits<{
   save: [];
@@ -26,6 +36,7 @@ const emit = defineEmits<{
   exportJson: [];
   reload: [];
   reset: [];
+  history: [];
 }>();
 defineSlots<{
   "extra-menu-actions"?: (props: { close: () => void }) => unknown;
@@ -71,11 +82,12 @@ const { open, floatingStyles, dismiss, toggleMenu, onTriggerKeydown } = useMenu(
   },
 });
 
-function select(action: "save" | "exportJson" | "reload" | "reset"): void {
+function select(action: "save" | "exportJson" | "reload" | "reset" | "history"): void {
   closeMenu();
   if (action === "save") emit("save");
   else if (action === "exportJson") emit("exportJson");
   else if (action === "reset") emit("reset");
+  else if (action === "history") emit("history");
   else emit("reload");
 }
 
@@ -207,6 +219,10 @@ function onFileChange(event: Event): void {
       <MenuItem v-if="!canReset" data-workbook-file="reload" @select="select('reload')">
         <template #icon><RotateCcw :size="15" /></template>
         {{ t("persistence.reloadSaved") }}
+      </MenuItem>
+      <MenuItem v-if="hasHistory" data-workbook-file="history" @select="select('history')">
+        <template #icon><History :size="15" /></template>
+        {{ t("persistence.historyTitle") }}
       </MenuItem>
     </MenuSurface>
   </Teleport>

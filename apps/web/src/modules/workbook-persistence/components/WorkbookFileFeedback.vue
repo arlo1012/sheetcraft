@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { computed } from "vue";
-import { useAppI18n, type MessageKey } from "../../../shared/i18n";
-import type { WorkbookFileConfirmation } from "../useWorkbookFileActions";
+import { useAppI18n } from "../../../shared/i18n";
+import type { HistoryErrorKey, WorkbookFileConfirmation } from "../useWorkbookFileActions";
+import type { WorkbookHistoryEntry } from "../workbookStore";
+import WorkbookHistoryDialog from "./WorkbookHistoryDialog.vue";
 
 const props = defineProps<{
   confirmation?: WorkbookFileConfirmation;
   busy: boolean;
+  versions?: readonly WorkbookHistoryEntry[];
+  historyError?: HistoryErrorKey;
 }>();
-const emit = defineEmits<{ confirm: []; cancel: [] }>();
+const emit = defineEmits<{ confirm: [versionId?: string]; cancel: [] }>();
 const { t } = useAppI18n();
-const messages: Record<
-  WorkbookFileConfirmation,
-  { title: MessageKey; description: MessageKey; confirm: MessageKey }
-> = {
+const messages = {
   import: {
     title: "persistence.importTitle",
     description: "persistence.importDescription",
@@ -29,13 +30,26 @@ const messages: Record<
     description: "persistence.resetDescription",
     confirm: "persistence.resetConfirm",
   },
-};
-const labels = computed(() => messages[props.confirmation ?? "reload"]);
+} as const;
+const labels = computed(
+  () =>
+    messages[
+      props.confirmation && props.confirmation !== "history" ? props.confirmation : "reload"
+    ],
+);
 </script>
 
 <template>
+  <WorkbookHistoryDialog
+    v-if="confirmation === 'history'"
+    :versions="versions ?? []"
+    :busy="busy"
+    :error="historyError"
+    @confirm="emit('confirm', $event)"
+    @cancel="emit('cancel')"
+  />
   <Dialog
-    v-if="confirmation !== undefined"
+    v-else-if="confirmation !== undefined"
     :visible="confirmation !== undefined"
     :header="t(labels.title)"
     :body="t(labels.description)"

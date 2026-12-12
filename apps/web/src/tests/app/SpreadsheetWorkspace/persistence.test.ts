@@ -32,7 +32,7 @@ function createStore(snapshot?: WorkbookSnapshot) {
   } satisfies WorkbookStore;
 }
 
-async function mountWorkspace(store = createStore()) {
+async function mountWorkspace(store: WorkbookStore = createStore()) {
   const wrapper = mount(SpreadsheetWorkspace, {
     props: { workbookStore: store },
     attachTo: document.body,
@@ -54,6 +54,51 @@ afterEach(() => {
 });
 
 describe("workspace persistence integration", () => {
+  test("allows a local version to be selected and confirmed from the damaged document menu", async () => {
+    const store = createStore();
+    store.load.mockRejectedValue(new WorkbookStoreError("invalid-record"));
+    const history = {
+      list: vi.fn(async () => [
+        { id: "prior", savedAt: 100, revision: 3, reason: "auto" as const },
+      ]),
+      read: vi.fn(async () => ({
+        savedAt: 100,
+        revision: 3,
+        snapshot: snapshotWithValue("recovered"),
+      })),
+      restore: vi.fn(async () => ({ revision: 5, savedAt: 200 })),
+    };
+    const wrapper = await mountWorkspace({ ...store, history });
+    await wrapper.get('[data-workbook-file="recover"]').trigger("click");
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-workbook-file="history"]')!.click();
+    await flushPromises();
+    expect(document.body.textContent).toContain("Version 3");
+    const feedback = wrapper.getComponent(WorkbookFileFeedback);
+    feedback.vm.$emit("confirm");
+    await flushPromises();
+    expect(history.restore).not.toHaveBeenCalled();
+    feedback.vm.$emit("cancel");
+    await flushPromises();
+    expect(history.read).not.toHaveBeenCalled();
+    wrapper.getComponent(WorkbookFileActions).vm.$emit("history");
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-workbook-version="3"]')!.click();
+    await flushPromises();
+    const confirm = [...document.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Restore selected version"),
+    );
+    expect(confirm?.disabled).toBe(false);
+    confirm!.click();
+    await flushPromises();
+    expect(history.restore).toHaveBeenCalledWith("prior", undefined, false);
+    expect(wrapper.get<HTMLTextAreaElement>("[data-formula-input]").element.value).toBe(
+      "recovered",
+    );
+    expect(wrapper.find('[data-workbook-file="recover"]').exists()).toBe(false);
+    expect(wrapper.get("[data-save-status]").attributes("data-save-status")).toBe("saved");
+  });
+
   test("only an approved selection proposal reaches the saved workbook and ribbon history", async () => {
     const store = createStore(snapshotWithValue(4.75));
     const wrapper = await mountWorkspace(store);

@@ -12,7 +12,15 @@ import { WorkbookDomainError } from "@sheetcraft/core/errors";
 import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/serialization";
 import { createWorkbook, type Workbook } from "@sheetcraft/core/workbook";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
-import { WorkbookStoreError, type PersistedWorkbook, type WorkbookStore } from "./workbookStore";
+import type { ImageAssetStore } from "../image-assets/imageAssetStore";
+import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls";
+import {
+  WorkbookStoreError,
+  type PersistedWorkbook,
+  type WorkbookHistoryEntry,
+  type WorkbookSaveReceipt,
+  type WorkbookStore,
+} from "./workbookStore";
 
 export type WorkbookPersistenceError =
   | "unavailable"
@@ -33,6 +41,7 @@ export type WorkbookPersistenceStatus =
 
 export type UseWorkbookPersistenceOptions = {
   store: WorkbookStore;
+  assetStore?: ImageAssetStore;
   getWorkbook: () => Workbook;
   getRevision: () => number;
   replaceWorkbook: (workbook: Workbook) => void;
@@ -45,6 +54,14 @@ type SaveRequest = {
 };
 
 type LoadResult = "loaded" | "empty" | "failed";
+export type RestoreResult = "restored" | "failed" | "conflict" | "missing-image" | "unsaved";
+
+function readSupportedWorkbook(record: PersistedWorkbook): Workbook {
+  const workbook = deserializeWorkbook(record.snapshot);
+  assertWorkbookShapeSupport(workbook);
+  assertWorkbookPictureSupport(workbook);
+  return workbook;
+}
 
 const DEFAULT_DEBOUNCE_MS = 300;
 
@@ -95,12 +112,17 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   reload: () => Promise<boolean>;
   replaceDocument: (workbook: Workbook) => Promise<void>;
   resetDocument: () => Promise<boolean>;
+  history?: {
+    list: () => Promise<WorkbookHistoryEntry[]>;
+    restore: (id: string) => Promise<RestoreResult>;
+  };
 } {
   const loading = ref(true);
   const dirty = ref(false);
   const savingRevision = ref<number>();
   const error = ref<WorkbookPersistenceError>();
   const savedAt = ref<number>();
+  const history = options.store.history;
   const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const status = computed<WorkbookPersistenceStatus>(() => {
     if (loading.value) return "loading";
@@ -249,9 +271,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
         // Inspect a valid record read-only before reporting the draft conflict.
         if (isPersistedWorkbook(record)) {
           try {
-            const saved = deserializeWorkbook(record.snapshot);
-            assertWorkbookShapeSupport(saved);
-            assertWorkbookPictureSupport(saved);
+            readSupportedWorkbook(record);
           } catch (cause) {
             if (
               cause instanceof UnsupportedShapeFrameDocumentError ||
@@ -274,24 +294,21 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
         return "empty";
       }
       if (!isPersistedWorkbook(record)) {
+        expectedRevision = undefined;
         blockAutomaticSaving("invalid-record");
         return "failed";
       }
       expectedRevision = record.revision;
-      const workbook = deserializeWorkbook(record.snapshot);
-      assertWorkbookShapeSupport(workbook);
-      assertWorkbookPictureSupport(workbook);
-      replaceFromPersistence(workbook);
+      const workbook = readSupportedWorkbook(record);
       knownUnsupportedPictureRecovery = undefined;
-      expectedRevision = record.revision;
-      savedAt.value = record.savedAt;
-      dirty.value = false;
-      error.value = undefined;
-      automaticSavingBlocked = false;
+      acceptStoredWorkbook(workbook, record);
       return "loaded";
     } catch (cause) {
       if (disposed) {
         return "failed";
+      }
+      if (cause instanceof WorkbookStoreError && cause.code === "invalid-record") {
+        expectedRevision = undefined;
       }
       blockAutomaticSaving(toPersistenceError(cause, "unavailable"));
       return "failed";
@@ -375,6 +392,70 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       throw new UnsupportedPictureDocumentError("saved-recovery", []);
   }
 
+  function acceptStoredWorkbook(workbook: Workbook, receipt: WorkbookSaveReceipt): void {
+    replaceFromPersistence(workbook);
+    expectedRevision = receipt.revision;
+    savedAt.value = receipt.savedAt;
+    error.value = undefined;
+    automaticSavingBlocked = false;
+    dirty.value = false;
+  }
+
+  // The store archives the last committed version. Flush any newer edits before
+  // switching documents so they are also recoverable, even inside the debounce.
+  async function saveBeforeSwitch(): Promise<boolean> {
+    return !dirty.value || (!automaticSavingBlocked && (await drainSaveQueue()));
+  }
+
+  function restoreHistory(id: string): Promise<RestoreResult> {
+    const start = options.getRevision();
+    return queueDocumentOperation(async () => {
+      if (!history || disposed) return "failed";
+      loading.value = true;
+      clearSaveTimer();
+      try {
+        await waitForActiveSave();
+        assertStoredPictureRecoveryCanBeReplaced();
+        if (disposed) return "failed";
+        if (error.value === "conflict" || start !== options.getRevision()) return "conflict";
+        const candidate = await history.read(id);
+        if (!isPersistedWorkbook(candidate) || disposed) return "failed";
+        const workbook = readSupportedWorkbook(candidate);
+        for (const assetId of collectWorkbookImageAssetIds(workbook)) {
+          if (!(await options.assetStore?.get(assetId))) return "missing-image";
+          if (disposed) return "failed";
+        }
+        if (start !== options.getRevision()) return "conflict";
+        if (!(await saveBeforeSwitch())) return "unsaved";
+        if (disposed || start !== options.getRevision()) return "conflict";
+        const receipt = await history.restore(
+          id,
+          expectedRevision,
+          error.value === "invalid-snapshot",
+        );
+        if (disposed) return "failed";
+        if (start !== options.getRevision()) {
+          blockAutomaticSaving("conflict");
+          return "conflict";
+        }
+        acceptStoredWorkbook(workbook, receipt);
+        return "restored";
+      } catch (cause) {
+        if (cause instanceof WorkbookStoreError && cause.code === "conflict") {
+          if (!disposed) blockAutomaticSaving("conflict");
+          return "conflict";
+        }
+        // A bad candidate must not poison autosave of the open document.
+        return "failed";
+      } finally {
+        if (!disposed) {
+          loading.value = false;
+          if (dirty.value) scheduleSave();
+        }
+      }
+    });
+  }
+
   async function replaceDocument(workbook: Workbook): Promise<void> {
     assertStoredPictureRecoveryCanBeReplaced();
     assertWorkbookShapeSupport(workbook);
@@ -391,6 +472,23 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       loading.value = true;
       cancelQueuedSave();
       if (disposed) {
+        return;
+      }
+      if (history) {
+        try {
+          if (!(await saveBeforeSwitch())) throw new WorkbookStoreError("unavailable");
+          if (disposed) return;
+          const start = options.getRevision();
+          const receipt = await options.store.replace(serializeWorkbook(workbook));
+          if (disposed) return;
+          if (start !== options.getRevision()) {
+            blockAutomaticSaving("conflict");
+            throw new WorkbookStoreError("conflict");
+          }
+          acceptStoredWorkbook(workbook, receipt);
+        } finally {
+          if (!disposed) loading.value = false;
+        }
         return;
       }
       try {
@@ -449,12 +547,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
         const workbook = createWorkbook({ idFactory: createBrowserIdFactory() });
         const receipt = await options.store.replace(serializeWorkbook(workbook));
         if (disposed) return false;
-        replaceFromPersistence(workbook);
-        expectedRevision = receipt.revision;
-        savedAt.value = receipt.savedAt;
-        error.value = undefined;
-        automaticSavingBlocked = false;
-        dirty.value = false;
+        acceptStoredWorkbook(workbook, receipt);
         return true;
       } catch (cause) {
         if (!disposed) blockAutomaticSaving(toPersistenceError(cause, "unavailable"));
@@ -485,5 +578,14 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     reload,
     replaceDocument,
     resetDocument,
+    history: history && {
+      async list() {
+        // A pending save can rotate out the oldest entry. Finish it before
+        // presenting a selection so the IDs correspond to the committed list.
+        if (dirty.value && !automaticSavingBlocked) await saveNow();
+        return history.list();
+      },
+      restore: restoreHistory,
+    },
   };
 }

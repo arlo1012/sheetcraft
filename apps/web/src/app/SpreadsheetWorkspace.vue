@@ -1158,6 +1158,7 @@ const {
 });
 const persistence = useWorkbookPersistence({
   store: props.workbookStore ?? createIndexedDbWorkbookStore(),
+  assetStore,
   getWorkbook: () => session.workbook,
   getRevision: () => workbookRevision.value,
   replaceWorkbook,
@@ -2946,12 +2947,18 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           :error="saveError"
           :feedback="feedback"
           :can-reset="fileActions.canReset.value"
+          :has-history="
+            !!persistence.history &&
+            saveError !== 'unsupported-picture-frame' &&
+            saveError !== 'unsupported-shape-frame'
+          "
           :disabled="loading || fileBusy || xlsxBusy || !!xlsxConfirmation"
           @save="fileActions.save"
           @import-json="fileActions.importJson"
           @export-json="fileActions.exportJson"
           @reload="fileActions.requestReload"
           @reset="fileActions.requestReset"
+          @history="fileActions.requestHistory"
         >
           <template #extra-menu-actions="{ close }">
             <XlsxFileActions
@@ -3110,6 +3117,8 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
     <div class="spreadsheet-workspace__file-feedback">
       <WorkbookFileFeedback
         :confirmation="confirmation"
+        :versions="fileActions.versions.value"
+        :history-error="fileActions.historyError.value"
         :busy="fileBusy"
         @confirm="fileActions.confirm"
         @cancel="fileActions.cancel"

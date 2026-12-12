@@ -918,6 +918,27 @@ export const enUS = {
     importJson: "Import JSON",
     exportJson: "Export JSON",
     reloadSaved: "Reload local copy",
+    historyTitle: "Local version history",
+    historyDescription:
+      "Choose a version to replace the current workbook and clear undo history. These versions are stored only in this browser.",
+    historyEmpty:
+      "No earlier versions yet. After your first save, saving changes again keeps the previous version.",
+    historyVersion: "Version {revision}",
+    historyAuto: "Automatic backup",
+    historyReplace: "Before replacement",
+    historyRestore: "Before restore",
+    historyConfirm: "Restore selected version",
+    historyUnavailable: "Local version history is unavailable. Try again later.",
+    historyConflict:
+      "The workbook or its history has changed. Export your changes before reloading the local copy.",
+    historyFailed:
+      "Could not restore this version. Check available browser storage or choose another version.",
+    historyMissingImage:
+      "This version is missing images. The current workbook is unchanged. Choose another version.",
+    historyUnsaved:
+      "Restore stopped because your changes could not be saved. Save or export a backup first.",
+    importNotSaved:
+      "Import stopped because the local copy could not be saved. Check browser storage and export a backup.",
     recoveryActions: "Resolve local document",
     retryOpen: "Retry opening",
     importBackup: "Import backup",
@@ -946,7 +967,7 @@ export const enUS = {
     unsupportedPictures:
       "This document uses picture frames that are not yet supported in this view. The saved document and your current workbook are preserved.",
     invalidSnapshot:
-      "The local document could not be opened. Your saved data is preserved and automatic saving is paused. Retry, import a backup, or discard the old data and start blank.",
+      "The local document could not be opened. Your saved data is preserved and automatic saving is paused. Retry, check local version history, import a backup or start blank.",
     conflict:
       "Another tab saved a newer copy. Your edits are still here. Export them before reloading the local copy.",
     quota: "There is not enough browser storage to save. Export a JSON file to keep your changes.",
