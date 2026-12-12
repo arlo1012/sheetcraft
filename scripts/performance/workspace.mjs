@@ -7,10 +7,9 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
-const root = resolve(
-  process.argv[2] ?? fileURLToPath(new URL("../../", import.meta.url)),
-  "apps/web",
-);
+const args = process.argv.slice(2);
+const checkout = args.find((arg) => arg !== "--full-scan");
+const root = resolve(checkout ?? fileURLToPath(new URL("../../", import.meta.url)), "apps/web");
 const vite = await createServer({
   root,
   configFile: false,
@@ -27,9 +26,7 @@ try {
   const { useSpreadsheetWorkspaceController } = await load(
     "/src/app/composables/useSpreadsheetWorkspaceController.ts",
   );
-  const { createSheetDisplaySnapshot } = await load(
-    rendering + "/canvas/sheet-display-snapshot.ts",
-  );
+  const { useSheetDisplaySnapshot } = await load(rendering + "/canvas/sheet-display-snapshot.ts");
   const { getCellValuePresentationForGrid } = await load(rendering + "/cell-value-presentation.ts");
   const { createAutoRowHeightCalculator } = await load("@sheetcraft/sheet-engine/row-height");
   const { createWorkbook, getActiveSheet, setCellContent, setCellValue } = await load(
@@ -66,6 +63,16 @@ try {
     });
     app.use(createAppI18n("en-US", { "en-US": {} })).mount({});
     controller.replaceWorkbook(workbook);
+    const snapshot = useSheetDisplaySnapshot({
+      getSheet: () => controller.activeSheet.value,
+      getEvaluator: () => controller.activeSheetEvaluator.value,
+      getRevision: () => controller.workbookRevision.value,
+      getStructureRevision: args.includes("--full-scan")
+        ? undefined
+        : () => controller.structureRevision?.value,
+      getDateSystem: () => "1900",
+      getTheme: () => workbook.theme,
+    });
     const auto = createAutoRowHeightCalculator({ measure: () => 8 });
     const samples = [];
     const outputs = [];
@@ -91,13 +98,8 @@ try {
       }
       if (refresh) {
         const active = controller.activeSheet.value;
-        const display = createSheetDisplaySnapshot({
-          sheet: active,
-          evaluator: controller.activeSheetEvaluator.value,
-          revision: controller.workbookRevision.value,
-          dateSystem: "1900",
-          theme: workbook.theme,
-        });
+        const display = snapshot.value;
+        assert.equal(display.revision, controller.workbookRevision.value);
         const heights = auto.reconcile({
           cells: display.autoRowHeightCells ?? active.cells,
           getComputedValue: display.evaluator.getComputedValue,
@@ -116,7 +118,7 @@ try {
           defaultColumnWidth: active.defaultColumnWidth,
           defaultRowHeight: active.defaultRowHeight,
         });
-        values.push(display.contentExtent, [...heights]);
+        values.push(display.contentExtent, [...heights], display.getComputedValue(target));
       }
       const elapsed = performance.now() - start;
       assert.equal(accepted, true);
