@@ -1,5 +1,5 @@
 import { actualPng, png } from "./image-header-fixtures";
-import { createApp, nextTick, ref, type Ref } from "vue";
+import { createApp, nextTick, ref, toRaw, type Ref } from "vue";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   createWorkbook,
@@ -89,11 +89,11 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-function mount(workbook: Ref<Workbook>, store: ImageAssetStore) {
+function mount(workbook: Ref<Workbook>, store: ImageAssetStore, getAssetRevision?: () => number) {
   let value!: ReturnType<typeof useImageAssetUrls>;
   const app = createApp({
     setup: () => {
-      value = useImageAssetUrls(() => workbook.value, store);
+      value = useImageAssetUrls(() => workbook.value, store, getAssetRevision);
       return () => null;
     },
   });
@@ -109,6 +109,58 @@ const asset = (id: string) => ({
 });
 afterEach(() => vi.unstubAllGlobals());
 describe("useImageAssetUrls", () => {
+  test("scans once per asset revision or workbook replacement, skipping ordinary cell edits", async () => {
+    const workbook = ref(imageWorkbook("old"));
+    const sheet = getActiveSheet(workbook.value);
+    const revision = ref(0);
+    const address = { row: 1, column: 0 };
+    setCellContent(sheet, address, { kind: "literal", value: 1 });
+    const scans = vi.spyOn(toRaw(sheet.cells), "values");
+    const get = vi.fn(async (id: string) => asset(id));
+    const revoke = vi.fn();
+    const create = vi.fn().mockReturnValueOnce("blob:old").mockReturnValueOnce("blob:new");
+    vi.stubGlobal("URL", { createObjectURL: create, revokeObjectURL: revoke });
+    const fixture = mount(workbook, { get, put: vi.fn() }, () => revision.value);
+    try {
+      await vi.waitFor(() => expect(fixture.value.urls.value.get("old")).toBe("blob:old"));
+      for (const value of [2, "plain text"]) {
+        setCellContent(sheet, address, { kind: "literal", value });
+        await nextTick();
+      }
+      expect(scans).toHaveBeenCalledOnce();
+      setCellContent(sheet, { row: 0, column: 0 }, null);
+      revision.value++;
+      await vi.waitFor(() => expect(fixture.value.urls.value.size).toBe(0));
+      expect(scans).toHaveBeenCalledTimes(2);
+      expect(revoke).toHaveBeenCalledWith("blob:old");
+
+      workbook.value = imageWorkbook("new");
+      await vi.waitFor(() => expect(fixture.value.urls.value.get("new")).toBe("blob:new"));
+      expect(get.mock.calls).toEqual([["old"], ["new"]]);
+    } finally {
+      fixture.unmount();
+    }
+  });
+
+  test("without a revision, tracks nested mutations and reuses the IDs from each scan", async () => {
+    const workbook = ref(imageWorkbook("first"));
+    const sheet = getActiveSheet(workbook.value);
+    const scans = vi.spyOn(toRaw(sheet.cells), "values");
+    const get = vi.fn(async (id: string) => asset(id));
+    vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() });
+    const fixture = mount(workbook, { get, put: vi.fn() });
+    try {
+      const content = sheet.cells.get("0:0")!.content;
+      if (content?.kind !== "image") throw new Error("Missing image fixture");
+      content.image.assetId = "second";
+      await nextTick();
+      expect(get.mock.calls).toEqual([["first"], ["second"]]);
+      expect(scans).toHaveBeenCalledTimes(2);
+    } finally {
+      fixture.unmount();
+    }
+  });
+
   test("publishes validated encoded sizes with URL identity rather than trusting stale stored dimensions", async () => {
     const workbook = ref(imageWorkbook("asset"));
     const saved = { ...asset("asset"), width: 128, height: 64 };

@@ -1,4 +1,4 @@
-import { onBeforeUnmount, readonly, ref, watch } from "vue";
+import { onBeforeUnmount, readonly, ref, toRaw, watch } from "vue";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import { collectPictureGroupAssetIds, isPictureGroup } from "@sheetcraft/core/picture-group";
 import { getDetailedPictureStyleAssetIds } from "@sheetcraft/core/picture-detailed-style";
@@ -51,7 +51,12 @@ export function collectWorkbookImageAssetIds(workbook: Workbook): Set<string> {
   return ids;
 }
 
-export function useImageAssetUrls(getWorkbook: () => Workbook, store: ImageAssetStore) {
+/** With a revision, the owner must advance it whenever image references may change. */
+export function useImageAssetUrls(
+  getWorkbook: () => Workbook,
+  store: ImageAssetStore,
+  getAssetRevision?: () => number,
+) {
   const urls = ref(new Map<string, string>());
   const sizes = ref(new Map<string, Readonly<{ width: number; height: number }>>());
   const loading = ref(new Set<string>());
@@ -79,9 +84,8 @@ export function useImageAssetUrls(getWorkbook: () => Workbook, store: ImageAsset
     return pending;
   }
 
-  async function refresh(): Promise<void> {
+  async function refreshIds(ids: ReadonlySet<string>): Promise<void> {
     const current = ++generation;
-    const ids = collectWorkbookImageAssetIds(getWorkbook());
     const retained = new Map<string, string>();
     const retainedSizes = new Map<string, Readonly<{ width: number; height: number }>>();
     for (const [id, url] of urls.value) {
@@ -91,10 +95,10 @@ export function useImageAssetUrls(getWorkbook: () => Workbook, store: ImageAsset
         if (size) retainedSizes.set(id, size);
       } else URL.revokeObjectURL(url);
     }
-    loading.value = new Set([...ids].filter((id) => !retained.has(id)));
+    const pendingIds = [...ids].filter((id) => !retained.has(id));
+    loading.value = new Set(pendingIds);
     missing.value = new Set();
     const createdUrls = new Set<string>();
-    const pendingIds = [...ids].filter((id) => !retained.has(id));
     let index = 0;
     const load = async () => {
       while (index < pendingIds.length && current === generation) {
@@ -131,16 +135,12 @@ export function useImageAssetUrls(getWorkbook: () => Workbook, store: ImageAsset
     }
   }
 
-  watch(
-    () => {
-      const workbook = getWorkbook();
-      return [workbook, ...[...collectWorkbookImageAssetIds(workbook)].sort()];
-    },
-    () => {
-      void refresh();
-    },
-    { immediate: true },
-  );
+  function refresh() {
+    return refreshIds(collectWorkbookImageAssetIds(toRaw(getWorkbook())));
+  }
+
+  if (getAssetRevision) watch([getWorkbook, getAssetRevision], refresh, { immediate: true });
+  else watch(() => collectWorkbookImageAssetIds(getWorkbook()), refreshIds, { immediate: true });
   onBeforeUnmount(() => {
     generation += 1;
     for (const url of urls.value.values()) URL.revokeObjectURL(url);
