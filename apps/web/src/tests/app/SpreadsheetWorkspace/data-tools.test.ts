@@ -59,6 +59,33 @@ afterEach(() => {
 });
 
 describe("spreadsheet workspace data tools", () => {
+  test("reads filter formulas only on demand and refreshes after a selection drag", () => {
+    const controller = mountController();
+    const start = { row: 0, column: 0 };
+    const end = { row: 1, column: 0 };
+    setCellContent(controller.activeSheet.value, end, {
+      kind: "formula",
+      formula: { source: "=2+3" },
+    });
+    select(controller, cellRangeSelection({ start, end }));
+    const read = vi.spyOn(controller.activeSheetEvaluator.value, "getComputedValue");
+    try {
+      controller.setSelectionDragging(true);
+      const state = controller.dataToolState.value;
+      expect(state.filterEnabled).toBe(true);
+      expect(read).not.toHaveBeenCalled();
+      expect(state.filter.appliedKeys).toEqual([{ kind: "number", value: 5 }]);
+      expect(state.filter.options[0]?.label).toBe("5");
+      expect(read).toHaveBeenCalledOnce();
+      select(controller, cellRangeSelection({ start, end: start }));
+      expect(controller.dataToolState.value).toBe(state);
+      controller.setSelectionDragging(false);
+      expect(controller.dataToolState.value.filterEnabled).toBe(false);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   test("projects typed filter values and applies a reversible filter", () => {
     const controller = mountController();
     const sheet = controller.activeSheet.value;

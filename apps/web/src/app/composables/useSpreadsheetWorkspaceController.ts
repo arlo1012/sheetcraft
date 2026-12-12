@@ -31,7 +31,6 @@ import {
   createApplyCellStyleCommand,
   createBatchSetCellContentsCommand,
   createClearCellRangeCommand,
-  createClearSheetFilterCommand,
   createDeleteSheetAxisCommand,
   createInsertSheetAxisCommand,
   createMoveCellRangeCommand,
@@ -42,15 +41,6 @@ import {
   createConvertFloatingImageToCellCommand,
   planFloatingPictureToCell,
   createConvertCellImageToFloatingCommand,
-  createSetSheetFilterCriteriaCommand,
-  createSetSheetFreezePanesCommand,
-  createSortSheetRangeCommand,
-  getCellMergeModeAvailability,
-  getSheetFilterColumnDistinctValues,
-  getSheetFilterValueKey,
-  getSheetFilters,
-  type SortDirection,
-  type CellMergeMode,
   getWorkbookOperation,
   type SetCellContentsCommand,
   type WorkbookCommand,
@@ -67,20 +57,11 @@ import {
   type WorkbookSession,
   type ReplaceableWorkbookCommandToken,
 } from "@sheetcraft/core/history";
-import {
-  formatCellContentForInput,
-  formatComputedValueForDisplay,
-  parseCellContent,
-} from "@sheetcraft/core/input";
+import { formatCellContentForInput, parseCellContent } from "@sheetcraft/core/input";
 import { isTextCellNumberFormat } from "@sheetcraft/core/number-format";
 import type { CellEditCommit } from "../../shared/cell-editing/useCellEditSession";
 import { applyInputFontRuns } from "../../shared/cell-editing/input-font-runs";
-import {
-  createAutoSumFormula,
-  createFormulaError,
-  createWorkbookCalculationSession,
-} from "@sheetcraft/core/formula";
-import { doMergedCellRangesIntersect } from "@sheetcraft/core";
+import { createAutoSumFormula, createWorkbookCalculationSession } from "@sheetcraft/core/formula";
 import {
   getCellDataValidation,
   resolveDataValidationListValues,
@@ -89,7 +70,6 @@ import {
 import { validateDuplicateEntries } from "@sheetcraft/core/duplicate-values";
 import { WorkbookDomainError } from "@sheetcraft/core/errors";
 import type { IdFactory } from "@sheetcraft/core/runtime";
-import { getTableAtAddress } from "@sheetcraft/core/table-styles";
 import { useWorkbookFindController } from "../../modules/workbook/composables/useWorkbookFindController";
 import { useWorkbookGoToController } from "../../modules/workbook/composables/useWorkbookGoToController";
 import { getSelectionSummary } from "@sheetcraft/core/selection-summary";
@@ -113,9 +93,6 @@ import {
   type FloatingImage,
   type CellAddress,
   type CellRange,
-  type SheetFilter,
-  type SheetFilterValue,
-  type Sheet,
   type Workbook,
 } from "@sheetcraft/core/workbook";
 import { getMergedCellAnchor } from "@sheetcraft/core/merged-cells";
@@ -124,7 +101,6 @@ import {
   createCellSelection,
   getSelectionMode,
   getSelectionRange,
-  isCellInRange,
   moveCellSelection,
   type SelectionMode,
 } from "@sheetcraft/sheet-engine/selection";
@@ -147,11 +123,7 @@ import type { TypedEventBus } from "../../shared/runtime/typed-event-bus";
 import type { WorkspaceEvents } from "../../shared/runtime/workspace-runtime";
 import { useDeferredSelectionSnapshot } from "../../modules/workbook/composables/useDeferredSelectionSnapshot";
 import { useDataValidationInput } from "../../modules/data-tools/useDataValidationInput";
-import type {
-  FilterValueKey,
-  HomeDataToolState,
-  MergeCellsState,
-} from "../../modules/home-tools/components/data-tool-state";
+import { useWorkspaceControllerDataTools } from "./useWorkspaceControllerDataTools";
 import {
   useWorkspaceControllerFormatting,
   type CellFormatSelection,
@@ -287,14 +259,15 @@ export function useSpreadsheetWorkspaceController(
       ? getSelectionRange(selection)
       : { start: { ...activeAddress.value }, end: { ...activeAddress.value } };
   });
-  const activeSelectionMode = computed<SelectionMode>(() => getSelectionModeValue());
-  const deferredSelection = useDeferredSelectionSnapshot({
+  const activeSelectionMode = computed<SelectionMode>(() =>
+    activeSheetViewState.value ? getSelectionMode(activeSheetViewState.value.selection) : "cells",
+  );
+  const toolbarSelection = useDeferredSelectionSnapshot({
     activeAddress,
     isDragging: selectionDragging,
     range: activeSelectionRange,
     selectionMode: activeSelectionMode,
   });
-  const toolbarSelection = deferredSelection;
   const isFormattingSupported = computed(() =>
     isCellStyleRangeSupported(activeSelectionRange.value),
   );
@@ -313,145 +286,30 @@ export function useSpreadsheetWorkspaceController(
       activeSheetEvaluator.value,
     ),
   );
-  const dataToolState = computed<HomeDataToolState>(() => {
-    void workbookVersion.value;
-    void calculationVersion.value;
-    const sheet = activeSheet.value;
-    const selection = toolbarSelection.value;
-    const filterRange = getFilterTargetRange(
-      selection.range,
-      selection.activeAddress,
-      selection.mode,
-    );
-    const filterEnabled = Boolean(
-      filterRange &&
-      !sheet.mergedCells.some((merged) => doMergedCellRangesIntersect(merged, filterRange)),
-    );
-    const evaluator = activeSheetEvaluator.value;
-    const activeColumn = selection.activeAddress.column;
-    let cachedOptions: HomeDataToolState["filter"]["options"] | undefined;
-    const getLazyOptions = () => {
-      if (cachedOptions === undefined) {
-        cachedOptions = filterEnabled
-          ? getSheetFilterColumnDistinctValues(sheet, filterRange!, activeColumn, evaluator).map(
-              (key) => ({ key, label: formatFilterValueLabel(key) }),
-            )
-          : [];
-      }
-      return cachedOptions;
-    };
-    const activeFilter = filterRange
-      ? (getSheetFilters(sheet).find((filter) => areRangesEqual(filter.range, filterRange)) ?? null)
-      : null;
-    const criterion = activeFilter?.columns.find((column) => column.column === activeColumn);
-    let cachedAppliedKeys: HomeDataToolState["filter"]["appliedKeys"] | undefined;
-    const getLazyAppliedKeys = () => {
-      if (cachedAppliedKeys === undefined) {
-        cachedAppliedKeys = (
-          criterion?.allowedValues ?? getLazyOptions().map((option) => option.key)
-        ).map((value) => ({ ...value }));
-      }
-      return cachedAppliedKeys;
-    };
-    const sortRange = getSortTargetRange(selection.range, selection.activeAddress, selection.mode);
-    const intersectingFilter = sortRange
-      ? getSheetFilters(sheet).find((filter) =>
-          doMergedCellRangesIntersect(sortRange, filter.range),
-        )
-      : undefined;
-    const intersectingFilterDataRange = intersectingFilter
-      ? getFilterDataRange(intersectingFilter.range)
-      : null;
-    return {
-      activeCell: { ...selection.activeAddress },
-      sortEnabled: Boolean(
-        sortRange &&
-        !sheet.mergedCells.some((merged) => doMergedCellRangesIntersect(merged, sortRange)) &&
-        (!intersectingFilter ||
-          (intersectingFilterDataRange && areRangesEqual(sortRange, intersectingFilterDataRange))),
-      ),
-      filterEnabled,
-      freezeEnabled: true,
-      filter: {
-        active: activeFilter !== null,
-        get options() {
-          return getLazyOptions();
-        },
-        get appliedKeys() {
-          return getLazyAppliedKeys();
-        },
-      },
-      freeze: { ...sheet.freezePanes },
-    };
+  const {
+    dataToolState,
+    mergeState,
+    getCellFormatMergeState,
+    sortSelection,
+    applyFilter,
+    clearFilter,
+    freeze,
+    unfreeze,
+    setFreezePanes,
+  } = useWorkspaceControllerDataTools({
+    activeSheet,
+    activeAddress,
+    activeSelectionRange,
+    activeSelectionMode,
+    toolbarSelection,
+    activeSheetEvaluator,
+    workbookVersion,
+    calculationVersion,
+    t,
+    executeFeature,
+    showWorkspaceStatus,
+    clearGridClipboard: () => gridRef.value?.clearClipboard?.(),
   });
-  const mergeState = computed<MergeCellsState>(() => {
-    const sheet = activeSheet.value;
-    const selection = toolbarSelection.value;
-    const range = selection.range;
-    const cellSelection = selection.mode === "cells";
-    const intersectsMerge = sheet.mergedCells.some((merged) =>
-      doMergedCellRangesIntersect(merged, range),
-    );
-    const crossesFreeze =
-      (range.start.row < sheet.freezePanes.rows && range.end.row >= sheet.freezePanes.rows) ||
-      (range.start.column < sheet.freezePanes.columns &&
-        range.end.column >= sheet.freezePanes.columns);
-    const intersectsFilter = Boolean(
-      sheet.filter && doMergedCellRangesIntersect(sheet.filter.range, range),
-    );
-    const hasMultipleCells =
-      range.start.row !== range.end.row || range.start.column !== range.end.column;
-    const canUseModes =
-      cellSelection &&
-      hasMultipleCells &&
-      isCellStyleRangeSupported(range) &&
-      !sheet.properties.protected;
-    const availableModes: Record<CellMergeMode, boolean> = {
-      all:
-        canUseModes &&
-        getCellMergeModeAvailability(sheet, range, "all", activeSheetEvaluator.value),
-      center:
-        canUseModes &&
-        getCellMergeModeAvailability(sheet, range, "center", activeSheetEvaluator.value),
-      "same-columns":
-        canUseModes &&
-        getCellMergeModeAvailability(sheet, range, "same-columns", activeSheetEvaluator.value),
-      "same-rows":
-        canUseModes &&
-        getCellMergeModeAvailability(sheet, range, "same-rows", activeSheetEvaluator.value),
-      content:
-        canUseModes &&
-        getCellMergeModeAvailability(sheet, range, "content", activeSheetEvaluator.value),
-      across:
-        canUseModes &&
-        getCellMergeModeAvailability(sheet, range, "across", activeSheetEvaluator.value),
-    };
-    return {
-      canMerge:
-        cellSelection &&
-        hasMultipleCells &&
-        !intersectsMerge &&
-        !crossesFreeze &&
-        !intersectsFilter,
-      canUnmerge: cellSelection && intersectsMerge,
-      availableModes,
-    };
-  });
-
-  function getCellFormatMergeState(
-    sheet: Sheet,
-    range: CellRange,
-  ): CellFormatSelection["mergeState"] {
-    const intersecting = sheet.mergedCells.filter((merged) =>
-      doMergedCellRangesIntersect(merged, range),
-    );
-    const exactMerge = intersecting.some((merged) => areRangesEqual(merged, range));
-    return {
-      canMerge: mergeState.value.canMerge,
-      canUnmerge: mergeState.value.canUnmerge,
-      merged: exactMerge ? "on" : intersecting.length > 0 ? "mixed" : "off",
-    };
-  }
   const workspaceStatusText = computed(() =>
     workspaceStatus.value ? t(workspaceStatus.value.key, workspaceStatus.value.params) : "",
   );
@@ -704,79 +562,6 @@ export function useSpreadsheetWorkspaceController(
     }, options.statusDuration ?? 2_800);
   }
 
-  function getSelectionModeValue() {
-    return activeSheetViewState.value
-      ? getSelectionMode(activeSheetViewState.value.selection)
-      : "cells";
-  }
-
-  function areRangesEqual(left: CellRange, right: CellRange): boolean {
-    return (
-      left.start.row === right.start.row &&
-      left.start.column === right.start.column &&
-      left.end.row === right.end.row &&
-      left.end.column === right.end.column
-    );
-  }
-
-  function getFilterDataRange(range: CellRange): CellRange {
-    return {
-      start: { row: range.start.row + 1, column: range.start.column },
-      end: { ...range.end },
-    };
-  }
-
-  function getFilterTargetRange(
-    selectionRange = activeSelectionRange.value,
-    selectionAddress = activeAddress.value,
-    selectionMode = getSelectionModeValue(),
-  ): CellRange | null {
-    if (selectionMode !== "cells") return null;
-    const filter = getSheetFilters(activeSheet.value).find((candidate) =>
-      isCellInRange(selectionAddress, candidate.range),
-    );
-    if (filter) {
-      return filter.range;
-    }
-    return selectionRange.end.row > selectionRange.start.row ? selectionRange : null;
-  }
-
-  function getSortTargetRange(
-    selectionRange = activeSelectionRange.value,
-    selectionAddress = activeAddress.value,
-    selectionMode = getSelectionModeValue(),
-  ): CellRange | null {
-    if (selectionMode !== "cells") return null;
-    const table = getTableAtAddress(activeSheet.value, selectionAddress);
-    if (table) {
-      const range = {
-        start: {
-          row: table.range.start.row + (table.headerRow ? 1 : 0),
-          column: table.range.start.column,
-        },
-        end: {
-          row: table.range.end.row - (table.totalRow ? 1 : 0),
-          column: table.range.end.column,
-        },
-      };
-      return range.end.row > range.start.row ? range : null;
-    }
-    const filter = activeSheet.value.filter;
-    if (filter && isCellInRange(selectionAddress, filter.range)) {
-      const range = getFilterDataRange(filter.range);
-      return range.end.row > range.start.row ? range : null;
-    }
-    return selectionRange.end.row > selectionRange.start.row ? selectionRange : null;
-  }
-
-  function formatFilterValueLabel(value: SheetFilterValue): string {
-    if (value.kind === "blank") return t("cell.blank");
-    if (value.kind === "string" && value.value === "") return '""';
-    return formatComputedValueForDisplay(
-      value.kind === "error" ? createFormulaError(value.code) : value.value,
-    );
-  }
-
   function executeFeature(
     createCommand: () => WorkbookCommand,
     operation: WorkbookOperation,
@@ -969,126 +754,6 @@ export function useSpreadsheetWorkspaceController(
         params: { formula },
       });
     }
-  }
-
-  function sortSelection(direction: SortDirection): void {
-    const range = getSortTargetRange();
-    if (!range || !dataToolState.value.sortEnabled) {
-      showWorkspaceStatus({ key: "workspace.sortUnavailable" });
-      return;
-    }
-    if (
-      executeFeature(
-        () =>
-          createSortSheetRangeCommand(
-            activeSheet.value.id,
-            range,
-            activeAddress.value.column,
-            direction,
-          ),
-        "data.sort",
-        "workspace.sortUnavailable",
-      )
-    ) {
-      gridRef.value?.clearClipboard?.();
-    }
-  }
-
-  function applyFilter(includedKeys: FilterValueKey[]): void {
-    const range = getFilterTargetRange();
-    if (!range || !dataToolState.value.filterEnabled) {
-      showWorkspaceStatus({ key: "workspace.filterUnavailable" });
-      return;
-    }
-    const column = activeAddress.value.column;
-    const valuesByKey = new Map<string, SheetFilterValue>();
-    for (const value of includedKeys) valuesByKey.set(getSheetFilterValueKey(value), { ...value });
-    const allowedValues = [...valuesByKey.values()];
-    const options = dataToolState.value.filter.options;
-    const allSelected =
-      allowedValues.length === options.length &&
-      options.every((option) => valuesByKey.has(getSheetFilterValueKey(option.key)));
-    const currentFilter = getSheetFilters(activeSheet.value).find((filter) =>
-      areRangesEqual(filter.range, range),
-    );
-    const columns: SheetFilter["columns"] =
-      currentFilter && areRangesEqual(currentFilter.range, range)
-        ? currentFilter.columns
-            .filter((criterion) => criterion.column !== column)
-            .map((criterion) => ({
-              column: criterion.column,
-              allowedValues: criterion.allowedValues.map((value) => ({
-                ...value,
-              })),
-              ...(criterion.condition ? { condition: { ...criterion.condition } } : {}),
-            }))
-        : [];
-    if (!allSelected) columns.push({ column, allowedValues });
-    executeFeature(
-      () =>
-        createSetSheetFilterCriteriaCommand(activeSheet.value.id, range, columns, {
-          allowMergedCells: currentFilter?.allowMergedCells,
-        }),
-      "data.filter",
-      "workspace.filterUnavailable",
-    );
-  }
-
-  function clearFilter(): void {
-    const table = getTableAtAddress(activeSheet.value, activeAddress.value);
-    if (table?.filter) {
-      executeFeature(
-        () =>
-          createSetSheetFilterCriteriaCommand(activeSheet.value.id, table.filter!.range, [], {
-            allowMergedCells: table.filter!.allowMergedCells,
-          }),
-        "data.filter",
-        "workspace.filterUnavailable",
-      );
-      return;
-    }
-    executeFeature(
-      () => createClearSheetFilterCommand(activeSheet.value.id),
-      "data.filter",
-      "workspace.filterUnavailable",
-    );
-  }
-
-  function freeze(mode: "panes" | "rows" | "columns" | "top-row" | "first-column"): void {
-    const freezePanes =
-      mode === "top-row"
-        ? { rows: 1, columns: 0 }
-        : mode === "first-column"
-          ? { rows: 0, columns: 1 }
-          : {
-              rows: mode === "columns" ? 0 : activeAddress.value.row,
-              columns: mode === "rows" ? 0 : activeAddress.value.column,
-            };
-    executeFeature(
-      () => createSetSheetFreezePanesCommand(activeSheet.value.id, freezePanes),
-      "view.freeze",
-      "workspace.freezeUnavailable",
-    );
-  }
-
-  function unfreeze(): void {
-    executeFeature(
-      () =>
-        createSetSheetFreezePanesCommand(activeSheet.value.id, {
-          rows: 0,
-          columns: 0,
-        }),
-      "view.freeze",
-      "workspace.freezeUnavailable",
-    );
-  }
-
-  function setFreezePanes(freezePanes: { rows: number; columns: number }): void {
-    executeFeature(
-      () => createSetSheetFreezePanesCommand(activeSheet.value.id, freezePanes),
-      "view.freeze",
-      "workspace.freezeUnavailable",
-    );
   }
 
   const {
