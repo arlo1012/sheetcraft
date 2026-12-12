@@ -3,13 +3,22 @@ import { readFileSync } from "node:fs";
 import { framedPicture } from "../../sheet-images/framed-picture-fixture";
 import { effectScope, ref } from "vue";
 import { describe, expect, test, vi } from "vitest";
-import { createWorkbook, getActiveSheet, setCellContent } from "@sheetcraft/core/workbook";
+import { emptyDashboard } from "@sheetcraft/core/dashboard";
+import {
+  createSheet,
+  createWorkbook,
+  getActiveSheet,
+  setCellContent,
+} from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import type { SheetChartDrawing } from "@sheetcraft/core/sheet-drawings";
+import { dashboardPng } from "../../../../modules/dashboards/dashboard-snapshot";
 import type { ImageAsset, ImageAssetStore } from "../../../../modules/image-assets/imageAssetStore";
 import { useWorkbookXlsxActions } from "../../../../modules/workbook-xlsx/useWorkbookXlsxActions";
 import type { XlsxWorkerPort } from "../../../../modules/workbook-xlsx/workbookXlsxWorker";
 import type { XlsxWorkerRequest } from "../../../../modules/workbook-xlsx/xlsxWorkerProtocol";
+
+vi.mock("../../../../modules/dashboards/dashboard-snapshot", () => ({ dashboardPng: vi.fn() }));
 
 function imageAsset(): ImageAsset {
   return {
@@ -118,6 +127,40 @@ function chartDrawing(): SheetChartDrawing {
 }
 
 describe("XLSX export image preparation", () => {
+  test("appends dashboard PNGs to worker assets without changing the live workbook", async () => {
+    const f = mountActions({ get: async () => imageAsset(), put: vi.fn() });
+    const board = createSheet("Summary", "board");
+    board.dashboard = { ...emptyDashboard(), title: "Revenue" };
+    f.workbook.sheets.set(board.id, board);
+    const skipped = createSheet("Notes", "notes");
+    skipped.dashboard = emptyDashboard(false);
+    f.workbook.sheets.set(skipped.id, skipped);
+    const before = serializeWorkbook(f.workbook);
+    const blob = imageAsset().blob;
+    const bytes = await blob.arrayBuffer();
+    vi.spyOn(blob, "arrayBuffer").mockResolvedValue(bytes);
+    vi.mocked(dashboardPng).mockResolvedValueOnce({ blob, width: 480, height: 320 });
+    try {
+      await f.actions.exportXlsx();
+      const request = f.postMessage.mock.calls[0]?.[0];
+      if (request?.type !== "encode") throw new Error("Expected encode request.");
+      expect(dashboardPng).toHaveBeenCalledOnce();
+      expect(request.images).toHaveLength(2);
+      expect(request.images![0]!.assetId).toBe("image-1");
+      const png = request.images![1]!;
+      expect(png).toMatchObject({ extension: "png", width: 480, height: 320 });
+      expect(png.bytes).toBe(bytes);
+      expect(request.snapshot.sheets[1]!.floatingImages).toMatchObject([
+        { assetId: png.assetId, altText: "Revenue", width: 480, height: 320 },
+      ]);
+      expect(request.snapshot.sheets[2]!.floatingImages).toHaveLength(0);
+      for (const sheet of request.snapshot.sheets) expect(sheet).not.toHaveProperty("dashboard");
+      expect(serializeWorkbook(f.workbook)).toEqual(before);
+    } finally {
+      f.scope.stop();
+    }
+  });
+
   test.each([2, 3])(
     "actual imported WPS line width %s passes UI export preflight",
     async (width) => {

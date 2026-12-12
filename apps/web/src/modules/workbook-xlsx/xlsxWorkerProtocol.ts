@@ -1,5 +1,5 @@
 import type { WorkbookSnapshot } from "@sheetcraft/core/serialization";
-import type { ImageTransform } from "@sheetcraft/core/workbook";
+import type { XlsxImageAsset } from "@sheetcraft/xlsx-io";
 
 export type XlsxCompatibilitySeverity = "warning" | "block";
 
@@ -14,15 +14,8 @@ export type XlsxCompatibilityReport = {
   issues: readonly XlsxCompatibilityIssue[];
 };
 
-/** Ready-to-embed bytes; transform identifies the already-rendered asset variant. */
-export type XlsxWorkerImage = {
-  assetId: string;
-  transform?: ImageTransform;
-  bytes: ArrayBuffer;
-  extension: "png" | "jpeg" | "gif";
-  width: number;
-  height: number;
-};
+/** Send the backing buffer as a transferable. The worker restores the codec's byte view. */
+export type XlsxWorkerImage = Omit<XlsxImageAsset, "bytes"> & { bytes: ArrayBuffer };
 
 /** Original, untrusted image bytes decoded and content-addressed by the Web adapter. */
 export type XlsxWorkerImportedImage = Pick<XlsxWorkerImage, "assetId" | "bytes" | "extension">;

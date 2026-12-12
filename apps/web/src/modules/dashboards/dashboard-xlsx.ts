@@ -4,7 +4,6 @@ import {
   type WorkbookSnapshot,
 } from "@sheetcraft/core/serialization";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
-import type { XlsxWorkerImage } from "../workbook-xlsx/xlsxWorkerProtocol";
 import { dashboardPng } from "./dashboard-snapshot";
 
 /** The worker receives a detached Excel-compatible workbook. Sheetcraft retains the live dashboard. */
@@ -14,7 +13,7 @@ export async function prepareDashboardXlsx(
   signal: AbortSignal,
 ) {
   const workbook = deserializeWorkbook(snapshot);
-  const images: XlsxWorkerImage[] = [];
+  const images = [];
   const makeId = createBrowserIdFactory();
   for (const sheet of workbook.sheets.values()) {
     if (!sheet.dashboard) continue;
@@ -25,7 +24,7 @@ export async function prepareDashboardXlsx(
       const id = makeId("dashboard-snapshot");
       images.push({
         assetId: id,
-        extension: "png",
+        extension: "png" as const,
         width,
         height,
         bytes: await blob.arrayBuffer(),
