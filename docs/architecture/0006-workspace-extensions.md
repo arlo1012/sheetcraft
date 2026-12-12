@@ -16,14 +16,17 @@ active sheet. `targetSheetIds` lists direct targets and includes a restored
 target on replacement. It may be empty for a workbook command. Formula
 dependencies and indirect effects can extend beyond that list.
 
-An automatic calculation session can reuse unrelated results for up to 64
-plain numeric overwrites on one sheet. The controller checks that the recorded
+An automatic calculation session can reuse unrelated results for plain
+numeric overwrites on one sheet. The controller checks that the recorded
 inverse contains only distinct addresses from the request, then invalidates
 those actual changes together. The inverse can omit unchanged values and
-reverse their order. The cap limits the cost of matching each tracked range
-against all changed cells. Larger batches and edits without history use full
-invalidation. The controller excludes metadata changes, tables, merged cells,
-filters and conditional formatting. Core tracks dependent cells, ranges and
+reverse their order. Core skips this work for an empty cache. Above 64 requested
+cells it compares the batch size with the cached formula count and budgets up
+to 64 range checks per cached formula on average. Direct references use the
+reverse index. This limits the cost of matching many ranges to a large paste.
+Edits without history use full invalidation. The controller excludes metadata
+changes, tables, merged cells, filters and conditional formatting.
+Core tracks dependent cells, ranges and
 volatile or implicit inputs. It discards the whole cycle for possible spills,
 simulation tables, circular references and iterative calculation. Other commands,
 undo, redo and replacements continue to invalidate the entire automatic cycle.

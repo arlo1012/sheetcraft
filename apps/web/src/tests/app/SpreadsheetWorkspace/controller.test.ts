@@ -295,8 +295,49 @@ describe("spreadsheet workspace controller", () => {
     expect(read()).toEqual([10, 10, 11]);
   });
 
+  test.each([65, 100])(
+    "keeps unrelated results for a %i-cell paste with sparse ranges",
+    (count) => {
+      const controller = mountController();
+      const sheet = controller.activeSheet.value;
+      const read = (row: number) =>
+        controller.activeSheetEvaluator.value.getComputedValue({ row, column: 1 });
+      for (let row = 0; row <= count; row++) {
+        setCellValue(sheet, { row, column: 0 }, 1);
+        const source = row === 0 ? `=SUM(A1:A${count})` : `=A${row + 1}*2`;
+        setCellContent(sheet, { row, column: 1 }, { kind: "formula", formula: { source } });
+      }
+      for (let row = 0; row <= count; row++) expect(read(row)).toBe(row ? 2 : count);
+      const start = { row: 0, column: 0 };
+      const end = { row: count - 1, column: 0 };
+      expect(
+        controller.pasteCells({
+          kind: "values",
+          plan: {
+            anchor: start,
+            range: { start, end },
+            values: Array.from({ length: count }, () => [3]),
+          },
+        }).ok,
+      ).toBe(true);
+      const reads = vi.spyOn(toRaw(sheet.cells), "get");
+      try {
+        expect(read(0)).toBe(3 * count);
+        expect(read(count - 1)).toBe(6);
+        expect(read(count)).toBe(2);
+        expect(reads).not.toHaveBeenCalledWith(`${count}:0`);
+      } finally {
+        reads.mockRestore();
+      }
+      expect(controller.undo()).toBe(true);
+      expect(read(0)).toBe(count);
+      expect(controller.redo()).toBe(true);
+      expect(read(0)).toBe(3 * count);
+    },
+  );
+
   test.each([
-    "65 cells",
+    "large batch with a small cache",
     "style",
     "text input",
     "blank target",
@@ -311,7 +352,7 @@ describe("spreadsheet workspace controller", () => {
     const other = controller.activeSheet.value;
     controller.addSheet();
     const sheet = controller.activeSheet.value;
-    const count = reason === "65 cells" ? 65 : 2;
+    const count = reason === "large batch with a small cache" ? 65 : 2;
     const command = createBatchSetCellContentsCommand(
       Array.from({ length: count }, (_, column) => {
         const address = { row: 0, column };

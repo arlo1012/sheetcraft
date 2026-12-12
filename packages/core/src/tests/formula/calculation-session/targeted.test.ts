@@ -23,6 +23,23 @@ function fixture() {
 }
 
 describe("targeted formula invalidation", () => {
+  test("budgets large edits using the current cache and tracked ranges", () => {
+    const { session, formula, read } = fixture();
+    expect(session.shouldTargetCells(1)).toBe(false);
+    const columns = Array.from({ length: 100 }, (_, index) => index + 1);
+    for (const column of columns) formula(column, "=A1+1");
+    read(...columns);
+    expect(session.shouldTargetCells(100)).toBe(true);
+    expect(session.shouldTargetCells(101)).toBe(false);
+    session.invalidate();
+    for (const column of columns) formula(column, "=SUM(A1:A3)");
+    read(...columns);
+    expect(session.shouldTargetCells(100)).toBe(false);
+    expect(session.shouldTargetCells(64)).toBe(true);
+    session.invalidate();
+    expect(session.shouldTargetCells(1)).toBe(false);
+  });
+
   test("clears downstream cycle errors when an edit breaks a loop", () => {
     const { sheet, session, formula, read } = fixture();
     formula(0, "=B1+1");

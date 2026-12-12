@@ -88,6 +88,23 @@ export class DependencyGraph {
     this.spillTargets.delete(formulaKey);
   }
 
+  /** Estimate whether verifying a batch is worthwhile before building its address set. */
+  shouldTargetCells(count: number): boolean {
+    const formulas = this.forwardDeps.size;
+    if (!formulas || count <= 0) return false;
+    // Small batches stay cheap even if the graph only has a few expensive formulas.
+    const smallBatch = 64;
+    if (count <= smallBatch) return true;
+    if (count > formulas) return false;
+    // Direct references use the reverse index. Only ranges scan the changed cells.
+    let comparisons = smallBatch * formulas;
+    for (const ranges of this.rangeDeps.values()) {
+      comparisons -= ranges.length * count;
+      if (comparisons < 0) return false;
+    }
+    return true;
+  }
+
   collectDirty(
     changedCells: ReadonlyArray<{ sheetId: string; address: CellAddress }>,
     changedRanges: ReadonlyArray<{ sheetId: string; range: CellRange }> = [],
@@ -330,6 +347,11 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
   return {
     getEvaluator,
     prepareMutation,
+    shouldTargetCells: (count: number) =>
+      workbook.calculation.mode === "automatic" &&
+      !workbook.calculation.iterative &&
+      !requiresFullCycle &&
+      dependencyGraph.shouldTargetCells(count),
     invalidate,
     invalidateCells,
     invalidateRange,

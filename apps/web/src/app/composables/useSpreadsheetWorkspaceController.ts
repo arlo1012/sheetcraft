@@ -192,7 +192,6 @@ function numericChanges(command?: WorkbookCommand) {
   if (
     command?.type !== "setCellContents" ||
     !command.changes.length ||
-    command.changes.length > 64 ||
     command.clearRange ||
     command.tableColumnFill ||
     command.conditionalFormats ||
@@ -219,8 +218,7 @@ function numericChanges(command?: WorkbookCommand) {
 
 function numericOverwrites(session: WorkbookSession, command: WorkbookCommand) {
   const next = numericChanges(command);
-  if (!next || session.workbook.calculation.mode !== "automatic" || session.history.maxEntries <= 0)
-    return;
+  if (!next || session.history.maxEntries <= 0) return;
   const sheet = session.workbook.sheets.get(next[0]!.sheetId);
   if (
     !sheet ||
@@ -233,8 +231,9 @@ function numericOverwrites(session: WorkbookSession, command: WorkbookCommand) {
 
   // Core records actual writes in reverse order, omitting unchanged cells.
   const previous = numericChanges(toRaw(session.history).undoStack.at(-1)?.command);
-  if (!previous || previous[0]!.sheetId !== sheet.id) return;
-  const targets = new Set(next.map(({ address }) => createCellKey(address)));
+  if (!previous || previous.length > next.length || previous[0]!.sheetId !== sheet.id) return;
+  const targets = new Set<string>();
+  for (const { address } of next) targets.add(createCellKey(address));
   if (targets.size !== next.length) return;
   for (const { address } of previous) {
     if (!targets.delete(createCellKey(address))) return;
@@ -529,7 +528,11 @@ export function useSpreadsheetWorkspaceController(
     operation = getWorkbookOperation(command),
     replaced?: WorkbookCommand,
   ): void {
-    const overwrites = source === "execute" && numericOverwrites(session, command);
+    const overwrites =
+      source === "execute" &&
+      command.type === "setCellContents" &&
+      calculation.shouldTargetCells(command.changes.length) &&
+      numericOverwrites(session, command);
     if (overwrites) calculation.invalidateCells(overwrites);
     else calculation.invalidate();
     workbookVersion.value += 1;
