@@ -1,5 +1,4 @@
-// 未执行：按约定仅编写单测，待功能完成后统一验证。
-import { describe, expect, test } from "vitest";
+import { assert, describe, expect, test } from "vitest";
 import {
   getTableSlicerState,
   getPivotSlicerState,
@@ -198,7 +197,8 @@ describe("table slicers", () => {
     );
     const copy = f.workbook.sheets.get("copy")!,
       copiedTable = copy.tables![0]!,
-      copiedSlicer = copy.drawings![0] as SheetSlicerDrawing;
+      copiedSlicer = copy.drawings?.[0];
+    assert(copiedSlicer?.kind === "slicer" && "tableId" in copiedSlicer.slicer);
     expect(copiedTable.id).not.toBe(f.table.id);
     expect(copiedSlicer.slicer).toEqual({ tableId: copiedTable.id, columnId: "region" });
     const state = getTableSlicerState(

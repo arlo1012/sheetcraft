@@ -1,4 +1,3 @@
-// NOT RUN：按用户要求仅编写测试，避免额外内存占用。
 import { describe, expect, test } from "vitest";
 import { createInsertPictureBatchCommand, type WorkbookCommand } from "../../commands/index.js";
 import { createSetPivotTableCommand } from "../../commands/pivot-tables.js";
@@ -129,7 +128,6 @@ describe("atomic picture batch insertion", () => {
     f.sheet.properties.protected = true;
     f.sheet.protection = {
       editableRanges: [{ name: "Batch cells", range: { start: imageCell, end: captionCell } }],
-      formatRows: false,
       editObjects: true,
     };
     expectAtomicRejection(f.session, () =>
