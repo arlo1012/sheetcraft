@@ -43,8 +43,9 @@ qualification lab. Product runtime progress and XLSX IO are documented separatel
 
 Core writes feature-dependent snapshots up to V93 and validates V1 through V93
 input. The Web application restores
-the current workbook from IndexedDB, automatically saves document edits, and
-offers JSON import/export with validation and replacement confirmation. See
+the current workbook from IndexedDB, automatically saves document edits,
+keeps up to five local recovery versions and offers JSON import/export with
+validation and replacement confirmation. See
 [Saving And Recovery](docs/workbook-persistence.md) for the local-only storage
 scope, multi-tab conflicts, and recovery guarantees.
 
@@ -71,6 +72,10 @@ See [native XLSX migration](docs/native-xlsx-migration.md) for exact scope, fixt
 provenance, validation and compatibility limits.
 
 ## Commands
+
+With dependencies installed, run `node scripts/regression/local-ci.mjs` for
+the [local regression checks](docs/ci.md). Add `--browser` for an isolated
+Chrome or Edge run. Logs and reports stay under `test-results/ci-local/`.
 
 ```bash
 bun install

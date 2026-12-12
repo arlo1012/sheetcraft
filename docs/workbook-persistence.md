@@ -1,7 +1,7 @@
 # Saving And Recovery
 
 The File menu saves the current workbook locally, imports a Sheetcraft JSON file,
-exports a JSON backup, and reloads the browser's saved copy. All feedback and
+exports a JSON backup, reloads the browser's saved copy and opens Local version history. All feedback and
 confirmation text is available in Chinese and English.
 
 ## Scope
@@ -67,6 +67,40 @@ and requests the browser's standard unload warning when unsaved content or a
 draft remains. Browsers can skip unload events or terminate an IndexedDB write;
 only the displayed "Saved locally" state confirms that a transaction finished.
 
+## Local version history
+
+Open **File → Local version history** and select a saved time and revision.
+Confirm **Restore selected version** to replace the current workbook. The same
+menu is available from **Resolve local document** if the current copy is
+unreadable. After a crash, the editor first tries to open the last committed
+copy. Earlier versions require explicit selection. Edits that never reached
+IndexedDB cannot be recovered this way.
+
+The browser keeps up to five earlier copies for this origin, shared across
+document replacements. The first overwrite backs up the previous saved copy.
+Further ordinary saves create a backup only when at least five minutes have
+elapsed since the last checkpoint attempt. There is no background timer.
+Confirmed import, replacement and restore can create an additional checkpoint
+immediately. An earlier workbook may therefore remain accessible to anyone
+using this browser profile. Clearing site data removes the current copy, its
+history and local images. Export an independent JSON backup first.
+
+The lightweight `history:index` lists the previous copies newest first.
+`history:snapshot:<id>` stores the snapshot separately. The history update,
+eviction, new current copy and storage revision commit together. When the
+automatic backup runs out of space or the history index is unreadable, a
+normal save can retry once without adding a checkpoint. This retry still
+checks the stored revision. An explicit replacement or restore never retries
+without its required backup.
+
+Opening history flushes pending valid edits before listing the available
+versions. Restore validates the selected snapshot, picture and shape support
+and the availability of referenced image assets. The store rechecks both the
+selected ID and the current revision inside the write transaction. A successful
+restore creates a new revision and clears session undo and redo. A known broken
+current snapshot is skipped when backing up. If another tab saved first, export
+local edits and reload the current copy before trying again.
+
 ## Files And Failures
 
 Export downloads `sheetcraft-workbook.json`: an image-free V16 snapshot, or a versioned
@@ -91,9 +125,10 @@ computed values are not saved. Older builds cannot open newer snapshot versions,
 
 Confirmed import explicitly replaces both the current document and the local
 record, including another tab's saved changes, and starts empty undo/redo history.
-The confirmation says so and recommends exporting a backup first. This is the
-only path that can overwrite a corrupt storage envelope. If writing fails, the
-imported document stays open, unsaved and exportable, with an error notice.
+The browser store saves pending edits before importing, then commits the
+replacement before switching the open document. A failed write leaves the
+current workbook open. Custom stores without a history adapter keep their prior
+behavior of opening the imported document and flagging unsaved changes on failure.
 
 Ordinary saves use a revision comparison inside one IndexedDB read/write
 transaction. If another tab has saved first, automatic saving pauses rather
@@ -104,12 +139,14 @@ never silently discards edits and reports missing or invalid saved data.
 Unavailable storage, corrupt records, unsupported snapshots, and quota failures
 produce actionable notices. The application does not delete corrupt records,
 loop on failed writes, or claim unsaved changes are safe. Manual Save can retry
-transient storage/quota errors; corrupt records need a valid confirmed import.
+transient storage or quota errors. For a corrupt copy, try a previous local
+version, import a valid backup or explicitly start a blank document.
 
 ## Verification
 
 Focused unit tests cover save ordering, revision conflicts, late reads, lifecycle
 disposal, confirmed replacement, invalid imports, pending edits, and IME. App
 integration tests cover editor flush and same-ID document replacement. Real
-browser verification is required for IndexedDB transactions, reload, download,
-and multi-tab behavior; DOM test environments do not emulate that storage.
+browser verification is required for IndexedDB transactions, reload, download
+and multi-tab behavior. The [local runner](ci.md) uses a simulated transaction
+store by default. The optional browser check runs in an isolated profile.
