@@ -201,6 +201,8 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
           } else {
             dirty.value = true;
             if (!saveRequest) {
+              // This immediate write takes over the pending debounce for the same revision.
+              clearSaveTimer();
               queueCurrentSnapshot();
             }
           }

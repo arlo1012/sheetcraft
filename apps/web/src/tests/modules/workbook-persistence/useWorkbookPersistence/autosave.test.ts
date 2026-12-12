@@ -18,7 +18,7 @@ describe("useWorkbookPersistence autosave", () => {
     fixture.wrapper.unmount();
   });
 
-  test("serializes the latest revision after an edit arrives during a save", async () => {
+  test.each([0, 1])("saves each edit once with %i ms of debounce elapsed", async (elapsed) => {
     vi.useFakeTimers();
     const firstWrite = deferred<ReturnType<typeof asReceipt>>();
     const secondWrite = deferred<ReturnType<typeof asReceipt>>();
@@ -34,14 +34,17 @@ describe("useWorkbookPersistence autosave", () => {
     expect(save).toHaveBeenCalledTimes(1);
 
     fixture.edit("latest");
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(elapsed);
     firstWrite.resolve(asReceipt(1, 10));
     await Promise.resolve();
     expect(save).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
     secondWrite.resolve(asReceipt(2, 20));
     await Promise.resolve();
     await Promise.resolve();
 
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1]?.[1]).toBe(1);
     expect(savedCellValue(save, 0)).toBe("first");
     expect(savedCellValue(save, 1)).toBe("latest");
     expect(fixture.persistence.dirty.value).toBe(false);
@@ -50,6 +53,7 @@ describe("useWorkbookPersistence autosave", () => {
   });
 
   test("allows a manual retry after a quota failure without scheduling retries", async () => {
+    vi.useFakeTimers();
     const save = vi
       .fn()
       .mockRejectedValueOnce(new WorkbookStoreError("quota"))
@@ -60,9 +64,13 @@ describe("useWorkbookPersistence autosave", () => {
 
     expect(await fixture.persistence.saveNow()).toBe(false);
     expect(fixture.persistence.error.value).toBe("quota");
+    fixture.edit("latest");
+    await vi.runAllTimersAsync();
+    expect(save).toHaveBeenCalledTimes(1);
     expect(await fixture.persistence.saveNow()).toBe(true);
     expect(fixture.persistence.error.value).toBeUndefined();
     expect(save).toHaveBeenCalledTimes(2);
+    expect(savedCellValue(save, 1)).toBe("latest");
     fixture.wrapper.unmount();
   });
 
