@@ -1,14 +1,14 @@
 import { flushPromises } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { deserializeWorkbook } from "@sheetcraft/core/serialization";
 import { getActiveSheet, getCellComputedValue, getCellContent } from "@sheetcraft/core/workbook";
-import SpreadsheetRibbon from "../../../../app/SpreadsheetRibbon.vue";
 import WorkbookFormulaBar from "../../../../modules/workbook/components/WorkbookFormulaBar.vue";
 import SheetGrid from "../../../../modules/sheet-grid/components/SheetGrid.vue";
 import {
   createFormulaToolsStore,
   mountFormulaToolsWorkspace,
   registerFormulaToolsCleanup,
+  selectFormulas,
 } from "./fixture";
 
 registerFormulaToolsCleanup();
@@ -38,14 +38,19 @@ describe("SpreadsheetWorkspace formula tools insertion", () => {
   test("opens the Formula tab and inserts through the shared draft without an early commit", async () => {
     const memory = createFormulaToolsStore();
     const wrapper = await mountFormulaToolsWorkspace(memory.store);
-    const ribbon = wrapper.findComponent(SpreadsheetRibbon);
     const formula = wrapper.findComponent(WorkbookFormulaBar);
 
-    await ribbon.get('[data-ribbon-category="formulas"]').trigger("click");
-    expect(ribbon.get('[data-ribbon-category="formulas"]').attributes("aria-selected")).toBe(
+    const toolbar = await selectFormulas(wrapper);
+    expect(wrapper.get('[data-ribbon-category="formulas"]').attributes("aria-selected")).toBe(
       "true",
     );
-    ribbon.vm.$emit("insertFunction", "SUM");
+    await toolbar.get('[aria-label="Math & Trig"]').trigger("click");
+    const sum = await vi.waitFor(() => {
+      const item = document.querySelector<HTMLElement>('[data-formula-function="SUM"]');
+      expect(item).not.toBeNull();
+      return item!;
+    });
+    sum.click();
     await flushPromises();
 
     expect(formula.get<HTMLTextAreaElement>("[data-formula-input]").element.value).toBe("=SUM(");

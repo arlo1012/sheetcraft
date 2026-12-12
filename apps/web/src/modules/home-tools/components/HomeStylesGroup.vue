@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useHomeToolActions } from "../home-tool-actions";
 import type { CellStyleDefinition } from "@sheetcraft/core/cell-styles";
 import type { TableStyleDefinition } from "@sheetcraft/core/table-styles";
 import type { PivotTableStyleDefinition } from "@sheetcraft/core/pivot-table-styles";
@@ -6,9 +7,7 @@ import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import CellStylesMenu from "../../cell-styles/components/CellStylesMenu.vue";
 import TableStylesMenu from "../../table-styles/components/TableStylesMenu.vue";
 import { useAppI18n } from "../../../shared/i18n";
-import ConditionalFormattingMenu, {
-  type ConditionalFormatQuickRule,
-} from "../../conditional-formatting/components/ConditionalFormattingMenu.vue";
+import ConditionalFormattingMenu from "../../conditional-formatting/components/ConditionalFormattingMenu.vue";
 
 defineProps<{
   disabled?: boolean;
@@ -19,29 +18,10 @@ defineProps<{
   pivotTableStyles?: readonly PivotTableStyleDefinition[];
   selectedTableStyleId?: string;
   selectedTableStyleColor?: string;
-  themeAccentColor?: string;
   hasTable?: boolean;
   theme?: WorkbookTheme;
 }>();
-const emit = defineEmits<{
-  createConditionalFormat: [kind: ConditionalFormatQuickRule];
-  manageConditionalFormats: [];
-  clearConditionalFormats: [scope: "selection" | "sheet"];
-  applyNamedCellStyle: [style: CellStyleDefinition];
-  createCellStyle: [];
-  editCellStyle: [style: CellStyleDefinition];
-  deleteCellStyle: [style: CellStyleDefinition];
-  mergeCellStyles: [];
-  applyTableStyle: [style: TableStyleDefinition];
-  createTableStyle: [];
-  editTableStyle: [style: TableStyleDefinition];
-  deleteTableStyle: [style: TableStyleDefinition];
-  createPivotTableStyle: [];
-  editPivotTableStyle: [style: PivotTableStyleDefinition];
-  deletePivotTableStyle: [style: PivotTableStyleDefinition];
-  clearTableStyle: [];
-  manageTable: [];
-}>();
+const { conditionalFormatting, cellStyles: cells, tableStyles: tables } = useHomeToolActions();
 
 const { t } = useAppI18n();
 </script>
@@ -56,9 +36,9 @@ const { t } = useAppI18n();
     <ConditionalFormattingMenu
       :disabled="disabled"
       :edit-session-id="editSessionId"
-      @create="emit('createConditionalFormat', $event)"
-      @manage="emit('manageConditionalFormats')"
-      @clear="emit('clearConditionalFormats', $event)"
+      @create="conditionalFormatting.open"
+      @manage="conditionalFormatting.open()"
+      @clear="conditionalFormatting.clear"
     />
     <div class="home-styles-group__styles">
       <div class="home-styles-group__row" data-ribbon-row="1">
@@ -69,17 +49,17 @@ const { t } = useAppI18n();
           :custom-pivot-styles="pivotTableStyles"
           :selected-style-id="selectedTableStyleId"
           :selected-accent-color="selectedTableStyleColor"
-          :theme-accent-color="themeAccentColor"
+          :theme-accent-color="theme?.accentColors[0]"
           :has-table="hasTable"
-          @apply="emit('applyTableStyle', $event)"
-          @create="emit('createTableStyle')"
-          @edit="emit('editTableStyle', $event)"
-          @delete="emit('deleteTableStyle', $event)"
-          @create-pivot="emit('createPivotTableStyle')"
-          @edit-pivot="emit('editPivotTableStyle', $event)"
-          @delete-pivot="emit('deletePivotTableStyle', $event)"
-          @clear="emit('clearTableStyle')"
-          @manage="emit('manageTable')"
+          @apply="tables.applyStyle"
+          @create="tables.openStyle()"
+          @edit="tables.openStyle"
+          @delete="tables.deleteStyle"
+          @create-pivot="tables.openPivotStyle()"
+          @edit-pivot="tables.openPivotStyle"
+          @delete-pivot="tables.deletePivotStyle"
+          @clear="tables.clearStyle"
+          @manage="tables.openSettings"
         />
       </div>
       <div class="home-styles-group__row" data-ribbon-row="2">
@@ -88,11 +68,11 @@ const { t } = useAppI18n();
           :edit-session-id="editSessionId"
           :custom-styles="cellStyles ?? []"
           :theme="theme"
-          @apply="emit('applyNamedCellStyle', $event)"
-          @create="emit('createCellStyle')"
-          @edit="emit('editCellStyle', $event)"
-          @delete="emit('deleteCellStyle', $event)"
-          @merge="emit('mergeCellStyles')"
+          @apply="cells.applyStyle"
+          @create="cells.createStyle"
+          @edit="cells.editStyle"
+          @delete="cells.deleteStyle"
+          @merge="cells.openMerge"
         />
       </div>
     </div>

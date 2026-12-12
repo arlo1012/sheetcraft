@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { serializeWorkbook, type WorkbookSnapshot } from "@sheetcraft/core/serialization";
 import {
@@ -10,6 +10,7 @@ import {
   setCellValue,
 } from "@sheetcraft/core/workbook";
 import SpreadsheetWorkspace from "../../../../app/SpreadsheetWorkspace.vue";
+import NamedRangesDialog from "../../../../modules/formula-tools/components/NamedRangesDialog.vue";
 import type { WorkbookStore } from "../../../../modules/workbook-persistence/workbookStore";
 import { createAppI18n } from "../../../../shared/i18n";
 
@@ -61,4 +62,26 @@ export async function mountFormulaToolsWorkspace(store: WorkbookStore) {
   mounted.push(wrapper);
   await flushPromises();
   return wrapper;
+}
+
+export async function selectFormulas(
+  wrapper: Awaited<ReturnType<typeof mountFormulaToolsWorkspace>>,
+) {
+  const tab = wrapper.get('[data-ribbon-category="formulas"]');
+  if (tab.attributes("aria-selected") !== "true") await tab.trigger("click");
+  await vi.waitFor(() => expect(wrapper.find(".formula-toolbar").exists()).toBe(true), {
+    timeout: 10000,
+  });
+  return wrapper.get(".formula-toolbar");
+}
+
+export async function openNameManager(
+  wrapper: Awaited<ReturnType<typeof mountFormulaToolsWorkspace>>,
+) {
+  const toolbar = await selectFormulas(wrapper);
+  await toolbar.get('[aria-label="Name manager"]').trigger("click");
+  await vi.waitFor(() => expect(wrapper.findComponent(NamedRangesDialog).exists()).toBe(true), {
+    timeout: 10000,
+  });
+  return wrapper.getComponent(NamedRangesDialog);
 }

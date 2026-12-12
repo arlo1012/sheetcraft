@@ -1,7 +1,6 @@
 <script setup lang="ts">
+import { useHomeToolActions } from "../home-tool-actions";
 import { TextWrap } from "lucide-vue-next";
-import type { CellMergeMode } from "@sheetcraft/core/commands";
-import type { CellStylePatch } from "@sheetcraft/core/style";
 import type { SelectionCellStyleState, ToggleStyleState } from "@sheetcraft/core/style-state";
 import { useAppI18n } from "../../../shared/i18n";
 import type { MergeCellsState } from "./data-tool-state";
@@ -18,13 +17,7 @@ const props = defineProps<{
   mergeState: MergeCellsState;
 }>();
 
-const emit = defineEmits<{
-  applyStyle: [patch: CellStylePatch];
-  adjustIndent: [delta: -1 | 1];
-  merge: [mode: CellMergeMode];
-  unmerge: [];
-  openCellFormat: [];
-}>();
+const { format } = useHomeToolActions();
 
 const { t } = useAppI18n();
 
@@ -33,7 +26,7 @@ function ariaPressed(state: ToggleStyleState): boolean | "mixed" {
 }
 
 function toggleWrapText(state: ToggleStyleState): void {
-  emit("applyStyle", { wrapText: state === "on" ? null : true });
+  format.applyCellStyle({ wrapText: state === "on" ? null : true });
 }
 </script>
 
@@ -51,12 +44,12 @@ function toggleWrapText(state: ToggleStyleState): void {
         <VerticalAlignmentControls
           :state="state.verticalAlign"
           :disabled="disabled"
-          @apply-style="emit('applyStyle', $event)"
+          @apply-style="format.applyCellStyle"
         />
         <IndentationControls
           :state="state.indent"
           :disabled="disabled"
-          @adjust-indent="emit('adjustIndent', $event)"
+          @adjust-indent="format.adjustIndent"
         />
       </div>
       <div class="home-alignment-group__action">
@@ -77,14 +70,14 @@ function toggleWrapText(state: ToggleStyleState): void {
       <HorizontalAlignmentControls
         :state="state"
         :disabled="disabled"
-        @apply-style="emit('applyStyle', $event)"
+        @apply-style="format.applyCellStyle"
       />
       <div class="home-alignment-group__action">
         <MergeCellsMenu
           :state="props.mergeState"
           :disabled="disabled"
-          @merge="emit('merge', $event)"
-          @unmerge="emit('unmerge')"
+          @merge="format.mergeSelection"
+          @unmerge="format.unmergeSelection"
         />
       </div>
     </div>
@@ -92,7 +85,7 @@ function toggleWrapText(state: ToggleStyleState): void {
       :label="`${t('cellFormat.title')} · ${t('cellFormat.alignment')}`"
       :disabled="disabled"
       data-ribbon-dialog-launcher="alignment"
-      @activate="emit('openCellFormat')"
+      @activate="format.openCellFormat('alignment')"
     />
   </section>
 </template>

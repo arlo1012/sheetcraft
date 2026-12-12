@@ -1,13 +1,9 @@
 <script setup lang="ts">
+import { useHomeToolActions } from "../home-tool-actions";
 import { AArrowUp, AArrowDown } from "lucide-vue-next";
 import { DEFAULT_CELL_FONT_SIZE, MIN_CELL_FONT_SIZE } from "@sheetcraft/core/style";
 import { CELL_FONT_SIZE_PRESETS } from "../../../shared/cell-text/font-catalog";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
-import type {
-  CellBorderAction,
-  CellBorderFormatPatch,
-  CellStylePatch,
-} from "@sheetcraft/core/style";
 import type { SelectionCellStyleState } from "@sheetcraft/core/style-state";
 import { useAppI18n } from "../../../shared/i18n";
 import CellColorControl from "./CellColorControl.vue";
@@ -21,14 +17,7 @@ const props = defineProps<{
   disabled: boolean;
 }>();
 
-const emit = defineEmits<{
-  applyStyle: [patch: CellStylePatch];
-  applyBorders: [action: CellBorderAction];
-  updateBorderFormat: [patch: CellBorderFormatPatch];
-  openCellFormat: [tab: "font" | "border"];
-  undo: [];
-  redo: [];
-}>();
+const { format, history } = useHomeToolActions();
 
 const { t } = useAppI18n();
 function adjustFontSize(direction: 1 | -1): void {
@@ -43,7 +32,7 @@ function adjustFontSize(direction: 1 | -1): void {
         : ([...CELL_FONT_SIZE_PRESETS].reverse().find((size) => size < current) ??
           Math.max(MIN_CELL_FONT_SIZE, current - 1));
   if (next !== current || props.state.fontSize.mixed) {
-    emit("applyStyle", { fontSize: next === DEFAULT_CELL_FONT_SIZE ? null : next });
+    format.applyCellStyle({ fontSize: next === DEFAULT_CELL_FONT_SIZE ? null : next });
   }
 }
 </script>
@@ -61,7 +50,7 @@ function adjustFontSize(direction: 1 | -1): void {
       <FontFormatControls
         :state="state"
         :disabled="disabled"
-        @apply-style="emit('applyStyle', $event)"
+        @apply-style="format.applyCellStyle"
       />
       <RibbonButton
         :label="t('format.increaseFontSize')"
@@ -89,32 +78,24 @@ function adjustFontSize(direction: 1 | -1): void {
       <TextFormatControls
         :state="state"
         :disabled="disabled"
-        @apply-style="emit('applyStyle', $event)"
+        @apply-style="format.applyCellStyle"
       />
       <CellBorderMenu
         :disabled="disabled"
-        @apply-borders="emit('applyBorders', $event)"
-        @update-border-format="emit('updateBorderFormat', $event)"
-        @open-cell-format="emit('openCellFormat', 'border')"
-        @undo="emit('undo')"
-        @redo="emit('redo')"
+        @apply-borders="format.applyCellBorders"
+        @update-border-format="format.updateBorderFormat"
+        @open-cell-format="format.openCellFormat('border')"
+        @undo="history.undo"
+        @redo="history.redo"
       />
-      <CellColorControl
-        kind="fill"
-        :disabled="disabled"
-        @apply-style="emit('applyStyle', $event)"
-      />
-      <CellColorControl
-        kind="text"
-        :disabled="disabled"
-        @apply-style="emit('applyStyle', $event)"
-      />
+      <CellColorControl kind="fill" :disabled="disabled" @apply-style="format.applyCellStyle" />
+      <CellColorControl kind="text" :disabled="disabled" @apply-style="format.applyCellStyle" />
     </div>
     <RibbonDialogLauncher
       :label="`${t('cellFormat.title')} · ${t('cellFormat.font')}`"
       :disabled="disabled"
       data-ribbon-dialog-launcher="font"
-      @activate="emit('openCellFormat', 'font')"
+      @activate="format.openCellFormat('font')"
     />
   </section>
 </template>

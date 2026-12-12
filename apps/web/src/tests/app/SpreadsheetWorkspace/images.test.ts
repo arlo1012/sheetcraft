@@ -28,7 +28,7 @@ import {
   setCellContent,
 } from "@sheetcraft/core/workbook";
 import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
-import SpreadsheetRibbon from "../../../app/SpreadsheetRibbon.vue";
+import ImageInsertMenu from "../../../shared/images/ImageInsertMenu.vue";
 import SheetGrid from "../../../modules/sheet-grid/components/SheetGrid.vue";
 import SheetSurface from "../../../modules/sheet-grid/components/SheetSurface.vue";
 import type { SheetRenderFrame } from "../../../modules/sheet-rendering/sheet-render-frame";
@@ -48,7 +48,7 @@ afterEach(() => {
 });
 
 async function requestLocalCellPicture(wrapper: ReturnType<typeof mount>): Promise<void> {
-  wrapper.getComponent(SpreadsheetRibbon).vm.$emit("insertImage", "cell");
+  wrapper.getComponent(ImageInsertMenu).vm.$emit("insertImage", "cell");
   await flushPromises();
   const input = wrapper.get<HTMLInputElement>(".spreadsheet-workspace__image-input");
   Object.defineProperty(input.element, "files", {
@@ -88,7 +88,7 @@ test("selects every newly inserted floating batch picture without selecting pre-
   const { wrapper, sheet } = await fixture();
   const existingIds = new Set(sheet.floatingImages.map(({ id }) => id));
   vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
-  wrapper.getComponent(SpreadsheetRibbon).vm.$emit("insertImage", "floating");
+  wrapper.getComponent(ImageInsertMenu).vm.$emit("insertImage", "floating");
   await flushPromises();
   const input = wrapper.get<HTMLInputElement>(".spreadsheet-workspace__image-input");
   Object.defineProperty(input.element, "files", {

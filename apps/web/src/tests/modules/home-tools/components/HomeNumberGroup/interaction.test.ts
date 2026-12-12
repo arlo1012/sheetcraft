@@ -1,3 +1,4 @@
+import { mockHomeToolActions } from "../../home-tool-actions";
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test } from "vitest";
 import HomeNumberGroup from "../../../../../modules/home-tools/components/HomeNumberGroup.vue";
@@ -17,13 +18,14 @@ function mountNumberGroup(
     value,
     mixed,
   };
+  const { actions, provide } = mockHomeToolActions();
   const wrapper = mount(HomeNumberGroup, {
     attachTo: document.body,
-    global: { plugins: [createAppI18n(locale)] },
+    global: { provide, plugins: [createAppI18n(locale)] },
     props: { state, disabled: false },
   });
   wrappers.push(wrapper);
-  return wrapper;
+  return Object.assign(wrapper, { actions });
 }
 
 afterEach(() => {
@@ -44,7 +46,7 @@ describe("HomeNumberGroup", () => {
     expect(menu.get('[data-currency-format="currency"]').text()).toBe("货币");
     expect(menu.get('[data-currency-format="accounting"]').text()).toBe("会计专用");
     await menu.get('[data-currency-format="accounting"]').trigger("click");
-    expect(wrapper.emitted("applyStyle")).toEqual([
+    expect(wrapper.actions.format.applyCellStyle.mock.calls).toEqual([
       [{ numberFormat: { kind: "accounting", currency: "CNY", fractionDigits: 2 } }],
     ]);
     expect(document.body.querySelector('[data-currency-format="accounting"]')).toBeNull();
@@ -60,7 +62,7 @@ describe("HomeNumberGroup", () => {
     expect(main.attributes("aria-label")).toBe("Accounting");
     expect(main.find(".lucide-calculator").exists()).toBe(true);
     await main.trigger("click");
-    expect(wrapper.emitted("applyStyle")?.at(-1)).toEqual([
+    expect(wrapper.actions.format.applyCellStyle.mock.calls.at(-1)).toEqual([
       { numberFormat: { kind: "accounting", currency: "USD", fractionDigits: 2 } },
     ]);
     await arrow.trigger("click");
@@ -68,7 +70,7 @@ describe("HomeNumberGroup", () => {
     expect(main.attributes("aria-label")).toBe("Currency");
     expect(main.find(".lucide-coins").exists()).toBe(true);
     await main.trigger("click");
-    expect(wrapper.emitted("applyStyle")?.at(-1)).toEqual([
+    expect(wrapper.actions.format.applyCellStyle.mock.calls.at(-1)).toEqual([
       { numberFormat: { kind: "currency", currency: "USD", fractionDigits: 2 } },
     ]);
   });
@@ -76,7 +78,7 @@ describe("HomeNumberGroup", () => {
   test("applies thousands grouping and preserves existing number precision", async () => {
     const general = mountNumberGroup();
     await general.get('[data-ribbon-action="thousands-separator"]').trigger("click");
-    expect(general.emitted("applyStyle")).toEqual([
+    expect(general.actions.format.applyCellStyle.mock.calls).toEqual([
       [{ numberFormat: { kind: "number", fractionDigits: 2, useGrouping: true } }],
     ]);
     const number = mountNumberGroup("en-US", false, {
@@ -85,7 +87,7 @@ describe("HomeNumberGroup", () => {
       negativeStyle: "parentheses",
     });
     await number.get('[data-ribbon-action="thousands-separator"]').trigger("click");
-    expect(number.emitted("applyStyle")).toEqual([
+    expect(number.actions.format.applyCellStyle.mock.calls).toEqual([
       [
         {
           numberFormat: {
@@ -99,7 +101,7 @@ describe("HomeNumberGroup", () => {
     ]);
     await number.setProps({ disabled: true });
     await number.get('[data-ribbon-action="thousands-separator"]').trigger("click");
-    expect(number.emitted("applyStyle")).toHaveLength(1);
+    expect(number.actions.format.applyCellStyle).toHaveBeenCalledTimes(1);
   });
 
   test("applies each format from the accessible format menu", async () => {
@@ -120,7 +122,7 @@ describe("HomeNumberGroup", () => {
     );
 
     await menu.get('[data-number-format-option="number"]').trigger("click");
-    expect(wrapper.emitted("applyStyle")).toEqual([
+    expect(wrapper.actions.format.applyCellStyle.mock.calls).toEqual([
       [{ numberFormat: { kind: "number", fractionDigits: 2 } }],
     ]);
   });
@@ -160,13 +162,13 @@ describe("HomeNumberGroup", () => {
       .get('[data-ribbon-action="currency-format"] [data-ribbon-split-main]')
       .trigger("click");
 
-    expect(english.emitted("applyStyle")).toEqual([
+    expect(english.actions.format.applyCellStyle.mock.calls).toEqual([
       [{ numberFormat: { kind: "currency", currency: "USD", fractionDigits: 2 } }],
     ]);
-    expect(chinese.emitted("applyStyle")).toEqual([
+    expect(chinese.actions.format.applyCellStyle.mock.calls).toEqual([
       [{ numberFormat: { kind: "currency", currency: "CNY", fractionDigits: 2 } }],
     ]);
-    expect(existingCurrency.emitted("applyStyle")).toEqual([
+    expect(existingCurrency.actions.format.applyCellStyle.mock.calls).toEqual([
       [{ numberFormat: { kind: "currency", currency: "CNY", fractionDigits: 2 } }],
     ]);
   });
@@ -177,10 +179,10 @@ describe("HomeNumberGroup", () => {
     await wrapper.get('[data-ribbon-action="decrease-decimal"]').trigger("click");
     await wrapper.get('[data-ribbon-action="increase-decimal"]').trigger("click");
 
-    expect(wrapper.emitted("applyStyle")).toEqual([
+    expect(wrapper.actions.format.applyCellStyle.mock.calls).toEqual([
       [{ numberFormat: { kind: "percent", fractionDigits: 0 } }],
     ]);
-    expect(wrapper.emitted("adjustDecimals")).toEqual([[-1], [1]]);
+    expect(wrapper.actions.format.adjustNumberFormatDecimals.mock.calls).toEqual([[-1], [1]]);
 
     await wrapper.setProps({ disabled: true });
     expect(wrapper.get("[data-number-format-trigger]").attributes("aria-disabled")).toBe("true");
@@ -212,7 +214,7 @@ describe("HomeNumberGroup", () => {
     const wrapper = mountNumberGroup();
     await wrapper.get("[data-number-format-trigger]").trigger("click");
     await new DOMWrapper(document.body).get("[data-number-format-more]").trigger("click");
-    expect(wrapper.emitted("openCellFormat")).toEqual([[]]);
+    expect(wrapper.actions.format.openCellFormat).toHaveBeenCalledExactlyOnceWith("number");
 
     await wrapper.setProps({ disabled: true, conversionDisabled: false });
     expect(wrapper.get("[data-number-format-trigger]").attributes("aria-disabled")).toBe("true");
@@ -224,7 +226,9 @@ describe("HomeNumberGroup", () => {
     );
     expect(document.activeElement).toBe(last.element);
     await last.trigger("click");
-    expect(wrapper.emitted("convert")).toEqual([["number-to-text"]]);
+    expect(wrapper.actions.format.convertNumberType).toHaveBeenCalledExactlyOnceWith(
+      "number-to-text",
+    );
     expect(document.activeElement).toBe(trigger.element);
 
     await trigger.trigger("click");

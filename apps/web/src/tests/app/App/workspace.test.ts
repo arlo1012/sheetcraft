@@ -373,7 +373,7 @@ describe("App", () => {
     formatPainter.element.dispatchEvent(escapeEvent);
     await flushPromises();
     expect(escapeEvent.defaultPrevented).toBe(true);
-    expect(wrapper.getComponent({ name: "SpreadsheetRibbon" }).props("formatPainterActive")).toBe(
+    expect(wrapper.getComponent({ name: "HomeFormatToolbar" }).props("formatPainterActive")).toBe(
       false,
     );
     expect(formatPainter.attributes("aria-pressed")).toBe("false");

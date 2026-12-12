@@ -1,16 +1,17 @@
 import { flushPromises } from "@vue/test-utils";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { PrimaryTable } from "tdesign-vue-next/es/table";
 import SheetGrid from "../../../../modules/sheet-grid/components/SheetGrid.vue";
 import { deserializeWorkbook } from "@sheetcraft/core/serialization";
-import SpreadsheetRibbon from "../../../../app/SpreadsheetRibbon.vue";
 import NamedRangesDialog from "../../../../modules/formula-tools/components/NamedRangesDialog.vue";
 import NamedRangeEditorDialog from "../../../../modules/formula-tools/components/NamedRangeEditorDialog.vue";
 import WorkbookFormulaBar from "../../../../modules/workbook/components/WorkbookFormulaBar.vue";
 import {
   createFormulaToolsStore,
   mountFormulaToolsWorkspace,
+  openNameManager,
   registerFormulaToolsCleanup,
+  selectFormulas,
 } from "./fixture";
 
 registerFormulaToolsCleanup();
@@ -19,13 +20,7 @@ describe("SpreadsheetWorkspace defined names", () => {
   test("creates, updates, deletes, and restores named ranges through the workspace command path", async () => {
     const memory = createFormulaToolsStore();
     const wrapper = await mountFormulaToolsWorkspace(memory.store);
-    const ribbon = wrapper.findComponent(SpreadsheetRibbon);
-
-    ribbon.vm.$emit("openNames");
-    await vi.waitFor(() => expect(wrapper.findComponent(NamedRangesDialog).exists()).toBe(true), {
-      timeout: 10000,
-    });
-    const dialog = wrapper.getComponent(NamedRangesDialog);
+    const dialog = await openNameManager(wrapper);
     expect(dialog.props("visible")).toBe(true);
     dialog.vm.$emit("save", {
       name: "Revenue",
@@ -65,9 +60,7 @@ describe("SpreadsheetWorkspace defined names", () => {
   test("persists dragged name order through workspace history and storage", async () => {
     const memory = createFormulaToolsStore();
     const wrapper = await mountFormulaToolsWorkspace(memory.store);
-    wrapper.findComponent(SpreadsheetRibbon).vm.$emit("openNames");
-    await flushPromises();
-    const manager = wrapper.getComponent(NamedRangesDialog);
+    const manager = await openNameManager(wrapper);
     for (const name of ["Revenue", "Costs", "Profit"]) {
       manager.vm.$emit("save", { name, reference: "=Summary!$B$1" });
       await flushPromises();
@@ -94,15 +87,13 @@ describe("SpreadsheetWorkspace defined names", () => {
     await flushPromises();
     wrapper.findComponent(SheetGrid).vm.$emit("undo");
     await flushPromises();
-    wrapper.findComponent(SpreadsheetRibbon).vm.$emit("openNames");
-    await flushPromises();
+    await openNameManager(wrapper);
     expect(names()).toEqual(["Revenue", "Costs", "Profit"]);
     wrapper.getComponent(NamedRangesDialog).vm.$emit("close");
     await flushPromises();
     wrapper.findComponent(SheetGrid).vm.$emit("redo");
     await flushPromises();
-    wrapper.findComponent(SpreadsheetRibbon).vm.$emit("openNames");
-    await flushPromises();
+    await openNameManager(wrapper);
     expect(names()).toEqual(["Costs", "Profit", "Revenue"]);
     wrapper.getComponent(NamedRangesDialog).vm.$emit("close");
     await flushPromises();
@@ -120,9 +111,7 @@ describe("SpreadsheetWorkspace defined names", () => {
 
   test("returns to the manager after saving and retains the editor when saving fails", async () => {
     const wrapper = await mountFormulaToolsWorkspace(createFormulaToolsStore().store);
-    wrapper.findComponent(SpreadsheetRibbon).vm.$emit("openNames");
-    await flushPromises();
-    const manager = wrapper.getComponent(NamedRangesDialog);
+    const manager = await openNameManager(wrapper);
     await manager.get("[data-name-search] input").setValue("unrelated");
     await manager.get('[data-name-action="new"]').trigger("click");
     const editor = manager.getComponent(NamedRangeEditorDialog);
@@ -155,24 +144,18 @@ describe("SpreadsheetWorkspace defined names", () => {
 
   test("keeps an unfinished formula-bar draft while opening and closing the name manager", async () => {
     const wrapper = await mountFormulaToolsWorkspace(createFormulaToolsStore().store);
-    const ribbon = wrapper.findComponent(SpreadsheetRibbon);
     const input = wrapper
       .findComponent(WorkbookFormulaBar)
       .get<HTMLTextAreaElement>("[data-formula-input]");
 
     await input.trigger("focus");
     await input.setValue("=SUM(");
-    await ribbon.get('[data-ribbon-category="formulas"]').trigger("click");
-    await vi.waitFor(() => expect(wrapper.find(".formula-toolbar").exists()).toBe(true), {
-      timeout: 10000,
-    });
+    const toolbar = await selectFormulas(wrapper);
     await input.trigger("blur", {
-      relatedTarget: wrapper.get(".formula-toolbar").element,
+      relatedTarget: toolbar.element,
     });
-    ribbon.vm.$emit("openNames");
-    await flushPromises();
 
-    const dialog = wrapper.getComponent(NamedRangesDialog);
+    const dialog = await openNameManager(wrapper);
     expect(dialog.props("visible")).toBe(true);
     expect(input.element.value).toBe("=SUM(");
     dialog.vm.$emit("close");

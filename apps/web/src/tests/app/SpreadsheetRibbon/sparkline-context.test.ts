@@ -1,6 +1,5 @@
 // 未执行：按用户要求仅编写，待全部功能完成后统一运行。
 import { mount } from "@vue/test-utils";
-import { createDefaultSelectionCellStyleState } from "@sheetcraft/core/style-state";
 import { describe, expect, test } from "vitest";
 import SpreadsheetRibbon from "../../../app/SpreadsheetRibbon.vue";
 import { createAppI18n } from "../../../shared/i18n";
@@ -8,7 +7,6 @@ import { createAppI18n } from "../../../shared/i18n";
 function fixture(locale: "en-US" | "zh-CN" = "en-US") {
   return mount(SpreadsheetRibbon, {
     attachTo: document.body,
-    props: { state: createDefaultSelectionCellStyleState(), disabled: false },
     global: { plugins: [createAppI18n(locale)] },
     slots: {
       "sparkline-tools": "<span data-sparkline-panel>Sparkline controls</span>",

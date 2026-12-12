@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useHomeToolActions } from "../home-tool-actions";
 import { Eraser, Paintbrush, Redo2, Undo2 } from "lucide-vue-next";
-import { createClearCellStylePatch, type CellStylePatch } from "@sheetcraft/core/style";
+import { createClearCellStylePatch } from "@sheetcraft/core/style";
 import { useAppI18n } from "../../../shared/i18n";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
 
@@ -10,12 +11,7 @@ const props = defineProps<{
   formatPainterSticky?: boolean;
 }>();
 
-const emit = defineEmits<{
-  applyStyle: [patch: CellStylePatch];
-  activateFormatPainter: [sticky?: boolean];
-  undo: [];
-  redo: [];
-}>();
+const { format, history } = useHomeToolActions();
 
 const { t } = useAppI18n();
 </script>
@@ -28,10 +24,10 @@ const { t } = useAppI18n();
     :aria-label="t('ribbon.historyTools')"
   >
     <div class="home-history-group__row" data-ribbon-row="1">
-      <RibbonButton :label="t('ribbon.undo')" data-ribbon-action="undo" @activate="emit('undo')">
+      <RibbonButton :label="t('ribbon.undo')" data-ribbon-action="undo" @activate="history.undo">
         <Undo2 aria-hidden="true" />
       </RibbonButton>
-      <RibbonButton :label="t('ribbon.redo')" data-ribbon-action="redo" @activate="emit('redo')">
+      <RibbonButton :label="t('ribbon.redo')" data-ribbon-action="redo" @activate="history.redo">
         <Redo2 aria-hidden="true" />
       </RibbonButton>
     </div>
@@ -42,8 +38,8 @@ const { t } = useAppI18n();
         :pressed="formatPainterActive"
         :data-format-painter-sticky="formatPainterSticky ? 'true' : undefined"
         data-ribbon-action="format-painter"
-        @activate="emit('activateFormatPainter')"
-        @dblclick="!props.disabled && emit('activateFormatPainter', true)"
+        @activate="format.activateFormatPainter"
+        @dblclick="!props.disabled && format.activateFormatPainter(true)"
       >
         <Paintbrush aria-hidden="true" />
       </RibbonButton>
@@ -51,7 +47,7 @@ const { t } = useAppI18n();
         :label="t('ribbon.clearFormatting')"
         :disabled="disabled"
         data-ribbon-action="clear-formatting"
-        @activate="emit('applyStyle', createClearCellStylePatch())"
+        @activate="format.applyCellStyle(createClearCellStylePatch())"
       >
         <Eraser aria-hidden="true" />
       </RibbonButton>

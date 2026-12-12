@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { useHomeToolActions } from "../home-tool-actions";
 import { Printer } from "lucide-vue-next";
 import { useAppI18n } from "../../../shared/i18n";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
 
 const { t } = useAppI18n();
 defineProps<{ disabled?: boolean }>();
-const emit = defineEmits<{ print: [] }>();
+const { print } = useHomeToolActions();
 </script>
 
 <template>
@@ -22,7 +23,7 @@ const emit = defineEmits<{ print: [] }>();
       :disabled="disabled"
       data-ribbon-layout="tall"
       data-ribbon-action="print"
-      @activate="emit('print')"
+      @activate="print"
       data-ribbon-span="2"
     >
       <Printer aria-hidden="true" />

@@ -161,6 +161,10 @@ import { useImageAssetUrls } from "../shared/image-assets/useImageAssetUrls";
 import { useSheetImageActions } from "../modules/sheet-images/useSheetImageActions";
 import { SUPPORTED_IMAGE_FILE_ACCEPT } from "../shared/image-assets/supportedImageTypes";
 import SpreadsheetRibbon from "./SpreadsheetRibbon.vue";
+import HomeFormatToolbar from "../modules/home-tools/components/HomeFormatToolbar.vue";
+import { provideHomeToolActions } from "../modules/home-tools/home-tool-actions";
+const loadFormulaToolbar = () => import("../modules/formula-tools/components/FormulaToolbar.vue");
+const FormulaToolbar = defineAsyncComponent(loadFormulaToolbar);
 import { useSheetContextActions } from "./composables/useSheetContextActions";
 import { useWorkspaceCellFormatting } from "./composables/useWorkspaceCellFormatting";
 import { useWorkspaceCharts } from "./composables/useWorkspaceCharts";
@@ -432,6 +436,15 @@ const {
 } = protectionActions;
 const protectedFormatting = computed(
   () => activeSheet.value.properties.protected && !activeSheet.value.protection?.formatCells,
+);
+const hyperlinkInsertDisabled = computed(
+  () =>
+    isWorkspaceBusy() ||
+    !canUseSheetPermission(activeSheet.value, "insertHyperlinks") ||
+    !canEditCell(activeSheet.value, activeAddress.value),
+);
+const objectEditDisabled = computed(
+  () => isWorkspaceBusy() || !canUseSheetPermission(activeSheet.value, "editObjects"),
 );
 const reviewActions = useReviewController({
   getWorkbook: () => session.workbook,
@@ -1908,6 +1921,41 @@ function changeSheetProperties(payload: {
   updateSheetProperties(payload);
 }
 
+provideHomeToolActions({
+  history: { undo, redo },
+  format: {
+    applyCellStyle,
+    applyCellBorders,
+    updateBorderFormat,
+    openCellFormat,
+    activateFormatPainter,
+    adjustIndent,
+    adjustNumberFormatDecimals,
+    convertNumberType,
+    mergeSelection,
+    unmergeSelection,
+  },
+  data: {
+    autoSum: () => formulaTools.aggregate("SUM"),
+    sortSelection,
+    applyFilter,
+    clearFilter,
+    freeze,
+    unfreeze,
+    toggleProtection: () =>
+      changeSheetProperties({
+        sheetId: activeSheet.value.id,
+        patch: { protected: !activeSheet.value.properties.protected },
+      }),
+  },
+  conditionalFormatting: { open: openConditionalFormatting, clear: clearConditionalFormatRules },
+  cellStyles: cellStyleActions,
+  tableStyles: tableActions,
+  insertImage: imageActions.requestInsert,
+  insertHyperlink: hyperlinkActions.edit,
+  print: openPrintPreview,
+});
+
 function onWorkspaceWheel(event: WheelEvent): void {
   if (!(event.ctrlKey || event.metaKey) || event.deltaY === 0 || gridInert.value) return;
   event.preventDefault();
@@ -2132,7 +2180,6 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
     />
     <SpreadsheetRibbon
       v-if="!activeSheet.dashboard"
-      :print-disabled="loading || fileBusy || xlsxBusy"
       :has-chart="!!chartObjectContext"
       :has-slicer="!!selectedSlicer"
       :has-sparkline="!!sparklineToolContext"
@@ -2150,89 +2197,93 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       "
       :has-equation="!!equationEdit.snapshot.value"
       :pivot-id="activePivot?.id"
-      :hyperlink-disabled="
-        loading ||
-        fileBusy ||
-        xlsxBusy ||
-        !canUseSheetPermission(activeSheet, 'insertHyperlinks') ||
-        !canEditCell(activeSheet, activeAddress)
-      "
-      :image-disabled="
-        loading || fileBusy || xlsxBusy || !canUseSheetPermission(activeSheet, 'editObjects')
-      "
-      :theme="session.workbook.theme"
-      :state="activeSelectionStyle"
-      :disabled="!isFormattingSupported || protectedFormatting"
-      :conditional-formatting-disabled="activeSheet.properties.protected"
-      :read-only="activeSheet.properties.protected"
-      @toggle-protection="
-        changeSheetProperties({
-          sheetId: activeSheet.id,
-          patch: { protected: !activeSheet.properties.protected },
-        })
-      "
-      :format-painter-active="formatPainterActive"
-      :format-painter-sticky="formatPainterSticky"
-      :data-state="dataToolState"
-      :merge-state="mergeState"
-      :formula-disabled="formulaToolsDisabled"
-      :edit-session-id="cellEditSession.id"
-      :recent-functions="recentFunctions"
-      :name-creation-enabled="!formulaToolsDisabled"
-      :calculation-settings="calculationSettings"
-      :cell-styles="customCellStyles"
-      :table-styles="customTableStyles"
-      :pivot-table-styles="customPivotTableStyles"
-      :selected-table-style-id="activeTable?.style.id"
-      :selected-table-style-color="activeTable?.style.accentColor"
       :has-table="!!activeTable"
+      :edit-session-id="cellEditSession.id"
+      :prefetch-formulas="loadFormulaToolbar"
       :inert="ribbonInert"
-      @insert-image="imageActions.requestInsert"
-      @insert-hyperlink="hyperlinkActions.edit"
-      @print="openPrintPreview"
-      @apply-borders="applyCellBorders"
-      @update-border-format="updateBorderFormat"
-      @open-cell-format="openCellFormat"
-      @create-conditional-format="openConditionalFormatting"
-      @manage-conditional-formats="openConditionalFormatting()"
-      @clear-conditional-formats="clearConditionalFormatRules"
-      @apply-named-cell-style="cellStyleActions.applyStyle"
-      @create-cell-style="cellStyleActions.createStyle"
-      @edit-cell-style="cellStyleActions.editStyle"
-      @delete-cell-style="cellStyleActions.deleteStyle"
-      @merge-cell-styles="cellStyleActions.openMerge"
-      @apply-table-style="tableActions.applyStyle"
-      @create-table-style="tableActions.openStyle()"
-      @edit-table-style="tableActions.openStyle($event)"
-      @delete-table-style="tableActions.deleteStyle"
-      @create-pivot-table-style="tableActions.openPivotStyle()"
-      @edit-pivot-table-style="tableActions.openPivotStyle($event)"
-      @delete-pivot-table-style="tableActions.deletePivotStyle"
-      @clear-table-style="tableActions.clearStyle"
-      @manage-table="tableActions.openSettings"
-      @apply-style="applyCellStyle"
-      @convert-number-type="convertNumberType"
-      @adjust-decimals="adjustNumberFormatDecimals"
-      @adjust-indent="adjustIndent"
-      @activate-format-painter="activateFormatPainter"
-      @auto-sum="formulaTools.aggregate('SUM')"
-      @insert-function="formulaTools.insertFunction"
-      @aggregate="formulaTools.aggregate"
-      @open-names="formulaTools.openNames"
-      @create-names-from-selection="formulaTools.createNamesFromSelection"
-      @update-calculation-settings="formulaTools.updateCalculationSettings"
-      @recalculate="formulaTools.recalculate"
-      @formula-interaction-end="formulaTools.focusFormulaBar"
-      @sort="sortSelection"
-      @apply-filter="applyFilter"
-      @clear-filter="clearFilter"
-      @freeze="freeze"
-      @unfreeze="unfreeze"
-      @merge="mergeSelection"
-      @unmerge="unmergeSelection"
-      @undo="undo"
-      @redo="redo"
     >
+      <template #home-tools="{ openDataTools }">
+        <HomeFormatToolbar
+          :open-data-tools="openDataTools"
+          :has-table="!!activeTable"
+          :print-disabled="isWorkspaceBusy()"
+          :hyperlink-disabled="hyperlinkInsertDisabled"
+          :image-disabled="objectEditDisabled"
+          :theme="session.workbook.theme"
+          :state="activeSelectionStyle"
+          :disabled="!isFormattingSupported || protectedFormatting"
+          :conditional-formatting-disabled="activeSheet.properties.protected"
+          :read-only="activeSheet.properties.protected"
+          :format-painter-active="formatPainterActive"
+          :format-painter-sticky="formatPainterSticky"
+          :data-state="dataToolState"
+          :merge-state="mergeState"
+          :edit-session-id="cellEditSession.id"
+          :cell-styles="customCellStyles"
+          :table-styles="customTableStyles"
+          :pivot-table-styles="customPivotTableStyles"
+          :selected-table-style-id="activeTable?.style.id"
+          :selected-table-style-color="activeTable?.style.accentColor"
+        >
+          <template #row-column-tools>
+            <RowColumnOperationsMenu
+              :sheet="activeSheet"
+              :range="activeSelectionRange"
+              :edit-session-id="cellEditSession.id"
+              :disabled="
+                loading ||
+                fileBusy ||
+                xlsxBusy ||
+                (activeSheet.properties.protected &&
+                  !activeSheet.protection?.formatRows &&
+                  !activeSheet.protection?.formatColumns &&
+                  !activeSheet.protection?.insertRows &&
+                  !activeSheet.protection?.insertColumns &&
+                  !activeSheet.protection?.deleteRows &&
+                  !activeSheet.protection?.deleteColumns)
+              "
+              @resize="axisTools.resize"
+              @auto-fit="axisTools.autoFit"
+              @standard-width="axisTools.standardWidth"
+              @visibility="axisTools.visibility"
+              @cell-operation="cellOperationActions.cellOperation"
+              @delete-empty-rows="cellOperationActions.deleteEmptyRows"
+              @insert="cellEditSession.finish() && insertAxis($event)"
+              @delete="cellEditSession.finish() && deleteAxis($event)"
+            />
+          </template>
+          <template #worksheet-tools>
+            <WorksheetOperationsMenu
+              :sheets="sheets"
+              :active-sheet-id="activeSheet.id"
+              :disabled="loading || fileBusy || xlsxBusy || structureProtected"
+              @add="cellEditSession.finish() && addSheet()"
+              @duplicate="cellEditSession.finish() && duplicateSheet($event)"
+              @rename="cellEditSession.finish() && renameSheet($event)"
+              @move="cellEditSession.finish() && moveSheet($event)"
+              @delete="cellEditSession.finish() && deleteSheet($event)"
+              @update-properties="changeSheetProperties"
+              @restore="cellEditSession.finish() && restoreSheet($event)"
+            />
+          </template>
+        </HomeFormatToolbar>
+      </template>
+      <template #formulas-tools>
+        <FormulaToolbar
+          :disabled="formulaToolsDisabled"
+          :edit-session-id="cellEditSession.id"
+          :recent-functions="recentFunctions"
+          :name-creation-enabled="!formulaToolsDisabled"
+          :calculation-settings="calculationSettings"
+          @insert-function="formulaTools.insertFunction"
+          @aggregate="formulaTools.aggregate"
+          @open-names="formulaTools.openNames"
+          @create-names-from-selection="formulaTools.createNamesFromSelection"
+          @update-calculation-settings="formulaTools.updateCalculationSettings"
+          @recalculate="formulaTools.recalculate"
+          @interaction-end="formulaTools.focusFormulaBar"
+        />
+      </template>
       <template #pivot-analysis-tools>
         <PivotAnalysisToolbar
           v-if="activePivot"
@@ -2556,9 +2607,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           v-if="selectedSlicer"
           :drawing="selectedSlicer"
           :state="selectedSlicerState"
-          :disabled="
-            loading || fileBusy || xlsxBusy || !canUseSheetPermission(activeSheet, 'editObjects')
-          "
+          :disabled="objectEditDisabled"
           :filter-editable="tableSlicers.editable(activeSheet, selectedSlicer)"
           @update="tableSlicers.updateOptions(activeSheet, selectedSlicer.id, $event)"
           @clear-filter="tableSlicers.clearFilter(activeSheet, selectedSlicer)"
@@ -2622,21 +2671,8 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           @record-screen="openRecorder"
           @capture-screen="insertScreenCapture"
           :disabled="loading || fileBusy || xlsxBusy || activeSheet.properties.protected"
-          :image-disabled="
-            loading ||
-            fileBusy ||
-            xlsxBusy ||
-            imageBusy ||
-            attachmentBusy ||
-            !canUseSheetPermission(activeSheet, 'editObjects')
-          "
-          :hyperlink-disabled="
-            loading ||
-            fileBusy ||
-            xlsxBusy ||
-            !canUseSheetPermission(activeSheet, 'insertHyperlinks') ||
-            !canEditCell(activeSheet, activeAddress)
-          "
+          :image-disabled="objectEditDisabled || imageBusy || attachmentBusy"
+          :hyperlink-disabled="hyperlinkInsertDisabled"
           :header-footer-disabled="
             loading || fileBusy || xlsxBusy || activeSheet.properties.protected
           "
@@ -2898,47 +2934,6 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           @expand="dataTools.setGroupsCollapsed(false)"
           @collapse="dataTools.setGroupsCollapsed(true)"
           @open-subtotal="dataTools.openSubtotal"
-        />
-      </template>
-      <template #row-column-tools>
-        <RowColumnOperationsMenu
-          :sheet="activeSheet"
-          :range="activeSelectionRange"
-          :edit-session-id="cellEditSession.id"
-          :disabled="
-            loading ||
-            fileBusy ||
-            xlsxBusy ||
-            (activeSheet.properties.protected &&
-              !activeSheet.protection?.formatRows &&
-              !activeSheet.protection?.formatColumns &&
-              !activeSheet.protection?.insertRows &&
-              !activeSheet.protection?.insertColumns &&
-              !activeSheet.protection?.deleteRows &&
-              !activeSheet.protection?.deleteColumns)
-          "
-          @resize="axisTools.resize"
-          @auto-fit="axisTools.autoFit"
-          @standard-width="axisTools.standardWidth"
-          @visibility="axisTools.visibility"
-          @cell-operation="cellOperationActions.cellOperation"
-          @delete-empty-rows="cellOperationActions.deleteEmptyRows"
-          @insert="cellEditSession.finish() && insertAxis($event)"
-          @delete="cellEditSession.finish() && deleteAxis($event)"
-        />
-      </template>
-      <template #worksheet-tools>
-        <WorksheetOperationsMenu
-          :sheets="sheets"
-          :active-sheet-id="activeSheet.id"
-          :disabled="loading || fileBusy || xlsxBusy || structureProtected"
-          @add="cellEditSession.finish() && addSheet()"
-          @duplicate="cellEditSession.finish() && duplicateSheet($event)"
-          @rename="cellEditSession.finish() && renameSheet($event)"
-          @move="cellEditSession.finish() && moveSheet($event)"
-          @delete="cellEditSession.finish() && deleteSheet($event)"
-          @update-properties="changeSheetProperties"
-          @restore="cellEditSession.finish() && restoreSheet($event)"
         />
       </template>
       <template #file-actions>

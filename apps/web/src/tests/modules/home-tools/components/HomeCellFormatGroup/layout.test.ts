@@ -1,3 +1,4 @@
+import { mockHomeToolActions } from "../../home-tool-actions";
 import { mount } from "@vue/test-utils";
 import { describe, expect, test } from "vitest";
 import HomeCellFormatGroup from "../../../../../modules/home-tools/components/HomeCellFormatGroup.vue";
@@ -31,15 +32,15 @@ function createStyleState(): SelectionCellStyleState {
 }
 
 function mountGroup(locale: "en-US" | "zh-CN" = "en-US") {
-  return mount(HomeCellFormatGroup, {
-    global: {
-      plugins: [createAppI18n(locale)],
-    },
+  const { actions, provide } = mockHomeToolActions();
+  const wrapper = mount(HomeCellFormatGroup, {
+    global: { provide, plugins: [createAppI18n(locale)] },
     props: {
       state: createStyleState(),
       disabled: false,
     },
   });
+  return Object.assign(wrapper, { actions });
 }
 
 describe("HomeCellFormatGroup layout", () => {
@@ -110,7 +111,9 @@ describe("HomeCellFormatGroup layout", () => {
       state: { ...createStyleState(), fontSize: { value: current, mixed: false } },
     });
     await wrapper.get(`[data-font-size-step="${direction}"]`).trigger("click");
-    expect(wrapper.emitted("applyStyle")).toEqual([[{ fontSize: expected }]]);
+    expect(wrapper.actions.format.applyCellStyle).toHaveBeenCalledExactlyOnceWith({
+      fontSize: expected,
+    });
     wrapper.unmount();
   });
 
@@ -122,7 +125,7 @@ describe("HomeCellFormatGroup layout", () => {
     const decrease = wrapper.get('[data-font-size-step="decrease"]');
     expect(decrease.attributes("aria-disabled")).toBe("true");
     await decrease.trigger("click");
-    expect(wrapper.emitted("applyStyle")).toBeUndefined();
+    expect(wrapper.actions.format.applyCellStyle).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 

@@ -6,7 +6,7 @@ import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { createSheet, createWorkbook, insertSheet } from "@sheetcraft/core/workbook";
 import { serializeWorkbook, type WorkbookSnapshot } from "@sheetcraft/core/serialization";
 import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
-import SpreadsheetRibbon from "../../../app/SpreadsheetRibbon.vue";
+import ConditionalFormattingMenu from "../../../modules/conditional-formatting/components/ConditionalFormattingMenu.vue";
 import ConditionalFormatEditorDialog from "../../../modules/conditional-formatting/components/ConditionalFormatEditorDialog.vue";
 import ConditionalFormatManagerDialog from "../../../modules/conditional-formatting/components/ConditionalFormatManagerDialog.vue";
 import ConditionalFormatQuickDialog from "../../../modules/conditional-formatting/components/ConditionalFormatQuickDialog.vue";
@@ -65,7 +65,7 @@ function appliesToInput(): HTMLInputElement {
 
 test("confirms a picked current-sheet range and preserves the draft when cancelled", async () => {
   const wrapper = await mountWorkspace();
-  wrapper.getComponent(SpreadsheetRibbon).vm.$emit("manageConditionalFormats");
+  wrapper.getComponent(ConditionalFormattingMenu).vm.$emit("manage");
   await vi.waitFor(
     () => expect(wrapper.findComponent(ConditionalFormatManagerDialog).exists()).toBe(true),
     { timeout: 10000 },
@@ -106,7 +106,7 @@ test("confirms a picked current-sheet range and preserves the draft when cancell
 
 test("keeps a full multi-cell comparison reference through cancellation but rejects it on save", async () => {
   const wrapper = await mountWorkspace();
-  wrapper.getComponent(SpreadsheetRibbon).vm.$emit("createConditionalFormat", "greaterThan");
+  wrapper.getComponent(ConditionalFormattingMenu).vm.$emit("create", "greaterThan");
   await flushPromises();
   const dialog = wrapper.getComponent(ConditionalFormatQuickDialog);
   const field = dialog
@@ -137,7 +137,7 @@ test("keeps a full multi-cell comparison reference through cancellation but reje
 
 test("preserves a same-sheet multi-cell text pick, rejects it bare, and saves an aggregate formula", async () => {
   const wrapper = await mountWorkspace();
-  wrapper.getComponent(SpreadsheetRibbon).vm.$emit("createConditionalFormat", "contains");
+  wrapper.getComponent(ConditionalFormattingMenu).vm.$emit("create", "contains");
   await flushPromises();
   const quick = wrapper.getComponent(ConditionalFormatQuickDialog);
   const field = quick.getComponent(RangeReferenceInput);
@@ -168,7 +168,7 @@ test("preserves a same-sheet multi-cell text pick, rejects it bare, and saves an
     }),
   ]);
 
-  wrapper.getComponent(SpreadsheetRibbon).vm.$emit("manageConditionalFormats");
+  wrapper.getComponent(ConditionalFormattingMenu).vm.$emit("manage");
   await flushPromises();
   const manager = wrapper.getComponent(ConditionalFormatManagerDialog);
   expect(manager.get("[data-cf-scope]")).toBeDefined();
@@ -184,7 +184,7 @@ test("preserves a same-sheet multi-cell text pick, rejects it bare, and saves an
 
 test("saves a cross-sheet single-cell text reference and returns to the rule sheet", async () => {
   const wrapper = await mountWorkspace();
-  wrapper.getComponent(SpreadsheetRibbon).vm.$emit("createConditionalFormat", "contains");
+  wrapper.getComponent(ConditionalFormattingMenu).vm.$emit("create", "contains");
   await flushPromises();
   const quick = wrapper.getComponent(ConditionalFormatQuickDialog);
   const field = quick.getComponent(RangeReferenceInput);
@@ -214,7 +214,7 @@ test("saves a cross-sheet single-cell text reference and returns to the rule she
 
 test("picks a value from another sheet and returns to the rule sheet", async () => {
   const wrapper = await mountWorkspace();
-  wrapper.getComponent(SpreadsheetRibbon).vm.$emit("createConditionalFormat", "equal");
+  wrapper.getComponent(ConditionalFormattingMenu).vm.$emit("create", "equal");
   await flushPromises();
   const dialog = wrapper.getComponent(ConditionalFormatQuickDialog);
   const field = dialog
@@ -234,7 +234,7 @@ test("picks a value from another sheet and returns to the rule sheet", async () 
 
 test("edits a Details rule in place, restores Summary after picking, and saves only Details", async () => {
   const wrapper = await mountWorkspace();
-  wrapper.getComponent(SpreadsheetRibbon).vm.$emit("manageConditionalFormats");
+  wrapper.getComponent(ConditionalFormattingMenu).vm.$emit("manage");
   await flushPromises();
 
   const manager = wrapper.getComponent(ConditionalFormatManagerDialog);

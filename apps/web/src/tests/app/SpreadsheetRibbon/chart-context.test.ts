@@ -1,5 +1,4 @@
 import { mount } from "@vue/test-utils";
-import { createDefaultSelectionCellStyleState } from "@sheetcraft/core/style-state";
 import { describe, expect, test } from "vitest";
 import SpreadsheetRibbon from "../../../app/SpreadsheetRibbon.vue";
 import { createAppI18n } from "../../../shared/i18n";
@@ -10,7 +9,6 @@ describe("SpreadsheetRibbon chart context", () => {
     async (locale) => {
       const wrapper = mount(SpreadsheetRibbon, {
         attachTo: document.body,
-        props: { state: createDefaultSelectionCellStyleState(), disabled: false },
         global: { plugins: [createAppI18n(locale)] },
         slots: {
           "chart-tools": "<span data-chart-panel>Chart controls</span>",
@@ -59,7 +57,6 @@ describe("SpreadsheetRibbon chart context", () => {
 
   test("late shape and pivot signals do not steal selected chart tools", async () => {
     const wrapper = mount(SpreadsheetRibbon, {
-      props: { state: createDefaultSelectionCellStyleState(), disabled: false },
       global: { plugins: [createAppI18n("en-US")] },
       slots: {
         "chart-tools": "<span data-chart-panel>Chart controls</span>",

@@ -1,3 +1,6 @@
+import { h, nextTick, reactive } from "vue";
+import HomeFormatToolbar from "../../../modules/home-tools/components/HomeFormatToolbar.vue";
+import { mockHomeToolActions } from "../../modules/home-tools/home-tool-actions";
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { describe, expect, test } from "vitest";
 import SpreadsheetRibbon from "../../../app/SpreadsheetRibbon.vue";
@@ -12,14 +15,21 @@ function mountRibbon(
   locale: "en-US" | "zh-CN" = "en-US",
   toolState?: { dataState?: HomeDataToolState; mergeState?: MergeCellsState },
 ) {
-  return mount(SpreadsheetRibbon, {
-    global: { plugins: [createAppI18n(locale)] },
-    props: {
-      state: createDefaultSelectionCellStyleState(),
-      disabled: false,
-      ...toolState,
+  const { actions, provide } = mockHomeToolActions();
+  const home = reactive({
+    state: createDefaultSelectionCellStyleState(),
+    disabled: false,
+    readOnly: false,
+    ...toolState,
+  });
+  const wrapper = mount(SpreadsheetRibbon, {
+    global: { plugins: [createAppI18n(locale)], provide },
+    slots: {
+      "home-tools": ({ openDataTools }: { openDataTools: () => void }) =>
+        h(HomeFormatToolbar, { ...home, openDataTools }),
     },
   });
+  return Object.assign(wrapper, { actions, home });
 }
 
 describe("SpreadsheetRibbon", () => {
@@ -72,7 +82,7 @@ describe("SpreadsheetRibbon", () => {
     expect(wrapper.get("[data-locale-select] input").element).toBeInstanceOf(HTMLInputElement);
 
     await wrapper.get('[aria-label="Bold"]').trigger("click");
-    expect(wrapper.emitted("applyStyle")?.[0]).toEqual([{ bold: true }]);
+    expect(wrapper.actions.format.applyCellStyle.mock.calls[0]).toEqual([{ bold: true }]);
 
     const autoSum = wrapper.get('[data-ribbon-action="auto-sum"]');
     expect(autoSum.attributes()).toMatchObject({
@@ -81,11 +91,11 @@ describe("SpreadsheetRibbon", () => {
       "aria-disabled": "false",
     });
     await autoSum.trigger("click");
-    expect(wrapper.emitted("autoSum")).toEqual([[]]);
+    expect(wrapper.actions.data.autoSum).toHaveBeenCalledExactlyOnceWith();
 
     await wrapper.get("[data-cell-border-control] [data-ribbon-split-menu]").trigger("click");
     await new DOMWrapper(document.body).get('[data-border-preset="outer"]').trigger("click");
-    expect(wrapper.emitted("applyBorders")?.[0]).toEqual([
+    expect(wrapper.actions.format.applyCellBorders.mock.calls[0]).toEqual([
       { preset: "outer", border: { style: "thin", color: "#20242c" } },
     ]);
 
@@ -94,27 +104,33 @@ describe("SpreadsheetRibbon", () => {
     await new DOMWrapper(document.body)
       .get('[data-border-line-option="mediumDashDot"]')
       .trigger("click");
-    expect(wrapper.emitted("updateBorderFormat")?.[0]).toEqual([{ style: "mediumDashDot" }]);
+    expect(wrapper.actions.format.updateBorderFormat.mock.calls[0]).toEqual([
+      { style: "mediumDashDot" },
+    ]);
 
     await new DOMWrapper(document.body).get('[data-border-menu-row="color"]').trigger("click");
     await new DOMWrapper(document.body).get('[data-color-swatch="#4472c4"]').trigger("click");
-    expect(wrapper.emitted("updateBorderFormat")?.[1]).toEqual([{ color: "#4472c4" }]);
+    expect(wrapper.actions.format.updateBorderFormat.mock.calls[1]).toEqual([{ color: "#4472c4" }]);
 
     await new DOMWrapper(document.body).get('[data-border-menu-row="settings"]').trigger("click");
-    expect(wrapper.emitted("openCellFormat")).toEqual([["border"]]);
+    expect(wrapper.actions.format.openCellFormat).toHaveBeenCalledExactlyOnceWith("border");
   });
 
-  test("forwards number conversion for large selections and blocks it in read-only mode", async () => {
+  test("allows number conversion for large selections and blocks it in read-only mode", async () => {
     const wrapper = mountRibbon();
-    await wrapper.setProps({ disabled: true, readOnly: false });
+    wrapper.home.disabled = true;
+    await nextTick();
     const convert = wrapper.get('[data-ribbon-action="convert-number"]');
     expect(convert.attributes("aria-disabled")).toBe("false");
     await convert.trigger("click");
     await new DOMWrapper(document.body)
       .get('[data-number-conversion="text-to-number"]')
       .trigger("click");
-    expect(wrapper.emitted("convertNumberType")).toEqual([["text-to-number"]]);
-    await wrapper.setProps({ readOnly: true });
+    expect(wrapper.actions.format.convertNumberType).toHaveBeenCalledExactlyOnceWith(
+      "text-to-number",
+    );
+    wrapper.home.readOnly = true;
+    await nextTick();
     expect(convert.attributes("aria-disabled")).toBe("true");
   });
 
@@ -124,8 +140,8 @@ describe("SpreadsheetRibbon", () => {
     await wrapper.get('[data-ribbon-action="undo"]').trigger("click");
     await wrapper.get('[data-ribbon-action="redo"]').trigger("click");
 
-    expect(wrapper.emitted("undo")).toHaveLength(1);
-    expect(wrapper.emitted("redo")).toHaveLength(1);
+    expect(wrapper.actions.history.undo).toHaveBeenCalledTimes(1);
+    expect(wrapper.actions.history.redo).toHaveBeenCalledTimes(1);
     expect(wrapper.findAll("[data-vertical-alignment-action]")).toHaveLength(3);
     const clearFormatting = wrapper.get('[data-ribbon-action="clear-formatting"]');
     expect(clearFormatting.element).toBeInstanceOf(HTMLSpanElement);
@@ -142,7 +158,8 @@ describe("SpreadsheetRibbon", () => {
 
   test("keeps AutoSum available when formatting is disabled for a large selection", async () => {
     const wrapper = mountRibbon();
-    await wrapper.setProps({ disabled: true });
+    wrapper.home.disabled = true;
+    await nextTick();
 
     expect(wrapper.get('[aria-label="Bold"]').attributes("aria-disabled")).toBe("true");
     const formatLaunchers = wrapper.findAll("[data-ribbon-dialog-launcher]");
@@ -151,14 +168,14 @@ describe("SpreadsheetRibbon", () => {
       expect(launcher.attributes("aria-disabled")).toBe("true");
       await launcher.trigger("click");
     }
-    expect(wrapper.emitted("openCellFormat")).toBeUndefined();
+    expect(wrapper.actions.format.openCellFormat).not.toHaveBeenCalled();
     const autoSum = wrapper.get('[data-ribbon-action="auto-sum"]');
     expect(autoSum.attributes("aria-disabled")).toBe("false");
     await autoSum.trigger("click");
-    expect(wrapper.emitted("autoSum")).toEqual([[]]);
+    expect(wrapper.actions.data.autoSum).toHaveBeenCalledExactlyOnceWith();
   });
 
-  test("forwards concrete data and merge tool intents through the ribbon", async () => {
+  test("connects data, merge and image tools to workspace actions", async () => {
     const wrapper = mountRibbon("en-US", {
       dataState: {
         activeCell: { row: 2, column: 3 },
@@ -177,31 +194,31 @@ describe("SpreadsheetRibbon", () => {
 
     await wrapper.get('[data-ribbon-action="sort"]').trigger("click");
     await new DOMWrapper(document.body).get('[data-sort-direction="ascending"]').trigger("click");
-    expect(wrapper.emitted("sort")).toEqual([["ascending"]]);
+    expect(wrapper.actions.data.sortSelection).toHaveBeenCalledExactlyOnceWith("ascending");
 
     await wrapper.get('[data-ribbon-action="filter"]').trigger("click");
     await new DOMWrapper(document.body).get('[data-filter-action="clear-filter"]').trigger("click");
-    expect(wrapper.emitted("clearFilter")).toEqual([[]]);
+    expect(wrapper.actions.data.clearFilter).toHaveBeenCalledExactlyOnceWith();
 
     await wrapper.get('[data-ribbon-action="filter"]').trigger("click");
     await new DOMWrapper(document.body)
       .get('[data-filter-action="clear-selection"]')
       .trigger("click");
     await new DOMWrapper(document.body).get('[data-filter-action="apply"]').trigger("click");
-    expect(wrapper.emitted("applyFilter")).toEqual([[[]]]);
+    expect(wrapper.actions.data.applyFilter).toHaveBeenCalledExactlyOnceWith([]);
 
     await wrapper.get('[data-ribbon-action="freeze"]').trigger("click");
     await new DOMWrapper(document.body).get('[data-freeze-action="top-row"]').trigger("click");
-    expect(wrapper.emitted("freeze")).toEqual([["top-row"]]);
+    expect(wrapper.actions.data.freeze).toHaveBeenCalledExactlyOnceWith("top-row");
 
     await wrapper
       .get('[data-ribbon-action="merge-cells"] [data-ribbon-split-main]')
       .trigger("click");
-    expect(wrapper.emitted("merge")).toEqual([["all"]]);
+    expect(wrapper.actions.format.mergeSelection).toHaveBeenCalledExactlyOnceWith("all");
 
     await wrapper.get('[data-ribbon-action="image"]').trigger("click");
     await new DOMWrapper(document.body).get('[data-image-insert-mode="floating"]').trigger("click");
-    expect(wrapper.emitted("insertImage")).toEqual([["floating"]]);
+    expect(wrapper.actions.insertImage).toHaveBeenCalledExactlyOnceWith("floating");
   });
 
   test("localizes the category, surface, and concrete data tool labels", () => {
@@ -262,7 +279,6 @@ describe("SpreadsheetRibbon", () => {
 
   test("opens contextual Image tools on selection and restores the previous category", async () => {
     const wrapper = mount(SpreadsheetRibbon, {
-      props: { state: createDefaultSelectionCellStyleState(), disabled: false },
       global: { plugins: [createAppI18n("zh-CN")] },
       slots: {
         "image-tools": "<div data-image-panel>图片设置</div>",
@@ -298,7 +314,6 @@ describe("SpreadsheetRibbon", () => {
     "shape contextual tools preserve category and keyboard navigation (%s)",
     async (locale) => {
       const wrapper = mount(SpreadsheetRibbon, {
-        props: { state: createDefaultSelectionCellStyleState(), disabled: false },
         global: { plugins: [createAppI18n(locale)] },
         slots: {
           "shape-tools": "<div data-shape-panel>Shape controls</div>",
@@ -334,7 +349,6 @@ describe("SpreadsheetRibbon", () => {
 
   test("shows contextual Table tools and restores the previous category on leaving a table", async () => {
     const wrapper = mount(SpreadsheetRibbon, {
-      props: { state: createDefaultSelectionCellStyleState(), disabled: false },
       global: { plugins: [createAppI18n("zh-CN")] },
       slots: {
         "table-tools": "<div data-table-panel>表格快捷设置</div>",

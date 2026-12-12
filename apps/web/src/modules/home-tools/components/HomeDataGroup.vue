@@ -1,26 +1,23 @@
 <script setup lang="ts">
+import { useHomeToolActions } from "../home-tool-actions";
 import { Database, LockKeyhole, Sigma } from "lucide-vue-next";
 import { useAppI18n } from "../../../shared/i18n";
-import type { FilterValueKey, HomeDataToolState } from "./data-tool-state";
+import type { HomeDataToolState } from "./data-tool-state";
 import FilterValueMenu from "./FilterValueMenu.vue";
 import SheetFreezeMenu from "../../../shared/sheet-view/SheetFreezeMenu.vue";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
 import SortMenu from "./SortMenu.vue";
 
-defineProps<{ state: HomeDataToolState; readOnly?: boolean; editSessionId?: string }>();
+defineProps<{
+  state: HomeDataToolState;
+  openDataTools: () => void;
+  readOnly?: boolean;
+  editSessionId?: string;
+}>();
 
 const { t } = useAppI18n();
 
-const emit = defineEmits<{
-  autoSum: [];
-  sort: [direction: "ascending" | "descending"];
-  applyFilter: [includedKeys: FilterValueKey[]];
-  clearFilter: [];
-  freeze: [mode: "panes" | "rows" | "columns" | "top-row" | "first-column"];
-  unfreeze: [];
-  toggleProtection: [];
-  openDataTools: [];
-}>();
+const { data } = useHomeToolActions();
 </script>
 
 <template>
@@ -37,8 +34,8 @@ const emit = defineEmits<{
       :applied-keys="state.filter.appliedKeys"
       data-ribbon-layout="tall"
       data-ribbon-span="2"
-      @apply="emit('applyFilter', $event)"
-      @clear-filter="emit('clearFilter')"
+      @apply="data.applyFilter"
+      @clear-filter="data.clearFilter"
     />
 
     <div class="home-data-group__stack" data-ribbon-stack="freeze-sort">
@@ -47,13 +44,13 @@ const emit = defineEmits<{
         :active-cell="state.activeCell"
         :freeze="state.freeze"
         data-ribbon-row="1"
-        @freeze="emit('freeze', $event)"
-        @unfreeze="emit('unfreeze')"
+        @freeze="data.freeze"
+        @unfreeze="data.unfreeze"
       />
       <SortMenu
         :disabled="readOnly || !state.sortEnabled"
         data-ribbon-row="2"
-        @sort="emit('sort', $event)"
+        @sort="data.sortSelection"
       />
     </div>
 
@@ -65,7 +62,7 @@ const emit = defineEmits<{
         :data-cell-edit-session="editSessionId"
         :disabled="readOnly"
         data-ribbon-row="1"
-        @activate="emit('autoSum')"
+        @activate="data.autoSum"
       >
         <Sigma aria-hidden="true" />
       </RibbonButton>
@@ -74,7 +71,7 @@ const emit = defineEmits<{
         :text="t('ribbon.data')"
         data-ribbon-action="open-data-tools"
         data-ribbon-row="2"
-        @activate="emit('openDataTools')"
+        @activate="openDataTools"
       >
         <Database aria-hidden="true" />
       </RibbonButton>
@@ -88,7 +85,7 @@ const emit = defineEmits<{
       data-ribbon-layout="tall"
       data-ribbon-action="protect"
       data-ribbon-span="2"
-      @activate="emit('toggleProtection')"
+      @activate="data.toggleProtection"
     >
       <LockKeyhole aria-hidden="true" />
     </RibbonButton>

@@ -1,4 +1,3 @@
-import { createDefaultSelectionCellStyleState } from "@sheetcraft/core/style-state";
 import { mount } from "@vue/test-utils";
 import { expect, test } from "vitest";
 import SpreadsheetRibbon from "../../../app/SpreadsheetRibbon.vue";
@@ -7,8 +6,6 @@ import { createAppI18n } from "../../../shared/i18n";
 test("mathematical source editing retains its tools when the genuine drawing selection arrives later", async () => {
   const wrapper = mount(SpreadsheetRibbon, {
     props: {
-      state: createDefaultSelectionCellStyleState(),
-      disabled: false,
       hasShape: false,
       hasEquation: false,
     },

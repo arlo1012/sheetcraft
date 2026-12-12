@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { useHomeToolActions } from "../home-tool-actions";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
 import { Link2 } from "lucide-vue-next";
 import { useAppI18n } from "../../../shared/i18n";
 import ImageInsertMenu from "../../../shared/images/ImageInsertMenu.vue";
 
 defineProps<{ disabled: boolean; hyperlinkDisabled?: boolean; imageDisabled?: boolean }>();
-const emit = defineEmits<{ insertImage: [mode: "cell" | "floating"]; insertHyperlink: [] }>();
+const { insertImage, insertHyperlink } = useHomeToolActions();
 const { t } = useAppI18n();
 </script>
 
@@ -22,13 +23,10 @@ const { t } = useAppI18n();
       :text="t('hyperlinks.insert')"
       :disabled="hyperlinkDisabled ?? disabled"
       data-ribbon-action="insert-hyperlink"
-      @activate="emit('insertHyperlink')"
+      @activate="insertHyperlink"
       ><Link2 aria-hidden="true"
     /></RibbonButton>
-    <ImageInsertMenu
-      :disabled="imageDisabled ?? disabled"
-      @insert-image="emit('insertImage', $event)"
-    />
+    <ImageInsertMenu :disabled="imageDisabled ?? disabled" @insert-image="insertImage" />
   </section>
 </template>
 

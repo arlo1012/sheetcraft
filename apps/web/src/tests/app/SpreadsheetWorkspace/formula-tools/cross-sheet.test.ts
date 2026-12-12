@@ -1,15 +1,15 @@
 import { flushPromises } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { getCellContent } from "@sheetcraft/core/workbook";
 import WorkbookFormulaBar from "../../../../modules/workbook/components/WorkbookFormulaBar.vue";
 import WorkbookStatusBar from "../../../../modules/workbook/components/WorkbookStatusBar.vue";
 import SheetGrid from "../../../../modules/sheet-grid/components/SheetGrid.vue";
-import SpreadsheetRibbon from "../../../../app/SpreadsheetRibbon.vue";
 import {
   createFormulaToolsStore,
   mountFormulaToolsWorkspace,
   registerFormulaToolsCleanup,
+  selectFormulas,
 } from "./fixture";
 
 registerFormulaToolsCleanup();
@@ -18,19 +18,15 @@ describe("SpreadsheetWorkspace cross-sheet formula authoring", () => {
   test("keeps an unfinished formula-bar draft when recalculating", async () => {
     const wrapper = await mountFormulaToolsWorkspace(createFormulaToolsStore().store);
     const formula = wrapper.findComponent(WorkbookFormulaBar);
-    const ribbon = wrapper.findComponent(SpreadsheetRibbon);
     const input = formula.get<HTMLTextAreaElement>("[data-formula-input]");
 
     await input.trigger("focus");
     await input.setValue("=SUM(");
-    await ribbon.get('[data-ribbon-category="formulas"]').trigger("click");
-    await vi.waitFor(() => expect(wrapper.find(".formula-toolbar").exists()).toBe(true), {
-      timeout: 10000,
-    });
+    const toolbar = await selectFormulas(wrapper);
     await input.trigger("blur", {
-      relatedTarget: wrapper.get(".formula-toolbar").element,
+      relatedTarget: toolbar.element,
     });
-    ribbon.vm.$emit("recalculate");
+    await toolbar.get('[aria-label="Recalculate"]').trigger("click");
     await flushPromises();
 
     expect(input.element.value).toBe("=SUM(");

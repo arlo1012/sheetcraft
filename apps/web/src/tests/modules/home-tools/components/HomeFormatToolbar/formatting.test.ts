@@ -1,6 +1,7 @@
+import { mockHomeToolActions } from "../../home-tool-actions";
 import { DOMWrapper, mount } from "@vue/test-utils";
 import FontFormatField from "../../../../../shared/cell-text/FontFormatField.vue";
-import { afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import HomeFormatToolbar from "../../../../../modules/home-tools/components/HomeFormatToolbar.vue";
 import { createClearCellStylePatch } from "@sheetcraft/core/style";
 import type { SelectionCellStyleState } from "@sheetcraft/core/style-state";
@@ -42,9 +43,12 @@ function createStyleState(
 function mountToolbar(state = createStyleState(), disabled = false) {
   const host = document.createElement("div");
   document.body.append(host);
+  const { actions, provide } = mockHomeToolActions();
+  const openDataTools = vi.fn();
   const wrapper = mount(HomeFormatToolbar, {
     attachTo: host,
     global: {
+      provide,
       plugins: [createAppI18n("en-US")],
       stubs: {
         TConfigProvider: {
@@ -53,10 +57,10 @@ function mountToolbar(state = createStyleState(), disabled = false) {
         },
       },
     },
-    props: { state, disabled },
+    props: { state, disabled, openDataTools },
   });
   mountedWrappers.push({ host, wrapper });
-  return wrapper;
+  return Object.assign(wrapper, { actions, openDataTools });
 }
 
 const mountedWrappers: Array<{
@@ -75,8 +79,8 @@ afterEach(() => {
   }
 });
 
-function emittedPatches(wrapper: ReturnType<typeof mountToolbar>) {
-  return (wrapper.emitted("applyStyle") ?? []).map((event) => event[0]);
+function appliedPatches(wrapper: ReturnType<typeof mountToolbar>) {
+  return wrapper.actions.format.applyCellStyle.mock.calls.map(([patch]) => patch);
 }
 
 describe("HomeFormatToolbar", () => {
@@ -92,8 +96,8 @@ describe("HomeFormatToolbar", () => {
     expect(protection.attributes("aria-disabled")).toBe("false");
     await protection.trigger("click");
     await wrapper.get('[data-ribbon-action="undo"]').trigger("click");
-    expect(wrapper.emitted("toggleProtection")).toEqual([[]]);
-    expect(wrapper.emitted("undo")).toEqual([[]]);
+    expect(wrapper.actions.data.toggleProtection).toHaveBeenCalledExactlyOnceWith();
+    expect(wrapper.actions.history.undo).toHaveBeenCalledExactlyOnceWith();
   });
 
   test("represents toggle and mixed selection states", async () => {
@@ -107,7 +111,7 @@ describe("HomeFormatToolbar", () => {
 
     await wrapper.get('[aria-label="Bold"]').trigger("click");
     await wrapper.get('[aria-label="Italic"]').trigger("click");
-    expect(emittedPatches(wrapper)).toEqual([{ bold: null }, { italic: true }]);
+    expect(appliedPatches(wrapper)).toEqual([{ bold: null }, { italic: true }]);
   });
 
   test("activates strikethrough and preserves its mixed selection state", async () => {
@@ -116,10 +120,10 @@ describe("HomeFormatToolbar", () => {
     expect(action.attributes("aria-pressed")).toBe("mixed");
     expect(action.attributes("aria-disabled")).toBe("false");
     await action.trigger("click");
-    expect(emittedPatches(wrapper)).toEqual([{ strikethrough: true }]);
+    expect(appliedPatches(wrapper)).toEqual([{ strikethrough: true }]);
     await wrapper.setProps({ state: createStyleState({ strikethrough: "on" }) });
     await action.trigger("click");
-    expect(emittedPatches(wrapper).at(-1)).toEqual({ strikethrough: null });
+    expect(appliedPatches(wrapper).at(-1)).toEqual({ strikethrough: null });
   });
 
   test("uses accessible tool actions for emphasis and alignment", async () => {
@@ -136,7 +140,7 @@ describe("HomeFormatToolbar", () => {
 
     await bold.trigger("click");
     await center.trigger("click");
-    expect(emittedPatches(wrapper)).toEqual([{ bold: true }, { horizontalAlign: "center" }]);
+    expect(appliedPatches(wrapper)).toEqual([{ bold: true }, { horizontalAlign: "center" }]);
   });
 
   test("exposes and activates format painter as a pressed action", async () => {
@@ -149,16 +153,16 @@ describe("HomeFormatToolbar", () => {
       "aria-pressed": "false",
     });
     await formatPainter.trigger("click");
-    expect(wrapper.emitted("activateFormatPainter")).toEqual([[]]);
+    expect(wrapper.actions.format.activateFormatPainter).toHaveBeenCalledExactlyOnceWith();
 
     await wrapper.setProps({ formatPainterActive: true });
     expect(formatPainter.attributes("aria-pressed")).toBe("true");
 
     await formatPainter.trigger("click");
-    expect(wrapper.emitted("activateFormatPainter")).toEqual([[], []]);
+    expect(wrapper.actions.format.activateFormatPainter.mock.calls).toEqual([[], []]);
 
     await formatPainter.trigger("dblclick");
-    expect(wrapper.emitted("activateFormatPainter")).toEqual([[], [], [true]]);
+    expect(wrapper.actions.format.activateFormatPainter.mock.calls).toEqual([[], [], [true]]);
   });
 
   test("toggles wrapping from tool activation", async () => {
@@ -173,11 +177,11 @@ describe("HomeFormatToolbar", () => {
     expect(wrapText.element).toBeInstanceOf(HTMLSpanElement);
     expect(wrapText.attributes("aria-disabled")).toBe("false");
     await wrapText.trigger("click");
-    expect(emittedPatches(wrapper)).toEqual([{ wrapText: true }]);
+    expect(appliedPatches(wrapper)).toEqual([{ wrapText: true }]);
 
     await wrapper.setProps({ state: createStyleState({ wrapText: "on" }) });
     await wrapText.trigger("click");
-    expect(emittedPatches(wrapper).at(-1)).toEqual({ wrapText: null });
+    expect(appliedPatches(wrapper).at(-1)).toEqual({ wrapText: null });
   });
 
   test("emits a complete clear-formatting patch from tool activation", async () => {
@@ -192,7 +196,7 @@ describe("HomeFormatToolbar", () => {
     expect(clearFormatting.attributes("aria-disabled")).toBe("false");
     await clearFormatting.trigger("click");
 
-    expect(emittedPatches(wrapper)).toEqual([createClearCellStylePatch()]);
+    expect(appliedPatches(wrapper)).toEqual([createClearCellStylePatch()]);
   });
 
   test("emits validated font and alignment patches", async () => {
@@ -207,7 +211,7 @@ describe("HomeFormatToolbar", () => {
     await wrapper.get('[aria-label="Align center"]').trigger("click");
     await wrapper.get('[data-vertical-alignment-action="bottom"]').trigger("click");
 
-    expect(emittedPatches(wrapper)).toEqual([
+    expect(appliedPatches(wrapper)).toEqual([
       { fontFamily: "Arial" },
       { fontSize: 18 },
       { horizontalAlign: "center" },
@@ -215,10 +219,10 @@ describe("HomeFormatToolbar", () => {
     ]);
 
     fontSize.vm.$emit("change", 0);
-    expect(emittedPatches(wrapper)).toHaveLength(4);
+    expect(appliedPatches(wrapper)).toHaveLength(4);
 
     fontSize.vm.$emit("change", 20);
-    expect(emittedPatches(wrapper).at(-1)).toEqual({ fontSize: 20 });
+    expect(appliedPatches(wrapper).at(-1)).toEqual({ fontSize: 20 });
   });
 
   test.each(["family", "size"])(
@@ -238,7 +242,7 @@ describe("HomeFormatToolbar", () => {
         .findAll('[role="menuitemradio"]')
         .find((item) => item.text() === (kind === "family" ? "Arial" : "18"))!;
       await target.trigger("click");
-      expect(emittedPatches(wrapper)).toEqual([
+      expect(appliedPatches(wrapper)).toEqual([
         kind === "family" ? { fontFamily: "Arial" } : { fontSize: 18 },
       ]);
       expect(document.body.querySelector(".font-format-field__menu")).toBeNull();
@@ -264,11 +268,11 @@ describe("HomeFormatToolbar", () => {
     const input = wrapper.get(".font-format-controls__size input");
     await input.setValue("99");
     await input.trigger("blur");
-    expect(emittedPatches(wrapper)).toEqual([{ fontSize: 99 }]);
+    expect(appliedPatches(wrapper)).toEqual([{ fontSize: 99 }]);
     await input.setValue("123");
     await input.trigger("keydown", { key: "Escape", code: "Escape" });
     await input.trigger("blur");
-    expect(emittedPatches(wrapper)).toHaveLength(1);
+    expect(appliedPatches(wrapper)).toHaveLength(1);
   });
 
   test("applies typed font names and sizes on Enter, rejecting invalid sizes", async () => {
@@ -280,23 +284,23 @@ describe("HomeFormatToolbar", () => {
     await family.setValue("Custom Font");
     await family.trigger("keydown", { key: "Enter", code: "Enter" });
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(emittedPatches(wrapper)).toEqual([{ fontFamily: "Custom Font" }]);
+    expect(appliedPatches(wrapper)).toEqual([{ fontFamily: "Custom Font" }]);
     await size.setValue("23");
     await size.trigger("keydown", { key: "Enter", code: "Enter" });
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(emittedPatches(wrapper).at(-1)).toEqual({ fontSize: 23 });
+    expect(appliedPatches(wrapper).at(-1)).toEqual({ fontSize: 23 });
     for (const valid of ["1", "7", "90", "999"]) {
       await size.setValue(valid);
       await size.trigger("keydown", { key: "Enter", code: "Enter" });
       await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(emittedPatches(wrapper).at(-1)).toEqual({ fontSize: Number(valid) });
+      expect(appliedPatches(wrapper).at(-1)).toEqual({ fontSize: Number(valid) });
     }
     for (const invalid of ["0", "-1", "12.5", "Infinity", "abc"]) {
       await size.setValue(invalid);
       await size.trigger("keydown", { key: "Enter", code: "Enter" });
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    expect(emittedPatches(wrapper)).toHaveLength(6);
+    expect(appliedPatches(wrapper)).toHaveLength(6);
   });
 
   test("opens palette colors from the menu action and applies them immediately", async () => {
@@ -312,7 +316,7 @@ describe("HomeFormatToolbar", () => {
     await wrapper.get('[data-cell-color-control="fill"] [data-ribbon-split-menu]').trigger("click");
     await new DOMWrapper(document.body).get('[data-color-swatch="#c00000"]').trigger("click");
 
-    expect(emittedPatches(wrapper)).toEqual([{ textColor: "#4472c4" }, { fillColor: "#c00000" }]);
+    expect(appliedPatches(wrapper)).toEqual([{ textColor: "#4472c4" }, { fillColor: "#c00000" }]);
   });
 
   test("keeps a selected tool color when the active selection changes", async () => {
@@ -328,7 +332,7 @@ describe("HomeFormatToolbar", () => {
       "#4472c4",
     );
     await textControl.get("[data-ribbon-split-main]").trigger("click");
-    expect(emittedPatches(wrapper)).toEqual([{ textColor: "#4472c4" }, { textColor: "#4472c4" }]);
+    expect(appliedPatches(wrapper)).toEqual([{ textColor: "#4472c4" }, { textColor: "#4472c4" }]);
   });
 
   test("forwards border presets without converting them into style patches", async () => {
@@ -338,7 +342,7 @@ describe("HomeFormatToolbar", () => {
       .get('[data-border-preset="innerVertical"]')
       .trigger("click");
 
-    expect(wrapper.emitted("applyBorders")).toEqual([
+    expect(wrapper.actions.format.applyCellBorders.mock.calls).toEqual([
       [
         {
           preset: "innerVertical",
@@ -346,7 +350,7 @@ describe("HomeFormatToolbar", () => {
         },
       ],
     ]);
-    expect(emittedPatches(wrapper)).toEqual([]);
+    expect(appliedPatches(wrapper)).toEqual([]);
   });
 
   test("shows an image menu disclosure for the available image control", () => {
@@ -406,10 +410,10 @@ describe("HomeFormatToolbar", () => {
     const autoSum = wrapper.get('[data-ribbon-action="auto-sum"]');
     expect(autoSum.attributes("aria-disabled")).toBe("false");
     await autoSum.trigger("click");
-    expect(emittedPatches(wrapper)).toEqual([]);
-    expect(wrapper.emitted("undo")).toHaveLength(1);
-    expect(wrapper.emitted("redo")).toHaveLength(1);
-    expect(wrapper.emitted("autoSum")).toHaveLength(1);
+    expect(appliedPatches(wrapper)).toEqual([]);
+    expect(wrapper.actions.history.undo).toHaveBeenCalledTimes(1);
+    expect(wrapper.actions.history.redo).toHaveBeenCalledTimes(1);
+    expect(wrapper.actions.data.autoSum).toHaveBeenCalledTimes(1);
   });
 
   test("renders ordered two-row tool groups", async () => {
@@ -511,7 +515,7 @@ describe("HomeFormatToolbar", () => {
     const openDataTools = wrapper.get('[data-ribbon-action="open-data-tools"]');
     expect(openDataTools.attributes("data-ribbon-placeholder")).toBeUndefined();
     await openDataTools.trigger("click");
-    expect(wrapper.emitted("openDataTools")).toHaveLength(1);
+    expect(wrapper.openDataTools).toHaveBeenCalledTimes(1);
 
     expect(wrapper.get('[data-ribbon-group="history"] [data-ribbon-action="undo"]')).toBeTruthy();
     expect(wrapper.get('[data-ribbon-group="history"] [data-ribbon-action="redo"]')).toBeTruthy();
@@ -596,8 +600,8 @@ describe("HomeFormatToolbar", () => {
       shiftKey: true,
     });
 
-    expect(wrapper.emitted("undo")).toHaveLength(1);
-    expect(wrapper.emitted("redo")).toHaveLength(1);
+    expect(wrapper.actions.history.undo).toHaveBeenCalledTimes(1);
+    expect(wrapper.actions.history.redo).toHaveBeenCalledTimes(1);
   });
 
   test("dismisses a color palette with Escape and restores trigger focus", async () => {
@@ -609,7 +613,7 @@ describe("HomeFormatToolbar", () => {
 
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger.element);
-    expect(emittedPatches(wrapper)).toEqual([]);
+    expect(appliedPatches(wrapper)).toEqual([]);
   });
 
   test("dismisses a drafted color when focus leaves the panel", async () => {

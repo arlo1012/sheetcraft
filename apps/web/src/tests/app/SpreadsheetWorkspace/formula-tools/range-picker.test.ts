@@ -1,7 +1,5 @@
 import { flushPromises } from "@vue/test-utils";
 import { expect, test, vi } from "vitest";
-import SpreadsheetRibbon from "../../../../app/SpreadsheetRibbon.vue";
-import NamedRangesDialog from "../../../../modules/formula-tools/components/NamedRangesDialog.vue";
 import NamedRangeEditorDialog from "../../../../modules/formula-tools/components/NamedRangeEditorDialog.vue";
 import NamedRangePicker from "../../../../shared/range-reference/RangeReferencePicker.vue";
 import WorkbookFormulaBar from "../../../../modules/workbook/components/WorkbookFormulaBar.vue";
@@ -9,6 +7,7 @@ import { triggerCanvasCell } from "../../canvas-interaction";
 import {
   createFormulaToolsStore,
   mountFormulaToolsWorkspace,
+  openNameManager,
   registerFormulaToolsCleanup,
 } from "./fixture";
 
@@ -16,11 +15,7 @@ registerFormulaToolsCleanup();
 
 test("picks a reference from the manager list and saves only after applying the draft", async () => {
   const wrapper = await mountFormulaToolsWorkspace(createFormulaToolsStore().store);
-  wrapper.getComponent(SpreadsheetRibbon).vm.$emit("openNames");
-  await vi.waitFor(() => expect(wrapper.findComponent(NamedRangesDialog).exists()).toBe(true), {
-    timeout: 10000,
-  });
-  const manager = wrapper.getComponent(NamedRangesDialog);
+  const manager = await openNameManager(wrapper);
   expect(manager.get("[data-select-formula-reference]").attributes("aria-disabled")).toBe("true");
   manager.vm.$emit("save", { name: "Revenue", reference: "=Summary!$B$1:$C$1" });
   await flushPromises();
@@ -60,9 +55,7 @@ test("suspends both dialogs, drags a range and restores the name draft without c
     .get<HTMLTextAreaElement>("[data-formula-input]");
   await formula.trigger("focus");
   await formula.setValue("=SUM(");
-  wrapper.getComponent(SpreadsheetRibbon).vm.$emit("openNames");
-  await flushPromises();
-  const manager = wrapper.getComponent(NamedRangesDialog);
+  const manager = await openNameManager(wrapper);
   await manager.get('[data-name-action="new"]').trigger("click");
   const editor = manager.getComponent(NamedRangeEditorDialog);
   await editor.get("[data-formula-name] input").setValue("Revenue");

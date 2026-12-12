@@ -1,11 +1,10 @@
 <script setup lang="ts">
+import { useHomeToolActions } from "../home-tool-actions";
 import { Percent } from "lucide-vue-next";
 import ThousandsSeparatorIcon from "./ThousandsSeparatorIcon.vue";
 import CurrencyFormatControl from "./CurrencyFormatControl.vue";
 import DecimalPlacesIcon from "./DecimalPlacesIcon.vue";
 import { computed } from "vue";
-import type { CellValueConversionMode } from "@sheetcraft/core/commands";
-import type { CellStylePatch } from "@sheetcraft/core/style";
 import type { SelectionCellStyleState } from "@sheetcraft/core/style-state";
 import { useAppI18n } from "../../../shared/i18n";
 import RibbonDialogLauncher from "../../../shared/ribbon/RibbonDialogLauncher.vue";
@@ -22,12 +21,7 @@ const props = withDefaults(
   }>(),
   { conversionDisabled: undefined },
 );
-const emit = defineEmits<{
-  applyStyle: [patch: CellStylePatch];
-  adjustDecimals: [delta: -1 | 1];
-  convert: [mode: CellValueConversionMode];
-  openCellFormat: [];
-}>();
+const { format } = useHomeToolActions();
 const { locale, t } = useAppI18n();
 const currentFormat = computed(() => props.state.numberFormat.value);
 const canAdjustDecimals = computed(() => {
@@ -40,7 +34,7 @@ const isConversionDisabled = computed(() => props.conversionDisabled ?? props.di
 function applyThousandsSeparator(): void {
   if (props.disabled) return;
   const current = props.state.numberFormat.mixed ? undefined : currentFormat.value;
-  emit("applyStyle", {
+  format.applyCellStyle({
     numberFormat:
       current?.kind === "number"
         ? { ...current, useGrouping: true }
@@ -50,7 +44,7 @@ function applyThousandsSeparator(): void {
 
 function selectFormat(choice: NumberFormatPresetChoice): void {
   if (props.disabled) return;
-  emit("applyStyle", {
+  format.applyCellStyle({
     numberFormat: createNumberFormatPreset(choice, props.state.numberFormat, locale.value) ?? null,
   });
 }
@@ -70,9 +64,9 @@ function selectFormat(choice: NumberFormatPresetChoice): void {
         :state="state.numberFormat"
         :disabled="disabled"
         @select="selectFormat"
-        @open-cell-format="emit('openCellFormat')"
+        @open-cell-format="format.openCellFormat('number')"
       />
-      <NumberConversionMenu :disabled="isConversionDisabled" @convert="emit('convert', $event)" />
+      <NumberConversionMenu :disabled="isConversionDisabled" @convert="format.convertNumberType" />
     </div>
     <div class="home-number-group__row" data-ribbon-row="2">
       <CurrencyFormatControl
@@ -100,7 +94,7 @@ function selectFormat(choice: NumberFormatPresetChoice): void {
         :label="t('ribbon.decreaseDecimal')"
         :disabled="disabled || !canAdjustDecimals"
         data-ribbon-action="decrease-decimal"
-        @activate="emit('adjustDecimals', -1)"
+        @activate="format.adjustNumberFormatDecimals(-1)"
       >
         <DecimalPlacesIcon :increase="false" />
       </RibbonButton>
@@ -108,7 +102,7 @@ function selectFormat(choice: NumberFormatPresetChoice): void {
         :label="t('ribbon.increaseDecimal')"
         :disabled="disabled || !canAdjustDecimals"
         data-ribbon-action="increase-decimal"
-        @activate="emit('adjustDecimals', 1)"
+        @activate="format.adjustNumberFormatDecimals(1)"
       >
         <DecimalPlacesIcon increase />
       </RibbonButton>
@@ -117,7 +111,7 @@ function selectFormat(choice: NumberFormatPresetChoice): void {
       :label="`${t('cellFormat.title')} · ${t('cellFormat.number')}`"
       :disabled="disabled"
       data-ribbon-dialog-launcher="number"
-      @activate="emit('openCellFormat')"
+      @activate="format.openCellFormat('number')"
     />
   </section>
 </template>

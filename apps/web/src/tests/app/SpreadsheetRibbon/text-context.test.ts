@@ -1,5 +1,4 @@
 import { mount, type VueWrapper } from "@vue/test-utils";
-import { createDefaultSelectionCellStyleState } from "@sheetcraft/core/style-state";
 import { afterEach, describe, expect, test } from "vitest";
 import SpreadsheetRibbon from "../../../app/SpreadsheetRibbon.vue";
 import { createAppI18n } from "../../../shared/i18n";
@@ -15,7 +14,7 @@ function fixture(
 ) {
   const wrapper = mount(SpreadsheetRibbon, {
     attachTo: document.body,
-    props: { state: createDefaultSelectionCellStyleState(), disabled: false, ...initial },
+    props: initial,
     global: { plugins: [createAppI18n(locale)] },
     slots: {
       "shape-tools": "<span data-drawing-panel>Drawing controls</span>",
@@ -46,7 +45,7 @@ describe("simultaneous Drawing Tools and Text Tools contexts", () => {
       expect(wrapper.find("[data-text-panel]").exists()).toBe(true);
       await tab(wrapper, "shape").trigger("click");
       expect(tab(wrapper, "shape").attributes("aria-selected")).toBe("true");
-      await wrapper.setProps({ state: createDefaultSelectionCellStyleState() });
+      await wrapper.setProps({ editSessionId: "cell-edit" });
       expect(tab(wrapper, "shape").attributes("aria-selected")).toBe("true");
       expect(tab(wrapper, "shape").attributes("data-shape-text-edit-session")).toBe("19");
     },
@@ -78,7 +77,7 @@ describe("simultaneous Drawing Tools and Text Tools contexts", () => {
       expect(wrapper.find("[data-drawing-panel]").exists()).toBe(true);
       expect(tab(wrapper, "shape").attributes("data-shape-text-edit-session")).toBe("7");
       expect(tab(wrapper, "shape-text").attributes("data-shape-text-edit-session")).toBe("7");
-      await wrapper.setProps({ state: createDefaultSelectionCellStyleState() });
+      await wrapper.setProps({ editSessionId: "cell-edit" });
       expect(tab(wrapper, "shape").attributes("aria-selected")).toBe("true");
       await wrapper.setProps({ shapeTextSessionId: 8 });
       expect(tab(wrapper, "shape-text").attributes("aria-selected")).toBe("true");
