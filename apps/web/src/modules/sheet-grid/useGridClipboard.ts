@@ -7,7 +7,6 @@ import {
   getCellRangeNotes,
   getCellRangeSparklines,
   parseTsvToCellTexts,
-  parseTsvToCellValues,
   serializeCellValuesToTsv,
   tileCellMatrix,
   type CellContentMatrix,
@@ -33,7 +32,7 @@ import {
   type SheetEvaluator,
 } from "@sheetcraft/core/workbook";
 import { isFormulaError } from "@sheetcraft/core/formula";
-import { formatComputedValueForDisplay } from "@sheetcraft/core/input";
+import { formatComputedValueForDisplay, parseCellInput } from "@sheetcraft/core/input";
 import { cloneCellStyle, type CellStyle } from "@sheetcraft/core/style";
 import {
   cloneConditionalFormatRule,
@@ -609,14 +608,13 @@ export function useGridClipboard(options: {
       options.onFeedback("formatsUnavailable");
       return;
     }
-    if (!isMatchingLocalClipboard && text === undefined) {
+    const rawTextValues =
+      !isMatchingLocalClipboard && text !== undefined ? parseTsvToCellTexts(text) : undefined;
+    const source = isMatchingLocalClipboard ? pending?.values : rawTextValues;
+    if (!source) {
       options.onFeedback("missingText");
       return;
     }
-    const rawTextValues =
-      isMatchingLocalClipboard && pending ? undefined : parseTsvToCellTexts(text ?? "");
-    const values =
-      isMatchingLocalClipboard && pending ? pending.values : parseTsvToCellValues(text ?? "");
     const isLocalCut = Boolean(
       kind === "all" && isMatchingLocalClipboard && pending?.mode === "cut",
     );
@@ -624,7 +622,7 @@ export function useGridClipboard(options: {
       options.onFeedback("documentChanged");
       return;
     }
-    const size = getCellMatrixSize(values);
+    const size = getCellMatrixSize(source);
     if (size.rowCount * size.columnCount > MAX_GRID_CLIPBOARD_CELLS) {
       options.onFeedback("rangeTooLarge");
       return;
@@ -638,12 +636,9 @@ export function useGridClipboard(options: {
     const selectionMode = getSelectionMode(selection);
     const axis =
       selectionMode === "rows" || selectionMode === "columns" ? selectionMode : undefined;
+    // Decode TSV once and keep the original fields for Text-formatted destinations.
+    const values = rawTextValues ? rawTextValues.map((row) => row.map(parseCellInput)) : source;
     const plannedValues = axis ? extendAxisMatrix(values, axis, targetRange, null) : values;
-    const plannedRawTextValues = rawTextValues
-      ? axis
-        ? extendAxisMatrix(rawTextValues, axis, targetRange, "")
-        : rawTextValues
-      : undefined;
     const plannedContents =
       axis && isMatchingLocalClipboard && pending
         ? extendAxisMatrix(pending.contents, axis, targetRange, null)
@@ -701,9 +696,17 @@ export function useGridClipboard(options: {
       options.onFeedback("mergedRangeUnsupported");
       return;
     }
-    const targetRawTextValues = plannedRawTextValues
-      ? tileCellMatrix(plannedRawTextValues, getCellMatrixSize(plan.values))
-      : undefined;
+    let targetRawTextValues =
+      axis && rawTextValues
+        ? extendAxisMatrix(rawTextValues, axis, targetRange, "")
+        : rawTextValues;
+    if (
+      targetRawTextValues &&
+      (targetRawTextValues.length !== plan.values.length ||
+        targetRawTextValues[0]?.length !== plan.values[0]?.length)
+    ) {
+      targetRawTextValues = tileCellMatrix(targetRawTextValues, getCellMatrixSize(plan.values));
+    }
     if (isLocalCut && pending) {
       if (
         rangeTouchesHiddenClipboardRows(rowVisibility.value, plannedSourceRange ?? pending.range) ||

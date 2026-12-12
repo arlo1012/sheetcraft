@@ -157,6 +157,10 @@ describe("useGridClipboard menu commands", () => {
 
     expect(fixture.pastes[0]).toMatchObject({
       kind: "all",
+      rawTextValues: [
+        ["A", "B"],
+        ["A", "B"],
+      ],
       plan: {
         anchor: { row: 5, column: 0 },
         range: { start: { row: 5, column: 0 }, end: { row: 6, column: 1 } },
@@ -624,16 +628,26 @@ describe("useGridClipboard menu commands", () => {
     expect(fixture.feedback).toEqual(["copied", "formatsUnavailable"]);
   });
 
-  test("pastes values from external text", async () => {
+  test("keeps original TSV fields alongside typed values for Text-formatted targets", async () => {
     const fixture = createFixture();
-    fixture.setTransfer({ text: "external\t17" });
+    fixture.setTransfer({ text: '"a\tb\nc"\t0017\tTRUE\r\n\'002\t12.5' });
     fixture.setSelection(createCellSelection({ row: 4, column: 1 }));
 
     await fixture.clipboard.pasteValuesSelection();
 
     expect(fixture.pastes[0]).toMatchObject({
       kind: "values",
-      plan: { anchor: { row: 4, column: 1 }, values: [["external", 17]] },
+      rawTextValues: [
+        ["a\tb\nc", "0017", "TRUE"],
+        ["'002", "12.5", ""],
+      ],
+      plan: {
+        anchor: { row: 4, column: 1 },
+        values: [
+          ["a\tb\nc", 17, true],
+          ["002", 12.5, null],
+        ],
+      },
     });
     expect(fixture.feedback).toEqual(["valuesPasted"]);
   });

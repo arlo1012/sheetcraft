@@ -137,19 +137,20 @@ describe("useGridClipboard filtered rows", () => {
   test("pastes a single external cell over visible target rows only", async () => {
     const fixture = createFixture({ filtered: true });
     fixture.setSelection(selectRows(1, 4));
-    fixture.setTransfer({ text: "x" });
+    fixture.setTransfer({ text: "0012" });
 
     await fixture.clipboard.pasteSelection();
 
     expect(fixture.pastes).toEqual([
       expect.objectContaining({
         kind: "all",
+        rawTextValues: [["0012"], ["0012"], ["0012"]],
         plan: {
           anchor: { row: 1, column: 0 },
           range: { start: { row: 1, column: 0 }, end: { row: 4, column: 0 } },
           rows: [1, 3, 4],
           preserveHiddenRows: true,
-          values: [["x"], ["x"], ["x"]],
+          values: [[12], [12], [12]],
         },
       }),
     ]);
