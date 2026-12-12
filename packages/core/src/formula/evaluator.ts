@@ -81,6 +81,8 @@ export type WorkbookEvaluatorOptions = Readonly<{
     dependencies: ReadonlyArray<{ sheetId: string; address: CellAddress }>;
     ranges: ReadonlyArray<FormulaDependencyRange>;
     volatile: boolean;
+    /** The formula can read outside the explicitly referenced ranges. */
+    implicitDependencies?: boolean;
     spillTargets: ReadonlyArray<CellAddress>;
   }) => void;
 }>;
@@ -142,6 +144,20 @@ function canSpill(expression: FormulaExpression): boolean {
 export function needsFullInvalidation(source: string): boolean {
   const ast = getFormulaAst(source);
   return !!ast && (isSimulationTableRoot(ast.expression) || canSpill(ast.expression));
+}
+
+// SUMIF and AVERAGEIF size their value range from the criteria, even if the
+// last argument only specifies a corner. Equal-sized A1 ranges are explicit.
+function mayExtendValueRange(args: readonly FormulaExpression[]): boolean {
+  const [criteria, , values] = args;
+  if (!criteria || !values || criteria.kind === "reference") return false;
+  if (criteria.kind !== "range" || values.kind !== "range") return true;
+  const a = criteria.range;
+  const b = values.range;
+  return (
+    Math.abs(a.end.row - a.start.row) > Math.abs(b.end.row - b.start.row) ||
+    Math.abs(a.end.column - a.start.column) > Math.abs(b.end.column - b.start.column)
+  );
 }
 
 function cellKey(address: CellAddress): string {
@@ -304,6 +320,7 @@ export function createWorkbookEvaluator(
   const formulaDependencies = new Map<string, Set<string>>();
   const formulaDependencyLists = new Map<string, Dependency[]>();
   const formulaDependencyRanges = new Map<string, FormulaDependencyRange[]>();
+  const implicitDependencies = new Set<string>();
   const formulaAddresses = new Map<string, Dependency>();
   const possibleSpillRoots = new Map<string, CellAddress[]>();
   const rangeUsedBoundsCache = new Map<string, FormulaRangeBounds>();
@@ -728,6 +745,7 @@ export function createWorkbookEvaluator(
     if (content?.kind !== "formula") return [];
     const ast = getFormulaAst(content.formula.source);
     if (!ast) return [];
+    const key = keyFor(fromSheetId, address);
     const unresolvedFormula = (dependency: Dependency): boolean =>
       contentFor(dependency.sheetId, dependency.address)?.kind === "formula" &&
       !memo.has(keyFor(dependency.sheetId, dependency.address));
@@ -747,6 +765,9 @@ export function createWorkbookEvaluator(
           end: { row: Math.max(start.row, end.row), column: Math.max(start.column, end.column) },
         });
         const sheet = workbook.sheets.get(targetSheetId)!;
+        // Filter thresholds, merged blocks and table filters can consult other rows.
+        if (exclusions && (sheet.filter || sheet.tables?.some((table) => table.filter)))
+          implicitDependencies.add(key);
         for (const target of getSparseRangeAddresses(indexFor(targetSheetId), start, end)) {
           if (exclusions) {
             const targetContent = contentFor(targetSheetId, target);
@@ -840,6 +861,8 @@ export function createWorkbookEvaluator(
         }
         if (current.kind !== "function") return;
         const name = normalizeFormulaFunctionName(current.name);
+        if ((name === "SUMIF" || name === "AVERAGEIF") && mayExtendValueRange(current.args))
+          implicitDependencies.add(key);
         if (name === "SUBTOTAL" || name === "AGGREGATE") {
           const firstData = name === "SUBTOTAL" ? 1 : 2;
           for (const argument of current.args.slice(0, firstData)) visit(argument);
@@ -923,7 +946,6 @@ export function createWorkbookEvaluator(
       return [...unique.values()];
     };
     const dependencies = collect(ast.expression, stage);
-    const key = keyFor(fromSheetId, address);
     formulaAddresses.set(key, { sheetId: fromSheetId, address });
     const keys =
       stage === "prepare" ? new Set<string>() : (formulaDependencies.get(key) ?? new Set<string>());
@@ -1032,6 +1054,7 @@ export function createWorkbookEvaluator(
       dependencies: formulaDependencyLists.get(key) ?? [],
       ranges: formulaDependencyRanges.get(key) ?? [],
       volatile: ast ? isVolatileAst(ast) : false,
+      ...(implicitDependencies.has(key) ? { implicitDependencies: true } : {}),
       spillTargets: spillTargetsByRoot.get(key) ?? [],
     });
   };

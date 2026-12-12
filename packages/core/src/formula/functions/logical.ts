@@ -171,11 +171,17 @@ export const LOGICAL_FUNCTIONS = [
     (context) => {
       if (context.argumentCount % 2 !== 0)
         return Array.from({ length: context.argumentCount }, (_, index) => index);
+      const selected: number[] = [];
       for (let index = 0; index < context.argumentCount; index += 2) {
+        selected.push(index);
         const test = condition(scalar(context.evaluateArgument(index)));
-        if (isFormulaError(test) || test) return [index, ...(test ? [index + 1] : [])];
+        if (isFormulaError(test)) break;
+        if (test) {
+          selected.push(index + 1);
+          break;
+        }
       }
-      return Array.from({ length: context.argumentCount }, (_, index) => index);
+      return selected;
     },
   ),
   defineFunction(
@@ -213,20 +219,21 @@ export const LOGICAL_FUNCTIONS = [
     (context) => {
       const expression = scalar(context.evaluateArgument(0));
       if (isFormulaError(expression)) return [0];
+      const selected = [0];
       const pairsEnd =
         context.argumentCount % 2 === 0 ? context.argumentCount - 1 : context.argumentCount;
       for (let index = 1; index < pairsEnd; index += 2) {
+        selected.push(index);
         const value = scalar(context.evaluateArgument(index));
-        if (isFormulaError(value)) return [0, index];
+        if (isFormulaError(value)) return selected;
         if (
           value === expression ||
           String(value).toUpperCase() === String(expression).toUpperCase()
         )
-          return [0, index, index + 1];
+          return [...selected, index + 1];
       }
-      return context.argumentCount % 2 === 0
-        ? [0, context.argumentCount - 1]
-        : Array.from({ length: context.argumentCount }, (_, index) => index);
+      if (pairsEnd < context.argumentCount) selected.push(pairsEnd);
+      return selected;
     },
   ),
 ] as const satisfies readonly FormulaFunctionDefinition[];

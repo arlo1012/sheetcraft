@@ -213,7 +213,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
             formulaKey,
             entry.dependencies,
             entry.ranges,
-            entry.volatile,
+            entry.volatile || !!entry.implicitDependencies,
             entry.spillTargets.map((target) => keyFor(entry.sheetId, target)),
           );
         },
