@@ -1,13 +1,17 @@
+import { isCellInRange } from "../coordinates.js";
+import { needsFullInvalidation } from "../formula/evaluator.js";
 import { canEditRange } from "../protection.js";
 import { createSheetFilterHiddenRowIntervals } from "./filter.js";
-import { doMergedCellRangesIntersect } from "../merged-cells.js";
+import { doMergedCellRangesIntersect, doesMergedCellRangeContainRange } from "../merged-cells.js";
 import {
   createWorkbookEvaluator,
+  getCell,
   isCellAddressInBounds,
   type CellRange,
+  type Sheet,
   type Workbook,
 } from "../workbook.js";
-import { getSheetOrThrow, normalizeRange } from "./helpers.js";
+import { getSheetOrThrow, normalizeRange, parseCellKey } from "./helpers.js";
 
 export const MAX_FILL_CELLS = 100_000;
 
@@ -40,13 +44,11 @@ export class DataFillError extends Error {
   }
 }
 
-function inRange(address: { row: number; column: number }, range: CellRange): boolean {
-  return (
-    address.row >= range.start.row &&
-    address.row <= range.end.row &&
-    address.column >= range.start.column &&
-    address.column <= range.end.column
-  );
+function hasEmptyTarget(sheet: Sheet, range: CellRange): boolean {
+  for (let row = range.start.row; row <= range.end.row; row++)
+    for (let column = range.start.column; column <= range.end.column; column++)
+      if (!getCell(sheet, { row, column })?.content) return true;
+  return false;
 }
 
 /** Performs the shared preflight before commands build their complete change set. */
@@ -54,7 +56,7 @@ export function prepareFillTarget(
   workbook: Workbook,
   sheetId: string,
   input: CellRange,
-  options: { includeHiddenTableMembers?: boolean } = {},
+  options: { includeHiddenTableMembers?: boolean; allowContainedMerges?: boolean } = {},
 ) {
   let range: CellRange;
   try {
@@ -71,8 +73,13 @@ export function prepareFillTarget(
   const sheet = getSheetOrThrow(workbook, sheetId);
   if (!canEditRange(sheet, range))
     throw new DataFillError("protected", "Cannot fill cells on a protected sheet.");
-  if (sheet.mergedCells.some((merged) => doMergedCellRangesIntersect(merged, range)))
-    throw new DataFillError("mergedCells", "Cannot fill across merged cells.");
+  const merges: CellRange[] = [];
+  for (const merged of sheet.mergedCells) {
+    if (!doMergedCellRangesIntersect(merged, range)) continue;
+    if (!options.allowContainedMerges || !doesMergedCellRangeContainRange(range, merged))
+      throw new DataFillError("mergedCells", "Cannot fill across merged cells.");
+    merges.push(merged);
+  }
   if (
     !options.includeHiddenTableMembers &&
     ([...(sheet.hiddenRows ?? [])].some((row) => row >= range.start.row && row <= range.end.row) ||
@@ -86,13 +93,17 @@ export function prepareFillTarget(
     throw new DataFillError("hiddenCells", "Cannot fill hidden or filtered cells.");
 
   const evaluator = createWorkbookEvaluator(workbook, sheetId);
-  // Populate dynamic-array projections before checking the target coordinates.
-  for (const [key, cell] of sheet.cells) {
-    if (cell.content?.kind !== "formula") continue;
-    const [row, column] = key.split(":").map(Number) as [number, number];
-    evaluator.getComputedValue({ row, column });
+  // Projections only occupy empty cells and extend down and right from their root.
+  if (sheet.cells.size && hasEmptyTarget(sheet, range)) {
+    for (const [key, cell] of sheet.cells) {
+      if (cell.content?.kind !== "formula") continue;
+      const address = parseCellKey(key);
+      if (address.row > range.end.row || address.column > range.end.column) continue;
+      if (needsFullInvalidation(cell.content.formula.source)) evaluator.getComputedValue(address);
+    }
+    for (const item of evaluator.getSpillProjections?.() ?? [])
+      if (isCellInRange(item.address, range))
+        throw new DataFillError("spillCells", "Cannot fill a dynamic-array spill cell.");
   }
-  if ([...(evaluator.getSpillProjections?.() ?? [])].some((item) => inRange(item.address, range)))
-    throw new DataFillError("spillCells", "Cannot fill a dynamic-array spill cell.");
-  return { sheet, range, evaluator };
+  return { sheet, range, evaluator, merges };
 }

@@ -1300,7 +1300,7 @@ export function createWorkbookEvaluator(
       },
       getSpillProjections: function* () {
         for (const [key, projection] of spills) {
-          const divider = key.indexOf("|");
+          const divider = key.lastIndexOf("|");
           if (key.slice(0, divider) === targetSheetId)
             yield { address: parseCellKey(key.slice(divider + 1)), ...projection };
         }

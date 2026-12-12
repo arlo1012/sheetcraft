@@ -1,5 +1,6 @@
 import { datePartsToExcelSerial } from "../formula/date-system.js";
 import type { CellContent } from "../formula/types.js";
+import { MergedCellRangeResolver } from "../merged-cells.js";
 import { formatCellNumberValue } from "../number-format.js";
 import {
   cloneCellContent,
@@ -11,6 +12,7 @@ import {
 } from "../workbook.js";
 import type { SetCellContentsCommand } from "./contracts.js";
 import { DataFillError, prepareFillTarget } from "./fill-common.js";
+import { assertFillDataValidation } from "./fill-validation.js";
 import { createBatchSetCellContentsCommand } from "./values.js";
 
 export type FillBlanksOptions = {
@@ -30,6 +32,30 @@ const addressKey = (address: CellAddress) => `${address.row}:${address.column}`;
 const literal = (value: string | number | boolean): CellContent => ({ kind: "literal", value });
 const isBlank = (content: CellContent | null) =>
   content === null || (content.kind === "literal" && content.value === "");
+
+/** Ctrl+Enter repeats the input verbatim, including relative formula references. */
+export function createFillSelectionContentCommand(
+  workbook: Workbook,
+  sheetId: string,
+  input: CellRange,
+  content: CellContent | null,
+): SetCellContentsCommand {
+  const { range, merges } = prepareFillTarget(workbook, sheetId, input, {
+    allowContainedMerges: true,
+  });
+  const resolver = merges.length ? new MergedCellRangeResolver(merges) : undefined;
+  const changes: SetCellContentsCommand["changes"] = [];
+  for (let row = range.start.row; row <= range.end.row; row++)
+    for (let column = range.start.column; column <= range.end.column; column++) {
+      const address = { row, column };
+      const anchor = resolver?.getAnchor(address);
+      if (anchor && (anchor.row !== row || anchor.column !== column)) continue;
+      changes.push({ sheetId, address, content });
+    }
+  const command = createBatchSetCellContentsCommand(changes);
+  assertFillDataValidation(workbook, command);
+  return command;
+}
 
 export function createFillBlanksCommand(
   workbook: Workbook,
