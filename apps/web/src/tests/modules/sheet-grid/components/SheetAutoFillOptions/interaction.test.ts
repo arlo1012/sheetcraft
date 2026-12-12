@@ -11,7 +11,6 @@ function mountOptions() {
     global: { plugins: [createAppI18n("en-US")] },
     props: {
       position: { x: 120, y: 80 },
-      visible: true,
       currentMode: "series",
       availableModes: ["copy", "series", "fillFormatsOnly", "fillWithoutFormatting"],
     },

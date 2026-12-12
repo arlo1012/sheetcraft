@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { Check, Trash2 } from "lucide-vue-next";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Dialog } from "tdesign-vue-next/es/dialog";
@@ -13,25 +13,26 @@ import {
   parseCustomSortList,
   readCustomSortLists,
   writeCustomSortLists,
-  type CustomSortList,
 } from "../custom-sort-lists";
 
-const props = withDefaults(
-  defineProps<{
-    visible: boolean;
-    initialOrder?: readonly string[];
-  }>(),
-  { initialOrder: undefined },
-);
+const props = defineProps<{ initialOrder?: readonly string[] }>();
 const emit = defineEmits<{ close: []; apply: [values: string[]] }>();
 const { t } = useAppI18n();
 const createId = createBrowserIdFactory();
 const NEW_LIST_ID = "builtin:new";
-const customLists = ref<CustomSortList[]>([]);
-const selectedId = ref(NEW_LIST_ID);
-const entries = ref("");
-let originalLists = "";
+const customLists = ref(readCustomSortLists());
+const originalLists = JSON.stringify(customLists.value);
 const allLists = computed(() => [...BUILTIN_SORT_LISTS, ...customLists.value]);
+const initialOrder = props.initialOrder;
+const initialList =
+  initialOrder &&
+  allLists.value.find(
+    (list) =>
+      list.values.length === initialOrder.length &&
+      list.values.every((value, index) => value === initialOrder[index]),
+  );
+const selectedId = ref(initialList?.id ?? NEW_LIST_ID);
+const entries = ref((initialList?.values ?? initialOrder)?.join("\n") ?? "");
 const listOptions = computed(() => [
   { value: NEW_LIST_ID, label: t("dataTools.customSort.newList") },
   ...allLists.value.map((list) => ({ value: list.id, label: list.values.join(", ") })),
@@ -68,27 +69,6 @@ function selectList(id: string): void {
   selectedId.value = id;
   entries.value = allLists.value.find((list) => list.id === id)?.values.join("\n") ?? "";
 }
-watch(
-  () => props.visible,
-  (visible) => {
-    if (!visible) return;
-    selectedId.value = NEW_LIST_ID;
-    entries.value = "";
-    customLists.value = readCustomSortLists();
-    originalLists = JSON.stringify(customLists.value);
-    const initial = props.initialOrder;
-    const existing =
-      initial &&
-      allLists.value.find(
-        (list) =>
-          list.values.length === initial.length &&
-          list.values.every((value, index) => value === initial[index]),
-      );
-    selectList(existing?.id ?? NEW_LIST_ID);
-    if (!existing && initial) entries.value = initial.join("\n");
-  },
-  { immediate: true },
-);
 function addList(): void {
   if (selectedId.value !== NEW_LIST_ID || !parsedEntries.value.length) return;
   const values = [...parsedEntries.value];
@@ -129,7 +109,7 @@ function apply(): void {
 
 <template>
   <Dialog
-    :visible="visible"
+    visible
     :header="t('dataTools.customSort.title')"
     width="min(660px, calc(100vw - 32px))"
     placement="center"

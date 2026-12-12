@@ -12,7 +12,6 @@ export type { CellFillMode } from "@sheetcraft/core/cell-autofill";
 const props = withDefaults(
   defineProps<{
     position: { x: number; y: number };
-    visible: boolean;
     currentMode: CellFillMode;
     availableModes: readonly CellFillMode[];
     scale?: number;
@@ -41,7 +40,6 @@ const {
 } = useMenu({
   triggerRef,
   menuSurfaceRef,
-  disabled: computed(() => !props.visible),
   placement: "bottom-start",
   offset: 2,
   defaultFocus: "selected",
@@ -59,7 +57,6 @@ function selectMode(mode: CellFillMode): void {
 
 <template>
   <button
-    v-if="visible"
     ref="triggerRef"
     type="button"
     class="sheet-auto-fill-options__trigger"

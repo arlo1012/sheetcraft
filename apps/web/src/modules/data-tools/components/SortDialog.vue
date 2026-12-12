@@ -549,7 +549,6 @@ function apply(): void {
   </Dialog>
   <CustomSortListDialog
     v-if="customListRowId !== undefined"
-    :visible="true"
     :initial-order="customListRow?.customOrder"
     @close="customListRowId = undefined"
     @apply="applyCustomList"

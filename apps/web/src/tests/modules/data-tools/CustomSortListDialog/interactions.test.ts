@@ -13,11 +13,15 @@ afterEach(() => {
   localStorage.removeItem("sheetcraft.sort.customLists");
   document.body.innerHTML = "";
 });
+function unmount(wrapper: (typeof mounted)[number]) {
+  mounted.splice(mounted.indexOf(wrapper), 1);
+  wrapper.unmount();
+}
 function fixture(initialOrder?: string[]) {
   const wrapper = mount(CustomSortListDialog, {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
-    props: { visible: true, ...(initialOrder ? { initialOrder } : {}) },
+    props: { initialOrder },
   });
   mounted.push(wrapper);
   const click = async (selector: string) =>
@@ -47,9 +51,9 @@ describe("CustomSortListDialog", () => {
     expect(readCustomSortLists()).toEqual([
       { id: "priority", values: ["Urgent", "Normal", "Low"] },
     ]);
-    await wrapper.setProps({ visible: false, initialOrder: ["Urgent", "Normal", "Low"] });
-    await wrapper.setProps({ visible: true });
-    expect(wrapper.findComponent({ name: "TTextarea" }).props("modelValue")).toBe(
+    unmount(wrapper);
+    const reopened = fixture(["Urgent", "Normal", "Low"]);
+    expect(reopened.wrapper.findComponent({ name: "TTextarea" }).props("modelValue")).toBe(
       "Urgent\nNormal\nLow",
     );
   });
@@ -57,19 +61,22 @@ describe("CustomSortListDialog", () => {
   test("cancels edits and does not replace a saved list with empty entries", async () => {
     const original = [{ id: "priority", values: ["High", "Low"] }];
     writeCustomSortLists(original);
-    const { wrapper, click, confirm } = fixture(["High", "Low"]);
+    const { wrapper, click } = fixture(["High", "Low"]);
     await new DOMWrapper(document.querySelector("textarea")!).setValue("First\nLast");
     await click("[data-sort-list-save]");
     wrapper.findComponent({ name: "TDialog" }).vm.$emit("close");
-    await wrapper.setProps({ visible: false });
-    await wrapper.setProps({ visible: true });
-    expect(wrapper.findComponent({ name: "TTextarea" }).props("modelValue")).toBe("High\nLow");
+    expect(wrapper.emitted("close")).toHaveLength(1);
+    unmount(wrapper);
+    const reopened = fixture(["High", "Low"]);
+    expect(reopened.wrapper.findComponent({ name: "TTextarea" }).props("modelValue")).toBe(
+      "High\nLow",
+    );
     await new DOMWrapper(document.querySelector("textarea")!).setValue(" \n");
-    expect(wrapper.findComponent({ name: "TDialog" }).props("confirmBtn")).toMatchObject({
+    expect(reopened.wrapper.findComponent({ name: "TDialog" }).props("confirmBtn")).toMatchObject({
       disabled: true,
     });
-    confirm();
-    expect(wrapper.emitted("apply")).toBeUndefined();
+    reopened.confirm();
+    expect(reopened.wrapper.emitted("apply")).toBeUndefined();
     expect(readCustomSortLists()).toEqual(original);
   });
   test("keeps a stored list named new distinct from the new-list entry", async () => {
@@ -117,19 +124,21 @@ describe("CustomSortListDialog", () => {
 
   test("discards deletions on cancel and commits them on confirm", async () => {
     writeCustomSortLists([{ id: "priority", values: ["High", "Low"] }]);
-    const { wrapper, click, confirm } = fixture(["High", "Low"]);
+    const { wrapper, click } = fixture(["High", "Low"]);
     await click("[data-sort-list-delete]");
     wrapper.findComponent({ name: "TDialog" }).vm.$emit("close");
     expect(readCustomSortLists()).toHaveLength(1);
     expect(wrapper.emitted("apply")).toBeUndefined();
-    await wrapper.setProps({ visible: false });
-    await wrapper.setProps({ visible: true });
-    expect(wrapper.findComponent({ name: "TTextarea" }).props("modelValue")).toBe("High\nLow");
-    await click("[data-sort-list-delete]");
-    await click('[data-sort-list="builtin:month-short-en"]');
-    confirm();
+    unmount(wrapper);
+    const reopened = fixture(["High", "Low"]);
+    expect(reopened.wrapper.findComponent({ name: "TTextarea" }).props("modelValue")).toBe(
+      "High\nLow",
+    );
+    await reopened.click("[data-sort-list-delete]");
+    await reopened.click('[data-sort-list="builtin:month-short-en"]');
+    reopened.confirm();
     expect(readCustomSortLists()).toEqual([]);
-    expect(wrapper.emitted("apply")?.[0]?.[0]).toHaveLength(12);
+    expect(reopened.wrapper.emitted("apply")?.[0]?.[0]).toHaveLength(12);
   });
 
   test("confirms a new list directly and rejects empty entries", async () => {

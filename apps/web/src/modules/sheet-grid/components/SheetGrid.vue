@@ -2965,7 +2965,6 @@ const pageLayoutActions = {
     <SheetAutoFillOptions
       v-if="fillSession && fillOptionsPosition"
       :position="fillOptionsPosition"
-      :visible="true"
       :current-mode="fillSession.mode"
       :available-modes="fillSession.availableModes"
       :scale="scale"

@@ -255,7 +255,8 @@ describe("SortDialog", () => {
     await selectOption("basis", "Cell values");
     await selectOption("direction", "Custom list…");
 
-    expect(wrapper.getComponent(CustomSortListDialog).props("visible")).toBe(true);
+    const customList = wrapper.getComponent(CustomSortListDialog);
+    expect(customList.getComponent({ name: "TDialog" }).props("visible")).toBe(true);
   });
 
   test("applies custom order, reverses it, and preserves row draft when its editor is cancelled", async () => {
@@ -269,14 +270,18 @@ describe("SortDialog", () => {
     expect(wrapper.findAllComponents({ name: "TDialog" })[0]!.props("visible")).toBe(false);
     wrapper.getComponent(CustomSortListDialog).vm.$emit("apply", ["High", "Medium", "Low"]);
     await wrapper.vm.$nextTick();
+    expect(wrapper.findComponent(CustomSortListDialog).exists()).toBe(false);
     expect(order()[0]!.props("value")).toBe("selected-custom");
     order()[0]!.vm.$emit("update:value", "selected-custom-reversed");
     await wrapper.vm.$nextTick();
     await action("copy");
     order()[1]!.vm.$emit("update:value", "custom");
     await wrapper.vm.$nextTick();
-    wrapper.getComponent(CustomSortListDialog).vm.$emit("close");
+    const customList = wrapper.getComponent(CustomSortListDialog);
+    expect(customList.props("initialOrder")).toEqual(["High", "Medium", "Low"]);
+    customList.vm.$emit("close");
     await wrapper.vm.$nextTick();
+    expect(wrapper.findComponent(CustomSortListDialog).exists()).toBe(false);
     confirm();
     expect(wrapper.emitted("apply")?.at(-1)?.[0]).toMatchObject({
       levels: [
