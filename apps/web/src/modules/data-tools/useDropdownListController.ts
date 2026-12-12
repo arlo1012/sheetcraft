@@ -1,4 +1,5 @@
 import { ref, watch } from "vue";
+import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import {
   createSetSheetDataValidationsCommand,
   subtractSheetDataValidation,
@@ -24,19 +25,6 @@ type Options = {
   flush: () => boolean;
   focusSheet: () => void;
 };
-
-function normalizeRange(range: CellRange): CellRange {
-  return {
-    start: {
-      row: Math.min(range.start.row, range.end.row),
-      column: Math.min(range.start.column, range.end.column),
-    },
-    end: {
-      row: Math.max(range.start.row, range.end.row),
-      column: Math.max(range.start.column, range.end.column),
-    },
-  };
-}
 
 function contains(outer: CellRange, inner: CellRange): boolean {
   return (
@@ -99,7 +87,7 @@ export function useDropdownListController(options: Options) {
     const workbook = options.getWorkbook();
     const sheet = getActiveSheet(workbook);
     if (sheet.properties.protected) return;
-    const range = normalizeRange(options.getSelection().range);
+    const range = normalizeCellRange(options.getSelection().range);
     const rules = sheet.dataValidations ?? [];
     const original = rules.find((rule) => contains(rule.range, range));
     const listRule = original?.type === "list" ? original : undefined;
@@ -192,7 +180,7 @@ export function useDropdownListController(options: Options) {
           const base = target!.original;
           return {
             id: createId("validation"),
-            range: normalizeRange(range),
+            range: normalizeCellRange(range),
             type: "list",
             allowBlank: base?.allowBlank ?? true,
             showDropdown: true,

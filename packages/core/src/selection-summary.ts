@@ -1,3 +1,4 @@
+import { isCellInRange, normalizeCellRange } from "./coordinates.js";
 import {
   createCellKey,
   createSheetEvaluator,
@@ -20,19 +21,6 @@ export type SelectionSummary = {
 };
 
 const DIRECT_RANGE_CELL_LIMIT = 1_024;
-
-function normalizeRange(range: CellRange): CellRange {
-  return {
-    start: {
-      row: Math.min(range.start.row, range.end.row),
-      column: Math.min(range.start.column, range.end.column),
-    },
-    end: {
-      row: Math.max(range.start.row, range.end.row),
-      column: Math.max(range.start.column, range.end.column),
-    },
-  };
-}
 
 function parseCellKey(key: string): CellAddress {
   const separator = key.indexOf(":");
@@ -60,14 +48,7 @@ function* getSelectedContentCells(sheet: Sheet, range: CellRange): Generator<[Ce
   for (const [key, cell] of sheet.cells) {
     if (cell.content === undefined) continue;
     const address = parseCellKey(key);
-    if (
-      address.row >= range.start.row &&
-      address.row <= range.end.row &&
-      address.column >= range.start.column &&
-      address.column <= range.end.column
-    ) {
-      yield [address, cell];
-    }
+    if (isCellInRange(address, range)) yield [address, cell];
   }
 }
 
@@ -76,7 +57,7 @@ export function getSelectionSummary(
   range: CellRange,
   evaluator?: SheetEvaluator,
 ): SelectionSummary {
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   let count = 0;
   let numericCount = 0;
   let sum = 0;

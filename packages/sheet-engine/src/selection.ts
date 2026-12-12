@@ -1,3 +1,4 @@
+import { isCellInRange, normalizeCellRange as normalizeRange } from "@sheetcraft/core/coordinates";
 import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
@@ -64,16 +65,7 @@ export function createAxisSelection(
 }
 
 export function normalizeCellRange(start: CellAddress, end: CellAddress): CellRange {
-  return {
-    start: {
-      row: Math.min(start.row, end.row),
-      column: Math.min(start.column, end.column),
-    },
-    end: {
-      row: Math.max(start.row, end.row),
-      column: Math.max(start.column, end.column),
-    },
-  };
+  return normalizeRange({ start, end });
 }
 
 export function getSelectionRange(selection: CellSelection, bounds?: SelectionBounds): CellRange {
@@ -117,14 +109,7 @@ export function isCellSelected(address: CellAddress, selection: CellSelection): 
   return isCellInRange(address, range);
 }
 
-export function isCellInRange(address: CellAddress, range: CellRange): boolean {
-  return (
-    address.row >= range.start.row &&
-    address.row <= range.end.row &&
-    address.column >= range.start.column &&
-    address.column <= range.end.column
-  );
-}
+export { isCellInRange };
 
 function findMergedCellRange(
   address: CellAddress,

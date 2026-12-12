@@ -1,3 +1,4 @@
+import { normalizeCellRange } from "./coordinates.js";
 import { cloneCellSparkline, type CellSparkline } from "./sparklines.js";
 import { getCellSparkline } from "./workbook.js";
 import {
@@ -43,19 +44,6 @@ export type PastePlan = {
   values: CellValueMatrix;
 };
 
-function normalizeRange(range: CellRange): CellRange {
-  return {
-    start: {
-      row: Math.min(range.start.row, range.end.row),
-      column: Math.min(range.start.column, range.end.column),
-    },
-    end: {
-      row: Math.max(range.start.row, range.end.row),
-      column: Math.max(range.start.column, range.end.column),
-    },
-  };
-}
-
 export function getCellMatrixSize<Value>(values: readonly (readonly Value[])[]): CellMatrixSize {
   const firstRow = values[0];
   if (!firstRow || firstRow.length === 0) {
@@ -71,7 +59,7 @@ export function getCellMatrixSize<Value>(values: readonly (readonly Value[])[]):
 }
 
 export function getCellRangeContents(sheet: Sheet, range: CellRange): CellContentMatrix {
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   const contents: CellContentMatrix = [];
 
   for (let row = normalized.start.row; row <= normalized.end.row; row += 1) {
@@ -87,7 +75,7 @@ export function getCellRangeContents(sheet: Sheet, range: CellRange): CellConten
 
 /** A cloned sparse-note projection that follows the copied cell rectangle. */
 export function getCellRangeNotes(sheet: Sheet, range: CellRange): CellNoteMatrix {
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   const notes: CellNoteMatrix = [];
   for (let row = normalized.start.row; row <= normalized.end.row; row += 1) {
     const rowNotes: Array<import("./workbook.js").CellNote | null> = [];
@@ -100,7 +88,7 @@ export function getCellRangeNotes(sheet: Sheet, range: CellRange): CellNoteMatri
 }
 
 export function getCellRangeSparklines(sheet: Sheet, range: CellRange): CellSparklineMatrix {
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   const result: CellSparklineMatrix = [];
   for (let row = normalized.start.row; row <= normalized.end.row; row++) {
     const values: Array<CellSparkline | null> = [];
@@ -116,7 +104,7 @@ export function getCellRangeComputedValues(
   range: CellRange,
   evaluator: SheetEvaluator = createSheetEvaluator(sheet),
 ): CellComputedValueMatrix {
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   const values: CellComputedValueMatrix = [];
   for (let row = normalized.start.row; row <= normalized.end.row; row += 1) {
     const rowValues: FormulaValue[] = [];
@@ -134,7 +122,7 @@ export function getCellRangeValues(
   range: CellRange,
   evaluator?: SheetEvaluator,
 ): CellValueMatrix {
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   return getCellRangeComputedValues(sheet, range, evaluator).map((row, rowIndex) =>
     row.map((value, columnIndex) =>
       getCellContent(sheet, {
@@ -316,7 +304,7 @@ export function createPastePlan(
   options?: { pasteFromActiveCell?: boolean },
 ): PastePlan | null {
   const sourceSize = getCellMatrixSize(values);
-  const normalizedTarget = normalizeRange(targetRange);
+  const normalizedTarget = normalizeCellRange(targetRange);
   const targetSize = {
     rowCount: normalizedTarget.end.row - normalizedTarget.start.row + 1,
     columnCount: normalizedTarget.end.column - normalizedTarget.start.column + 1,

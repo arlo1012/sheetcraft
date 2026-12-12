@@ -1,3 +1,4 @@
+import { normalizeCellRange } from "../coordinates.js";
 import { normalizePivotTables } from "../pivot-tables.js";
 import { cloneCellSparkline } from "../sparklines.js";
 import { normalizeSheetDrawings } from "../sheet-drawings.js";
@@ -78,16 +79,7 @@ export function normalizeRange(range: CellRange): CellRange {
   ) {
     throw invalidCommandPayload("range", range);
   }
-  return {
-    start: {
-      row: Math.min(range.start.row, range.end.row),
-      column: Math.min(range.start.column, range.end.column),
-    },
-    end: {
-      row: Math.max(range.start.row, range.end.row),
-      column: Math.max(range.start.column, range.end.column),
-    },
-  };
+  return normalizeCellRange(range);
 }
 
 export function assertCellRange(range: CellRange): void {

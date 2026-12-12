@@ -1,3 +1,4 @@
+import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import {
   createPastePlan,
   getCellMatrixSize,
@@ -22,19 +23,6 @@ import { createSheetHiddenRowIntervals } from "./data-visibility";
 export const MAX_GRID_CLIPBOARD_CELLS = 100_000;
 
 export type GridClipboardAxis = "rows" | "columns";
-
-function normalizeRange(range: CellRange): CellRange {
-  return {
-    start: {
-      row: Math.min(range.start.row, range.end.row),
-      column: Math.min(range.start.column, range.end.column),
-    },
-    end: {
-      row: Math.max(range.start.row, range.end.row),
-      column: Math.max(range.start.column, range.end.column),
-    },
-  };
-}
 
 function isAddressInBounds(address: CellAddress): boolean {
   return (
@@ -127,7 +115,7 @@ export function getVisibleClipboardRows(
   range: CellRange,
 ): number[] | null {
   if (!isRangeInBounds(range)) return null;
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   const columnCount = normalized.end.column - normalized.start.column + 1;
 
   const first = getFirstVisibleRow(visibility, normalized.start.row);
@@ -157,7 +145,7 @@ export function rangeTouchesHiddenClipboardRows(
   range: CellRange,
 ): boolean {
   if (!isRangeInBounds(range)) return true;
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   const start = Math.max(0, normalized.start.row - 1);
   const end = Math.min(visibility.rowCount - 1, normalized.end.row + 1);
   const startIndex = visibility.getVisibleIndex(start);
@@ -171,7 +159,7 @@ export function rangeContainsHiddenClipboardRows(
   range: CellRange,
 ): boolean {
   if (!isRangeInBounds(range)) return true;
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   const startIndex = visibility.getVisibleIndex(normalized.start.row);
   const endIndex = visibility.getVisibleIndex(normalized.end.row);
   return (
@@ -192,7 +180,7 @@ export function getAxisClipboardRange(
   axis: GridClipboardAxis,
   selectionRange: CellRange,
 ): CellRange | null {
-  const selected = normalizeRange(selectionRange);
+  const selected = normalizeCellRange(selectionRange);
   if (axis === "rows") {
     let endColumn = 0;
     for (const key of sheet.cells.keys()) {
@@ -242,7 +230,7 @@ export function createVisibleGridPastePlan(
     return null;
   }
   if (!isAddressInBounds(activeCell) || !isRangeInBounds(targetRange)) return null;
-  const normalizedTarget = normalizeRange(targetRange);
+  const normalizedTarget = normalizeCellRange(targetRange);
   const targetRowCount = normalizedTarget.end.row - normalizedTarget.start.row + 1;
   const targetColumnCount = normalizedTarget.end.column - normalizedTarget.start.column + 1;
   if (!isWithinCellLimit(sourceSize.rowCount, sourceSize.columnCount)) return null;
@@ -293,6 +281,6 @@ export function createVisibleGridPastePlan(
 
 export function rangeIntersectsMergedCells(sheet: Sheet, range: CellRange): boolean {
   if (!isRangeInBounds(range)) return false;
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   return sheet.mergedCells.some((merged) => doMergedCellRangesIntersect(merged, normalized));
 }

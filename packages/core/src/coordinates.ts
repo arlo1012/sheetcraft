@@ -1,4 +1,5 @@
-import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS, type CellAddress } from "./workbook.js";
+import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from "./sheet-limits.js";
+import type { CellAddress, CellRange } from "./workbook.js";
 
 const CELL_ADDRESS_PATTERN = /^\$?([A-Za-z]+)\$?([1-9]\d*)$/;
 
@@ -59,4 +60,28 @@ export function parseCellAddress(input: string): CellAddress | null {
   }
 
   return { row, column };
+}
+
+/** Order both axes without changing the input or validating sheet bounds. */
+export function normalizeCellRange(range: CellRange): CellRange {
+  return {
+    start: {
+      row: Math.min(range.start.row, range.end.row),
+      column: Math.min(range.start.column, range.end.column),
+    },
+    end: {
+      row: Math.max(range.start.row, range.end.row),
+      column: Math.max(range.start.column, range.end.column),
+    },
+  };
+}
+
+/** Inclusive bounds. Callers supply a normalized range. */
+export function isCellInRange(address: CellAddress, range: CellRange): boolean {
+  return (
+    address.row >= range.start.row &&
+    address.row <= range.end.row &&
+    address.column >= range.start.column &&
+    address.column <= range.end.column
+  );
 }

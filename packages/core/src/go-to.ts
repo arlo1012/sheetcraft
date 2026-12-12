@@ -1,3 +1,4 @@
+import { isCellInRange, normalizeCellRange } from "./coordinates.js";
 import { getPictureObjectOriginCell } from "./picture-object-sheet.js";
 import { createSheetFilterHiddenRowIntervals } from "./commands/filter.js";
 import { resolveContiguousDataRange } from "./data-range.js";
@@ -43,30 +44,8 @@ type AxisInterval = { start: number; end: number };
 
 const MAX_GO_TO_TARGETS = 100_000;
 
-function normalizeRange(range: CellRange): CellRange {
-  return {
-    start: {
-      row: Math.min(range.start.row, range.end.row),
-      column: Math.min(range.start.column, range.end.column),
-    },
-    end: {
-      row: Math.max(range.start.row, range.end.row),
-      column: Math.max(range.start.column, range.end.column),
-    },
-  };
-}
-
 function isSingleCell(range: CellRange): boolean {
   return range.start.row === range.end.row && range.start.column === range.end.column;
-}
-
-function inRange(address: CellAddress, range: CellRange): boolean {
-  return (
-    address.row >= range.start.row &&
-    address.row <= range.end.row &&
-    address.column >= range.start.column &&
-    address.column <= range.end.column
-  );
 }
 
 function parseCellKey(key: string): CellAddress | null {
@@ -104,7 +83,7 @@ function getUsedRange(sheet: Sheet): CellRange | undefined {
 }
 
 function scopeFor(sheet: Sheet, selection: CellRange): CellRange {
-  const normalized = normalizeRange(selection);
+  const normalized = normalizeCellRange(selection);
   return isSingleCell(normalized) ? (getUsedRange(sheet) ?? normalized) : normalized;
 }
 
@@ -136,7 +115,7 @@ function sparseAddresses(sheet: Sheet, range: CellRange): CellAddress[] {
   const addresses: CellAddress[] = [];
   for (const key of sheet.cells.keys()) {
     const address = parseCellKey(key);
-    if (address && inRange(address, range)) addresses.push(address);
+    if (address && isCellInRange(address, range)) addresses.push(address);
   }
   return addresses.sort((left, right) => left.row - right.row || left.column - right.column);
 }
@@ -168,7 +147,7 @@ function nonBlankAddresses(sheet: Sheet, range: CellRange): CellAddress[] {
 function complementRanges(range: CellRange, excluded: readonly CellAddress[]): CellRange[] {
   const byRow = new Map<number, number[]>();
   for (const address of excluded) {
-    if (!inRange(address, range)) continue;
+    if (!isCellInRange(address, range)) continue;
     const columns = byRow.get(address.row);
     if (columns) columns.push(address.column);
     else byRow.set(address.row, [address.column]);
@@ -376,7 +355,7 @@ export function findSheetGoToTargets(
   options: SheetGoToOptions,
   context: GoToContext,
 ): SheetGoToResult[] {
-  const selection = normalizeRange(context.selection);
+  const selection = normalizeCellRange(context.selection);
   const scope = scopeFor(sheet, selection);
   const evaluator = context.evaluator ?? createSheetEvaluator(sheet);
   switch (options.kind) {
@@ -399,11 +378,11 @@ export function findSheetGoToTargets(
     case "merged":
       return sheet.mergedCells
         .filter((merged) => doMergedCellRangesIntersect(merged, scope))
-        .map((range) => result(normalizeRange(range)))
+        .map((range) => result(normalizeCellRange(range)))
         .sort((left, right) => compareRanges(left.range, right.range));
     case "objects":
       return sheet.floatingImages
-        .filter((image) => inRange(getPictureObjectOriginCell(image, sheet), scope))
+        .filter((image) => isCellInRange(getPictureObjectOriginCell(image, sheet), scope))
         .map((image) =>
           result(
             {

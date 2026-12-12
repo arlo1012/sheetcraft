@@ -1,3 +1,4 @@
+import { isCellInRange } from "./coordinates.js";
 import { datePartsToExcelSerial } from "./formula/date-system.js";
 import type { CellContent } from "./formula/types.js";
 import { getMergedCellAnchor } from "./merged-cells.js";
@@ -64,15 +65,6 @@ const MAX_ISSUES = 10_000;
 
 function sameAddress(left: CellAddress, right: CellAddress): boolean {
   return left.row === right.row && left.column === right.column;
-}
-
-function inRange(address: CellAddress, range: CellRange): boolean {
-  return (
-    address.row >= range.start.row &&
-    address.row <= range.end.row &&
-    address.column >= range.start.column &&
-    address.column <= range.end.column
-  );
 }
 
 function cloneContent(content: CellContent | null): CellContent | null {
@@ -288,7 +280,7 @@ export function scanDataProofreading(
     if (!cell.content || cell.content.kind !== "literal") continue;
     const [rowSource, columnSource] = key.split(":");
     const address = { row: Number(rowSource), column: Number(columnSource) };
-    if (!inRange(address, range)) continue;
+    if (!isCellInRange(address, range)) continue;
     const anchor = getMergedCellAnchor(sheet.mergedCells, address);
     if (anchor && !sameAddress(anchor, address)) continue;
     scannedCount += 1;

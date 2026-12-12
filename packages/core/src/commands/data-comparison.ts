@@ -1,3 +1,4 @@
+import { isCellInRange } from "../coordinates.js";
 import { getDuplicateValueKey } from "../duplicate-values.js";
 import { isFormulaError, type FormulaValue } from "../formula/types.js";
 import { serializeSheet } from "../serialization.js";
@@ -59,14 +60,7 @@ const MAX_COMPARISON_CELLS = 100_000;
 function key(address: CellAddress): string {
   return createCellKey(address);
 }
-function contains(range: CellRange, address: CellAddress): boolean {
-  return (
-    address.row >= range.start.row &&
-    address.row <= range.end.row &&
-    address.column >= range.start.column &&
-    address.column <= range.end.column
-  );
-}
+
 function width(range: CellRange): number {
   return range.end.column - range.start.column + 1;
 }
@@ -153,10 +147,11 @@ function scan(workbook: Workbook, source: { sheetId: string; range: CellRange })
     const address = { row, column };
     // Evaluate all formula roots so a root outside the range can project into it.
     if (cell.content.kind === "formula") evaluator.getComputedValue(address);
-    if (contains(source.range, address)) values.set(cellKey, evaluator.getComputedValue(address));
+    if (isCellInRange(address, source.range))
+      values.set(cellKey, evaluator.getComputedValue(address));
   }
   for (const projection of evaluator.getSpillProjections?.() ?? []) {
-    if (!contains(source.range, projection.address)) continue;
+    if (!isCellInRange(projection.address, source.range)) continue;
     const cellKey = key(projection.address);
     values.set(cellKey, projection.value);
   }
@@ -297,7 +292,7 @@ function assertMarkable(workbook: Workbook, matches: readonly DataComparisonMatc
       spillKeysBySheet.set(match.sheetId, spillKeys);
     }
     for (const address of match.addresses) {
-      if (sheet.mergedCells.some((range) => contains(range, address)))
+      if (sheet.mergedCells.some((range) => isCellInRange(address, range)))
         throw invalidCommandPayload("merged", address, "Cannot mark a merged cell.");
       if (spillKeys.has(key(address)))
         throw invalidCommandPayload("spill", address, "Cannot mark a dynamic-array spill cell.");

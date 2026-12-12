@@ -1,3 +1,4 @@
+import { normalizeCellRange } from "./coordinates.js";
 import {
   DEFAULT_CELL_HORIZONTAL_ALIGNMENT,
   DEFAULT_CELL_INDENT,
@@ -72,19 +73,6 @@ type ValueAccumulator<Value> = {
   mixed: boolean;
 };
 
-function normalizeRange(range: CellRange): CellRange {
-  return {
-    start: {
-      row: Math.min(range.start.row, range.end.row),
-      column: Math.min(range.start.column, range.end.column),
-    },
-    end: {
-      row: Math.max(range.start.row, range.end.row),
-      column: Math.max(range.start.column, range.end.column),
-    },
-  };
-}
-
 function addValue<Value>(
   accumulator: ValueAccumulator<Value>,
   value: Value | undefined,
@@ -156,7 +144,7 @@ export function createDefaultSelectionCellStyleState(): SelectionCellStyleState 
 }
 
 export function getCellRangeSize(range: CellRange): number {
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   return (
     (normalized.end.row - normalized.start.row + 1) *
     (normalized.end.column - normalized.start.column + 1)
@@ -171,7 +159,7 @@ export function getSelectionCellStyleState(
   sheet: Sheet,
   range: CellRange,
 ): SelectionCellStyleState {
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   const fontFamily = createAccumulator<string>();
   const fontSize = createAccumulator<number>();
   const bold = createAccumulator<true>();
@@ -272,7 +260,7 @@ export function getSelectionCellStyleState(
 }
 
 export function getSelectionBorderState(sheet: Sheet, range: CellRange): SelectionBorderState {
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   const mergeResolver = new MergedCellRangeResolver(sheet.mergedCells);
   const top = createAccumulator<CellBorder>();
   const right = createAccumulator<CellBorder>();

@@ -1,3 +1,4 @@
+import { isCellInRange, normalizeCellRange } from "./coordinates.js";
 import { WorkbookDomainError, toWorkbookErrorDetail } from "./errors.js";
 import { parseFormula } from "./formula/parser.js";
 import {
@@ -343,10 +344,7 @@ function normalizeRange(range: CellRange, field: string): CellRange {
   if (!range || typeof range !== "object") invalid(field, range);
   const start = normalizeAddress(range.start, `${field}.start`);
   const end = normalizeAddress(range.end, `${field}.end`);
-  return {
-    start: { row: Math.min(start.row, end.row), column: Math.min(start.column, end.column) },
-    end: { row: Math.max(start.row, end.row), column: Math.max(start.column, end.column) },
-  };
+  return normalizeCellRange({ start, end });
 }
 
 function normalizeColor(color: unknown, field: string): string {
@@ -841,17 +839,8 @@ function normalizeTextOperand(value: unknown, field: string): ConditionalFormatT
   return invalid(field, value);
 }
 
-function inRange(address: CellAddress, range: CellRange): boolean {
-  return (
-    address.row >= range.start.row &&
-    address.row <= range.end.row &&
-    address.column >= range.start.column &&
-    address.column <= range.end.column
-  );
-}
-
 function isInRule(address: CellAddress, rule: SheetConditionalFormatRule): boolean {
-  return rule.ranges.some((range) => inRange(address, range));
+  return rule.ranges.some((range) => isCellInRange(address, range));
 }
 
 function formulaValueKey(value: FormulaValue): string | undefined {

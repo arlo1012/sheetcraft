@@ -1,3 +1,4 @@
+import { normalizeCellRange } from "./coordinates.js";
 import { clearConditionalFormatRanges } from "./conditional-formatting-transfer.js";
 import {
   cloneConditionalFormatRule,
@@ -16,19 +17,6 @@ import type { FormulaReference } from "./formula/types.js";
 import type { CellAddress, CellRange, Workbook } from "./workbook.js";
 
 const MAX_SPLIT_FORMULA_CELLS = 4_096;
-
-function normalizeRange(range: CellRange): CellRange {
-  return {
-    start: {
-      row: Math.min(range.start.row, range.end.row),
-      column: Math.min(range.start.column, range.end.column),
-    },
-    end: {
-      row: Math.max(range.start.row, range.end.row),
-      column: Math.max(range.start.column, range.end.column),
-    },
-  };
-}
 
 function destinationRange(source: CellRange, destination: CellAddress): CellRange {
   return {
@@ -49,7 +37,7 @@ export function createConditionalFormatMoveReferenceTransform(
   sourceInput: CellRange,
   destination: CellAddress,
 ): (address: CellAddress) => CellAddress {
-  const source = normalizeRange(sourceInput);
+  const source = normalizeCellRange(sourceInput);
   return (address) =>
     address.row >= source.start.row &&
     address.row <= source.end.row &&
@@ -330,7 +318,7 @@ export function moveConditionalFormatRules(
   sourceInput: CellRange,
   destination: CellAddress,
 ): SheetConditionalFormatRule[] {
-  const source = normalizeRange(sourceInput);
+  const source = normalizeCellRange(sourceInput);
   const destinationScope = destinationRange(source, destination);
   const ids = new Set(rules.map((rule) => rule.id));
   const result: SheetConditionalFormatRule[] = [];

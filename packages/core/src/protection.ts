@@ -1,3 +1,4 @@
+import { isCellInRange, normalizeCellRange } from "./coordinates.js";
 import {
   normalizeProtectionPassword,
   verifyProtectionPassword,
@@ -98,14 +99,7 @@ export function normalizeSheetProtection(
 export function isCellLocked(sheet: Sheet, address: CellAddress): boolean {
   return sheet.cells.get(`${address.row}:${address.column}`)?.style?.unlocked !== true;
 }
-function contains(range: CellRange, address: CellAddress): boolean {
-  return (
-    address.row >= range.start.row &&
-    address.row <= range.end.row &&
-    address.column >= range.start.column &&
-    address.column <= range.end.column
-  );
-}
+
 export function canEditCell(sheet: Sheet, address: CellAddress): boolean {
   if (!sheet.properties.protected) return true;
   const range = expandSelectionToMergedCellRanges(
@@ -118,7 +112,7 @@ export function canEditCell(sheet: Sheet, address: CellAddress): boolean {
     !isCellLocked(sheet, address) ||
     Boolean(
       sheet.protection?.editableRanges.some(
-        (entry) => isEditableRangeUnlocked(sheet, entry) && contains(entry.range, address),
+        (entry) => isEditableRangeUnlocked(sheet, entry) && isCellInRange(address, entry.range),
       ),
     )
   );
@@ -127,16 +121,7 @@ export function canEditCell(sheet: Sheet, address: CellAddress): boolean {
 /** Checks sparse unlocked cells and range rectangles without walking an entire worksheet. */
 export function canEditRange(sheet: Sheet, input: CellRange): boolean {
   if (!sheet.properties.protected) return true;
-  const range = {
-    start: {
-      row: Math.min(input.start.row, input.end.row),
-      column: Math.min(input.start.column, input.end.column),
-    },
-    end: {
-      row: Math.max(input.start.row, input.end.row),
-      column: Math.max(input.start.column, input.end.column),
-    },
-  };
+  const range = normalizeCellRange(input);
   let remaining: CellRange[] = [range];
   for (const entry of sheet.protection?.editableRanges ?? []) {
     if (!isEditableRangeUnlocked(sheet, entry)) continue;
@@ -179,7 +164,7 @@ export function canEditRange(sheet: Sheet, input: CellRange): boolean {
   for (const [key, cell] of sheet.cells) {
     if (!cell.style?.unlocked) continue;
     const [row, column] = key.split(":").map(Number) as [number, number];
-    if (remaining.some((part) => contains(part, { row, column }))) unlockedCount++;
+    if (remaining.some((part) => isCellInRange({ row, column }, part))) unlockedCount++;
   }
   return unlockedCount === required;
 }

@@ -1,3 +1,4 @@
+import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import { translateCellSparkline } from "@sheetcraft/core/sparklines";
 import {
   createBatchSetCellContentsCommand,
@@ -59,19 +60,6 @@ function isCellAddress(value: CellAddress): boolean {
   );
 }
 
-function normalizeRange(range: CellRange): CellRange {
-  return {
-    start: {
-      row: Math.min(range.start.row, range.end.row),
-      column: Math.min(range.start.column, range.end.column),
-    },
-    end: {
-      row: Math.max(range.start.row, range.end.row),
-      column: Math.max(range.start.column, range.end.column),
-    },
-  };
-}
-
 function isStrictlyIncreasingRows(rows: readonly number[]): boolean {
   return rows.every(
     (row, index) =>
@@ -99,7 +87,7 @@ function validatePlan(plan: GridPastePlan): ValidatedPlan {
   ) {
     throw new GridPasteError("rangeMismatch");
   }
-  const range = normalizeRange(plan.range);
+  const range = normalizeCellRange(plan.range);
   if (
     range.start.row !== plan.range.start.row ||
     range.start.column !== plan.range.start.column ||
@@ -208,7 +196,7 @@ function getTranslatedContents(
   if (sourceSize.rowCount * sourceSize.columnCount > MAX_GRID_CLIPBOARD_CELLS) {
     throw new GridPasteError("rangeTooLarge");
   }
-  const sourceRange = normalizeRange(payload.sourceRange);
+  const sourceRange = normalizeCellRange(payload.sourceRange);
   const sourceRows = payload.sourceRows ? [...payload.sourceRows] : undefined;
   if (
     !isCellAddress(sourceRange.start) ||
@@ -266,7 +254,7 @@ function createCellPasteCommand(
 
   if (payload.kind === "all" && payload.moveSource) {
     ensureNoMergedRange(sheet, payload.moveSource);
-    const source = normalizeRange(payload.moveSource);
+    const source = normalizeCellRange(payload.moveSource);
     if (
       !isPhysicalRectangle(payload.plan, plan.rows) ||
       rangeTouchesHiddenClipboardRows(visibility, payload.moveSource) ||

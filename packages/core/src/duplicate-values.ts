@@ -1,3 +1,4 @@
+import { isCellInRange } from "./coordinates.js";
 import {
   createCellKey,
   createWorkbookEvaluator,
@@ -18,14 +19,6 @@ export function getDuplicateValueKey(value: unknown): string | null {
   if (typeof value === "string") return `s:${value.toLowerCase()}`;
   if (typeof value === "boolean") return `b:${value}`;
   return `e:${JSON.stringify(value)}`;
-}
-function inRange(address: CellAddress, range: CellRange): boolean {
-  return (
-    address.row >= range.start.row &&
-    address.row <= range.end.row &&
-    address.column >= range.start.column &&
-    address.column <= range.end.column
-  );
 }
 function parseAddress(key: string): CellAddress {
   const separator = key.indexOf(":");
@@ -55,7 +48,8 @@ function collectDuplicateValues(sheet: Sheet, evaluator: SheetEvaluator): Duplic
 function countValues(values: readonly DuplicateValue[], range: CellRange): Map<string, number> {
   const counts = new Map<string, number>();
   for (const value of values) {
-    if (inRange(value.address, range)) counts.set(value.key, (counts.get(value.key) ?? 0) + 1);
+    if (isCellInRange(value.address, range))
+      counts.set(value.key, (counts.get(value.key) ?? 0) + 1);
   }
   return counts;
 }
@@ -83,7 +77,7 @@ export function getDuplicateValueSummaries(
   const sheet = workbook.sheets.get(sheetId);
   if (!sheet) return [];
   const values = collectDuplicateValues(sheet, evaluator)
-    .filter((value) => inRange(value.address, range))
+    .filter((value) => isCellInRange(value.address, range))
     .sort(
       (left, right) =>
         left.address.row - right.address.row || left.address.column - right.address.column,
@@ -107,7 +101,7 @@ export function createDuplicateHighlightResolver(
   let values: DuplicateValue[] | undefined;
   return (address) => {
     for (const rule of rules) {
-      if (!inRange(address, rule.range)) continue;
+      if (!isCellInRange(address, rule.range)) continue;
       let count = counts.get(rule.id);
       if (!count) {
         values ??= collectDuplicateValues(sheet, evaluator);
@@ -144,7 +138,7 @@ export function getDuplicateEntryIssues(
   for (const rule of rules) {
     const counts = countValues(values, rule.range);
     for (const value of values) {
-      if (!inRange(value.address, rule.range) || (counts.get(value.key) ?? 0) <= 1) continue;
+      if (!isCellInRange(value.address, rule.range) || (counts.get(value.key) ?? 0) <= 1) continue;
       const addressKey = createCellKey(value.address);
       const issue = issues.get(addressKey);
       if (issue) issue.ruleIds.push(rule.id);
@@ -188,7 +182,7 @@ export function validateDuplicateEntries(
       (change) =>
         shouldValidate(change) &&
         (workbook.sheets.get(change.sheetId)?.duplicateRules ?? []).some(
-          (rule) => rule.kind === "reject" && inRange(change.address, rule.range),
+          (rule) => rule.kind === "reject" && isCellInRange(change.address, rule.range),
         ),
     )
   )
@@ -222,7 +216,8 @@ export function validateDuplicateEntries(
     const relevant = [...entries.values()].filter(shouldValidate);
     const rules = (sheet.duplicateRules ?? []).filter(
       (rule) =>
-        rule.kind === "reject" && relevant.some((change) => inRange(change.address, rule.range)),
+        rule.kind === "reject" &&
+        relevant.some((change) => isCellInRange(change.address, rule.range)),
     );
     if (!rules.length) continue;
     const evaluator = createWorkbookEvaluator(shadowWorkbook, sheetId);
@@ -230,7 +225,7 @@ export function validateDuplicateEntries(
     for (const rule of rules) {
       const counts = countValues(values, rule.range);
       for (const change of relevant) {
-        if (!inRange(change.address, rule.range)) continue;
+        if (!isCellInRange(change.address, rule.range)) continue;
         const key = getDuplicateValueKey(evaluator.getComputedValue(change.address));
         if (key !== null && (counts.get(key) ?? 0) > 1)
           return { valid: false, sheetId, address: { ...change.address }, ruleId: rule.id };

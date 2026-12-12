@@ -1,3 +1,4 @@
+import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import { isFormulaError, type FormulaValue } from "@sheetcraft/core/formula";
 import { MAX_SHEET_ROWS } from "@sheetcraft/core/workbook";
 import type { CellAddress, CellRange, Sheet, SheetEvaluator } from "@sheetcraft/core/workbook";
@@ -38,19 +39,6 @@ export type ColumnChoice = Readonly<{
 const MAX_DISTRIBUTION_VALUES = 5;
 const MAX_COLUMN_CHOICES = 200;
 const MAX_EMPTY_COLUMNS_TO_REPORT = 50;
-
-function normalizeRange(range: CellRange): CellRange {
-  return {
-    start: {
-      row: Math.min(range.start.row, range.end.row),
-      column: Math.min(range.start.column, range.end.column),
-    },
-    end: {
-      row: Math.max(range.start.row, range.end.row),
-      column: Math.max(range.start.column, range.end.column),
-    },
-  };
-}
 
 function parseCellKey(key: string): CellAddress | null {
   const separator = key.indexOf(":");
@@ -97,7 +85,7 @@ export function getColumnStatistics(
   range: CellRange,
   evaluator: SheetEvaluator,
 ): ColumnStatistics[] {
-  const normalized = normalizeRange(range);
+  const normalized = normalizeCellRange(range);
   const bounds = new Map<number, { first: number; last: number }>();
   const numbers = new Map<number, number[]>();
   const valuesByColumn = new Map<number, Map<string, number>>();
