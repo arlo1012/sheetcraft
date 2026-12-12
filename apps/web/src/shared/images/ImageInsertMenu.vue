@@ -131,7 +131,7 @@ function insertImage(mode: "cell" | "floating"): void {
 </template>
 
 <style scoped lang="scss">
-@use "../../../shared/ribbon/ribbon-layout" as ribbon;
+@use "../ribbon/ribbon-layout" as ribbon;
 
 .ribbon-menu-tool {
   @include ribbon.tool;
