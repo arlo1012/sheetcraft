@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount } from "vue";
 import { browserCellTextMeasurer } from "../../../shared/cell-text/text-metrics";
-import { createCellPresentationCache } from "../../sheet-grid/canvas/cell-scene";
+import { createCellPresentationCache } from "../../sheet-rendering/canvas/cell-scene";
 import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
 import { paintCameraContent, type CameraPaintOptions } from "../camera-painter";
 const props = defineProps<CameraPaintOptions>();

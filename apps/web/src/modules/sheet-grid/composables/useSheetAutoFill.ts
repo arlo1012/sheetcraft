@@ -26,7 +26,7 @@ import type {
   GridFillSession,
 } from "../auto-fill-contracts";
 import { useFillDrag } from "./useFillDrag";
-import { createSheetHiddenRowIntervals } from "../data-visibility";
+import { createSheetHiddenRowIntervals } from "../../sheet-rendering/data-visibility";
 
 function sameRange(left: CellRange, right: CellRange): boolean {
   return (

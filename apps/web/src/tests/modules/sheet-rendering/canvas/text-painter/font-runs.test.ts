@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { layoutCellText } from "../../../../../shared/cell-text/text-presentation";
-import { paintCellText } from "../../../../../modules/sheet-grid/canvas/cell-text-painter";
+import { paintCellText } from "../../../../../modules/sheet-rendering/canvas/cell-text-painter";
 
 type Draw = { text: string; x: number; y: number; font: string };
 function context() {

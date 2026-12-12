@@ -1,6 +1,6 @@
 import { vi } from "vitest";
-import * as borderPainter from "../../../../../modules/sheet-grid/canvas/border-painter";
-import * as cellScene from "../../../../../modules/sheet-grid/canvas/cell-scene";
+import * as borderPainter from "../../../../../modules/sheet-rendering/canvas/border-painter";
+import * as cellScene from "../../../../../modules/sheet-rendering/canvas/cell-scene";
 
 function getLastResult<T>(results: readonly { type: string; value: unknown }[]): T {
   let result: { type: string; value: unknown } | undefined;

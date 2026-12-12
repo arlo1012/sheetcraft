@@ -1,6 +1,6 @@
 import type { CellStyle } from "@sheetcraft/core/style";
 import { describe, expect, test } from "vitest";
-import { paintGridLines } from "../../../../../modules/sheet-grid/canvas/grid-line-painter";
+import { paintGridLines } from "../../../../../modules/sheet-rendering/canvas/grid-line-painter";
 
 type Cell = Parameters<typeof paintGridLines>[1][number];
 type Segment = [number, number, number, number];

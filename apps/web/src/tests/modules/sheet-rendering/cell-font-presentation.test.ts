@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { CellContent } from "@sheetcraft/core/formula";
-import { getCellValuePresentationForGrid } from "../../../modules/sheet-grid/cell-value-presentation";
+import { getCellValuePresentationForGrid } from "../../../modules/sheet-rendering/cell-value-presentation";
 
 const content: CellContent = {
   kind: "literal",

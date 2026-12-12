@@ -40,7 +40,7 @@ import type { CanvasImageCache } from "../../shared/images/canvas-image-cache";
 import {
   createSheetHiddenColumnIntervals,
   createSheetHiddenRowIntervals,
-} from "../sheet-grid/data-visibility";
+} from "../sheet-rendering/data-visibility";
 import { TextBoxReferenceUnavailableError } from "../sheet-drawings/textbox-reference-display";
 import { resolveShapeDrawing } from "../sheet-drawings/resolved-shape-drawing";
 import { resolveShapeGroupProjection } from "../sheet-drawings/resolved-shape-group";

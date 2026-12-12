@@ -3,14 +3,14 @@ import type { Sheet, SheetEvaluator } from "@sheetcraft/core/workbook";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import { browserCellTextMeasurer } from "../../shared/cell-text/text-metrics";
-import { createSheetDisplaySnapshot } from "../sheet-grid/canvas/sheet-display-snapshot";
+import { createSheetDisplaySnapshot } from "../sheet-rendering/canvas/sheet-display-snapshot";
 import {
   createCellPresentationCache,
   createSheetCanvasScene,
-} from "../sheet-grid/canvas/cell-scene";
+} from "../sheet-rendering/canvas/cell-scene";
 import { type CanvasImageCache } from "../../shared/images/canvas-image-cache";
-import { paintSheetScene } from "../sheet-grid/canvas/scene-painter";
-import { createBorderPaintPlan, paintSheetBorders } from "../sheet-grid/canvas/border-painter";
+import { paintSheetScene } from "../sheet-rendering/canvas/scene-painter";
+import { createBorderPaintPlan, paintSheetBorders } from "../sheet-rendering/canvas/border-painter";
 import { createCameraRangeLayout } from "./camera-range-layout";
 export type CameraPaintOptions = {
   drawing: SheetCameraDrawing;

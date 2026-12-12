@@ -3,11 +3,11 @@ import type { CellImage } from "@sheetcraft/core/cell-picture-frame";
 import { createSheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
-import { paintSheetScene } from "../../../../../modules/sheet-grid/canvas/scene-painter";
+import { paintSheetScene } from "../../../../../modules/sheet-rendering/canvas/scene-painter";
 import type {
   CanvasCell,
   SheetCanvasScene,
-} from "../../../../../modules/sheet-grid/canvas/cell-scene";
+} from "../../../../../modules/sheet-rendering/canvas/cell-scene";
 import { framedCellPicture } from "../../../sheet-images/cell-picture-fixture";
 
 function fixture() {

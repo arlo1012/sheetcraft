@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type {
   CanvasCell,
   SheetCanvasScene,
-} from "../../../../modules/sheet-grid/canvas/cell-scene";
+} from "../../../../modules/sheet-rendering/canvas/cell-scene";
 import type { SheetRenderFrame } from "../../../../modules/sheet-rendering/sheet-render-frame";
 import { getAttributedDomCells } from "../../../../modules/sheet-grid/canvas/attributed-dom-overlay";
 import type { CellTextLayout } from "../../../../shared/cell-text/text-presentation";

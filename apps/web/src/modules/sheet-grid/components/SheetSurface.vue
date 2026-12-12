@@ -26,16 +26,19 @@ import {
   createSheetCanvasScene,
   getCanvasViewportKey,
   type SheetCanvasScene,
-} from "../canvas/cell-scene";
+} from "../../sheet-rendering/canvas/cell-scene";
 import {
   createBorderPaintPlan,
   paintSheetBorders,
   type SheetBorderPaintPlan,
-} from "../canvas/border-painter";
+} from "../../sheet-rendering/canvas/border-painter";
 import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
-import { clearCanvasTextMetrics } from "../canvas/cell-text-painter";
-import { paintSheetCellIndicators, paintSheetScene } from "../canvas/scene-painter";
-import type { SheetDisplaySnapshot } from "../canvas/sheet-display-snapshot";
+import { clearCanvasTextMetrics } from "../../sheet-rendering/canvas/cell-text-painter";
+import {
+  paintSheetCellIndicators,
+  paintSheetScene,
+} from "../../sheet-rendering/canvas/scene-painter";
+import type { SheetDisplaySnapshot } from "../../sheet-rendering/canvas/sheet-display-snapshot";
 import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import type { SheetRenderEnvironment } from "../rendering/useSheetRenderEnvironment";
 import { createSheetRenderScheduler } from "../rendering/render-scheduler";

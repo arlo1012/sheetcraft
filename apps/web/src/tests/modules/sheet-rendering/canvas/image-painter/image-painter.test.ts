@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { paintCellImage } from "../../../../../modules/sheet-grid/canvas/image-painter";
+import { paintCellImage } from "../../../../../modules/sheet-rendering/canvas/image-painter";
 
 describe("Canvas cell image geometry", () => {
   test("contains the cropped rotated image and applies flips inside the crop", () => {

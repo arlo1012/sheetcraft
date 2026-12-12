@@ -18,7 +18,7 @@ import {
   type RowVisibilityIndex,
 } from "@sheetcraft/sheet-engine/visibility";
 import type { GridPastePlan } from "./useGridClipboard";
-import { createSheetHiddenRowIntervals } from "./data-visibility";
+import { createSheetHiddenRowIntervals } from "../sheet-rendering/data-visibility";
 
 export const MAX_GRID_CLIPBOARD_CELLS = 100_000;
 

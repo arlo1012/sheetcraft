@@ -22,8 +22,8 @@ import {
   createCellPresentationCache,
   createSheetCanvasScene,
   type SheetCanvasScene,
-} from "../../../../../modules/sheet-grid/canvas/cell-scene";
-import { createSheetDisplaySnapshot } from "../../../../../modules/sheet-grid/canvas/sheet-display-snapshot";
+} from "../../../../../modules/sheet-rendering/canvas/cell-scene";
+import { createSheetDisplaySnapshot } from "../../../../../modules/sheet-rendering/canvas/sheet-display-snapshot";
 
 function cell(scene: SheetCanvasScene, row: number, column: number) {
   return scene.panes

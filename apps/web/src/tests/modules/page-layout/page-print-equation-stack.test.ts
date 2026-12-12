@@ -8,8 +8,8 @@ import {
 } from "../../../modules/page-layout/page-print-renderer";
 import * as mathPixels from "../../../modules/page-layout/page-print-equation-pixels";
 import * as shapePaint from "../../../modules/page-layout/page-print-shapes";
-import * as scenePaint from "../../../modules/sheet-grid/canvas/scene-painter";
-import * as borders from "../../../modules/sheet-grid/canvas/border-painter";
+import * as scenePaint from "../../../modules/sheet-rendering/canvas/scene-painter";
+import * as borders from "../../../modules/sheet-rendering/canvas/border-painter";
 
 afterEach(() => vi.restoreAllMocks());
 test("mixed mathematical and shape roots print in actual worksheet order", async () => {

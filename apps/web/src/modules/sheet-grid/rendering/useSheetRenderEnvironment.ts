@@ -4,7 +4,7 @@ import { useWorkbookTheme } from "../../../shared/color/workbook-theme-context";
 import { DEFAULT_CELL_FONT_FAMILY } from "@sheetcraft/core/style";
 import { cellTextFontRevision } from "../../../shared/cell-text/text-metrics";
 import { DEFAULT_SHEET_HEADER_PALETTE, type SheetHeaderPalette } from "./header-painter";
-import type { SheetCanvasPalette } from "../canvas/scene-painter";
+import type { SheetCanvasPalette } from "../../sheet-rendering/canvas/scene-painter";
 import type { SheetOverlayPalette } from "./overlay-types";
 
 export type SheetRenderEnvironment = Readonly<{

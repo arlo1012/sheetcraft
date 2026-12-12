@@ -4,7 +4,7 @@ import {
   resolveVisibleBorderSegments,
   resolveVisibleDiagonalBorderSegments,
   type SheetBorderSegment,
-} from "../../../../modules/sheet-grid/border-presentation";
+} from "../../../../modules/sheet-rendering/border-presentation";
 import { createSheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import { createSheet, setCellStyle } from "@sheetcraft/core/workbook";

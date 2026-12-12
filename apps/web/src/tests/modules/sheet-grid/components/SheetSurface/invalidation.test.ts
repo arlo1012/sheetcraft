@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { setCellValue } from "@sheetcraft/core/workbook";
-import * as borderPainter from "../../../../../modules/sheet-grid/canvas/border-painter";
-import * as cellScene from "../../../../../modules/sheet-grid/canvas/cell-scene";
-import * as scenePainter from "../../../../../modules/sheet-grid/canvas/scene-painter";
+import * as borderPainter from "../../../../../modules/sheet-rendering/canvas/border-painter";
+import * as cellScene from "../../../../../modules/sheet-rendering/canvas/cell-scene";
+import * as scenePainter from "../../../../../modules/sheet-rendering/canvas/scene-painter";
 import * as headerPainter from "../../../../../modules/sheet-grid/rendering/header-painter";
 import * as overlayPainter from "../../../../../modules/sheet-grid/rendering/overlay-painter";
 import { mountSheetGrid, triggerCell } from "../SheetGrid/fixture";

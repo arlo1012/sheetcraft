@@ -8,7 +8,7 @@ import {
   type SheetEvaluator,
 } from "@sheetcraft/core/workbook";
 import { formatCellNumberValue } from "@sheetcraft/core/number-format";
-import { createSheetDisplaySnapshot } from "../../../modules/sheet-grid/canvas/sheet-display-snapshot";
+import { createSheetDisplaySnapshot } from "../../../modules/sheet-rendering/canvas/sheet-display-snapshot";
 import { createTextBoxReferenceResolver } from "../../../modules/sheet-drawings/textbox-reference-display";
 
 function fixture() {

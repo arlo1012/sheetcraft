@@ -16,7 +16,7 @@ import {
   getAxisAutoFitFontFamilies,
   type AxisAutoFitInput,
 } from "../../../../modules/sheet-grid/axis-auto-fit";
-import { getCellValuePresentationForGrid } from "../../../../modules/sheet-grid/cell-value-presentation";
+import { getCellValuePresentationForGrid } from "../../../../modules/sheet-rendering/cell-value-presentation";
 import { layoutCellText } from "../../../../shared/cell-text/text-presentation";
 
 const address = { row: 0, column: 0 };

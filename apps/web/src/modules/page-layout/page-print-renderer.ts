@@ -55,18 +55,18 @@ import { createSheetPagination, type SheetPagination } from "@sheetcraft/sheet-e
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import { browserCellTextMeasurer } from "../../shared/cell-text/text-metrics";
-import { createBorderPaintPlan, paintSheetBorders } from "../sheet-grid/canvas/border-painter";
+import { createBorderPaintPlan, paintSheetBorders } from "../sheet-rendering/canvas/border-painter";
 import {
   createCellPresentationCache,
   createSheetCanvasScene,
-} from "../sheet-grid/canvas/cell-scene";
+} from "../sheet-rendering/canvas/cell-scene";
 import { createCanvasImageCache } from "../../shared/images/canvas-image-cache";
-import { paintSheetScene } from "../sheet-grid/canvas/scene-painter";
-import { createSheetDisplaySnapshot } from "../sheet-grid/canvas/sheet-display-snapshot";
+import { paintSheetScene } from "../sheet-rendering/canvas/scene-painter";
+import { createSheetDisplaySnapshot } from "../sheet-rendering/canvas/sheet-display-snapshot";
 import {
   createSheetHiddenColumnIntervals,
   createSheetHiddenRowIntervals,
-} from "../sheet-grid/data-visibility";
+} from "../sheet-rendering/data-visibility";
 import {
   createFloatingImageCanvasCache,
   paintFloatingImages,

@@ -25,7 +25,7 @@ import {
   getAxisAutoFitFontFamilies,
   type AxisAutoFitInput,
 } from "./axis-auto-fit";
-import { getCellValuePresentationForGrid } from "./cell-value-presentation";
+import { getCellValuePresentationForGrid } from "../sheet-rendering/cell-value-presentation";
 import {
   cellFontResourceNeedsLoading,
   ensureCellFontResource,

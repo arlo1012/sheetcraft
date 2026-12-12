@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { paintCellFill } from "../../../../../modules/sheet-grid/canvas/cell-fill-painter";
+import { paintCellFill } from "../../../../../modules/sheet-rendering/canvas/cell-fill-painter";
 
 function context() {
   const calls: string[] = [];

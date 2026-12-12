@@ -3,7 +3,7 @@ import { formatCellNumberValue } from "@sheetcraft/core/number-format";
 import {
   formatCellValueForGrid,
   getCellValuePresentationForGrid,
-} from "../../../modules/sheet-grid/cell-value-presentation";
+} from "../../../modules/sheet-rendering/cell-value-presentation";
 
 describe("cell value presentation", () => {
   test("uses the shared formatter for stored numeric formats", () => {

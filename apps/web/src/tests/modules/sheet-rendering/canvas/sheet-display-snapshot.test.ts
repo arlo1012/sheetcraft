@@ -21,15 +21,15 @@ import {
 } from "@sheetcraft/sheet-engine/row-height";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
-import { getCellValuePresentationForGrid } from "../../../../modules/sheet-grid/cell-value-presentation";
+import { getCellValuePresentationForGrid } from "../../../../modules/sheet-rendering/cell-value-presentation";
 import {
   createCellPresentationCache,
   createSheetCanvasScene,
-} from "../../../../modules/sheet-grid/canvas/cell-scene";
+} from "../../../../modules/sheet-rendering/canvas/cell-scene";
 import {
   createSheetDisplaySnapshot,
   useSheetDisplaySnapshot,
-} from "../../../../modules/sheet-grid/canvas/sheet-display-snapshot";
+} from "../../../../modules/sheet-rendering/canvas/sheet-display-snapshot";
 
 function createLayout(scrollY = 0) {
   const geometry = createSheetGeometry({ rowCount: 120, columnCount: 10 });

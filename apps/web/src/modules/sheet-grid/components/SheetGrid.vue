@@ -187,14 +187,14 @@ import SheetDataControls, {
 import {
   createSheetHiddenColumnIntervals,
   createSheetHiddenRowIntervals,
-} from "../data-visibility";
+} from "../../sheet-rendering/data-visibility";
 import {
   createFloatingImageCanvasCache,
   paintFloatingImages,
   type FloatingImagePaintState,
 } from "../../sheet-images/floating-image-painter";
 import { getDrawingThemeEffects } from "../../sheet-images/drawing-theme-effects";
-import { useSheetDisplaySnapshot } from "../canvas/sheet-display-snapshot";
+import { useSheetDisplaySnapshot } from "../../sheet-rendering/canvas/sheet-display-snapshot";
 import { createSheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import { useSheetRenderEnvironment } from "../rendering/useSheetRenderEnvironment";
 import { getOutlineGutterSize } from "../outline-layout";
@@ -203,7 +203,7 @@ import { getCellEditorFrameStyle, getCellEditorStyle } from "../cell-presentatio
 import {
   formatCellValueForGrid,
   getCellValuePresentationForGrid,
-} from "../cell-value-presentation";
+} from "../../sheet-rendering/cell-value-presentation";
 import { isCellTextWrapped } from "../../../shared/cell-text/text-presentation";
 import { browserCellTextMeasurer } from "../../../shared/cell-text/text-metrics";
 

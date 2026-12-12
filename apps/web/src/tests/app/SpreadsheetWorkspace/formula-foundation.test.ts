@@ -19,7 +19,7 @@ import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
 import { useSpreadsheetWorkspaceController } from "../../../app/composables/useSpreadsheetWorkspaceController";
 import WorkbookFileActions from "../../../modules/workbook-persistence/components/WorkbookFileActions.vue";
 import type { WorkbookStore } from "../../../modules/workbook-persistence/workbookStore";
-import { formatCellValueForGrid } from "../../../modules/sheet-grid/cell-value-presentation";
+import { formatCellValueForGrid } from "../../../modules/sheet-rendering/cell-value-presentation";
 import { triggerCanvasCell } from "../canvas-interaction";
 import { createAppI18n } from "../../../shared/i18n";
 

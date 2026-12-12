@@ -5,7 +5,7 @@ import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import {
   resolveVisibleBorderSegments,
   resolveVisibleDiagonalBorderSegments,
-} from "../../../../modules/sheet-grid/border-presentation";
+} from "../../../../modules/sheet-rendering/border-presentation";
 
 const border = { style: "mediumDashDot", color: "#4472c4" } as const;
 const geometry = createSheetGeometry({

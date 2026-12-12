@@ -3,7 +3,7 @@ import type { Rect } from "@sheetcraft/sheet-engine/geometry";
 import type { FrozenPaneId } from "@sheetcraft/sheet-engine/frozen-layout";
 import type { PageViewPaintState } from "../../sheet-rendering/page-view-types";
 import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
-import type { CanvasCell, SheetCanvasScene } from "./cell-scene";
+import type { CanvasCell, SheetCanvasScene } from "../../sheet-rendering/canvas/cell-scene";
 
 export type AttributedDomCell = Readonly<{
   key: string;

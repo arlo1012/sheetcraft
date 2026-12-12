@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { paintCellImage } from "../../../../../modules/sheet-grid/canvas/image-painter";
+import { paintCellImage } from "../../../../../modules/sheet-rendering/canvas/image-painter";
 import { captureCellPictureSourcePresentation } from "../../../../../modules/sheet-images/cell-picture-presentation";
 import { planPictureSourcePresentation } from "../../../../../modules/sheet-images/picture-source-presentation";
 import { framedCellPicture } from "../../../sheet-images/cell-picture-fixture";

@@ -13,7 +13,7 @@ import {
 import {
   createSheetDisplaySnapshot,
   useSheetDisplaySnapshot,
-} from "../../../../../modules/sheet-grid/canvas/sheet-display-snapshot";
+} from "../../../../../modules/sheet-rendering/canvas/sheet-display-snapshot";
 
 describe("conditional formatting display", () => {
   test("refreshes a cached comparison when its referenced cell on another sheet changes", () => {

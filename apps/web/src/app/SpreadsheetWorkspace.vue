@@ -61,7 +61,7 @@ import { useWorkspaceShapeClipboard } from "./composables/useWorkspaceShapeClipb
 import { useHyperlinksController } from "../modules/hyperlinks/useHyperlinksController";
 import { useCellStylesController } from "../modules/cell-styles/useCellStylesController";
 import { useTableStylesController } from "../modules/table-styles/useTableStylesController";
-import { useSheetDisplaySnapshot } from "../modules/sheet-grid/canvas/sheet-display-snapshot";
+import { useSheetDisplaySnapshot } from "../modules/sheet-rendering/canvas/sheet-display-snapshot";
 const DataToolbar = defineAsyncComponent(
   () => import("../modules/data-tools/components/DataToolbar.vue"),
 );

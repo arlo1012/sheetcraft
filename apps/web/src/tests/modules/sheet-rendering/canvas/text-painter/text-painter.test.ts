@@ -3,7 +3,7 @@ import type { CellTextLayout } from "../../../../../shared/cell-text/text-presen
 import {
   clearCanvasTextMetrics,
   paintCellText,
-} from "../../../../../modules/sheet-grid/canvas/cell-text-painter";
+} from "../../../../../modules/sheet-rendering/canvas/cell-text-painter";
 
 function context() {
   const calls: string[] = [];

@@ -2,8 +2,8 @@ import { describe, expect, test, vi } from "vitest";
 import { createSheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
-import { paintSheetScene } from "../../../../modules/sheet-grid/canvas/scene-painter";
-import type { SheetCanvasScene } from "../../../../modules/sheet-grid/canvas/cell-scene";
+import { paintSheetScene } from "../../../../modules/sheet-rendering/canvas/scene-painter";
+import type { SheetCanvasScene } from "../../../../modules/sheet-rendering/canvas/cell-scene";
 
 function createContext() {
   return {

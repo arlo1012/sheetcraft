@@ -6,7 +6,7 @@ import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import {
   createBorderPaintPlan,
   paintSheetBorders,
-} from "../../../../../modules/sheet-grid/canvas/border-painter";
+} from "../../../../../modules/sheet-rendering/canvas/border-painter";
 
 function createContext() {
   return {

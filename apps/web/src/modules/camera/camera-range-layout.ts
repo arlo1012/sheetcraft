@@ -10,7 +10,7 @@ import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import {
   createSheetHiddenColumnIntervals,
   createSheetHiddenRowIntervals,
-} from "../sheet-grid/data-visibility";
+} from "../sheet-rendering/data-visibility";
 
 /** Camera size and paint share the actual visible source geometry. */
 export function createCameraRangeLayout(
