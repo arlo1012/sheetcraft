@@ -401,7 +401,9 @@ export function createWorkbookEvaluator(
     if (content.kind === "literal") return content.value;
     if (content.kind === "error") return createFormulaError(content.error.code);
     if (content.kind === "image") return createFormulaError("VALUE");
-    return memo.get(keyFor(targetSheetId, address)) ?? createFormulaError("CYCLE");
+    // A completed formula can return null when it references a blank cell.
+    const cached = memo.get(keyFor(targetSheetId, address));
+    return cached === undefined ? createFormulaError("CYCLE") : cached;
   };
 
   const registerSpill = (

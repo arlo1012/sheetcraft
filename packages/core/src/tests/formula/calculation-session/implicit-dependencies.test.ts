@@ -42,6 +42,24 @@ describe("implicit formula dependencies", () => {
     expect(read(3, 4, 5, 6)).toEqual([28, 15, 14, 28]);
   });
 
+  test("a formula referencing a blank remains blank on first read and in array IF", () => {
+    const { sheet, formula, edit, read, session } = fixture();
+    edit(0, 0, 1);
+    edit(1, 0, 10);
+    edit(2, 0, 20);
+    const a2 = { row: 1, column: 0 };
+    setCellContent(sheet, a2, { kind: "formula", formula: { source: "=A3" } });
+    formula(3, "=SUM(IF(A1:A2,B1,C1))");
+    const evaluator = session.getEvaluator(sheet.id);
+    expect(evaluator.getComputedValue(a2)).toBeNull();
+    expect(evaluator.getComputedValue(a2)).toBeNull();
+    expect(read(3)).toEqual([30]);
+    edit(2, 0, 14);
+    expect(read(3)).toEqual([24]);
+    edit(0, 2, 1);
+    expect(read(3)).toEqual([20]);
+  });
+
   test("checks unselected array shapes without following unused self-references", () => {
     const { formula, edit, read } = fixture();
     edit(0, 0, 1);
