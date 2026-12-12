@@ -1,4 +1,3 @@
-// 未执行：待跨表主数据与锚记功能完成后统一验证。
 import { describe, expect, test, vi } from "vitest";
 import { strFromU8, strToU8, unzipSync, type Unzipped } from "fflate/browser";
 import {
@@ -64,7 +63,8 @@ describe("native sparkline main-data references", () => {
     const formulas = [...xml.matchAll(/<xm:f>([^<]+)<\/xm:f>/g)].map((match) =>
       match[1]!.replaceAll("&apos;", "'"),
     );
-    expect(formulas).toEqual(["'External Data'!$A1:C$1", "Host!$A$2:C2"]);
+    // The writer quotes every sheet name. The reader accepts unquoted names below.
+    expect(formulas).toEqual(["'External Data'!$A1:C$1", "'Host'!$A$2:C2"]);
     const omitted = vi.fn();
     const native = readXlsxSparklines(entries, [host.name, external.name], omitted)[0]!;
     expect(native.get("E1")).toMatchObject({ sourceSheetId: "xlsx-sheet-2", source: first.source });
@@ -79,6 +79,9 @@ describe("native sparkline main-data references", () => {
       sourceSheetId: restoredSource.id,
       source: first.source,
     });
+    const local = getCellSparkline(restoredHost, { row: 1, column: 4 });
+    expect(local?.sourceSheetId).toBeUndefined();
+    expect(local?.source).toEqual(second.source);
   });
   test("reads native per-member references without sharing the first member's sheet or anchors", () => {
     const entries = nativeEntries(
