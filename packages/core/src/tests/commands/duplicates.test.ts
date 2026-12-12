@@ -28,6 +28,68 @@ import { createTestWorkbookSession } from "../helpers.js";
 const range = { start: { row: 0, column: 0 }, end: { row: 9, column: 0 } };
 const rule = { id: "dup", kind: "reject" as const, range };
 describe("duplicate values", () => {
+  test("ignores irrelevant changes before reading stored contents", () => {
+    const { workbook } = createTestWorkbookSession();
+    const sheet = getActiveSheet(workbook);
+    const change = {
+      sheetId: sheet.id,
+      address: { row: 0, column: 1 },
+      content: { kind: "literal" as const, value: "x" },
+    };
+    const read = vi.spyOn(sheet.cells, "get");
+    expect(validateDuplicateEntries(workbook, [change])).toEqual({ valid: true });
+    sheet.duplicateRules = [
+      rule,
+      {
+        ...rule,
+        id: "color",
+        kind: "highlight",
+        range: {
+          start: change.address,
+          end: change.address,
+        },
+        fillColor: "#ff0000",
+      },
+    ];
+    expect(validateDuplicateEntries(workbook, [change])).toEqual({ valid: true });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  test("equal content stays unchanged when property order differs", () => {
+    const { workbook } = createTestWorkbookSession();
+    const sheet = getActiveSheet(workbook);
+    sheet.duplicateRules = [rule];
+    for (const row of [0, 1])
+      setCellContent(sheet, { row, column: 0 }, { kind: "literal", value: 7 });
+    const change = {
+      sheetId: sheet.id,
+      address: range.start,
+      content: { value: 7, kind: "literal" as const },
+    };
+    expect(validateDuplicateEntries(workbook, [change])).toEqual({ valid: true });
+    expect(validateDuplicateEntries(workbook, [change], { includeUnchanged: true }).valid).toBe(
+      false,
+    );
+  });
+
+  test("a narrow duplicate summary resolves external spill roots but skips unrelated literals", () => {
+    const { workbook } = createTestWorkbookSession();
+    const sheet = getActiveSheet(workbook);
+    setCellContent(sheet, range.start, {
+      kind: "formula",
+      formula: { source: "=SEQUENCE(3,1,4,0)" },
+    });
+    for (let row = 0; row < 100; row++)
+      setCellContent(sheet, { row, column: 1 }, { kind: "literal", value: 4 });
+    const evaluator = createWorkbookEvaluator(workbook, sheet.id);
+    const read = vi.spyOn(evaluator, "getComputedValue");
+    const target = { start: { row: 1, column: 0 }, end: { row: 2, column: 0 } };
+    expect(getDuplicateValueSummaries(workbook, sheet.id, target, evaluator)).toEqual([
+      { value: 4, count: 2 },
+    ]);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
   test("skips unchanged content by default but validates explicit re-entry", () => {
     const session = createTestWorkbookSession();
     const sheet = getActiveSheet(session.workbook);
