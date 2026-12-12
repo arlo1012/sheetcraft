@@ -12,7 +12,7 @@ import SimulationResultPanel from "./SimulationResultPanel.vue";
 import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import { useAppI18n } from "../../../shared/i18n";
 import { vIconAction } from "../../../shared/focus/icon-action";
-import type { RangeReferenceSelectionOptions } from "../../../shared/range-reference/useRangeReferencePicker";
+import { useDataReferencePicker, type SelectDataReference } from "../useDataReferencePicker";
 import type { SimulationMessageKey } from "../simulation-messages";
 import type {
   PlanningConstraintDraft,
@@ -27,10 +27,7 @@ const props = withDefaults(
     error?: string;
     result?: SimulationResult;
     suspended?: boolean;
-    selectReference?: (
-      current: string,
-      options?: RangeReferenceSelectionOptions,
-    ) => Promise<string | undefined>;
+    selectReference?: SelectDataReference;
   }>(),
   { busy: false, error: "", result: undefined, suspended: false, selectReference: undefined },
 );
@@ -87,16 +84,8 @@ function removeVariable(index: number) {
 function removeConstraint(index: number) {
   draft.value.constraints.splice(index, 1);
 }
-const selectCellReference = computed(() =>
-  props.selectReference
-    ? (current: string) => props.selectReference!(current, { singleCell: true })
-    : undefined,
-);
-const selectRangeReference = computed(() =>
-  props.selectReference
-    ? (current: string) => props.selectReference!(current, { singleCell: false })
-    : undefined,
-);
+const selectCellReference = useDataReferencePicker(props, { singleCell: true });
+const selectRangeReference = useDataReferencePicker(props, { singleCell: false });
 const discrete = (relation: PlanningConstraintDraft["relation"]) =>
   relation === "integer" || relation === "binary";
 function confirm() {

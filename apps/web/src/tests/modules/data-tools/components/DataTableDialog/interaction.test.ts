@@ -25,6 +25,18 @@ function dialog(props: Partial<InstanceType<typeof DataTableDialog>["$props"]> =
 }
 
 describe("DataTableDialog", () => {
+  test("accepts a pick while suspended and ignores a late result after closing", async () => {
+    const wrapper = dialog({ selectReference: async () => "=Sheet1!$D$1" });
+    const select = wrapper.getComponent(RangeReferenceInput).props("selectReference")!;
+    await wrapper.setProps({ suspended: true });
+    expect(await select("")).toBe("=Sheet1!$D$1");
+
+    const pending = select("");
+    mounted.splice(mounted.indexOf(wrapper), 1);
+    wrapper.unmount();
+    expect(await pending).toBeUndefined();
+  });
+
   test("uses range selection for the table and single-cell selection for inputs", async () => {
     const selectReference = vi.fn(async (_current: string, options?: { singleCell?: boolean }) =>
       options?.singleCell ? "=Sheet1!$D$1" : "=Sheet1!$A$1:$C$3",

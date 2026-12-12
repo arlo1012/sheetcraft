@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ActivePanel from "../../../shared/tabs/ActivePanel.vue";
-import { computed, onScopeDispose, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
@@ -13,7 +13,7 @@ import { TabPanel as TTabPanel, Tabs as TTabs } from "tdesign-vue-next/es/tabs";
 import { BaseTable as TTable } from "tdesign-vue-next/es/table";
 import type { BaseTableCol } from "tdesign-vue-next/es/table/type";
 import TableHeightWrapper from "../../../shared/table/TableHeightWrapper.vue";
-import type { RangeReferenceSelectionOptions } from "../../../shared/range-reference/useRangeReferencePicker";
+import { useDataReferencePicker, type SelectDataReference } from "../useDataReferencePicker";
 import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import { useAppI18n } from "../../../shared/i18n";
 import FixedWidthSplitEditor from "./FixedWidthSplitEditor.vue";
@@ -31,10 +31,7 @@ const props = withDefaults(
     rangeLabel?: string;
     destinationLabel?: string;
     picking?: boolean;
-    selectReference?: (
-      current: string,
-      options?: RangeReferenceSelectionOptions,
-    ) => Promise<string | undefined>;
+    selectReference?: SelectDataReference;
     suggestions?: readonly SplitColumnSuggestion[];
     previewError?: string;
     dateSystem?: ExcelDateSystem;
@@ -90,10 +87,6 @@ const draft = ref<TextToColumnsDraft>({
   mergeDelimiters: false,
   destination: props.destinationLabel,
   overwrite: false,
-});
-let active = true;
-onScopeDispose(() => {
-  active = false;
 });
 const widthsInput = computed(() => {
   let offset = 0;
@@ -254,16 +247,8 @@ watch(
     if (draft.value.destination === previous) draft.value.destination = destination;
   },
 );
-async function selectDraftReference(
-  current: string,
-  ...options: [RangeReferenceSelectionOptions?]
-): Promise<string | undefined> {
-  const selected = await props.selectReference?.(current, ...options);
-  return active ? selected : undefined;
-}
-function selectSourceReference(current: string): Promise<string | undefined> {
-  return selectDraftReference(current, { singleCell: false });
-}
+const selectSourceReference = useDataReferencePicker(props, { singleCell: false });
+const selectDestinationReference = useDataReferencePicker(props);
 function toggleDelimiter(delimiter: string, checked: boolean): void {
   draft.value.delimiters = checked
     ? [...new Set([...draft.value.delimiters, delimiter])]
@@ -414,7 +399,7 @@ function confirm(): void {
             <RangeReferenceInput
               :model-value="draft.source ?? ''"
               :label="t('dataTools.textToColumns.source')"
-              :select-reference="selectReference ? selectSourceReference : undefined"
+              :select-reference="selectSourceReference"
               @update:model-value="draft.source = $event"
             />
           </div>
@@ -590,7 +575,7 @@ function confirm(): void {
                 <RangeReferenceInput
                   v-model="draft.destination"
                   :label="t('dataTools.textToColumns.destination')"
-                  :select-reference="selectReference ? selectDraftReference : undefined"
+                  :select-reference="selectDestinationReference"
                 /><TCheckbox v-model="draft.overwrite">{{
                   t("dataTools.textToColumns.overwrite")
                 }}</TCheckbox>

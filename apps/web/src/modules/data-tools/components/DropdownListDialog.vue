@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onScopeDispose, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { GripVertical, ChevronDown, ChevronUp, Pencil, PlusCircle, Trash2 } from "lucide-vue-next";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Button as TButton } from "tdesign-vue-next/es/button";
@@ -20,7 +20,7 @@ import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import { useAppI18n } from "../../../shared/i18n";
 import { vIconAction } from "../../../shared/focus/icon-action";
-import type { RangeReferenceSelectionOptions } from "../../../shared/range-reference/useRangeReferencePicker";
+import { useDataReferencePicker, type SelectDataReference } from "../useDataReferencePicker";
 import type { DropdownListDraft, DropdownListInitial } from "../dropdown-list-types";
 
 const props = withDefaults(
@@ -28,10 +28,7 @@ const props = withDefaults(
     initial: DropdownListInitial;
     error?: string;
     suspended?: boolean;
-    selectReference?: (
-      current: string,
-      options?: RangeReferenceSelectionOptions,
-    ) => Promise<string | undefined>;
+    selectReference?: SelectDataReference;
   }>(),
   { error: "", suspended: false, selectReference: undefined },
 );
@@ -55,10 +52,6 @@ const draft = ref<DropdownListDraft>(createDraft(props.initial));
 const selectedIndex = ref(!props.suspended && draft.value.items.length ? 0 : -1);
 const editingIndex = ref<number>();
 const editingValue = ref("");
-let active = true;
-onScopeDispose(() => {
-  active = false;
-});
 const canDrag = computed(() => draft.value.mode === "manual" && editingIndex.value === undefined);
 const itemRows = computed(() => draft.value.items.map((text, id) => ({ id, text })));
 const itemColumns = computed<PrimaryTableCol[]>(() => [
@@ -218,10 +211,7 @@ function apply(): void {
   if (!canConfirm.value) return;
   emit("apply", copy(draft.value));
 }
-async function selectRange(current: string): Promise<string | undefined> {
-  const selected = await props.selectReference?.(current, { singleCell: false });
-  return active ? selected : undefined;
-}
+const selectRange = useDataReferencePicker(props, { singleCell: false });
 </script>
 
 <template>
@@ -358,7 +348,7 @@ async function selectRange(current: string): Promise<string | undefined> {
         :label="t('dataTools.dropdown.fromCells')"
         :pick-label="t('dataTools.dropdown.pickSource')"
         :placeholder="t('dataTools.dropdown.sourcePlaceholder')"
-        :select-reference="selectReference ? selectRange : undefined"
+        :select-reference="selectRange"
         @update:model-value="markChanged"
       />
       <TCheckbox v-model="draft.applyToMatching" :disabled="!initial.canApplyToMatching">{{

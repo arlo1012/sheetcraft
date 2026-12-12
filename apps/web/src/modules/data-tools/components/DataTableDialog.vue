@@ -8,7 +8,7 @@ import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Button } from "tdesign-vue-next/es/button";
 import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import { useAppI18n } from "../../../shared/i18n";
-import type { RangeReferenceSelectionOptions } from "../../../shared/range-reference/useRangeReferencePicker";
+import { useDataReferencePicker, type SelectDataReference } from "../useDataReferencePicker";
 import type { DataTableDraft, DataTablePreview } from "../data-table-types";
 
 const props = withDefaults(
@@ -17,10 +17,7 @@ const props = withDefaults(
     busy?: boolean;
     error?: string;
     suspended?: boolean;
-    selectReference?: (
-      current: string,
-      options?: RangeReferenceSelectionOptions,
-    ) => Promise<string | undefined>;
+    selectReference?: SelectDataReference;
     result?: DataTablePreview;
   }>(),
   { busy: false, error: "", suspended: false, result: undefined, selectReference: undefined },
@@ -73,16 +70,8 @@ const hasHiddenPreviewValues = computed(() =>
 );
 const confirmLabel = computed(() => (props.result ? t("dataTable.create") : t("dataTable.solve")));
 const cancelLabel = computed(() => (props.result ? t("dataTable.close") : t("dataTable.cancel")));
-const rangeReference = computed(() =>
-  props.selectReference
-    ? (current: string) => props.selectReference!(current, { singleCell: false })
-    : undefined,
-);
-const cellReference = computed(() =>
-  props.selectReference
-    ? (current: string) => props.selectReference!(current, { singleCell: true })
-    : undefined,
-);
+const rangeReference = useDataReferencePicker(props, { singleCell: false });
+const cellReference = useDataReferencePicker(props, { singleCell: true });
 
 function copyDraft(value: DataTableDraft): DataTableDraft {
   return { ...value };

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref } from "vue";
+import { computed, ref } from "vue";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Dialog } from "tdesign-vue-next/es/dialog";
@@ -10,7 +10,7 @@ import { TabPanel as TTabPanel, Tabs as TTabs } from "tdesign-vue-next/es/tabs";
 import { useAppI18n } from "../../../shared/i18n";
 import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
-import type { RangeReferenceSelectionOptions } from "../../../shared/range-reference/useRangeReferencePicker";
+import { useDataReferencePicker, type SelectDataReference } from "../useDataReferencePicker";
 import type { ExcelDateSystem } from "@sheetcraft/core/formula";
 import type { DataValidationDraft, DataValidationInitial } from "../data-tools-types";
 import {
@@ -23,10 +23,7 @@ const props = withDefaults(
     initial?: DataValidationInitial;
     dateSystem?: ExcelDateSystem;
     suspended?: boolean;
-    selectReference?: (
-      current: string,
-      options?: RangeReferenceSelectionOptions,
-    ) => Promise<string | undefined>;
+    selectReference?: SelectDataReference;
   }>(),
   { initial: undefined, dateSystem: "1900", suspended: false, selectReference: undefined },
 );
@@ -50,10 +47,6 @@ const empty = (): DataValidationDraft => ({
 });
 const draft = ref(createValidationDraft(props.initial, props.dateSystem, empty));
 const activeTab = ref("settings");
-let active = true;
-onScopeDispose(() => {
-  active = false;
-});
 const operators = computed(() =>
   [
     "between",
@@ -92,19 +85,8 @@ const boundPlaceholder = computed(() =>
         : "dataTools.validation.boundPlaceholder",
   ),
 );
-async function selectBoundReference(current: string): Promise<string | undefined> {
-  return selectDraftReference(current, true);
-}
-async function selectSourceReference(current: string): Promise<string | undefined> {
-  return selectDraftReference(current, false);
-}
-async function selectDraftReference(
-  current: string,
-  singleCell: boolean,
-): Promise<string | undefined> {
-  const selected = await props.selectReference?.(current, { singleCell });
-  return active ? selected : undefined;
-}
+const selectBoundReference = useDataReferencePicker(props, { singleCell: true });
+const selectSourceReference = useDataReferencePicker(props, { singleCell: false });
 function onDialogKeydown(event: KeyboardEvent): void {
   if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && canApply.value) {
     event.preventDefault();
@@ -168,7 +150,7 @@ function onDialogKeydown(event: KeyboardEvent): void {
                 :label="t('dataTools.validation.minimum')"
                 :pick-label="t('dataTools.validation.pickMinimum')"
                 :placeholder="boundPlaceholder"
-                :select-reference="selectReference ? selectBoundReference : undefined"
+                :select-reference="selectBoundReference"
               />
             </div>
             <div v-if="needsSecond" class="validation-dialog__field">
@@ -178,7 +160,7 @@ function onDialogKeydown(event: KeyboardEvent): void {
                 :label="t('dataTools.validation.maximum')"
                 :pick-label="t('dataTools.validation.pickMaximum')"
                 :placeholder="boundPlaceholder"
-                :select-reference="selectReference ? selectBoundReference : undefined"
+                :select-reference="selectBoundReference"
               />
             </div>
           </div>
@@ -205,7 +187,7 @@ function onDialogKeydown(event: KeyboardEvent): void {
                 )
               "
               :insert-reference="draft.type === 'custom'"
-              :select-reference="selectReference ? selectSourceReference : undefined"
+              :select-reference="selectSourceReference"
             />
           </div>
           <div class="validation-dialog__options-card">
