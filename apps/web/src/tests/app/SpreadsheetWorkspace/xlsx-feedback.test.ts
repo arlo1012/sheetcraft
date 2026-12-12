@@ -1,6 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, expect, test, vi } from "vitest";
 import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
+import SheetGrid from "../../../modules/sheet-grid/components/SheetGrid.vue";
 import XlsxFileFeedback from "../../../modules/workbook-xlsx/components/XlsxFileFeedback.vue";
 import type { useWorkbookXlsxActions } from "../../../modules/workbook-xlsx/useWorkbookXlsxActions";
 import type {
@@ -89,6 +90,14 @@ test("the real Workspace routes export compatibility details and cancel/confirm 
     expect(feedback.props("confirmation")).toBeUndefined();
     expect(feedback.props("report")).toBeUndefined();
     expect(click).not.toHaveBeenCalled();
+    const grid = wrapper.getComponent(SheetGrid);
+    grid.vm.$emit("editNote", { row: 0, column: 0 });
+    await state.xlsxActions.exportXlsx();
+    await flushPromises();
+    expect(feedback.props("feedback")).toEqual({ key: "xlsx.feedback.finishEditing", error: true });
+    expect(feedback.props("confirmation")).toBeUndefined();
+    expect(grid.props("noteDraft")).toBeDefined();
+    grid.vm.$emit("cancelNote");
     await state.xlsxActions.exportXlsx();
     await flushPromises();
     feedback.vm.$emit("confirm");

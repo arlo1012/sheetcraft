@@ -1,9 +1,10 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { serializeWorkbook, type WorkbookSnapshot } from "@sheetcraft/core/serialization";
 import { createWorkbook, getActiveSheet, setCellValue } from "@sheetcraft/core/workbook";
 import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
+import SheetGrid from "../../../modules/sheet-grid/components/SheetGrid.vue";
 import WorkbookFileActions from "../../../modules/workbook-persistence/components/WorkbookFileActions.vue";
 import WorkbookFileFeedback from "../../../modules/workbook-persistence/components/WorkbookFileFeedback.vue";
 import {
@@ -109,6 +110,43 @@ describe("workspace persistence integration", () => {
     expect(wrapper.get<HTMLTextAreaElement>("[data-formula-input]").element.value).toBe("");
     expect(wrapper.find('[data-workbook-file="recover"]').exists()).toBe(false);
     expect(wrapper.get("[data-save-status]").attributes("data-save-status")).toBe("saved");
+  });
+
+  test.each(["commit", "cancel"])("protects a note draft until explicit %s", async (action) => {
+    const store = createStore(snapshotWithValue(42));
+    const wrapper = await mountWorkspace(store);
+    const grid = wrapper.getComponent(SheetGrid);
+    grid.vm.$emit("editNote", { row: 0, column: 0 });
+    const selector = ".sheet-cell-note__text-input";
+    await vi.waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
+    const editor = new DOMWrapper(document.querySelector<HTMLTextAreaElement>(selector)!);
+    await editor.setValue("Keep this note");
+    await editor.trigger("keydown", { key: "s", ctrlKey: true });
+    await flushPromises();
+    expect.soft(wrapper.getComponent(WorkbookFileActions).props("feedback")).toEqual({
+      key: "persistence.finishEditing",
+      error: true,
+    });
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+    window.dispatchEvent(new Event("pagehide"));
+    await flushPromises();
+    expect(store.save).not.toHaveBeenCalled();
+    expect(editor.element.value).toBe("Keep this note");
+
+    await editor.trigger(
+      "keydown",
+      action === "commit" ? { key: "Enter", ctrlKey: true } : { key: "Escape" },
+    );
+    expect(grid.props("noteDraft")).toBeUndefined();
+    await wrapper.get("textarea.cell-editor").trigger("keydown", { key: "s", ctrlKey: true });
+    await flushPromises();
+    if (action === "commit") {
+      expect(store.save).toHaveBeenCalledOnce();
+      expect(store.save.mock.calls[0]![0].sheets[0]!.cells[0]!.note?.text).toBe("Keep this note");
+    } else expect(store.save).not.toHaveBeenCalled();
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
   });
 
   test("saves the pending grid draft with Ctrl+S without moving the selection", async () => {

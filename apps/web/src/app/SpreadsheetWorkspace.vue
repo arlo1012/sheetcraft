@@ -1164,12 +1164,19 @@ const persistence = useWorkbookPersistence({
   replaceWorkbook,
 });
 const { loading, status: saveStatus, error: saveError } = persistence;
+// The note editor owns its draft until the user saves or cancels it.
+function flushPendingEdits(): boolean {
+  return !noteDraft.value && cellEditSession.finish() && flushPendingGridEdit();
+}
+function hasPendingEdits(): boolean {
+  return !!noteDraft.value || cellEditSession.hasPendingEdit() || hasPendingGridEdit();
+}
 const fileActions = useWorkbookFileActions({
   persistence,
   assetStore,
   getWorkbook: () => session.workbook,
-  flushPendingEdits: () => cellEditSession.finish() && flushPendingGridEdit(),
-  hasPendingEdits: () => cellEditSession.hasPendingEdit() || hasPendingGridEdit(),
+  flushPendingEdits,
+  hasPendingEdits,
   isBlocked: () =>
     xlsxActions.busy.value ||
     xlsxActions.passwordRequired.value ||
@@ -1186,8 +1193,8 @@ const xlsxActions = useWorkbookXlsxActions({
   persistence,
   getWorkbook: () => session.workbook,
   getRevision: () => workbookRevision.value,
-  flushPendingEdits: () => cellEditSession.finish() && flushPendingGridEdit(),
-  hasPendingEdits: () => cellEditSession.hasPendingEdit() || hasPendingGridEdit(),
+  flushPendingEdits,
+  hasPendingEdits,
   isBlocked: () => fileBusy.value || confirmation.value !== undefined || imageBusy.value,
 });
 const {
