@@ -1,6 +1,6 @@
 import { getCurrentScope, onScopeDispose } from "vue";
 
-export type EventHandler<Payload> = (payload: Payload) => void;
+export type EventHandler<Payload> = (payload: Payload) => unknown;
 export type EventUnsubscribe = () => void;
 
 export type TypedEventBus<Events extends Record<string, unknown>> = {
@@ -15,9 +15,10 @@ export type TypedEventBus<Events extends Record<string, unknown>> = {
  * Creates a lightweight, synchronous, strictly-typed event bus scoped to a single owner.
  * Snapshots listeners before dispatch so unsubscribing mid-emit never skips sibling handlers.
  */
-export function createTypedEventBus<
-  Events extends Record<string, unknown>,
->(): TypedEventBus<Events> {
+export function createTypedEventBus<Events extends Record<string, unknown>>(
+  onError: (error: unknown, event: keyof Events) => void = (error, event) =>
+    console.error("Event listener failed", event, error),
+): TypedEventBus<Events> {
   const listeners = new Map<keyof Events, Set<EventHandler<unknown>>>();
 
   function getBucket(event: keyof Events): Set<EventHandler<unknown>> {
@@ -50,16 +51,32 @@ export function createTypedEventBus<
   ): EventUnsubscribe {
     const wrapped: EventHandler<Events[K]> = (payload) => {
       off(event, wrapped);
-      handler(payload);
+      return handler(payload);
     };
     return on(event, wrapped);
+  }
+
+  // An observer or its diagnostics must never turn an already applied edit into a failure.
+  async function report(error: unknown, event: keyof Events): Promise<void> {
+    try {
+      await onError(error, event);
+    } catch {
+      // No further error channel is available.
+    }
   }
 
   function emit<K extends keyof Events>(event: K, payload: Events[K]): void {
     const bucket = listeners.get(event);
     if (!bucket || bucket.size === 0) return;
     for (const handler of Array.from(bucket)) {
-      (handler as EventHandler<Events[K]>)(payload);
+      try {
+        const result = handler(payload);
+        if (result != null && (typeof result === "object" || typeof result === "function")) {
+          void Promise.resolve(result).catch((error) => report(error, event));
+        }
+      } catch (error) {
+        void report(error, event);
+      }
     }
   }
 

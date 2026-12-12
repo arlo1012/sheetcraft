@@ -51,6 +51,7 @@ import {
   getSheetFilters,
   type SortDirection,
   type CellMergeMode,
+  getWorkbookOperation,
   type WorkbookCommand,
   type WorkbookOperation,
 } from "@sheetcraft/core/commands";
@@ -435,8 +436,13 @@ export function useSpreadsheetWorkspaceController(
       for (const change of command.changes) {
         sheetIds.add(change.sheetId);
       }
+      if (command.clearRange) sheetIds.add(command.clearRange.sheetId);
+      if (command.tableColumnFill) sheetIds.add(command.tableColumnFill.sheetId);
+      for (const item of command.conditionalFormats ?? []) sheetIds.add(item.sheetId);
     } else if (command.type === "addSheet") {
       sheetIds.add(command.sheet.id);
+    } else if (command.type === "setSheetsWatermark") {
+      for (const sheetId of command.sheetIds) sheetIds.add(sheetId);
     } else if (command.type === "restoreTableTransaction") {
       for (const state of command.states) sheetIds.add(state.sheetId);
     } else if (command.type === "replaceSheetDrawingCollections") {
@@ -447,6 +453,8 @@ export function useSpreadsheetWorkspaceController(
   }
 
   function pruneViewStates(): void {
+    // Only deleted sheets can leave view state whose lifetime depends on history.
+    if (!Array.from(viewStates.keys()).some((id) => !session.workbook.sheets.has(id))) return;
     const retainedSheetIds = new Set(session.workbook.sheets.keys());
     for (const entry of [...session.history.undoStack, ...session.history.redoStack]) {
       collectCommandSheetIds(entry.command, retainedSheetIds);
@@ -456,6 +464,32 @@ export function useSpreadsheetWorkspaceController(
         viewStates.delete(sheetId);
       }
     }
+  }
+
+  function publishMutation(
+    source: WorkspaceEvents["command:executed"]["source"],
+    command: WorkbookCommand,
+    operation = getWorkbookOperation(command),
+    replaced?: WorkbookCommand,
+  ): void {
+    calculation.invalidate();
+    workbookVersion.value += 1;
+    pruneViewStates();
+    if (!options.events) return;
+    const targets = new Set<string>();
+    if (replaced) collectCommandSheetIds(replaced, targets);
+    collectCommandSheetIds(command, targets);
+    options.events.emit(
+      "command:executed",
+      Object.freeze({
+        source,
+        operation,
+        activeSheetId: session.workbook.activeSheetId,
+        targetSheetIds: Object.freeze([...targets]),
+        generation: workbookGeneration.value,
+        revision: workbookVersion.value,
+      }),
+    );
   }
 
   function execute(
@@ -512,15 +546,7 @@ export function useSpreadsheetWorkspaceController(
       if (repeatableCommandTypes.has(command.type)) {
         lastRepeatableAction = { command, operation };
       }
-      calculation.invalidate();
-      workbookVersion.value += 1;
-      pruneViewStates();
-      options.events?.emit("command:executed", {
-        source: "execute",
-        operation,
-        sheetId: session.workbook.activeSheetId,
-        revision: workbookVersion.value,
-      });
+      publishMutation("execute", command, operation);
     }
     return changed;
   }
@@ -529,12 +555,13 @@ export function useSpreadsheetWorkspaceController(
     command: WorkbookCommand,
     token?: ReplaceableWorkbookCommandToken,
   ) {
+    const previous = session.history.undoStack.at(-1);
+    const replaced =
+      token && previous?.replacementToken === token.id ? previous.command : undefined;
     try {
       assertWorkbookShapeSupport(session.workbook);
       assertShapeCommandSupport(command);
-      const previous = session.history.undoStack.at(-1);
-      if (token && previous?.replacementToken === token.id)
-        assertShapeCommandSupport(previous.command);
+      if (replaced) assertShapeCommandSupport(replaced);
       assertWorkbookPictureSupport(session.workbook);
       assertPictureCommandSupport(command, session.workbook);
     } catch (error) {
@@ -549,16 +576,7 @@ export function useSpreadsheetWorkspaceController(
     assertDuplicateEntriesAreAllowed(command);
     calculation.prepareMutation();
     const result = executeReplaceableWorkbookCommand(session, token, command);
-    if (result.changed) {
-      calculation.invalidate();
-      workbookVersion.value += 1;
-      pruneViewStates();
-      options.events?.emit("command:executed", {
-        source: "replaceable",
-        sheetId: session.workbook.activeSheetId,
-        revision: workbookVersion.value,
-      });
-    }
+    if (result.changed) publishMutation("replaceable", command, undefined, replaced);
     return result;
   }
 
@@ -1492,45 +1510,26 @@ export function useSpreadsheetWorkspaceController(
     }
   }
 
-  function undo(): boolean {
-    const command = session.history.undoStack.at(-1)?.command;
-    if (!canApplyShapeHistoryCommand(command)) return false;
+  function applyHistory(source: "undo" | "redo"): boolean {
+    const undoing = source === "undo";
+    const { undoStack, redoStack } = session.history;
+    const entry = (undoing ? undoStack : redoStack).at(-1);
+    if (!entry || !canApplyShapeHistoryCommand(entry.command)) return false;
+    const { command } = entry;
     calculation.prepareMutation(
-      command?.type === "setWorkbookCalculation" ? command.calculation.mode : undefined,
+      command.type === "setWorkbookCalculation" ? command.calculation.mode : undefined,
     );
-    const changed = undoWorkbookCommand(session);
+    const changed = undoing ? undoWorkbookCommand(session) : redoWorkbookCommand(session);
     if (changed) {
-      calculation.invalidate();
-      workbookVersion.value += 1;
-      pruneViewStates();
-      options.events?.emit("command:executed", {
-        source: "undo",
-        sheetId: session.workbook.activeSheetId,
-        revision: workbookVersion.value,
-      });
+      // Core can skip stale history entries before transferring the actual edit.
+      const applied = (undoing ? redoStack : undoStack).at(-1) ?? entry;
+      publishMutation(source, applied.command, applied.operation);
     }
     return changed;
   }
 
-  function redo(): boolean {
-    const command = session.history.redoStack.at(-1)?.command;
-    if (!canApplyShapeHistoryCommand(command)) return false;
-    calculation.prepareMutation(
-      command?.type === "setWorkbookCalculation" ? command.calculation.mode : undefined,
-    );
-    const changed = redoWorkbookCommand(session);
-    if (changed) {
-      calculation.invalidate();
-      workbookVersion.value += 1;
-      pruneViewStates();
-      options.events?.emit("command:executed", {
-        source: "redo",
-        sheetId: session.workbook.activeSheetId,
-        revision: workbookVersion.value,
-      });
-    }
-    return changed;
-  }
+  const undo = () => applyHistory("undo");
+  const redo = () => applyHistory("redo");
 
   function setGridNavigator(navigator: Element | ComponentPublicInstance | null): void {
     gridRef.value =
@@ -1561,6 +1560,14 @@ export function useSpreadsheetWorkspaceController(
     recalculate: () => {
       calculation.recalculate();
       calculationVersion.value += 1;
+      options.events?.emit(
+        "calculation:recalculated",
+        Object.freeze({
+          generation: workbookGeneration.value,
+          revision: workbookVersion.value,
+          calculationRevision: calculationVersion.value,
+        }),
+      );
     },
     workbookRevision: readonly(workbookVersion),
     workbookGeneration: readonly(workbookGeneration),

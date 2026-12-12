@@ -28,12 +28,20 @@ export type WorkspaceFormatPaneId =
   | "shapeSelection";
 
 export type WorkspaceEvents = {
-  "command:executed": {
+  "command:executed": Readonly<{
     source: "execute" | "replaceable" | "undo" | "redo";
-    operation?: WorkbookOperation;
-    sheetId: string;
+    operation: WorkbookOperation;
+    activeSheetId: string;
+    /** Explicit command targets only. Workbook-wide changes can have no direct target. */
+    targetSheetIds: readonly string[];
+    generation: number;
     revision: number;
-  };
+  }>;
+  "calculation:recalculated": Readonly<{
+    generation: number;
+    revision: number;
+    calculationRevision: number;
+  }>;
   "sheet:switched": {
     previousSheetId: string;
     sheetId: string;
@@ -75,27 +83,9 @@ export type WorkspaceRuntimeOptions = {
   events?: TypedEventBus<WorkspaceEvents>;
 };
 
-export type WorkspaceRuntime = {
+export type WorkspaceRuntime = Readonly<Omit<WorkspaceRuntimeOptions, "events">> & {
   readonly events: TypedEventBus<WorkspaceEvents>;
   readonly coordinator: InteractionCoordinator<WorkspaceFormatPaneId, WorkspaceClipboardOwner>;
-  readonly workbookGeneration: Readonly<Ref<number>>;
-  readonly workbookRevision: Readonly<Ref<number>>;
-  readonly getWorkbook: () => Workbook;
-  readonly getActiveSheet: () => Sheet;
-  readonly getActiveAddress: () => CellAddress;
-  readonly getSelectionRange: () => CellRange;
-  readonly getEvaluator: () => SheetEvaluator;
-  readonly isBusy: () => boolean;
-  readonly executeCommand: (command: WorkbookCommand, operation?: WorkbookOperation) => boolean;
-  readonly executeReplaceableCommand: (
-    command: WorkbookCommand,
-    token?: ReplaceableWorkbookCommandToken,
-  ) => ReplaceableWorkbookCommandResult;
-  readonly undo: () => boolean;
-  readonly redo: () => boolean;
-  readonly selectSheet: (sheetId: string) => void;
-  readonly focusGrid: () => void;
-  readonly notify: (level: WorkspaceFeedbackLevel, message: string) => void;
 };
 
 export const workspaceRuntimeKey: InjectionKey<WorkspaceRuntime> = Symbol(
@@ -115,25 +105,7 @@ export function createWorkspaceRuntime(options: WorkspaceRuntimeOptions): Worksp
     options.notify(level, message);
   }
 
-  return {
-    events,
-    coordinator,
-    workbookGeneration: options.workbookGeneration,
-    workbookRevision: options.workbookRevision,
-    getWorkbook: options.getWorkbook,
-    getActiveSheet: options.getActiveSheet,
-    getActiveAddress: options.getActiveAddress,
-    getSelectionRange: options.getSelectionRange,
-    getEvaluator: options.getEvaluator,
-    isBusy: options.isBusy,
-    executeCommand: options.executeCommand,
-    executeReplaceableCommand: options.executeReplaceableCommand,
-    undo: options.undo,
-    redo: options.redo,
-    selectSheet: options.selectSheet,
-    focusGrid: options.focusGrid,
-    notify,
-  };
+  return { ...options, events, coordinator, notify };
 }
 
 export function provideWorkspaceRuntime(runtime: WorkspaceRuntime): void {

@@ -1,4 +1,5 @@
 import {
+  createSetCellContentCommand,
   createSetFloatingImageCommand,
   createSetSheetFloatingImagesCommand,
   planFloatingPictureToCell,
@@ -24,18 +25,21 @@ import {
 import { createSheetGridViewState } from "@sheetcraft/sheet-engine/view-state";
 import { useSpreadsheetWorkspaceController } from "../../../app/composables/useSpreadsheetWorkspaceController";
 import { createAppI18n } from "../../../shared/i18n";
+import { createTypedEventBus, type TypedEventBus } from "../../../shared/runtime/typed-event-bus";
+import type { WorkspaceEvents } from "../../../shared/runtime/workspace-runtime";
 
 type Controller = ReturnType<typeof useSpreadsheetWorkspaceController>;
 
 let wrapper: ReturnType<typeof mount> | undefined;
 
-function mountController(): Controller {
+function mountController(events?: TypedEventBus<WorkspaceEvents>): Controller {
   let controller: Controller | undefined;
   wrapper = mount(
     defineComponent({
       setup() {
         controller = useSpreadsheetWorkspaceController({
           idFactory: createSequentialIdFactory(),
+          events,
         });
         return () => h("div");
       },
@@ -55,6 +59,90 @@ afterEach(() => {
 });
 
 describe("spreadsheet workspace controller", () => {
+  test("a failing listener cannot interrupt off-sheet edits, later listeners or history", () => {
+    const onError = vi.fn();
+    const events = createTypedEventBus<WorkspaceEvents>(onError);
+    const controller = mountController(events);
+    controller.replaceWorkbook(createWorkbook({ id: "replacement", sheetId: "target" }));
+    const target = controller.activeSheet.value;
+    controller.addSheet();
+    const activeSheetId = controller.activeSheet.value.id;
+    expect(activeSheetId).not.toBe(target.id);
+    const revision = controller.workbookRevision.value;
+    const error = new Error("listener failed");
+    const received: WorkspaceEvents["command:executed"][] = [];
+    events.on("command:executed", () => {
+      throw error;
+    });
+    events.on("command:executed", (event) => received.push(event));
+
+    const address = { row: 1, column: 2 };
+    expect(controller.commitCell({ sheetId: target.id, address, input: "42" })).toBe(true);
+    expect(getCellValue(target, address)).toBe(42);
+    expect(controller.undo()).toBe(true);
+    expect(getCellContent(target, address)).toBeNull();
+    expect(controller.redo()).toBe(true);
+    expect(getCellValue(target, address)).toBe(42);
+
+    expect(onError).toHaveBeenCalledTimes(3);
+    expect(onError).toHaveBeenCalledWith(error, "command:executed");
+    expect(received).toMatchObject(
+      ["execute", "undo", "redo"].map((source, index) => ({
+        source,
+        operation: "cells.edit",
+        generation: controller.workbookGeneration.value,
+        revision: revision + index + 1,
+        activeSheetId,
+        targetSheetIds: [target.id],
+      })),
+    );
+  });
+
+  test("a replacement reports both the restored and newly edited sheet", () => {
+    const events = createTypedEventBus<WorkspaceEvents>();
+    const controller = mountController(events);
+    const first = controller.activeSheet.value.id;
+    controller.addSheet();
+    const second = controller.activeSheet.value.id;
+    const write = (id: string) =>
+      createSetCellContentCommand(id, { row: 0, column: 0 }, { kind: "literal", value: 42 });
+    const { token } = controller.executeReplaceableCommand(write(first));
+    const received = vi.fn();
+    events.on("command:executed", received);
+    controller.executeReplaceableCommand(write(second), token);
+    expect(received).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: "replaceable",
+        targetSheetIds: [first, second],
+      }),
+    );
+    expect(controller.executeCommand(write(second))).toBe(false);
+    expect(received).toHaveBeenCalledTimes(1);
+  });
+
+  test("F9 recalculation reports a new calculation revision without recording an edit", () => {
+    const events = createTypedEventBus<WorkspaceEvents>();
+    const controller = mountController(events);
+    controller.commitCell({ address: { row: 0, column: 0 }, input: "=1+1" });
+    const revision = controller.workbookRevision.value;
+    const generation = controller.workbookGeneration.value;
+    const edited = vi.fn();
+    const recalculated: WorkspaceEvents["calculation:recalculated"][] = [];
+    events.on("command:executed", edited);
+    events.on("calculation:recalculated", (event) => recalculated.push(event));
+
+    controller.recalculate();
+    controller.recalculate();
+
+    expect(recalculated).toMatchObject([
+      { generation, revision, calculationRevision: 1 },
+      { generation, revision, calculationRevision: 2 },
+    ]);
+    expect(edited).not.toHaveBeenCalled();
+    expect(controller.workbookRevision.value).toBe(revision);
+    expect(controller.session.history.undoStack).toHaveLength(1);
+  });
+
   test("unsupported frame reflection replacement preserves workbook, selection, history and generation", () => {
     const controller = mountController();
     controller.commitCell({ address: { row: 0, column: 0 }, input: "retained" });

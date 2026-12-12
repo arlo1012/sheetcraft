@@ -13,6 +13,32 @@ import {
 } from "../../../shared/runtime/workspace-runtime";
 
 describe("typed-event-bus", () => {
+  it("isolates synchronous errors and rejected once listeners even if reporting fails", async () => {
+    const report = vi.fn(async () => {
+      throw new Error("diagnostics");
+    });
+    const bus = createTypedEventBus<{ ping: number }>(report);
+    const received = vi.fn();
+    const failure = new Error("sync");
+    const rejection = new Error("async");
+    bus.on("ping", () => {
+      throw failure;
+    });
+    bus.once("ping", async () => {
+      throw rejection;
+    });
+    bus.on("ping", received);
+    bus.emit("ping", 1);
+    bus.emit("ping", 2);
+    expect(received.mock.calls).toEqual([[1], [2]]);
+    await Promise.resolve();
+    expect(report.mock.calls).toEqual([
+      [failure, "ping"],
+      [failure, "ping"],
+      [rejection, "ping"],
+    ]);
+  });
+
   it("dispatches events synchronously and handles unsubscribe mid-dispatch safely", () => {
     const bus = createTypedEventBus<{ ping: number; done: string }>();
     const calls: number[] = [];
