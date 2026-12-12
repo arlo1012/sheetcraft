@@ -127,14 +127,6 @@ export function useWorkspaceDataRangePickers(options: WorkspaceDataRangePickersO
       title: request.title && t(request.title),
       hint: request.hint && t(request.hint),
       editSessionId: request.editSessionId,
-      actions: {
-        confirm: () => {
-          if (pending.value === request) picker.confirm();
-        },
-        cancel: () => {
-          if (pending.value === request) picker.cancel();
-        },
-      },
     });
   });
 

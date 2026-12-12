@@ -110,6 +110,7 @@ test("switching data tools resets the single-cell constraint and restores only t
   const { dataTools, pickers, workbook, selectSheet, activeDataRangePicker: active } = fixture();
   dataTools.validationVisible.value = true;
   const old = pickers.selectValidationReference("");
+  const dragEditor = active.value!.editor;
   selectSheet("other");
   active.value!.editor.pickReference(range, "end");
   expect(active.value!.reference).toBe("=Other!$A$1");
@@ -117,6 +118,9 @@ test("switching data tools resets the single-cell constraint and restores only t
   const next = pickers.selectDropdownReference("");
   await expect(old).resolves.toBeUndefined();
   expect(workbook.value.activeSheetId).toBe("other");
+  expect(dragEditor.canPickReference()).toBe(false);
+  expect(dragEditor.pickReference(range, "end")).toBe(false);
+  expect(active.value!.reference).toBe("");
   selectSheet("first");
   active.value!.editor.pickReference(range, "end");
   active.value!.confirm();

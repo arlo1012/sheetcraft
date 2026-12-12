@@ -11,14 +11,19 @@ type PickerOptions = {
 /** The grid, keyboard shortcuts and dialog must all act on the same request. */
 export function bindRangePicker(key: string, picker: Picker, options: PickerOptions = {}) {
   const { title, hint, editSessionId, actions = picker } = options;
+  const { editor } = picker;
   return {
     key,
-    editor: picker.editor,
+    editor,
     reference: picker.reference.value,
     title,
     hint,
     editSessionId,
-    confirm: actions.confirm,
-    cancel: actions.cancel,
+    confirm: () => {
+      if (editor.canPickReference()) actions.confirm();
+    },
+    cancel: () => {
+      if (editor.canPickReference()) actions.cancel();
+    },
   };
 }

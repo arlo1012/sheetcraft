@@ -1,78 +1,79 @@
-import { computed, onBeforeUnmount, ref } from "vue";
-import type { CellRange } from "@sheetcraft/core/workbook";
+import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
+import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import type { FormulaReferenceEditor } from "../formula-editing/formula-editor-contract";
 import { getFormulaReferenceTokens } from "../formula-editing/formula-reference-tokens";
 import { formatRangeReference } from "./formatRangeReference";
 
 export type RangeReferenceSelectionOptions = { singleCell?: boolean };
+type Selection = RangeReferenceSelectionOptions & { resolve: (value?: string) => void };
 
 /** An independent reference draft: grid picking never changes the cell edit session. */
 export function useRangeReferencePicker(
   getSheetName: () => string,
   options: RangeReferenceSelectionOptions = {},
 ) {
-  const active = ref(false);
+  const pending = shallowRef<Selection>();
+  const active = computed(() => !!pending.value);
   const reference = ref("");
   const tokens = computed(() => getFormulaReferenceTokens(reference.value));
-  let resolveSelection: ((value: string | undefined) => void) | undefined;
-  let singleCell = options.singleCell === true;
 
   function finish(value?: string): void {
-    active.value = false;
-    resolveSelection?.(value);
-    resolveSelection = undefined;
+    const selection = pending.value;
+    pending.value = undefined;
+    selection?.resolve(value);
   }
 
   function selectReference(
     current: string,
-    selectionOptions: RangeReferenceSelectionOptions = options,
+    { singleCell }: RangeReferenceSelectionOptions = options,
   ): Promise<string | undefined> {
     finish();
-    singleCell = selectionOptions.singleCell === true;
     reference.value = current;
-    active.value = true;
     return new Promise((resolve) => {
-      resolveSelection = resolve;
+      pending.value = { singleCell, resolve };
     });
   }
 
-  const editor: FormulaReferenceEditor = {
-    canPickReference: () => active.value,
-    pickReference(range: CellRange) {
-      if (!active.value) return false;
-      if (singleCell) range = { start: range.start, end: range.start };
-      reference.value = formatRangeReference(getSheetName(), {
-        start: {
-          row: Math.min(range.start.row, range.end.row),
-          column: Math.min(range.start.column, range.end.column),
-        },
-        end: {
-          row: Math.max(range.start.row, range.end.row),
-          column: Math.max(range.start.column, range.end.column),
-        },
-      });
-      return true;
-    },
-    get referenceRange() {
-      return tokens.value[0]?.range ?? null;
-    },
-    get referenceActive() {
-      return active.value;
-    },
-    get references() {
-      return tokens.value;
-    },
-    get editingFormula() {
-      return active.value;
-    },
-  };
+  // The grid retains this editor through pointer-up, even if a new request has started.
+  const editor = computed<FormulaReferenceEditor>(() => {
+    const selection = pending.value;
+    const isCurrent = () => !!selection && pending.value === selection;
+    return {
+      canPickReference: isCurrent,
+      pickReference(range) {
+        if (!isCurrent()) return false;
+        const picked = selection?.singleCell
+          ? { start: range.start, end: range.start }
+          : normalizeCellRange(range);
+        reference.value = formatRangeReference(getSheetName(), picked);
+        return true;
+      },
+      get referenceRange() {
+        return isCurrent() ? (tokens.value[0]?.range ?? null) : null;
+      },
+      get referenceActive() {
+        return isCurrent();
+      },
+      get references() {
+        return isCurrent() ? tokens.value : [];
+      },
+      get editingFormula() {
+        return isCurrent();
+      },
+    };
+  });
 
-  function confirm(): void {
-    finish(reference.value);
-  }
-  function cancel(): void {
-    finish();
-  }
+  const confirm = () => finish(reference.value);
+  const cancel = () => finish();
   onBeforeUnmount(cancel);
-  return { active, reference, editor, selectReference, confirm, cancel };
+  return {
+    active,
+    reference,
+    get editor() {
+      return editor.value;
+    },
+    selectReference,
+    confirm,
+    cancel,
+  };
 }
