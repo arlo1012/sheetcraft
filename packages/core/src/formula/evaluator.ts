@@ -876,8 +876,32 @@ export function createWorkbookEvaluator(
         }
         if (current.kind !== "function") return;
         const name = normalizeFormulaFunctionName(current.name);
-        if ((name === "SUMIF" || name === "AVERAGEIF") && mayExtendValueRange(current.args))
+        if ((name === "SUMIF" || name === "AVERAGEIF") && mayExtendValueRange(current.args)) {
           implicitDependencies.add(key);
+          for (const argument of current.args) visit(argument);
+          if (mode === "prepare" || dependencies.some(unresolvedFormula)) return;
+          // The criteria can select formulas outside the written value range.
+          // Discover only actual reads, so unmatched rows cannot create cycles.
+          const resolver = resolverFor(fromSheetId, (sheetId, address) => {
+            const value = valueFor(sheetId, address);
+            if (!isFormulaError(value) || value.code !== "CYCLE") return value;
+            const input = { sheetId, address };
+            if (!unresolvedFormula(input)) return value;
+            dependencies.push(input);
+            // Continue through all matches before scheduling the next pass.
+            return null;
+          });
+          evaluateFormulaRuntimeAst(
+            { source: content.formula.source, expression: current },
+            resolver,
+            {
+              dateSystem: workbook.dateSystem,
+              address,
+              now: () => cycleNow,
+            },
+          );
+          return;
+        }
         if (name === "SUBTOTAL" || name === "AGGREGATE") {
           const firstData = name === "SUBTOTAL" ? 1 : 2;
           for (const argument of current.args.slice(0, firstData)) visit(argument);

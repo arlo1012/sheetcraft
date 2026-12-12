@@ -169,6 +169,36 @@ describe("implicit formula dependencies", () => {
     expect(read(2, 3, 4, 6)).toEqual([50, 25, 75, 4]);
   });
 
+  test("resolves computed inputs beyond the SUMIF and AVERAGEIF value anchor before their dependents", () => {
+    const { sheet, formula, edit, read } = fixture();
+    edit(0, 0, 1);
+    edit(0, 1, 1);
+    edit(1, 0, 10);
+    edit(3, 0, 2);
+    setCellContent(sheet, { row: 1, column: 1 }, { kind: "formula", formula: { source: "=D1" } });
+    formula(2, "=SUMIF(A1:A2,1,B1)");
+    formula(4, "=SUM(C1:C2)");
+    formula(5, "=AVERAGEIF(A2:A1,1,B1:B1)");
+    expect(read(4, 5)).toEqual([12, 6]);
+    edit(3, 0, 3);
+    expect(read(5, 4)).toEqual([6.5, 13]);
+  });
+
+  test("only schedules matched rows in the extended SUMIF value range", () => {
+    const { sheet, session, edit } = fixture();
+    edit(0, 0, 1);
+    edit(0, 1, 0);
+    edit(1, 0, 10);
+    const address = { row: 1, column: 1 };
+    setCellContent(sheet, address, { kind: "formula", formula: { source: "=SUMIF(A1:A2,1,B1)" } });
+    const read = () => session.getEvaluator(sheet.id).getComputedValue(address);
+    expect(read()).toBe(10);
+    edit(0, 1, 1);
+    expect(read()).toMatchObject({ code: "CYCLE" });
+    edit(0, 1, 0);
+    expect(read()).toBe(10);
+  });
+
   test("updates a filtered subtotal when another row changes the filter threshold", () => {
     const { sheet, formula, edit, read } = fixture();
     edit(0, 1, 10);
