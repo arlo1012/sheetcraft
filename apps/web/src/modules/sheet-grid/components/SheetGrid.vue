@@ -883,18 +883,19 @@ const automaticRowHeights = computed(() => {
   if (dimensionResize.value) {
     return cachedAutoRowHeights;
   }
+  const snapshot = display.value;
   cachedAutoRowHeights = autoRowHeightCalculator.reconcile({
-    cells: props.sheet.cells,
-    getComputedValue: sheetEvaluator.value.getComputedValue,
+    cells: snapshot.autoRowHeightCells,
+    getComputedValue: snapshot.evaluator.getComputedValue,
     formatPresentation: (address, cell, value) =>
       getCellValuePresentationForGrid(
         value,
-        display.value.getCellStyle(address),
+        snapshot.getCellStyle(address),
         locale.value,
         props.dateSystem,
         cell.content,
       ),
-    getCellStyle: (address) => display.value.getCellStyle(address),
+    getCellStyle: snapshot.getCellStyle,
     columnWidths: effectiveColumnWidths.value,
     defaultColumnWidth: props.sheet.defaultColumnWidth,
     defaultRowHeight: getDefaultRowHeight(props.sheet),

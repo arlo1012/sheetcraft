@@ -1,4 +1,5 @@
 import { mount } from "@vue/test-utils";
+import type { AutoRowHeightInput } from "@sheetcraft/sheet-engine/row-height";
 import { nextTick, reactive } from "vue";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { recordCanvasRenderPlans } from "./canvas-render-fixture";
@@ -7,15 +8,11 @@ const harness = vi.hoisted(() => {
   return {
     createSheetEvaluator: vi.fn(),
     evaluatorFunctions: [] as Array<(address: { row: number; column: number }) => unknown>,
-    reconciledInputs: [] as Array<{
-      getComputedValue: (address: { row: number; column: number }) => unknown;
-    }>,
-    reconcile: vi.fn(
-      (input: { getComputedValue: (address: { row: number; column: number }) => unknown }) => {
-        harness.reconciledInputs.push(input);
-        return new Map<number, number>();
-      },
-    ),
+    reconciledInputs: [] as AutoRowHeightInput[],
+    reconcile: vi.fn((input: AutoRowHeightInput) => {
+      harness.reconciledInputs.push(input);
+      return new Map<number, number>();
+    }),
   };
 });
 
@@ -98,6 +95,7 @@ describe("SheetGrid formula evaluation", () => {
     const input = harness.reconciledInputs.at(-1);
     expect(harness.createSheetEvaluator).toHaveBeenCalledTimes(1);
     expect(input?.getComputedValue).toBe(harness.evaluatorFunctions[0]);
+    expect([...input!.cells.keys()]).toEqual(["0:1"]);
     expect(paintedValue()).toBe("2");
 
     setCellValue(sheet, { row: 0, column: 0 }, 2);

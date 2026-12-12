@@ -1,12 +1,27 @@
 import { describe, expect, test, vi } from "vitest";
-import { reactive } from "vue";
-import { createSheet, createSheetEvaluator, setCellContent } from "@sheetcraft/core/workbook";
+import { reactive, ref } from "vue";
+import {
+  createSheet,
+  createSheetEvaluator,
+  createWorkbook,
+  createWorkbookEvaluator,
+  getActiveSheet,
+  insertSheet,
+  setCellContent,
+  setCellStyle,
+  setCellValue,
+} from "@sheetcraft/core/workbook";
 import type { SheetTable } from "@sheetcraft/core/workbook";
 import { createBuiltinTableStyles } from "@sheetcraft/core/table-styles";
 import { DEFAULT_WORKBOOK_THEME, resolveThemeFontFamily } from "@sheetcraft/core/workbook-theme";
 import { createSheetGeometry } from "@sheetcraft/sheet-engine/geometry";
+import {
+  createAutoRowHeightCalculator,
+  type AutoRowHeightInput,
+} from "@sheetcraft/sheet-engine/row-height";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
+import { getCellValuePresentationForGrid } from "../../../../modules/sheet-grid/cell-value-presentation";
 import {
   createCellPresentationCache,
   createSheetCanvasScene,
@@ -42,6 +57,97 @@ function paintScene(display: ReturnType<typeof createSheetDisplaySnapshot>, scro
 }
 
 describe("Sheet display snapshot", () => {
+  test("matches full row heights while skipping plain numbers after edits", () => {
+    const workbook = createWorkbook({ id: "test", sheetId: "snapshot" });
+    const sheet = getActiveSheet(workbook);
+    const other = createSheet("Other", "other");
+    insertSheet(workbook, other);
+    for (let row = 0; row < 1000; row++) setCellValue(sheet, { row, column: 0 }, row);
+    const a1 = { row: 0, column: 0 };
+    const calculator = () => createAutoRowHeightCalculator({ measure: (text) => text.length * 7 });
+    const filtered = calculator();
+    function check(revision: number, expectedFormats: number) {
+      const evaluator = createWorkbookEvaluator(workbook, sheet.id);
+      const display = createSheetDisplaySnapshot({ sheet, evaluator, revision });
+      let formatted = 0;
+      const input: AutoRowHeightInput = {
+        cells: display.autoRowHeightCells,
+        ...display.contentExtent,
+        columnWidths: sheet.columnWidths,
+        defaultRowHeight: sheet.defaultRowHeight,
+        getComputedValue: evaluator.getComputedValue,
+        getCellStyle: display.getCellStyle,
+        formatPresentation(address, cell, value) {
+          formatted++;
+          return getCellValuePresentationForGrid(
+            value,
+            display.getCellStyle(address),
+            "en-US",
+            "1900",
+            cell.content,
+          );
+        },
+      };
+      const heights = filtered.reconcile(input);
+      expect(formatted).toBe(expectedFormats);
+      expect(heights).toEqual(calculator().reconcile({ ...input, cells: sheet.cells }));
+      expect(formatted).toBe(expectedFormats + sheet.cells.size);
+      return heights;
+    }
+
+    expect(check(1, 0).size).toBe(0);
+    setCellValue(sheet, a1, -123.45);
+    expect(check(2, 0).size).toBe(0);
+    setCellStyle(sheet, a1, { fontSize: 40 });
+    setCellValue(other, a1, "one\ntwo");
+    setCellContent(
+      sheet,
+      { row: 1, column: 0 },
+      { kind: "formula", formula: { source: "=Other!A1" } },
+    );
+    sheet.hiddenRows = new Set([1]);
+    expect(check(3, 2).size).toBe(2);
+    setCellValue(other, a1, "one");
+    setCellStyle(sheet, a1, undefined);
+    expect(check(4, 1).size).toBe(0);
+    sheet.defaultRowHeight = 16;
+    expect(check(5, 1000).size).toBe(1000);
+    sheet.defaultRowHeight = 24;
+    sheet.conditionalFormats = [
+      {
+        id: "negative",
+        anchor: a1,
+        ranges: [{ start: a1, end: a1 }],
+        condition: { kind: "cellValue", operator: "lessThan", value: 0 },
+        style: { fontSize: 40 },
+      },
+    ];
+    expect(check(6, 1000).size).toBe(1);
+  });
+
+  test("refreshes height candidates on replacement, revision and isolated nested changes", () => {
+    const sheet = reactive(createSheet("Snapshot", "snapshot"));
+    const revision = ref<number | undefined>(1);
+    const display = useSheetDisplaySnapshot({
+      getSheet: () => sheet,
+      getEvaluator: () => createSheetEvaluator(sheet),
+      getRevision: () => revision.value,
+    });
+    const address = { row: 0, column: 0 };
+    setCellValue(sheet, address, 42);
+    expect(display.value.autoRowHeightCells.size).toBe(0);
+    setCellValue(sheet, address, "one\ntwo");
+    expect(display.value.autoRowHeightCells.size).toBe(1);
+    const cell = sheet.cells.get("0:0")!;
+    cell.content = { kind: "literal", value: 42 };
+    revision.value = 2;
+    expect(display.value.autoRowHeightCells.size).toBe(0);
+    revision.value = undefined;
+    expect(display.value.autoRowHeightCells.size).toBe(0);
+    cell.style = { fontSize: 30 };
+    expect(display.value.autoRowHeightCells.size).toBe(1);
+  });
+
   test("invalidates an isolated display when only the row baseline changes", () => {
     const sheet = reactive(createSheet("Snapshot", "snapshot"));
     const evaluator = createSheetEvaluator(sheet);
@@ -114,6 +220,12 @@ describe("Sheet display snapshot", () => {
       filter: null,
     };
     sheet.tables = [table];
+    setCellValue(sheet, { row: 1, column: 1 }, 12);
+    const tableDisplay = createSheetDisplaySnapshot({
+      sheet,
+      evaluator: createSheetEvaluator(sheet),
+    });
+    expect(tableDisplay.autoRowHeightCells).toBe(sheet.cells);
     sheet.cells.set("0:0", { content: { kind: "literal", value: "Region" } });
     sheet.cells.set("1:0", {
       content: { kind: "literal", value: 10 },
@@ -163,6 +275,7 @@ describe("Sheet display snapshot", () => {
 
   test("refreshes both spill display and reachable extent for a document revision", () => {
     const sheet = createSheet("Snapshot", "snapshot");
+    setCellValue(sheet, { row: 0, column: 0 }, 42);
     setCellContent(
       sheet,
       { row: 99, column: 0 },
@@ -177,6 +290,7 @@ describe("Sheet display snapshot", () => {
       revision: 1,
     });
     expect(before.contentExtent.rowCount).toBe(101);
+    expect(before.autoRowHeightCells).toBe(sheet.cells);
     expect(before.getSpill({ row: 100, column: 0 })?.value).toBe(2);
 
     setCellContent(

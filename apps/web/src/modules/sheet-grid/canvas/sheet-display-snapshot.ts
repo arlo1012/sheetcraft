@@ -14,8 +14,15 @@ import {
 } from "@sheetcraft/core/workbook-theme";
 import { getTableAtAddress, resolveTableCellStyle } from "@sheetcraft/core/table-styles";
 import type { ExcelDateSystem } from "@sheetcraft/core/formula";
-import { computed, type ComputedRef } from "vue";
-import type { CellAddress, Sheet, SheetEvaluator } from "@sheetcraft/core/workbook";
+import { computed, toRaw, type ComputedRef } from "vue";
+import {
+  DEFAULT_ROW_HEIGHT,
+  getDefaultRowHeight,
+  type Cell,
+  type CellAddress,
+  type Sheet,
+  type SheetEvaluator,
+} from "@sheetcraft/core/workbook";
 import type { FormulaValue } from "@sheetcraft/core/formula";
 import { getSheetContentExtent, type GridExtent } from "@sheetcraft/sheet-engine/extent";
 
@@ -36,6 +43,7 @@ export type SheetDisplaySnapshot = Readonly<{
   evaluator: SheetEvaluator;
   revision: number | undefined;
   contentExtent: GridExtent;
+  autoRowHeightCells: ReadonlyMap<string, Readonly<Cell>>;
   getComputedValue: (address: CellAddress) => FormulaValue;
   getSpill: (address: CellAddress) => SpillProjection | undefined;
   getCellStyle: (address: CellAddress) => Readonly<CellStyle> | undefined;
@@ -62,12 +70,42 @@ export function createSheetDisplaySnapshot(options: {
   theme?: WorkbookTheme;
 }): SheetDisplaySnapshot {
   const contentExtent = getSheetContentExtent(options.sheet);
+  const hasTables = Boolean(options.sheet.tables?.length);
+  const hasDuplicates = Boolean(options.sheet.duplicateRules?.length);
+  const hasConditionalFormats = Boolean(options.sheet.conditionalFormats?.length);
+  // A General number without formatting is a single line at the default font
+  // size. Collect exceptions during the formula scan, never across revisions.
+  let heightCells =
+    !hasTables &&
+    !hasDuplicates &&
+    !hasConditionalFormats &&
+    getDefaultRowHeight(options.sheet) >= DEFAULT_ROW_HEIGHT
+      ? new Map<string, Cell>()
+      : undefined;
+  // Track Map replacements even on a same-size edit. With a revision, the
+  // controller already invalidates nested edits; avoid a Vue proxy per cell.
+  const cellCount = options.sheet.cells.size;
+  const cells = options.revision === undefined ? options.sheet.cells : toRaw(options.sheet.cells);
 
   // Evaluation creates the evaluator's spill projection index. This belongs to
   // document refreshes, never to canvas scene construction.
   const computedValues = new Map<string, FormulaValue>();
-  for (const [key, cell] of options.sheet.cells) {
-    if (cell.content?.kind !== "formula") continue;
+  for (const [key, cell] of cells) {
+    const content = cell.content;
+    if (
+      heightCells &&
+      content?.kind === "literal" &&
+      typeof content.value === "number" &&
+      !cell.style &&
+      !cell.namedStyle
+    )
+      continue;
+    if (heightCells) {
+      heightCells.set(key, cell);
+      // Avoid retaining a second large map on text- or format-heavy sheets.
+      if (heightCells.size * 2 > cellCount) heightCells = undefined;
+    }
+    if (content?.kind !== "formula") continue;
     const address = parseAddress(key);
     if (address) computedValues.set(key, options.evaluator.getComputedValue(address));
   }
@@ -93,9 +131,6 @@ export function createSheetDisplaySnapshot(options: {
     options.evaluator,
     { dateSystem: options.dateSystem },
   );
-  const hasTables = Boolean(options.sheet.tables?.length);
-  const hasDuplicates = Boolean(options.sheet.duplicateRules?.length);
-  const hasConditionalFormats = Boolean(options.sheet.conditionalFormats?.length);
   const theme = options.theme ?? DEFAULT_WORKBOOK_THEME;
   const minorThemeFont = options.theme ? resolveThemeFontFamily(theme, "minor") : undefined;
   const defaultThemeStyle: Readonly<CellStyle> | undefined = minorThemeFont
@@ -149,6 +184,7 @@ export function createSheetDisplaySnapshot(options: {
     evaluator: options.evaluator,
     revision: options.revision,
     contentExtent,
+    autoRowHeightCells: heightCells && !spills.size ? heightCells : options.sheet.cells,
     getComputedValue: (address) =>
       computedValues.get(addressKey(address)) ?? options.evaluator.getComputedValue(address),
     getSpill: (address) => spills.get(addressKey(address)),
