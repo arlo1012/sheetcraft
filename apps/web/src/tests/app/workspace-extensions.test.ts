@@ -191,17 +191,39 @@ describe("workspace extensions", () => {
     expect(() => session.approve(plan.planId)).toThrow();
   });
 
-  test.each(["disposed", "expired"])("rejects %s plans", (reason) => {
-    vi.useFakeTimers();
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    const session = workspace().extensions.openNumberSelection();
-    const plan = session.tools.previewTruncate(session.tools.readNumbers().revision)!;
-    if (reason === "disposed") session.dispose();
-    else vi.advanceTimersByTime(60_001);
-    expect(() => session.approve(plan.planId)).toThrow();
-  });
+  test.each(["disposed", "expired", "superseded", "replaced", "unmounted"])(
+    "releases the timer and rejects all methods when %s",
+    (reason) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const { c, extensions, sheet, unmount } = workspace();
+      const baseline = vi.getTimerCount();
+      const session = extensions.openNumberSelection();
+      const plan = session.tools.previewTruncate(session.tools.readNumbers().revision)!;
+      expect(vi.getTimerCount()).toBe(baseline + 1);
+
+      if (reason === "disposed") session.dispose();
+      if (reason === "expired") vi.advanceTimersByTime(60_000);
+      if (reason === "unmounted") unmount();
+      if (reason === "replaced")
+        c.replaceWorkbook(createWorkbook({ id: "new", sheetId: sheet.id }));
+      const next = reason === "superseded" ? extensions.openNumberSelection() : undefined;
+      expect(vi.getTimerCount()).toBe(baseline + (next ? 1 : 0));
+      const error = reason === "replaced" ? "stale" : "expired";
+      expect(session.tools.readNumbers).toThrow(error);
+      expect(() => session.tools.previewTruncate(plan.revision)).toThrow(error);
+      expect(session.review).toThrow(error);
+      expect(() => session.approve(plan.planId)).toThrow(error);
+      session.dispose();
+      if (next) {
+        expect(next.tools.readNumbers().cells).toHaveLength(2);
+        next.dispose();
+      }
+      expect(vi.getTimerCount()).toBe(baseline);
+    },
+  );
 
   test("allows 100 numeric cells and rejects 101", () => {
     const { sheet, state, extensions } = workspace();

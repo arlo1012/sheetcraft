@@ -2247,6 +2247,7 @@ const extensions = createWorkspaceExtensions(workspaceRuntime, {
     !selectionDragging.value &&
     !ribbonInert.value &&
     !hasPendingGridEdit() &&
+    !noteDraft.value &&
     !imageBusy.value &&
     !selectedPictureId.value &&
     !selectedChartId.value &&
