@@ -16,9 +16,13 @@ active sheet. `targetSheetIds` lists direct targets and includes a restored
 target on replacement. It may be empty for a workbook command. Formula
 dependencies and indirect effects can extend beyond that list.
 
-An automatic calculation session can reuse unrelated results when an edit
-and its recorded inverse both describe one numeric overwrite at the same
-address. The controller excludes metadata changes, tables, merged cells,
+An automatic calculation session can reuse unrelated results for up to 64
+plain numeric overwrites on one sheet. The controller checks that the recorded
+inverse contains only distinct addresses from the request, then invalidates
+those actual changes together. The inverse can omit unchanged values and
+reverse their order. The cap limits the cost of matching each tracked range
+against all changed cells. Larger batches and edits without history use full
+invalidation. The controller excludes metadata changes, tables, merged cells,
 filters and conditional formatting. Core tracks dependent cells, ranges and
 volatile or implicit inputs. It discards the whole cycle for possible spills,
 simulation tables, circular references and iterative calculation. Other commands,
@@ -45,7 +49,6 @@ explicit user action. Here is the full write path for the initial operation.
 ```ts
 const grant = workspace.extensions.openNumberSelection();
 try {
-  // A future bridge may expose just these two operations as serialized requests.
   const snapshot = grant.tools.readNumbers();
   grant.tools.previewTruncate(snapshot.revision);
 
@@ -59,14 +62,49 @@ try {
 
 The example truncates toward zero. The host accepts up to 100 visible,
 unformatted numeric literals in one explicitly selected rectangle. It rejects
-active editors, protected sheets, tables, filters, merged cells, validation and
+active editors, unsaved note drafts, protected sheets, tables, filters, merged cells, validation and
 other unsupported metadata. Even a single edit next to a table can expand it.
 
 A new grant supersedes the previous one. Grants expire after 60 seconds.
 Approval rechecks the active sheet, generation, revision, selection, rules and
 original values immediately before one batch command. A repeated approval on
 the same live grant returns its receipt. Undo restores the entire batch.
-F4 cannot replay the result elsewhere.
+F4 cannot replay the result elsewhere. Revoking a grant releases its references
+to the workbook, selected values and host even if a caller retains the tools.
+
+## Agent request handler
+
+For a local integration, bind a handler to the two tools of one grant. The
+handler accepts JSON text and returns JSON text. Keep the handler scoped to
+the original interaction. Never route an old conversation to a new grant.
+
+```ts
+import { createNumberSelectionHandler } from "./number-selection-agent";
+
+const grant = workspace.extensions.openNumberSelection();
+try {
+  const handle = createNumberSelectionHandler(grant.tools);
+  const snapshot = JSON.parse(handle('{"version":1,"method":"readNumbers"}'));
+  if (!snapshot.ok) throw new Error(snapshot.error);
+  const request = { version: 1, method: "previewTruncate", revision: snapshot.revision };
+  const preview = JSON.parse(handle(JSON.stringify(request)));
+  if (!preview.ok) throw new Error(preview.error);
+
+  // Only the host has the approval identifier. Review the host plan directly.
+  const plan = grant.review();
+  if (plan && (await confirmChanges(plan))) grant.approve(plan.planId);
+} finally {
+  grant.dispose();
+}
+```
+
+Both successful replies contain `version`, `ok` and `revision`. Reads add
+`cells` with zero-based row and column coordinates and the original value.
+Previews add `changes` with the coordinates and before/after values. An empty
+list means no edit is needed. The response omits the sheet ID and plan ID.
+Requests over 1,024 UTF-16 code units, unexpected fields, unsupported methods
+and invalid revisions return `invalid-request`. Other errors are `expired`,
+`stale` or `unavailable`. A handler has no method for applying edits.
 
 This is a trusted in-process integration point. It provides no isolation for
 third-party JavaScript. Do not pass the component, grant, event bus, workbook

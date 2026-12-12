@@ -10,6 +10,7 @@ import { defineComponent } from "vue";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { useSpreadsheetWorkspaceController } from "../../app/composables/useSpreadsheetWorkspaceController";
 import { createWorkspaceExtensions } from "../../app/workspace-extensions";
+import { createNumberSelectionHandler } from "../../app/number-selection-agent";
 import { createAppI18n } from "../../shared/i18n";
 import { createTypedEventBus } from "../../shared/runtime/typed-event-bus";
 import {
@@ -71,6 +72,69 @@ function workspace() {
   onTestFinished(unmount);
   return { ...instance, unmount };
 }
+
+describe("number selection agent protocol", () => {
+  const read = JSON.stringify({ version: 1, method: "readNumbers" });
+  const preview = (revision: number) =>
+    JSON.stringify({ version: 1, method: "previewTruncate", revision });
+
+  test("sends values and changes without exposing the approval token or executing a command", () => {
+    const { c, sheet, extensions } = workspace();
+    const grant = extensions.openNumberSelection();
+    const handle = createNumberSelectionHandler(grant.tools);
+    const { revision, cells } = grant.tools.readNumbers();
+    expect(JSON.parse(handle(read))).toEqual({ version: 1, ok: true, revision, cells });
+    expect(JSON.parse(handle(preview(revision + 1)))).toMatchObject({ ok: false, error: "stale" });
+    expect(grant.review()).toBeUndefined();
+    const proposal = JSON.parse(handle(preview(revision)));
+    const plan = grant.review()!;
+    expect(proposal).toEqual({ version: 1, ok: true, revision, changes: plan.changes });
+    expect(
+      JSON.parse(handle(JSON.stringify({ version: 1, method: "approve", planId: plan.planId }))),
+    ).toMatchObject({ ok: false, error: "invalid-request" });
+    expect(c.session.history.undoStack).toHaveLength(0);
+    expect(getCellValue(sheet, first)).toBe(3.75);
+    grant.approve(plan.planId);
+    expect(getCellValue(sheet, first)).toBe(3);
+    expect(JSON.parse(handle(read))).toMatchObject({ ok: false, error: "stale" });
+    expect(c.undo()).toBe(true);
+    expect(getCellValue(sheet, first)).toBe(3.75);
+  });
+
+  test("rejects malformed requests, unexpected arguments and expired handles", () => {
+    const { extensions, state } = workspace();
+    const grant = extensions.openNumberSelection();
+    const handle = createNumberSelectionHandler(grant.tools);
+    for (const invalid of [
+      "",
+      "null",
+      "[]",
+      "{",
+      " ".repeat(1024) + read,
+      '{"version":2,"method":"readNumbers"}',
+      '{"version":1,"method":"readNumbers","range":"A1:Z99"}',
+      '{"version":1,"method":"__proto__"}',
+      '{"version":1,"method":"previewTruncate","revision":"0"}',
+      '{"version":1,"method":"previewTruncate","revision":0,"after":123}',
+      preview(-1),
+      preview(0.5),
+      preview(Number.MAX_SAFE_INTEGER + 1),
+    ])
+      expect(JSON.parse(handle(invalid))).toEqual({
+        version: 1,
+        ok: false,
+        error: "invalid-request",
+      });
+    expect(grant.review()).toBeUndefined();
+    state.busy = true;
+    expect(JSON.parse(handle(read))).toEqual({ version: 1, ok: false, error: "unavailable" });
+    state.busy = false;
+    const replacement = extensions.openNumberSelection();
+    expect(JSON.parse(handle(read))).toEqual({ version: 1, ok: false, error: "expired" });
+    expect(replacement.review()).toBeUndefined();
+    replacement.dispose();
+  });
+});
 
 describe("workspace extensions", () => {
   test("delivers change summaries asynchronously until unsubscribed", async () => {
