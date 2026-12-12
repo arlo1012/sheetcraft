@@ -73,8 +73,8 @@ export function createSheetDisplaySnapshot(options: {
   const hasTables = Boolean(options.sheet.tables?.length);
   const hasDuplicates = Boolean(options.sheet.duplicateRules?.length);
   const hasConditionalFormats = Boolean(options.sheet.conditionalFormats?.length);
-  // A General number without formatting is a single line at the default font
-  // size. Collect exceptions during the formula scan, never across revisions.
+  // Plain, single-line General values fit the default row. Collect exceptions
+  // during the formula scan, never across revisions.
   let heightCells =
     !hasTables &&
     !hasDuplicates &&
@@ -95,9 +95,10 @@ export function createSheetDisplaySnapshot(options: {
     if (
       heightCells &&
       content?.kind === "literal" &&
-      typeof content.value === "number" &&
       !cell.style &&
-      !cell.namedStyle
+      !cell.namedStyle &&
+      (typeof content.value !== "string" ||
+        (!content.fontRuns?.length && !/[\r\n\v\f\u0085\u2028\u2029]/u.test(content.value)))
     )
       continue;
     if (heightCells) {

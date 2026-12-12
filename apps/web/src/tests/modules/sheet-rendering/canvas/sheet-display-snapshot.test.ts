@@ -125,6 +125,50 @@ describe("Sheet display snapshot", () => {
     expect(check(6, 1000).size).toBe(1);
   });
 
+  test("skips plain text and booleans but keeps line separators, font runs and styles", () => {
+    const sheet = createSheet("Text", "text");
+    const snapshot = () =>
+      createSheetDisplaySnapshot({ sheet, evaluator: createSheetEvaluator(sheet) });
+    for (let row = 0; row < 12; row++) setCellValue(sheet, { row, column: 0 }, `商品 🧑‍💻 ${row}`);
+    setCellValue(sheet, { row: 0, column: 1 }, true);
+    setCellValue(sheet, { row: 1, column: 1 }, false);
+    sheet.hiddenRows = new Set([0, 1]);
+    const plain = snapshot();
+    expect(plain.autoRowHeightCells.size).toBe(0);
+    expect(plain.getComputedValue({ row: 0, column: 0 })).toBe("商品 🧑‍💻 0");
+    expect(plain.getComputedValue({ row: 1, column: 1 })).toBe(false);
+
+    const breaks = ["\r", "\n", "\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029"];
+    breaks.forEach((separator, row) => setCellValue(sheet, { row, column: 2 }, `a${separator}b`));
+    setCellContent(
+      sheet,
+      { row: 0, column: 3 },
+      {
+        kind: "literal",
+        value: "文字",
+        fontRuns: [{ start: 0, end: 1, fontFamily: "宋体" }],
+      },
+    );
+    setCellStyle(sheet, { row: 1, column: 0 }, { fontFamily: "Arial", fontSize: 32 });
+    expect([...snapshot().autoRowHeightCells.keys()]).toEqual([
+      "1:0",
+      ...breaks.map((_, row) => `${row}:2`),
+      "0:3",
+    ]);
+    sheet.defaultRowHeight = 16;
+    expect(snapshot().autoRowHeightCells).toBe(sheet.cells);
+    sheet.defaultRowHeight = 24;
+    sheet.duplicateRules = [
+      {
+        id: "dup",
+        kind: "highlight",
+        fillColor: "#123456",
+        range: { start: { row: 0, column: 0 }, end: { row: 11, column: 0 } },
+      },
+    ];
+    expect(snapshot().autoRowHeightCells).toBe(sheet.cells);
+  });
+
   test("refreshes height candidates on replacement, revision and isolated nested changes", () => {
     const sheet = reactive(createSheet("Snapshot", "snapshot"));
     const revision = ref<number | undefined>(1);
@@ -143,6 +187,12 @@ describe("Sheet display snapshot", () => {
     revision.value = 2;
     expect(display.value.autoRowHeightCells.size).toBe(0);
     revision.value = undefined;
+    expect(display.value.autoRowHeightCells.size).toBe(0);
+    cell.content = { kind: "literal", value: "one" };
+    expect(display.value.autoRowHeightCells.size).toBe(0);
+    cell.content.value = "one\ntwo";
+    expect(display.value.autoRowHeightCells.size).toBe(1);
+    cell.content.value = "one";
     expect(display.value.autoRowHeightCells.size).toBe(0);
     cell.style = { fontSize: 30 };
     expect(display.value.autoRowHeightCells.size).toBe(1);
