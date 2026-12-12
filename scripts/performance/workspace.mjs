@@ -47,11 +47,11 @@ try {
   const digest = (data) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
   const address = (row, column) => ({ row, column });
 
-  function measure(cellCount, { formulas = 0, refresh = false } = {}) {
+  function measure(cellCount, { formulas = 0, refresh = false, text = false, batch = 1 } = {}) {
     const workbook = createWorkbook({ idFactory: createSequentialIdFactory() });
     const sheet = getActiveSheet(workbook);
     for (let i = 0; i < cellCount; i++)
-      setCellValue(sheet, address(Math.floor(i / 200), i % 200), i + 1);
+      setCellValue(sheet, address(Math.floor(i / 200), i % 200), text ? "Item " + i : i + 1);
     for (let i = 0; i < formulas; i++)
       setCellContent(sheet, address(i, 200), {
         kind: "formula",
@@ -70,10 +70,20 @@ try {
     const samples = [];
     const outputs = [];
     for (let i = 0; i < (refresh ? 9 : 23); i++) {
-      const target = address(i % 50, 0);
+      const target = address(batch === 1 ? i % 50 : 0, 0);
       const input = String(1_000_000 + i);
+      const paste = batch > 1 && {
+        kind: "values",
+        plan: {
+          anchor: target,
+          range: { start: target, end: address(batch - 1, 0) },
+          values: Array.from({ length: batch }, (_, row) => [1_000_000 + i * batch + row]),
+        },
+      };
       const start = performance.now();
-      const accepted = controller.commitCell({ address: target, input });
+      const accepted = paste
+        ? controller.pasteCells(paste).ok
+        : controller.commitCell({ address: target, input: text ? "Item " + input : input });
       const values = [];
       if (formulas) {
         const evaluator = controller.activeSheetEvaluator.value;
@@ -137,6 +147,9 @@ try {
         edit: measure(100000),
         formulas: measure(10000, { formulas: 500 }),
         refresh: measure(100000, { refresh: true }),
+        textRefresh: measure(100000, { refresh: true, text: true }),
+        batch64: measure(20000, { formulas: 5000, batch: 64 }),
+        batch65: measure(20000, { formulas: 5000, batch: 65 }),
       },
       null,
       2,

@@ -67,3 +67,34 @@ on each edit. The height calculation uses a fixed measurement stub. The
 timings exclude fixture construction, undo, redo, serialization, persistence,
 DOM updates and painting. Highly connected formulas, formatted cells and
 dynamic arrays can require substantially more work.
+
+## Plain text and numeric batches
+
+The extended workspace script adds three fixtures. `textRefresh` fills the
+same grid with unstyled single-line strings, then replaces one string per edit.
+The two paste cases start with 20,000 numeric cells in 200 columns and 5,000
+formulas in column 201. Each formula doubles the value in column A on its row.
+Each sample overwrites A1:A64 or A1:A65 in one command and reads all 5,000
+formulas. The input array is prepared before the timer starts.
+
+Windows, Node 24.24.0, baseline `08cc0701` and candidate `4fd8c71e`.
+These are medians of three process medians per checkout in milliseconds,
+using the warm-ups and sample counts above. All six cases matched their
+respective SHA-256 digests across both checkouts. The baseline runs were
+collected earlier in the same session. Timings varied with system load.
+
+| Operation                                | Baseline | Candidate | Speedup |
+| ---------------------------------------- | -------: | --------: | ------: |
+| Overwrite one number among 100,000       |   46.825 |     0.613 |  76.39× |
+| Number edit, display and row heights     |  454.281 |     5.534 |  82.09× |
+| Number edit and 500 formula reads        |    7.822 |     0.910 |   8.60× |
+| Text edit, display and row heights       |  476.805 |    13.883 |  34.34× |
+| Paste 64 numbers and read 5,000 formulas |   61.493 |    15.832 |   3.88× |
+| Paste 65 numbers and read 5,000 formulas |   62.678 |    15.874 |   3.95× |
+
+Compare the two paste cases within the same run. Version `4668ee3a` had a
+fixed 64-cell limit and took 7.441 ms and 50.064 ms respectively in a
+separate series. The new policy considers cache size and range dependencies.
+With few cached formulas or many ranges it can still choose full recalculation.
+For production UI and external integration checks, see the
+[acceptance checklist](../../docs/acceptance/sheet-runtime.md).
