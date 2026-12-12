@@ -523,14 +523,11 @@ export function createSheetGridEditorKeydownHandler(options: SheetGridEditorKeyd
         return true;
       }
 
-      if (event.key === "Enter" && ctrlOrMeta && !event.altKey && options.onFillSelectionRange) {
-        event.preventDefault();
-        options.onFillSelectionRange();
-        return true;
-      }
-
       if (event.key === "Enter" || event.key === "Tab") {
         event.preventDefault();
+        // Only an active edit owns a draft. Filling with the idle editor's empty
+        // string would erase the selection, including on a repeated keydown.
+        if (event.key === "Enter" && ctrlOrMeta && !event.altKey) return true;
         options.traverseSelection(event.key, event.shiftKey, false);
         return true;
       }

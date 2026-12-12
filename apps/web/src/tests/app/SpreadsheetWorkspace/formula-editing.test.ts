@@ -77,6 +77,21 @@ afterEach(() => {
 });
 
 describe("workspace formula authoring", () => {
+  test.each([{ ctrlKey: true }, { metaKey: true }])(
+    "never clears a selected range on idle Ctrl+Enter (%o)",
+    async (modifier) => {
+      const wrapper = await mountWorkspace(createMemoryStore(createFormulaFixture()).store);
+      const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+      const surface = wrapper.getComponent(SheetSurface);
+      const before = surface.props("display");
+      await editor.trigger("keydown", { key: "ArrowRight", shiftKey: true });
+      await editor.trigger("keydown", { key: "Enter", ...modifier });
+      await flushPromises();
+      expect(surface.props("display").getComputedValue({ row: 0, column: 1 })).toBe(1);
+      expect(surface.props("display").revision).toBe(before.revision);
+    },
+  );
+
   test("uses blanks in an array IF through edit, paste, undo and redo", async () => {
     const wrapper = await mountWorkspace(createMemoryStore().store);
     const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
