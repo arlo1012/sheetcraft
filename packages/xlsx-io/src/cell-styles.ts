@@ -12,6 +12,7 @@ import { toExcelNumberFormat, builtinNumberFormat } from "./number-format.js";
 import { readXlsxDxfStyle, xlsxDxfXml } from "./conditional-formatting.js";
 import { materializeXlsxStyleColors } from "./xlsx-colors.js";
 import { readXlsxWorksheetPartTargets } from "./raw-cell-values.js";
+import { cellAddressLabel } from "./codec-shared.js";
 
 type Xf = Readonly<{ attributes: string; body: string }>;
 
@@ -411,15 +412,11 @@ function applyXfAttributes(
   return `${without} xfId="${xfId}"${groups.number ? ' applyNumberFormat="1"' : ""}${groups.alignment ? ' applyAlignment="1"' : ""}${groups.font ? ' applyFont="1"' : ""}${groups.border ? ' applyBorder="1"' : ""}${groups.fill ? ' applyFill="1"' : ""}`;
 }
 
-function cellReference(row: number, column: number): string {
-  let value = column + 1;
-  let result = "";
-  while (value > 0) {
-    result = String.fromCharCode(65 + ((value - 1) % 26)) + result;
-    value = Math.floor((value - 1) / 26);
-  }
-  return `${result}${row + 1}`;
-}
+type NamedCellBinding = {
+  baseXfId: number;
+  overrides: readonly (keyof CellStyle)[];
+  tag?: string;
+};
 
 /** Writes cellXf `xfId` provenance for Core cells bound to a named style. */
 export function writeXlsxNamedCellStyleBindings(
@@ -449,9 +446,10 @@ export function writeXlsxNamedCellStyleBindings(
   const generated = new Map<string, number>();
   for (const [sheetIndex, sheet] of sheets.entries()) {
     const part = worksheetParts[sheetIndex];
-    const entry = part ? entries[part] : undefined;
+    if (!part) continue;
+    const entry = entries[part];
     if (!(entry instanceof Uint8Array)) continue;
-    let worksheetXml = strFromU8(entry);
+    const bindings = new Map<string, NamedCellBinding>();
     for (const [key, cell] of sheet.cells) {
       const binding = cell.namedStyle;
       if (!binding) continue;
@@ -461,29 +459,38 @@ export function writeXlsxNamedCellStyleBindings(
       if (baseXfId === undefined) continue;
       const [row, column] = key.split(":").map(Number);
       if (row === undefined || column === undefined) continue;
-      const reference = cellReference(row, column);
-      const match = [...worksheetXml.matchAll(/<c\b([^>]*)>/gi)].find(
-        (candidate) => attribute(candidate[1] ?? "", "r")?.toUpperCase() === reference,
-      );
-      if (!match) continue;
-      const attributes = match[1] ?? "";
-      const sourceIndex = Number(attribute(attributes, "s") ?? "0");
+      bindings.set(cellAddressLabel(row, column), { baseXfId, overrides: binding.overrides ?? [] });
+    }
+    if (!bindings.size) continue;
+
+    // The writer sorts cells by address. Assign XF indexes in Core insertion
+    // order to keep output stable, including when a cell was omitted.
+    const worksheetXml = strFromU8(entry);
+    const cellTag = /<c\b[^>]*>/gi;
+    for (const [tag] of worksheetXml.matchAll(cellTag)) {
+      const binding = bindings.get(attribute(tag, "r")?.toUpperCase() ?? "");
+      if (binding) binding.tag = tag;
+    }
+    const replacements = new Map<string, string>();
+    for (const { baseXfId, overrides, tag } of bindings.values()) {
+      if (!tag) continue;
+      const sourceIndex = Number(attribute(tag, "s") ?? "0");
       const source = cellXfs[sourceIndex] ?? cellXfs[0];
       if (!source) continue;
-      const signature = `${source.attributes}\u0000${source.body}\u0000${baseXfId}\u0000${(binding.overrides ?? []).join(",")}`;
+      const signature = `${source.attributes}\u0000${source.body}\u0000${baseXfId}\u0000${overrides.join(",")}`;
       let styleIndex = generated.get(signature);
       if (styleIndex === undefined) {
         styleIndex = cellXfs.length;
         generated.set(signature, styleIndex);
         cellXfs.push({
-          attributes: applyXfAttributes(source.attributes, baseXfId, binding.overrides ?? []),
+          attributes: applyXfAttributes(source.attributes, baseXfId, overrides),
           body: source.body,
         });
       }
-      const updated = attributes.replace(/\s+s\s*=\s*(["'])[^"']*\1/i, "");
-      worksheetXml = worksheetXml.replace(match[0], `<c${updated} s="${styleIndex}">`);
+      const updated = tag.replace(/\s+s\s*=\s*(["'])[^"']*\1/i, "");
+      replacements.set(tag, updated.replace(/\/?>$/, ` s="${styleIndex}"$&`));
     }
-    entries[part!] = strToU8(worksheetXml);
+    entries[part] = strToU8(worksheetXml.replace(cellTag, (tag) => replacements.get(tag) ?? tag));
   }
   const serialized = cellXfs.map((xf) => `<xf${xf.attributes}>${xf.body}</xf>`).join("");
   stylesXml = replaceCollection(stylesXml, "cellXfs", "xf", serialized);

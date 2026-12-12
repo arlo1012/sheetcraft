@@ -18,11 +18,42 @@ import { createWorkbookSession, executeWorkbookCommand } from "@sheetcraft/core/
 import { describe, expect, test } from "vitest";
 import { XMLValidator } from "fast-xml-parser";
 import { decodeXlsx, encodeXlsx } from "../index.js";
-import { readXlsxCellStyles } from "../cell-styles.js";
+import { readXlsxCellStyles, writeXlsxNamedCellStyleBindings } from "../cell-styles.js";
 import { readXlsxHyperlinks, writeXlsxHyperlinks } from "../hyperlinks.js";
 import { materializeXlsxStyleColors } from "../xlsx-colors.js";
 
 describe("named cell styles", () => {
+  test("allocates cellXfs in binding order even when worksheet cells are sorted", () => {
+    const sheet = getActiveSheet(createWorkbook({ id: "styles", sheetId: "sheet" }));
+    const styleId = "xlsx-cell-style-Accent";
+    // Missing cells must not consume an index. AA1 and C1 share the same override.
+    sheet.cells.set("0:1", { namedStyle: { styleId, includes: ["font"], overrides: ["bold"] } });
+    sheet.cells.set("0:26", { namedStyle: { styleId, includes: ["font"], overrides: ["italic"] } });
+    sheet.cells.set("0:0", { namedStyle: { styleId, includes: ["font"] } });
+    sheet.cells.set("0:2", { namedStyle: { styleId, includes: ["font"], overrides: ["italic"] } });
+    const entries = {
+      "xl/workbook.xml": strToU8('<workbook><sheets><sheet r:id="sheet"/></sheets></workbook>'),
+      "xl/_rels/workbook.xml.rels": strToU8(
+        '<Relationships><Relationship Id="sheet" Type="x/worksheet" Target="worksheets/custom.xml"/></Relationships>',
+      ),
+      "xl/styles.xml": strToU8(
+        '<styleSheet><cellXfs count="2"><xf fontId="0"/><xf fontId="1" xfId="0"><alignment/></xf></cellXfs><cellStyles><cellStyle name="Accent" xfId="3"/></cellStyles></styleSheet>',
+      ),
+      "xl/worksheets/custom.xml": strToU8(
+        '<worksheet><sheetData><row r="1"><c r="A1"></c><c r="C1" s="1" t="n"><v>42</v></c><c r="D1" s="1"></c><c r="AA1" s="1"><f>1+1</f></c></row></sheetData></worksheet>',
+      ),
+    };
+
+    writeXlsxNamedCellStyleBindings(entries, [sheet], undefined);
+
+    expect(strFromU8(entries["xl/worksheets/custom.xml"])).toBe(
+      '<worksheet><sheetData><row r="1"><c r="A1" s="3"></c><c r="C1" t="n" s="2"><v>42</v></c><c r="D1" s="1"></c><c r="AA1" s="2"><f>1+1</f></c></row></sheetData></worksheet>',
+    );
+    expect(strFromU8(entries["xl/styles.xml"])).toContain(
+      '<cellXfs count="4"><xf fontId="0"></xf><xf fontId="1" xfId="0"><alignment/></xf><xf fontId="1" xfId="3" applyFont="1"><alignment/></xf><xf fontId="0" xfId="3"></xf></cellXfs>',
+    );
+  });
+
   test("writes valid named-style bindings on blank cells", async () => {
     const workbook = createWorkbook({ id: "blank-named-binding", sheetId: "sheet" });
     workbook.cellStyles = [
