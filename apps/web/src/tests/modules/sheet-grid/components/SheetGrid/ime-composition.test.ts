@@ -1,6 +1,6 @@
 import { nextTick } from "vue";
 import { describe, expect, test, vi } from "vitest";
-import { getCellValue } from "@sheetcraft/core/workbook";
+import { getCellValue, setCellValue } from "@sheetcraft/core/workbook";
 import { activeCell, mountSheetGrid, triggerCell } from "./fixture";
 
 describe("cell editor IME composition", () => {
@@ -95,6 +95,35 @@ describe("cell editor IME composition", () => {
     expect(session.history.undoStack).toHaveLength(0);
     focusSpy.mockRestore();
   });
+
+  test.each(["insertFromComposition", "insertCompositionText"])(
+    "a trailing %s cannot start a second edit after deferred navigation",
+    async (inputType) => {
+      const { session, sheet, wrapper } = mountSheetGrid();
+      const target = { row: 1, column: 1 };
+      setCellValue(sheet, target, "keep");
+      const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+      await editor.trigger("compositionstart");
+      await editor.setValue("中文");
+      await triggerCell(wrapper, target, "mousedown", { button: 0 });
+      await editor.trigger("compositionend", { data: "中文" });
+      expect(activeCell(wrapper)).toBe("B2");
+      editor.element.value = "中文";
+      editor.element.dispatchEvent(new InputEvent("input", { inputType, data: "中文" }));
+      await nextTick();
+      await editor.trigger("blur");
+      expect(getCellValue(sheet, target)).toBe("keep");
+      expect(session.history.undoStack).toHaveLength(1);
+
+      // The same text in a new composition is intentional.
+      await editor.trigger("compositionstart");
+      await editor.setValue("中文");
+      await editor.trigger("compositionend", { data: "中文" });
+      await editor.trigger("keydown", { key: "Enter" });
+      expect(getCellValue(sheet, target)).toBe("中文");
+      expect(session.history.undoStack).toHaveLength(2);
+    },
+  );
 
   test("defers a pointer selection until composition finishes", async () => {
     const { session, sheet, wrapper } = mountSheetGrid();

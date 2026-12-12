@@ -353,8 +353,23 @@ function isIdleLineBreak(event: Event): boolean {
   return event.type === "input" && readInputValue(event) === "\n";
 }
 
+let completedComposition: string | undefined;
+function onCompositionEnd(event: CompositionEvent): void {
+  emit("compositionEnd", readInputValue(event), event);
+  // A deferred click can finish the edit synchronously inside compositionEnd.
+  completedComposition =
+    props.editSession?.state.active === false && event.data ? event.data : undefined;
+}
+
 function onInput(event: Event): void {
-  if (isIdleLineBreak(event)) {
+  const repeatedComposition =
+    completedComposition !== undefined &&
+    !props.editSession?.state.active &&
+    event instanceof InputEvent &&
+    (event.inputType === "insertFromComposition" || event.inputType === "insertCompositionText") &&
+    event.data === completedComposition;
+  completedComposition = undefined;
+  if (repeatedComposition || isIdleLineBreak(event)) {
     (event.target as HTMLTextAreaElement).value = "";
     return;
   }
@@ -482,7 +497,7 @@ defineExpose({
       @keydown="onKeydown"
       @blur="onBlur"
       @compositionstart="emit('compositionStart', $event)"
-      @compositionend="emit('compositionEnd', readInputValue($event), $event)"
+      @compositionend="onCompositionEnd"
       @copy="emit('copy', $event)"
       @cut="emit('cut', $event)"
       @paste="onPaste"
