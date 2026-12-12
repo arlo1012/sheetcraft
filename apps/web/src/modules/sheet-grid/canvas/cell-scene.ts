@@ -120,13 +120,26 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
     previousColumnCount = columnCount;
   }
 
-  function getContent(address: CellAddress, rect: Rect, span?: CellTextSpan): CanvasCellContent {
+  function getContent(
+    address: CellAddress,
+    rect: Rect,
+    span?: CellTextSpan,
+    anchorStyle?: Readonly<CellStyle>,
+  ): CanvasCellContent {
     const options = previous!;
     const key = `${address.row}:${address.column}`;
     const cell = options.display.sheet.cells.get(key);
     const spill = options.display.getSpill(address);
     const sourceAddress = span?.kind === "fill" ? span.source : (spill?.root ?? address);
-    const source = options.display.sheet.cells.get(`${sourceAddress.row}:${sourceAddress.column}`);
+    const source =
+      sourceAddress === address
+        ? cell
+        : options.display.sheet.cells.get(`${sourceAddress.row}:${sourceAddress.column}`);
+    // Spills use the projected style. Text spans may draw from a different anchor.
+    const displayStyle =
+      !span && anchorStyle
+        ? anchorStyle
+        : options.display.getCellStyle(spill || cell ? address : sourceAddress);
     const formulaEvaluator =
       source?.sparkline ||
       source?.content?.kind === "formula" ||
@@ -143,6 +156,8 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
       cached.source === source &&
       cached.width === rect.width &&
       cached.height === rect.height &&
+      // Plain cells can inherit a different theme font without a stored style change.
+      cached.content.style?.fontFamily === displayStyle?.fontFamily &&
       cached.display === formulaEvaluator &&
       cached.spillRoot?.row === spill?.root.row &&
       cached.spillRoot?.column === spill?.root.column &&
@@ -153,10 +168,6 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
     const displayCell = cell ?? source;
     const image = displayCell?.content?.kind === "image" ? displayCell.content.image : undefined;
     const value = image ? null : (spill?.value ?? options.display.getComputedValue(sourceAddress));
-    // A spill projection inherits the root's persisted style, but its display-only
-    // rules resolve against the projected address and value.
-    const styleAddress = spill ? address : cell ? address : sourceAddress;
-    const displayStyle = options.display.getCellStyle(styleAddress);
     const presentation = getCellValuePresentationForGrid(
       value,
       displayStyle,
@@ -325,13 +336,14 @@ export function createSheetCanvasScene(
               : rect) ?? rect;
         const source = span?.kind === "centerContinuous" ? span.source : anchor;
         if (source !== anchor) retained.add(`${source.row}:${source.column}`);
+        const style = options.display.getCellStyle(anchor);
         cells.push({
           address: anchor,
           hasNote: Boolean(options.display.sheet.cells.get(key)?.note),
           rect,
           contentRect,
-          content: cache.getContent(source, contentRect, span),
-          style: options.display.getCellStyle(anchor),
+          content: cache.getContent(source, contentRect, span, style),
+          style,
           span,
         });
       }

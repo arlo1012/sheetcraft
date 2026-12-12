@@ -3,6 +3,11 @@ import { MergedCellRangeResolver } from "@sheetcraft/core";
 import type { ConditionalFormatCondition } from "@sheetcraft/core/conditional-formatting";
 import { createBuiltinTableStyles } from "@sheetcraft/core/table-styles";
 import {
+  DEFAULT_WORKBOOK_THEME,
+  resolveThemeFontFamily,
+  type WorkbookTheme,
+} from "@sheetcraft/core/workbook-theme";
+import {
   createSheet,
   createSheetEvaluator,
   setCellContent,
@@ -38,10 +43,11 @@ function fixture() {
     evaluator: createSheetEvaluator(sheet),
     revision,
   });
-  function refreshDisplay() {
+  function refreshDisplay(theme?: WorkbookTheme) {
     revision += 1;
     display = createSheetDisplaySnapshot({
       sheet,
+      theme,
       evaluator: createSheetEvaluator(sheet),
       revision,
     });
@@ -167,6 +173,24 @@ describe("Canvas cell presentation cache", () => {
     setCellValue(sheet, { row: 90, column: 10 }, "off-screen edit");
     expect(cell(render({ y: 24 }), 2, 1).content).toBe(before);
     expect(measure).not.toHaveBeenCalled();
+  });
+
+  test("refreshes inherited theme fonts while reusing unaffected text layouts", () => {
+    const { sheet, render, refreshDisplay } = fixture();
+    setCellValue(sheet, { row: 0, column: 0 }, "Inherited");
+    setCellValue(sheet, { row: 0, column: 1 }, "Fixed");
+    setCellStyle(sheet, { row: 0, column: 1 }, { fontFamily: "Arial" });
+    refreshDisplay(DEFAULT_WORKBOOK_THEME);
+    const before = render();
+    const theme = { ...DEFAULT_WORKBOOK_THEME, bodyFont: "Calibri" };
+    refreshDisplay(theme);
+    const after = render();
+    const inherited = cell(after, 0, 0).content;
+    expect(inherited.textLayout?.font.family).toBe(resolveThemeFontFamily(theme, "minor"));
+    expect(cell(after, 0, 1).content).toBe(cell(before, 0, 1).content);
+    setCellValue(sheet, { row: 90, column: 0 }, "unrelated");
+    refreshDisplay(theme);
+    expect(cell(render(), 0, 0).content).toBe(inherited);
   });
 
   test("invalidates formulas when an off-screen dependency changes", () => {
