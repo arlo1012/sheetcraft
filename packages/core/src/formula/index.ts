@@ -1,6 +1,12 @@
 export * from "./autosum.js";
 export * from "./date-system.js";
-export * from "./evaluate.js";
+export {
+  evaluateFormula,
+  evaluateFormulaAst,
+  evaluateFormulaRuntime,
+  evaluateFormulaRuntimeAst,
+  type FormulaEvaluationOptions,
+} from "./evaluate.js";
 export * from "./functions.js";
 export * from "./parser.js";
 export * from "./reference-model.js";

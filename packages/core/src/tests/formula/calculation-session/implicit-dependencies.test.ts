@@ -16,10 +16,98 @@ function fixture() {
   };
   const read = (...columns: number[]) =>
     columns.map((column) => session.getEvaluator(sheet.id).getComputedValue({ row: 0, column }));
-  return { sheet, formula, edit, read };
+  return { workbook, sheet, session, formula, edit, read };
 }
 
 describe("implicit formula dependencies", () => {
+  test("uses every array IF condition, including blanks, across simultaneous branch edits", () => {
+    const { sheet, session, formula, edit, read } = fixture();
+    edit(0, 0, 1);
+    edit(1, 0, 10);
+    edit(2, 0, 20);
+    formula(3, "=SUM(IF(A1:A2,B1,C1))");
+    formula(4, "=IFERROR(MAX(IF(A1:A2,B1+1,C1+1)),999)");
+    formula(5, "=SUM(IF(A1:A2,B1:B2,C1:C2))");
+    formula(6, "=SUM(IF(A1:A2,IF(B1>0,B1,C1),C1))");
+    formula(7, "=D1+E1+F1+G1");
+    expect(read(3, 4, 5, 6, 7)).toEqual([30, 21, 10, 30, 91]);
+
+    const b = { row: 0, column: 1 };
+    const c = { row: 0, column: 2 };
+    setCellValue(sheet, b, 45);
+    setCellValue(sheet, c, 14);
+    session.invalidateCells([b, c].map((address) => ({ sheetId: sheet.id, address })));
+    expect(read(7, 3, 4, 5, 6)).toEqual([209, 59, 46, 45, 59]);
+    edit(0, 0, 0);
+    expect(read(3, 4, 5, 6)).toEqual([28, 15, 14, 28]);
+  });
+
+  test("checks unselected array shapes without following unused self-references", () => {
+    const { formula, edit, read } = fixture();
+    edit(0, 0, 1);
+    edit(0, 1, 1);
+    edit(1, 0, 10);
+    edit(2, 0, 2);
+    formula(3, "=SUM(IF(A1:A2>0,B1,SEQUENCE(C1)))");
+    formula(4, "=SUM(IF(A1:A2,B1,E1))");
+    formula(5, "=SUM(IF(A1>0,B1,SEQUENCE(C1)))");
+    formula(6, "=IFERROR(D1,99)");
+    expect(read(3, 4, 5, 6)).toEqual([20, 20, 10, 20]);
+    edit(2, 0, 3);
+    expect(read(3)).toMatchObject([{ code: "VALUE" }]);
+    expect(read(4, 5, 6)).toEqual([20, 10, 99]);
+    edit(2, 0, 2);
+    expect(read(6)).toEqual([20]);
+  });
+
+  test("an error in an IF condition selects neither result for that element", () => {
+    const { sheet, formula, edit, read } = fixture();
+    edit(0, 0, 1);
+    setCellContent(sheet, { row: 1, column: 0 }, { kind: "formula", formula: { source: "=1/0" } });
+    edit(1, 0, 10);
+    formula(2, "=IFERROR(SUM(IF(A1:A2,5,C1)),B1)");
+    expect(read(2)).toEqual([10]);
+    edit(1, 0, 15);
+    expect(read(2)).toEqual([15]);
+  });
+
+  test("resolves computed dimensions before checking an unused array branch", () => {
+    const { formula, edit, read } = fixture();
+    edit(0, 0, 1);
+    edit(0, 1, 1);
+    edit(1, 0, 10);
+    edit(1, 1, 3);
+    formula(2, "=B2");
+    formula(3, "=SUM(IF(A1:A2,B1,SEQUENCE(C1)+D1))");
+    formula(4, "=SUM(IF(A1:A2,B1,IF(C1=3,SEQUENCE(C1),E1)))");
+    formula(5, "=SUM(IF(A1:A2,B1,F1:F2))");
+    formula(6, "=SUM(IF(A1:A2,B1,INDEX(G1:G2,1)))");
+    expect(read(3, 4, 5, 6)).toMatchObject([{ code: "VALUE" }, { code: "VALUE" }, 20, 20]);
+    edit(1, 1, 2);
+    expect(read(4, 3, 5)).toEqual([20, 20, 20]);
+    edit(1, 1, 3);
+    expect(read(4, 3)).toMatchObject([{ code: "VALUE" }, { code: "VALUE" }]);
+  });
+
+  test("uses the runtime's range semantics for named arguments of lazy functions", () => {
+    const { workbook, sheet, formula, edit, read } = fixture();
+    const address = { row: 0, column: 0 };
+    workbook.definedNames.set("source", {
+      id: "source",
+      name: "SourceValue",
+      reference: { sheetId: sheet.id, start: address, end: address },
+    });
+    edit(0, 0, 1);
+    edit(1, 0, 10);
+    formula(2, "=SUM(IFERROR(SourceValue,B1))");
+    formula(3, "=SUM(IFERROR(IFS(SourceValue,D1,TRUE,1),B1))");
+    formula(4, "=SUM(IFERROR(SWITCH(SourceValue,1,E1,3),B1))");
+    formula(5, "=SUM(IF(SourceValue,B1,F1))");
+    expect(read(2, 3, 4, 5)).toEqual([10, 10, 10, 10]);
+    edit(1, 0, 15);
+    expect(read(2, 3, 4, 5)).toEqual([15, 15, 15, 15]);
+  });
+
   test("retains earlier failed IFS tests and SWITCH cases when a later result wins", () => {
     const { formula, edit, read } = fixture();
     edit(0, 0, 0);
@@ -33,6 +121,21 @@ describe("implicit formula dependencies", () => {
     edit(0, 0, 0);
     expect(read(4)).toEqual([53]);
   });
+
+  test.each(["=IFS(FALSE,99,IFERROR(B1,1),C1,TRUE,30)", "=SWITCH(1,IFERROR(B1,1),C1,30)"])(
+    "waits for a computed candidate before selecting a result in %s",
+    (source) => {
+      const { formula, edit, read } = fixture();
+      edit(0, 0, 0);
+      formula(1, "=A1");
+      formula(2, source);
+      expect(read(2)).toEqual([30]);
+      edit(0, 0, 1);
+      expect(read(2)).toMatchObject([{ code: "CYCLE" }]);
+      edit(0, 0, 0);
+      expect(read(2)).toEqual([30]);
+    },
+  );
 
   test("does not follow self-references in unmatched results or after an error", () => {
     const { formula, edit, read } = fixture();

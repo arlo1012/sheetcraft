@@ -3,6 +3,7 @@ import {
   DEFAULT_FORMULA_FUNCTION_REGISTRY,
   normalizeFormulaFunctionName,
   type FormulaFunctionArgument,
+  type FormulaFunctionContext,
   type FormulaFunctionRegistry,
 } from "./functions.js";
 import { parseFormula } from "./parser.js";
@@ -335,37 +336,51 @@ function evaluateExpression(
     );
   }
   const definition = registry.get(expression.name);
-  if (
-    normalizeFormulaFunctionName(expression.name) === "IF" &&
-    expression.args.length >= 2 &&
-    expression.args.length <= 3
-  )
+  const name = normalizeFormulaFunctionName(expression.name);
+  if (name === "IF" && expression.args.length >= 2 && expression.args.length <= 3)
     return evaluateIfRuntime(expression.args, resolver, registry, options);
   if (!definition) return createFormulaError("NAME");
   const { minArgs, maxArgs } = definition.metadata;
   if (expression.args.length < minArgs || (maxArgs !== null && expression.args.length > maxArgs))
     return createFormulaError("VALUE");
-  const cache: ReturnType<typeof functionArgument>[] = [];
-  return definition.evaluate({
-    argumentCount: expression.args.length,
+  return definition.evaluate(
+    createFunctionContext(name, expression.args, resolver, registry, options),
+  );
+}
+
+/** Keep dependency selection and evaluation on the same argument semantics. */
+export function createFunctionContext(
+  name: string,
+  args: readonly FormulaExpression[],
+  resolver: FormulaEvaluationResolver,
+  registry: FormulaFunctionRegistry,
+  options?: FormulaEvaluationOptions,
+): FormulaFunctionContext {
+  const cache: FormulaFunctionArgument[] = [];
+  return {
+    argumentCount: args.length,
     ...(options?.dateSystem ? { dateSystem: options.dateSystem } : {}),
     ...(options?.now ? { now: options.now } : {}),
     ...(options?.address ? { address: options.address } : {}),
     evaluateArgument(index) {
       const cached = cache[index];
       if (cached) return cached;
-      const argument = expression.args[index];
-      const next = argument
-        ? functionArgument(argument, resolver, registry, options)
-        : {
-            kind: "scalar" as const,
-            value: createFormulaError("VALUE"),
-            source: "expression" as const,
-          };
+      const argument = args[index];
+      // evaluateIfRuntime consumes expressions directly, including rectangular arrays with blanks.
+      const next: FormulaFunctionArgument =
+        argument && name !== "IF"
+          ? functionArgument(argument, resolver, registry, options)
+          : {
+              kind: "scalar",
+              value: argument
+                ? evaluateExpression(argument, resolver, registry, options)
+                : createFormulaError("VALUE"),
+              source: "expression",
+            };
       cache[index] = next;
       return next;
     },
-  }) as FormulaRuntimeValue;
+  };
 }
 
 function* rangeEntries(

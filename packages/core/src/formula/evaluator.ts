@@ -13,11 +13,14 @@ import {
   type Workbook,
 } from "../workbook.js";
 import type { ExcelDateParts, ExcelDateSystem } from "./date-system.js";
-import { evaluateFormulaRuntime, evaluateFormulaRuntimeAst } from "./evaluate.js";
+import {
+  createFunctionContext,
+  evaluateFormulaRuntime,
+  evaluateFormulaRuntimeAst,
+} from "./evaluate.js";
 import {
   DEFAULT_FORMULA_FUNCTION_REGISTRY,
   normalizeFormulaFunctionName,
-  type FormulaFunctionArgument,
   type FormulaRangeLookupIndex,
 } from "./functions.js";
 import { buildRangeLookupIndex } from "./functions/lookup.js";
@@ -750,7 +753,10 @@ export function createWorkbookEvaluator(
       contentFor(dependency.sheetId, dependency.address)?.kind === "formula" &&
       !memo.has(keyFor(dependency.sheetId, dependency.address));
     const collectedRanges: FormulaDependencyRange[] = [];
-    const collect = (expression: FormulaExpression, mode: "prepare" | "select"): Dependency[] => {
+    const collect = (
+      expression: FormulaExpression,
+      mode: "prepare" | "select" | "shape",
+    ): Dependency[] => {
       const dependencies: Dependency[] = [];
       type Exclusions = { hidden: boolean; nested: boolean };
       const addRange = (
@@ -802,6 +808,15 @@ export function createWorkbookEvaluator(
         }
       };
       const visit = (current: FormulaExpression, exclusions?: Exclusions): void => {
+        // A scalar or fixed rectangle has a known shape even if its cells are cyclic.
+        if (
+          mode === "shape" &&
+          current.kind !== "spill" &&
+          current.kind !== "unary" &&
+          current.kind !== "binary" &&
+          !(current.kind === "function" && canSpill(current))
+        )
+          return;
         if (current.kind === "reference" || current.kind === "spill") {
           const targetSheetId = sheetForName(current.reference.sheetName, fromSheetId);
           if (targetSheetId) {
@@ -874,7 +889,7 @@ export function createWorkbookEvaluator(
                 evaluateFormulaRuntimeAst(
                   { source: content.formula.source, expression: argument },
                   resolverFor(fromSheetId),
-                  { dateSystem: workbook.dateSystem, now: () => cycleNow },
+                  { dateSystem: workbook.dateSystem, address, now: () => cycleNow },
                 ),
               ),
             );
@@ -892,7 +907,8 @@ export function createWorkbookEvaluator(
         }
         const definition = DEFAULT_FORMULA_FUNCTION_REGISTRY.get(current.name);
         if (!definition?.selectDependencyArguments) {
-          for (const argument of current.args) visit(argument);
+          if (mode === "shape") dependencies.push(...collect(current, "select"));
+          else for (const argument of current.args) visit(argument);
           return;
         }
         const selector = current.args[0];
@@ -901,48 +917,56 @@ export function createWorkbookEvaluator(
           dependencies.push(...collect(selector, "prepare"));
           return;
         }
-        const selectorDependencies = collect(selector, "select");
-        if (selectorDependencies.some(unresolvedFormula)) {
-          dependencies.push(...selectorDependencies);
-          return;
-        }
-        const cache: FormulaFunctionArgument[] = [];
+        const context = createFunctionContext(
+          name,
+          current.args,
+          resolverFor(fromSheetId),
+          DEFAULT_FORMULA_FUNCTION_REGISTRY,
+          { dateSystem: workbook.dateSystem, address, now: () => cycleNow },
+        );
+        // IFS and SWITCH can read several candidates. Defer selection on the first
+        // unresolved one, before IFERROR can mistake an uncached formula for an error.
+        const checked = new Set<number>();
+        let pending = false;
         const selected = definition.selectDependencyArguments({
-          argumentCount: current.args.length,
+          ...context,
           evaluateArgument(index) {
-            const cached = cache[index];
-            if (cached) return cached;
             const argument = current.args[index];
-            const next: FormulaFunctionArgument =
-              argument?.kind === "range"
-                ? {
-                    kind: "range",
-                    values: resolveRange(fromSheetId, argument.range.start, argument.range.end),
-                  }
-                : {
-                    kind: "scalar",
-                    value: argument
-                      ? evaluateFormulaRuntimeAst(
-                          { source: content.formula.source, expression: argument },
-                          resolverFor(fromSheetId),
-                          { dateSystem: workbook.dateSystem, now: () => cycleNow },
-                        )
-                      : createFormulaError("VALUE"),
-                    source: "expression",
-                  };
-            cache[index] = next;
-            return next;
+            if (!pending && argument && !checked.has(index)) {
+              checked.add(index);
+              const inputs = collect(argument, "select");
+              dependencies.push(...inputs);
+              pending = inputs.some(unresolvedFormula);
+            }
+            return pending
+              ? { kind: "scalar", value: createFormulaError("CALC"), source: "expression" }
+              : context.evaluateArgument(index);
           },
         });
+        if (pending) return;
+        if (name === "IF") {
+          const test = context.evaluateArgument(0);
+          // Array IF checks both result shapes, even when every element picks the same side.
+          if (test.kind === "scalar" && isFormulaArray(test.value)) {
+            for (let index = 1; index < current.args.length; index++) {
+              if (!selected.includes(index))
+                dependencies.push(...collect(current.args[index]!, "shape"));
+            }
+          }
+        }
         for (const index of selected) {
           const argument = current.args[index];
-          if (argument) visit(argument);
+          if (argument && !checked.has(index)) visit(argument);
         }
       };
       visit(expression);
       const unique = new Map<string, Dependency>();
-      for (const dependency of dependencies)
-        unique.set(keyFor(dependency.sheetId, dependency.address), dependency);
+      for (const dependency of dependencies) {
+        const inputKey = keyFor(dependency.sheetId, dependency.address);
+        // Unselected values cannot introduce a cycle into the selected branch.
+        if (mode === "shape" && state.get(inputKey) === "visiting") continue;
+        unique.set(inputKey, dependency);
+      }
       return [...unique.values()];
     };
     const dependencies = collect(ast.expression, stage);
