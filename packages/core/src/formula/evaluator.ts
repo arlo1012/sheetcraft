@@ -70,6 +70,8 @@ export type WorkbookEvaluatorOptions = Readonly<{
   now?: () => ExcelDateParts;
   /** Internal shared guard for shadow-evaluated What-If Data Table formulas. */
   simulationTableComputing?: Set<string>;
+  /** A traversal was cut short, even if IFERROR later hides the circular reference. */
+  onCircularReference?: () => void;
   /** Reports resolved dependencies and volatile status for incremental calculation sessions. */
   onFormulaEvaluated?: (entry: {
     sheetId: string;
@@ -110,6 +112,36 @@ function isVolatileAst(ast: FormulaAst): boolean {
   }
   volatileAstCache.set(ast, volatile);
   return volatile;
+}
+
+function canSpill(expression: FormulaExpression): boolean {
+  const pending = [expression];
+  while (pending.length) {
+    const next = pending.pop()!;
+    if (
+      next.kind === "array" ||
+      next.kind === "range" ||
+      next.kind === "axis-range" ||
+      next.kind === "structured-reference" ||
+      next.kind === "spill" ||
+      next.kind === "identifier"
+    )
+      return true;
+    if (next.kind === "function") {
+      const name = normalizeFormulaFunctionName(next.name);
+      if (["IF", "IFERROR", "IFNA", "IFS", "SWITCH", "CHOOSE", "INDEX"].includes(name))
+        pending.push(...next.args);
+      else if (DEFAULT_FORMULA_FUNCTION_REGISTRY.get(name)?.metadata.arrayResult) return true;
+    } else if (next.kind === "unary") pending.push(next.operand);
+    else if (next.kind === "binary") pending.push(next.left, next.right);
+  }
+  return false;
+}
+
+// Projected cells and What-If table inputs are not fully represented by direct dependencies.
+export function needsFullInvalidation(source: string): boolean {
+  const ast = getFormulaAst(source);
+  return !!ast && (isSimulationTableRoot(ast.expression) || canSpill(ast.expression));
 }
 
 function cellKey(address: CellAddress): string {
@@ -306,30 +338,6 @@ export function createWorkbookEvaluator(
 
   const contentFor = (targetSheetId: string, address: CellAddress): CellContent | undefined =>
     workbook.sheets.get(targetSheetId)?.cells.get(cellKey(address))?.content;
-
-  const canSpill = (expression: FormulaExpression): boolean => {
-    const pending = [expression];
-    while (pending.length) {
-      const next = pending.pop()!;
-      if (
-        next.kind === "array" ||
-        next.kind === "range" ||
-        next.kind === "axis-range" ||
-        next.kind === "structured-reference" ||
-        next.kind === "spill" ||
-        next.kind === "identifier"
-      )
-        return true;
-      if (next.kind === "function") {
-        const name = normalizeFormulaFunctionName(next.name);
-        if (["IF", "IFERROR", "IFNA", "IFS", "SWITCH", "CHOOSE", "INDEX"].includes(name))
-          pending.push(...next.args);
-        else if (DEFAULT_FORMULA_FUNCTION_REGISTRY.get(name)?.metadata.arrayResult) return true;
-      } else if (next.kind === "unary") pending.push(next.operand);
-      else if (next.kind === "binary") pending.push(next.left, next.right);
-    }
-    return false;
-  };
 
   const spillRootsFor = (targetSheetId: string): CellAddress[] => {
     const existing = possibleSpillRoots.get(targetSheetId);
@@ -1028,6 +1036,11 @@ export function createWorkbookEvaluator(
     });
   };
 
+  const markCircularReference = (key: string) => {
+    memo.set(key, createFormulaError("CYCLE"));
+    options?.onCircularReference?.();
+  };
+
   const resolve = (targetSheetId: string, target: CellAddress): FormulaValue => {
     if (!isSheetAddressInBounds(target)) return createFormulaError("REF");
     const targetKey = keyFor(targetSheetId, target);
@@ -1076,7 +1089,7 @@ export function createWorkbookEvaluator(
       if (frame.stage === "prepare") {
         if (hydrateCachedFormula(frame.sheetId, frame.address, content)) continue;
         if (state.get(frameKey) === "visiting") {
-          memo.set(frameKey, createFormulaError("CYCLE"));
+          markCircularReference(frameKey);
           continue;
         }
         state.set(frameKey, "visiting");
@@ -1092,8 +1105,7 @@ export function createWorkbookEvaluator(
             memo.has(dependencyKey)
           )
             continue;
-          if (state.get(dependencyKey) === "visiting")
-            memo.set(dependencyKey, createFormulaError("CYCLE"));
+          if (state.get(dependencyKey) === "visiting") markCircularReference(dependencyKey);
           else stack.push({ ...dependency, stage: "prepare" });
         }
         continue;
@@ -1113,8 +1125,7 @@ export function createWorkbookEvaluator(
             memo.has(dependencyKey)
           )
             continue;
-          if (state.get(dependencyKey) === "visiting")
-            memo.set(dependencyKey, createFormulaError("CYCLE"));
+          if (state.get(dependencyKey) === "visiting") markCircularReference(dependencyKey);
           else stack.push({ ...dependency, stage: "prepare" });
         }
         continue;

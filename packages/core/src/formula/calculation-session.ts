@@ -1,9 +1,12 @@
+import { isCellInRange, normalizeCellRange } from "../coordinates.js";
 import { createCellKey, type CellAddress, type CellRange, type Workbook } from "../workbook.js";
 import {
   createWorkbookEvaluator,
+  needsFullInvalidation,
   type FormulaDependencyRange,
   type SheetEvaluator,
 } from "./evaluator.js";
+import { isFormulaArray } from "./runtime.js";
 import type { FormulaRuntimeValue } from "./types.js";
 
 type CachedFormula = { source: string; value: FormulaRuntimeValue };
@@ -16,25 +19,22 @@ function keyFor(sheetId: string, address: CellAddress): string {
   return `${sheetId}|${createCellKey(address)}`;
 }
 
-function addressInRange(address: CellAddress, start: CellAddress, end: CellAddress): boolean {
-  return (
-    address.row >= start.row &&
-    address.row <= end.row &&
-    address.column >= start.column &&
-    address.column <= end.column
-  );
+function addressFromKey(key: string): CellAddress {
+  const start = key.lastIndexOf("|") + 1;
+  const separator = key.indexOf(":", start);
+  return { row: Number(key.slice(start, separator)), column: Number(key.slice(separator + 1)) };
 }
 
-function rangesOverlap(aStart: CellAddress, aEnd: CellAddress, b: CellRange): boolean {
-  const bMinRow = Math.min(b.start.row, b.end.row);
-  const bMaxRow = Math.max(b.start.row, b.end.row);
-  const bMinCol = Math.min(b.start.column, b.end.column);
-  const bMaxCol = Math.max(b.start.column, b.end.column);
+function normalizeRanges(ranges: TargetedInvalidation["ranges"]) {
+  return ranges?.map(({ sheetId, range }) => ({ sheetId, range: normalizeCellRange(range) })) ?? [];
+}
+
+function rangesOverlap(a: CellRange, b: CellRange): boolean {
   return (
-    aStart.row <= bMaxRow &&
-    aEnd.row >= bMinRow &&
-    aStart.column <= bMaxCol &&
-    aEnd.column >= bMinCol
+    a.start.row <= b.end.row &&
+    a.end.row >= b.start.row &&
+    a.start.column <= b.end.column &&
+    a.end.column >= b.start.column
   );
 }
 
@@ -53,16 +53,7 @@ export class DependencyGraph {
     volatile: boolean,
     spillTargetKeys: readonly string[],
   ): void {
-    const previous = this.forwardDeps.get(formulaKey);
-    if (previous) {
-      for (const dep of previous) {
-        const rev = this.reverseDeps.get(dep);
-        if (rev) {
-          rev.delete(formulaKey);
-          if (rev.size === 0) this.reverseDeps.delete(dep);
-        }
-      }
-    }
+    this.removeFormula(formulaKey);
     const next = new Set<string>();
     for (const dep of dependencies) {
       const depKey = keyFor(dep.sheetId, dep.address);
@@ -74,17 +65,10 @@ export class DependencyGraph {
       }
       rev.add(formulaKey);
     }
-    if (next.size > 0) this.forwardDeps.set(formulaKey, next);
-    else this.forwardDeps.delete(formulaKey);
-
+    this.forwardDeps.set(formulaKey, next);
     if (ranges.length > 0) this.rangeDeps.set(formulaKey, ranges);
-    else this.rangeDeps.delete(formulaKey);
-
     if (volatile) this.volatileFormulas.add(formulaKey);
-    else this.volatileFormulas.delete(formulaKey);
-
     if (spillTargetKeys.length > 0) this.spillTargets.set(formulaKey, spillTargetKeys);
-    else this.spillTargets.delete(formulaKey);
   }
 
   removeFormula(formulaKey: string): void {
@@ -119,33 +103,34 @@ export class DependencyGraph {
     for (const cell of changedCells) enqueue(keyFor(cell.sheetId, cell.address));
     for (const volatileKey of this.volatileFormulas) enqueue(volatileKey);
 
-    if (changedCells.length > 0 || changedRanges.length > 0) {
-      for (const [formulaKey, ranges] of this.rangeDeps) {
-        if (dirty.has(formulaKey)) continue;
-        let hit = false;
-        for (const depRange of ranges) {
-          for (const cell of changedCells) {
-            if (
-              cell.sheetId === depRange.sheetId &&
-              addressInRange(cell.address, depRange.start, depRange.end)
-            ) {
-              hit = true;
-              break;
-            }
-          }
-          if (hit) break;
-          for (const changed of changedRanges) {
-            if (
-              changed.sheetId === depRange.sheetId &&
-              rangesOverlap(depRange.start, depRange.end, changed.range)
-            ) {
-              hit = true;
-              break;
-            }
-          }
-          if (hit) break;
+    const edits = normalizeRanges(changedRanges);
+    if (edits.length) {
+      // Seed from sparse dependency keys, including deleted cells and references to blanks.
+      // A whole-column edit must not enumerate every address in the column.
+      const enqueueIfEdited = (key: string) => {
+        if (dirty.has(key)) return;
+        const sheetId = key.slice(0, key.lastIndexOf("|"));
+        const address = addressFromKey(key);
+        if (edits.some((edit) => edit.sheetId === sheetId && isCellInRange(address, edit.range)))
+          enqueue(key);
+      };
+      for (const key of this.reverseDeps.keys()) enqueueIfEdited(key);
+      for (const key of this.forwardDeps.keys()) enqueueIfEdited(key);
+      for (const targets of this.spillTargets.values())
+        for (const target of targets) enqueueIfEdited(target);
+    }
+    for (const [formulaKey, ranges] of this.rangeDeps) {
+      if (dirty.has(formulaKey)) continue;
+      for (const dep of ranges) {
+        if (
+          changedCells.some(
+            (cell) => cell.sheetId === dep.sheetId && isCellInRange(cell.address, dep),
+          ) ||
+          edits.some((edit) => edit.sheetId === dep.sheetId && rangesOverlap(dep, edit.range))
+        ) {
+          enqueue(formulaKey);
+          break;
         }
-        if (hit) enqueue(formulaKey);
       }
     }
 
@@ -192,6 +177,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
   const cached = new Map<string, CachedFormula>();
   const evaluators = new Map<string, SheetEvaluator>();
   const dependencyGraph = new DependencyGraph();
+  let requiresFullCycle = false;
 
   const sourceAt = (sheetId: string, address: CellAddress) => {
     const content = workbook.sheets.get(sheetId)?.cells.get(createCellKey(address))?.content;
@@ -202,16 +188,27 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
     const existing = evaluators.get(sheetId);
     if (existing) return existing;
     const shared = evaluators.values().next().value as SheetEvaluator | undefined;
-    const evaluator =
+    // All sheet views share the creating evaluator's callbacks. Discard accesses
+    // from views retained by a consumer after invalidation or recalculation.
+    const isCurrent = (): boolean => evaluators.get(sheetId) === evaluator;
+    const evaluator: SheetEvaluator =
       shared?.forSheet?.(sheetId) ??
       createWorkbookEvaluator(workbook, sheetId, {
+        onCircularReference: () => {
+          if (isCurrent()) requiresFullCycle = true;
+        },
         getCachedFormulaValue: (targetSheetId, address, source) => {
+          if (!isCurrent()) return undefined;
           const previous = cached.get(keyFor(targetSheetId, address));
           return previous?.source === source ? previous.value : undefined;
         },
         onFormulaEvaluated: (entry) => {
+          if (!isCurrent()) return;
           const formulaKey = keyFor(entry.sheetId, entry.address);
           cached.set(formulaKey, { source: entry.source, value: entry.value });
+          // A blocked, single-cell, or unselected spill may expand on a later edit.
+          requiresFullCycle ||= isFormulaArray(entry.value) || needsFullInvalidation(entry.source);
+          if (requiresFullCycle) return;
           dependencyGraph.updateFormula(
             formulaKey,
             entry.dependencies,
@@ -231,11 +228,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
       const evaluator = getEvaluator(sheet.id);
       for (const [cellKey, cell] of sheet.cells) {
         if (cell.content?.kind !== "formula") continue;
-        const separator = cellKey.indexOf(":");
-        const address = {
-          row: Number(cellKey.slice(0, separator)),
-          column: Number(cellKey.slice(separator + 1)),
-        };
+        const address = addressFromKey(cellKey);
         const value = evaluator.getRuntimeValue?.(address) ?? evaluator.getComputedValue(address);
         next.set(keyFor(sheet.id, address), { source: cell.content.formula.source, value });
       }
@@ -249,96 +242,88 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
     if (workbook.calculation.mode === "manual" || nextMode === "manual") capture();
   }
 
-  function invalidateTargeted(target: TargetedInvalidation): void {
-    evaluators.clear();
-    const cells = target.cells ?? [];
-    const ranges = target.ranges ?? [];
-    if (workbook.calculation.mode === "manual") {
-      // Manual mode retains frozen formula results until recalculate(), dropping only edited formulas.
-      for (const cell of cells) {
-        const cacheKey = keyFor(cell.sheetId, cell.address);
-        const entry = cached.get(cacheKey);
-        if (entry && sourceAt(cell.sheetId, cell.address) !== entry.source) {
-          cached.delete(cacheKey);
-          dependencyGraph.removeFormula(cacheKey);
-        }
-      }
-      for (const { sheetId, range } of ranges) {
-        const minRow = Math.min(range.start.row, range.end.row);
-        const maxRow = Math.max(range.start.row, range.end.row);
-        const minCol = Math.min(range.start.column, range.end.column);
-        const maxCol = Math.max(range.start.column, range.end.column);
-        for (const [cacheKey, entry] of cached) {
-          const divider = cacheKey.lastIndexOf("|");
-          if (cacheKey.slice(0, divider) !== sheetId) continue;
-          const parts = cacheKey.slice(divider + 1).split(":");
-          const address = { row: Number(parts[0]), column: Number(parts[1]) };
-          if (
-            address.row >= minRow &&
-            address.row <= maxRow &&
-            address.column >= minCol &&
-            address.column <= maxCol &&
-            sourceAt(sheetId, address) !== entry.source
-          ) {
-            cached.delete(cacheKey);
-            dependencyGraph.removeFormula(cacheKey);
-          }
-        }
-      }
-      return;
-    }
-
-    const dirty = dependencyGraph.collectDirty(cells, ranges);
-    for (const dirtyKey of dirty) {
-      cached.delete(dirtyKey);
-      const divider = dirtyKey.lastIndexOf("|");
-      const sheetId = dirtyKey.slice(0, divider);
-      const sep = dirtyKey.indexOf(":", divider + 1);
-      const address = {
-        row: Number(dirtyKey.slice(divider + 1, sep)),
-        column: Number(dirtyKey.slice(sep + 1)),
-      };
-      if (sourceAt(sheetId, address) === undefined) {
-        dependencyGraph.removeFormula(dirtyKey);
-      }
-    }
+  function forget(key: string): void {
+    cached.delete(key);
+    dependencyGraph.removeFormula(key);
   }
 
-  function invalidate(target?: TargetedInvalidation): void {
-    if (target && (target.cells?.length || target.ranges?.length)) {
-      invalidateTargeted(target);
-      return;
+  function clearCycle(): void {
+    requiresFullCycle = false;
+    cached.clear();
+    dependencyGraph.clear();
+  }
+
+  function hasNewDynamicFormula(target: TargetedInvalidation): boolean {
+    for (const { sheetId, address } of target.cells ?? []) {
+      const source = sourceAt(sheetId, address);
+      if (source && needsFullInvalidation(source)) return true;
     }
-    evaluators.clear();
-    if (workbook.calculation.mode === "automatic") {
-      cached.clear();
-      dependencyGraph.clear();
-    } else {
-      for (const [cacheKey, entry] of cached) {
-        const divider = cacheKey.lastIndexOf("|");
-        const sheetId = cacheKey.slice(0, divider);
-        const parts = cacheKey.slice(divider + 1).split(":");
-        const address = { row: Number(parts[0]), column: Number(parts[1]) };
-        if (sourceAt(sheetId, address) !== entry.source) {
-          cached.delete(cacheKey);
-          dependencyGraph.removeFormula(cacheKey);
-        }
+    for (const { sheetId, range } of target.ranges ?? []) {
+      const bounds = normalizeCellRange(range);
+      for (const [key, cell] of workbook.sheets.get(sheetId)?.cells ?? []) {
+        if (
+          cell.content?.kind === "formula" &&
+          isCellInRange(addressFromKey(key), bounds) &&
+          needsFullInvalidation(cell.content.formula.source)
+        )
+          return true;
       }
     }
+    return false;
+  }
+
+  function invalidateCycle(target?: TargetedInvalidation): void {
+    evaluators.clear();
+    if (workbook.calculation.mode === "manual") {
+      // Keep frozen values until explicit recalculation unless the formula itself was edited.
+      for (const { sheetId, address } of target?.cells ?? []) {
+        const key = keyFor(sheetId, address);
+        const entry = cached.get(key);
+        if (entry && sourceAt(sheetId, address) !== entry.source) forget(key);
+      }
+      const ranges = normalizeRanges(target?.ranges);
+      if (target && !ranges.length) return;
+      for (const [cacheKey, entry] of cached) {
+        const sheetId = cacheKey.slice(0, cacheKey.lastIndexOf("|"));
+        const address = addressFromKey(cacheKey);
+        if (
+          target &&
+          !ranges.some((edit) => edit.sheetId === sheetId && isCellInRange(address, edit.range))
+        )
+          continue;
+        if (sourceAt(sheetId, address) !== entry.source) forget(cacheKey);
+      }
+      return;
+    }
+    if (
+      !target ||
+      !cached.size ||
+      workbook.calculation.iterative ||
+      requiresFullCycle ||
+      hasNewDynamicFormula(target)
+    ) {
+      clearCycle();
+      return;
+    }
+    for (const key of dependencyGraph.collectDirty(target.cells ?? [], target.ranges)) forget(key);
+  }
+
+  /** Target only complete cell-content edits. Structural and metadata changes need a full cycle. */
+  function invalidate(target?: TargetedInvalidation): void {
+    invalidateCycle(target?.cells?.length || target?.ranges?.length ? target : undefined);
   }
 
   function invalidateCells(cells: ReadonlyArray<{ sheetId: string; address: CellAddress }>): void {
-    invalidateTargeted({ cells });
+    invalidateCycle({ cells });
   }
 
   function invalidateRange(sheetId: string, range: CellRange): void {
-    invalidateTargeted({ ranges: [{ sheetId, range }] });
+    invalidateCycle({ ranges: [{ sheetId, range }] });
   }
 
   function recalculate(): void {
-    cached.clear();
     evaluators.clear();
-    dependencyGraph.clear();
+    clearCycle();
     capture();
   }
 
