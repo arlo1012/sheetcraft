@@ -1,5 +1,8 @@
 import type { FlowchartStart } from "./flowchart-templates";
-import { useDiagramActions, type DiagramWorkspace } from "../attachments/useDiagramActions";
+import {
+  useDiagramActions,
+  type DiagramWorkspace,
+} from "../../shared/attachments/useDiagramActions";
 import {
   decodeFlowchartAttachment,
   encodeFlowchartAttachment,

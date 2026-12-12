@@ -3,6 +3,10 @@ import {
   MAX_ATTACHMENT_BYTES,
   type SheetAttachment,
 } from "@sheetcraft/core/sheet-attachments";
+import {
+  decodeAttachmentBytes,
+  encodeAttachmentBytes,
+} from "../../shared/attachments/attachment-bytes";
 
 export const ATTACHMENT_TEXT_PREVIEW_BYTES = 120000;
 export async function prepareAttachment(
@@ -20,19 +24,7 @@ export async function prepareAttachment(
     display,
   });
 }
-export function encodeAttachmentBytes(bytes: Uint8Array): string {
-  let raw = "";
-  for (let i = 0; i < bytes.length; i += 16384)
-    raw += String.fromCharCode(...bytes.subarray(i, i + 16384));
-  return btoa(raw);
-}
-export function decodeAttachmentBytes(data: string) {
-  return Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
-}
-export function attachmentBlob(attachment: SheetAttachment): Blob {
-  const value = normalizeSheetAttachment(attachment);
-  return new Blob([decodeAttachmentBytes(value.data)], { type: value.mimeType });
-}
+
 export function attachmentText(attachment: SheetAttachment): string | undefined {
   if (
     !(
@@ -41,8 +33,9 @@ export function attachmentText(attachment: SheetAttachment): string | undefined 
     )
   )
     return undefined;
-  const raw = atob(attachment.data.slice(0, (ATTACHMENT_TEXT_PREVIEW_BYTES / 3) * 4));
-  const bytes = Uint8Array.from(raw, (char) => char.charCodeAt(0));
+  const bytes = decodeAttachmentBytes(
+    attachment.data.slice(0, (ATTACHMENT_TEXT_PREVIEW_BYTES / 3) * 4),
+  );
   const encoding =
     bytes[0] === 0xff && bytes[1] === 0xfe
       ? "utf-16le"

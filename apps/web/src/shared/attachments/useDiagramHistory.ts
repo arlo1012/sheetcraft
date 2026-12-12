@@ -1,5 +1,5 @@
 import { ref, useTemplateRef, type Ref } from "vue";
-import { useHistoryShortcutBoundary } from "../../shared/keyboard/useHistoryShortcutBoundary";
+import { useHistoryShortcutBoundary } from "../keyboard/useHistoryShortcutBoundary";
 
 /** Store one snapshot per completed editor gesture; worksheet history begins at Save. */
 export function useDiagramHistory<T>(draft: Ref<T | undefined>, onRestore: () => void) {

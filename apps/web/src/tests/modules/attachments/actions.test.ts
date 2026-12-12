@@ -1,4 +1,3 @@
-// 未执行：按用户要求仅编写测试，避免额外内存占用。
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { applyWorkbookCommand, type WorkbookCommand } from "@sheetcraft/core/commands";
 import {
@@ -11,6 +10,7 @@ import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
 import type { SheetAttachmentDrawing } from "@sheetcraft/core/sheet-drawings";
 import { useAttachmentActions } from "../../../modules/attachments/useAttachmentActions";
 import * as files from "../../../modules/attachments/attachment-file";
+import * as bytes from "../../../shared/attachments/attachment-bytes";
 
 afterEach(() => vi.restoreAllMocks());
 function fixture() {
@@ -128,6 +128,18 @@ describe("attachment actions", () => {
       expect(f.onError).not.toHaveBeenCalled();
     },
   );
+
+  test("staggers attachments at the same anchor across display modes", async () => {
+    const f = fixture();
+    for (const display of ["document", "icon"] as const) {
+      f.actions.requestInsert(display, f.input.files![0]);
+      await f.actions.confirmInsert(display);
+    }
+    expect(f.sheet.drawings).toMatchObject([
+      { offsetX: 8, offsetY: 8 },
+      { offsetX: 28, offsetY: 28 },
+    ]);
+  });
 
   test("keeps a failed preparation draft for retry and reports its error inline", async () => {
     const f = fixture();
@@ -265,7 +277,7 @@ describe("attachment actions", () => {
     const drawing = f.sheet.drawings!.find(
       (value): value is SheetAttachmentDrawing => value.kind === "attachment",
     )!;
-    vi.spyOn(files, "attachmentBlob").mockImplementation(() => {
+    vi.spyOn(bytes, "attachmentBlob").mockImplementation(() => {
       throw new Error("decode failed");
     });
     f.actions.download(drawing);

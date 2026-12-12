@@ -3,7 +3,7 @@ import { computed, ref } from "vue";
 import { Button } from "tdesign-vue-next/es/button";
 import OptionList from "../../shared/option-list/OptionList.vue";
 import { useAppI18n } from "../../shared/i18n";
-import { MAX_DIAGRAM_SOURCE_BYTES } from "../attachments/diagram-source";
+import { MAX_DIAGRAM_SOURCE_BYTES } from "../../shared/attachments/diagram-source";
 import {
   mindMapLayouts,
   parseMindMapDocument,

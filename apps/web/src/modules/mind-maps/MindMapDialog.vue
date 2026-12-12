@@ -14,8 +14,8 @@ import ColorPaletteSelect from "../../shared/color/ColorPaletteSelect.vue";
 import DialogFooter from "../../shared/dialog/DialogFooter.vue";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import { downloadBlob } from "../../shared/files/download";
-import { attachmentBlob } from "../attachments/attachment-file";
-import { useDiagramHistory } from "../attachments/useDiagramHistory";
+import { attachmentBlob } from "../../shared/attachments/attachment-bytes";
+import { useDiagramHistory } from "../../shared/attachments/useDiagramHistory";
 import {
   mindMapLayouts,
   mindMapThemes,

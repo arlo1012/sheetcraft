@@ -1,5 +1,5 @@
 import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
-import { encodeDiagramSource, decodeDiagramSource } from "../attachments/diagram-source";
+import { encodeDiagramSource, decodeDiagramSource } from "../../shared/attachments/diagram-source";
 
 export const MIND_MAP_MIME = "application/vnd.sheetcraft.mindmap+json";
 export const mindMapLayouts = [

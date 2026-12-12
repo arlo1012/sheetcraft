@@ -5,7 +5,7 @@ import {
   MAX_DIAGRAM_SOURCE_BYTES,
   encodeDiagramSource,
   decodeDiagramSource,
-} from "../attachments/diagram-source";
+} from "../../shared/attachments/diagram-source";
 
 export const FLOWCHART_MIME = "application/vnd.sheetcraft.flowchart+json";
 export const FLOWCHART_WIDTH = 800,

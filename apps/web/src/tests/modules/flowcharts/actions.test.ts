@@ -1,4 +1,3 @@
-// 未执行：按用户要求仅编写测试，不运行检查。
 import { describe, expect, test, vi } from "vitest";
 import type { WorkbookCommand } from "@sheetcraft/core/commands";
 import {
@@ -16,7 +15,7 @@ import {
   insertSheet,
   type Sheet,
 } from "@sheetcraft/core/workbook";
-import { createAttachmentDrawing } from "../../../modules/attachments/create-attachment-drawing";
+import { createAttachmentDrawing } from "../../../shared/attachments/create-attachment-drawing";
 import {
   decodeFlowchartAttachment,
   encodeFlowchartAttachment,
@@ -125,6 +124,8 @@ describe("flowchart actions", () => {
       kind: "attachment",
       name: document.title,
       anchor: { row: 2, column: 3 },
+      offsetX: 8,
+      offsetY: 8,
       width: 480,
       height: 300,
       attachment: { display: "document" },
@@ -400,6 +401,7 @@ describe("flowchart actions", () => {
   test("reuses an existing chart as an independent attachment without changing the source", () => {
     const f = fixture();
     const original = addFlowchart(f.sheet, source("Reusable chart"));
+    original.anchor = { ...f.address };
     const originalBefore = structuredClone(original);
     f.actions.open();
     const reused = f.actions.editor.value!.existing[0]!.document;
@@ -411,7 +413,7 @@ describe("flowchart actions", () => {
     expect(retained).toEqual(originalBefore);
     expect(original).toEqual(originalBefore);
     expect(copied!.id).not.toBe(original.id);
-    expect(copied!.anchor).toEqual({ row: 2, column: 3 });
+    expect(copied).toMatchObject({ anchor: { row: 2, column: 3 }, offsetX: 28, offsetY: 28 });
     expect(decodeFlowchartAttachment(copied!.attachment)).toEqual(reused);
     expect(decodeFlowchartAttachment(retained!.attachment)).toEqual(source("Reusable chart"));
   });

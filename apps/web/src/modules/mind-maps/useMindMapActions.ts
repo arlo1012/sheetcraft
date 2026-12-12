@@ -1,4 +1,7 @@
-import { useDiagramActions, type DiagramWorkspace } from "../attachments/useDiagramActions";
+import {
+  useDiagramActions,
+  type DiagramWorkspace,
+} from "../../shared/attachments/useDiagramActions";
 import {
   encodeMindMapAttachment,
   decodeMindMapAttachment,

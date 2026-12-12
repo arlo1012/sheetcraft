@@ -4,8 +4,9 @@ import { createSetSheetDrawingsCommand, type WorkbookCommand } from "@sheetcraft
 import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
 import type { SheetAttachmentDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { Sheet, CellAddress } from "@sheetcraft/core/workbook";
-import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
+import { createBrowserIdFactory } from "../runtime/browser-id-factory";
 import { createAttachmentDrawing } from "./create-attachment-drawing";
+
 export type DiagramWorkspace = {
   getSheets: () => Iterable<Sheet>;
   getSheet: () => Sheet;
@@ -67,48 +68,26 @@ export function useDiagramActions<T extends { title: string }, S extends string>
     if (!target) return;
     error.value = true;
     if (!allowed() || options.getSheet() !== target.sheet) return;
-    const drawings = target.sheet.drawings ?? [];
-    const existing = drawings.find((item) => item.id === target.original?.id);
-    if (
-      target.original &&
-      (existing?.kind !== "attachment" ||
-        existing.attachment.data !== target.original.attachment.data)
-    )
-      return;
+    const { sheet, anchor, original } = target;
+    const drawings = sheet.drawings ?? [];
+    const existing = original && drawings.find((item) => item.id === original.id);
+    if (existing && existing.kind !== "attachment") return;
+    if (original && (!existing || existing.attachment.data !== original.attachment.data)) return;
     try {
       const attachment = config.encode(document);
-      if (
-        existing?.kind === "attachment" &&
-        existing.attachment.data === attachment.data &&
-        existing.name === document.title.trim()
-      ) {
-        close();
-        return;
-      }
-      const existingAtAnchor = existing
-        ? 0
-        : drawings.filter(
-            (item) =>
-              item.kind === "attachment" &&
-              item.anchor.row === target.anchor.row &&
-              item.anchor.column === target.anchor.column,
-          ).length;
-      const baseDrawing = existing
-        ? undefined
-        : createAttachmentDrawing(makeId(config.idPrefix), target.anchor, attachment);
+      const name = document.title.trim();
+      if (existing?.attachment.data === attachment.data && existing.name === name) return close();
       const drawing = existing
-        ? { ...existing, name: document.title.trim(), attachment }
+        ? { ...existing, name, attachment }
         : {
-            ...baseDrawing!,
-            offsetX: baseDrawing!.offsetX + existingAtAnchor * 20,
-            offsetY: baseDrawing!.offsetY + existingAtAnchor * 20,
-            name: document.title.trim(),
+            ...createAttachmentDrawing(makeId(config.idPrefix), anchor, attachment, drawings),
+            name,
             ...(config.frame?.(document) ?? { width: 480, height: 300 }),
           };
       const updated = existing
         ? drawings.map((item) => (item.id === existing.id ? drawing : item))
         : [...drawings, drawing];
-      if (options.execute(createSetSheetDrawingsCommand(target.sheet.id, updated))) {
+      if (options.execute(createSetSheetDrawingsCommand(sheet.id, updated))) {
         close();
         if (!existing) options.onInserted?.(drawing.id);
       }

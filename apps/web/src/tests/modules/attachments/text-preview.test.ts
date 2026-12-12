@@ -1,12 +1,11 @@
-// 未执行：按用户要求仅编写测试，不运行检查。
 import { describe, expect, test } from "vitest";
 import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
 import {
   ATTACHMENT_TEXT_PREVIEW_BYTES,
-  attachmentBlob,
   attachmentText,
   prepareAttachment,
 } from "../../../modules/attachments/attachment-file";
+import { attachmentBlob } from "../../../shared/attachments/attachment-bytes";
 
 function attachment(
   bytes: Uint8Array,

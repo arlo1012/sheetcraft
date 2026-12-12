@@ -14,7 +14,7 @@ import type {
 } from "@sheetcraft/core/workbook";
 import { MessagePlugin } from "tdesign-vue-next/es/message";
 import { useAttachmentActions } from "../../modules/attachments/useAttachmentActions";
-import type { DiagramWorkspace } from "../../modules/attachments/useDiagramActions";
+import type { DiagramWorkspace } from "../../shared/attachments/useDiagramActions";
 import { useCameraActions } from "../../modules/camera/useCameraActions";
 import { useDashboardActions } from "../../modules/dashboards/useDashboardActions";
 import { useFlowchartActions } from "../../modules/flowcharts/useFlowchartActions";

@@ -1,6 +1,6 @@
 import { unzipSync } from "fflate";
 import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
-import { decodeAttachmentBytes } from "./attachment-file";
+import { decodeAttachmentBytes } from "../../shared/attachments/attachment-bytes";
 
 export type WordAttachmentPreview = { html: string; width: number };
 const previews = new WeakMap<SheetAttachment, Promise<WordAttachmentPreview | undefined>>();

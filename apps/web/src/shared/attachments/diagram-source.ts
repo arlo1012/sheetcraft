@@ -1,5 +1,5 @@
 import { normalizeSheetAttachment, type SheetAttachment } from "@sheetcraft/core/sheet-attachments";
-import { decodeAttachmentBytes, encodeAttachmentBytes } from "./attachment-file";
+import { decodeAttachmentBytes, encodeAttachmentBytes } from "./attachment-bytes";
 
 export const MAX_DIAGRAM_SOURCE_BYTES = 1024 * 1024;
 export function encodeDiagramSource(

@@ -1,10 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { MAX_ATTACHMENT_BYTES } from "@sheetcraft/core/sheet-attachments";
-import {
-  prepareAttachment,
-  attachmentBlob,
-  attachmentText,
-} from "../../../modules/attachments/attachment-file";
+import { prepareAttachment, attachmentText } from "../../../modules/attachments/attachment-file";
+import { attachmentBlob } from "../../../shared/attachments/attachment-bytes";
 
 describe("attachment files", () => {
   test("round trips arbitrary bytes without altering MIME metadata", async () => {

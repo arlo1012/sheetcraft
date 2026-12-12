@@ -1,5 +1,6 @@
 import { wordAttachmentDimensions } from "./word-preview";
-import { createAttachmentDrawing } from "./create-attachment-drawing";
+import { createAttachmentDrawing } from "../../shared/attachments/create-attachment-drawing";
+import { attachmentBlob } from "../../shared/attachments/attachment-bytes";
 import { ref, shallowRef } from "vue";
 import { canEditCell, canUseSheetPermission } from "@sheetcraft/core/protection";
 import { createSetSheetDrawingsCommand, type WorkbookCommand } from "@sheetcraft/core/commands";
@@ -7,7 +8,7 @@ import type { SheetAttachmentDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { Workbook, Sheet, CellAddress } from "@sheetcraft/core/workbook";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import { downloadBlob } from "../../shared/files/download";
-import { prepareAttachment, attachmentBlob } from "./attachment-file";
+import { prepareAttachment } from "./attachment-file";
 type AttachmentInsertion = {
   id: number;
   workbook: Workbook;
@@ -112,21 +113,12 @@ export function useAttachmentActions(options: {
     try {
       const attachment = await prepareAttachment(pending.file, display);
       if (!isCurrent(pending)) return;
-      const drawing = createAttachmentDrawing(idFactory("attachment"), pending.address, attachment);
+      const id = idFactory("attachment");
       const dimensions = await wordAttachmentDimensions(attachment);
       if (!isCurrent(pending)) return;
-      if (dimensions) Object.assign(drawing, dimensions);
       const currentDrawings = options.getSheet().drawings ?? [];
-      const existingAtAnchor = currentDrawings.filter(
-        (item) =>
-          item.kind === "attachment" &&
-          item.anchor.row === pending.address.row &&
-          item.anchor.column === pending.address.column,
-      ).length;
-      if (existingAtAnchor > 0) {
-        drawing.offsetX += existingAtAnchor * 20;
-        drawing.offsetY += existingAtAnchor * 20;
-      }
+      const drawing = createAttachmentDrawing(id, pending.address, attachment, currentDrawings);
+      if (dimensions) Object.assign(drawing, dimensions);
       const accepted = options.execute(
         createSetSheetDrawingsCommand(pending.sheet.id, [...currentDrawings, drawing]),
       );

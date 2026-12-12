@@ -1,4 +1,3 @@
-// 未执行：按用户要求仅编写测试，不运行检查。
 // 仅检查 DOCX 解析与独立 HTML 文档；分页、缩放和绘制由真实界面验收覆盖。
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { strToU8, zipSync } from "fflate";
@@ -6,7 +5,7 @@ import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
 import {
   decodeAttachmentBytes,
   encodeAttachmentBytes,
-} from "../../../modules/attachments/attachment-file";
+} from "../../../shared/attachments/attachment-bytes";
 import {
   isWordAttachment,
   readWordAttachmentPreview,
