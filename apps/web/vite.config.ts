@@ -4,6 +4,12 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [vue()],
+  // The app uses the global composition API. Keep the message compiler for
+  // lazy dictionaries, but omit legacy instances and unused template helpers.
+  define: {
+    __VUE_I18N_LEGACY_API__: false,
+    __VUE_I18N_FULL_INSTALL__: false,
+  },
   resolve: { alias: dictionaryAliases },
   optimizeDeps: {
     // These workspace packages publish from dist. Keep them out of the dependency
