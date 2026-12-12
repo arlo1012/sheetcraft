@@ -32,17 +32,29 @@ export function resolveContiguousDataRange(sheet: Sheet, anchor: CellAddress): C
 
   const rows = createLineIndex(anchor.column);
   const columns = createLineIndex(anchor.row);
-  for (const [key, cell] of sheet.cells) {
-    if (!cell.content) continue;
-    const { row, column } = parseCellKey(key);
-    rows.add(row, column);
-    columns.add(column, row);
-  }
-
   let top = anchor.row;
   let bottom = anchor.row;
   let left = anchor.column;
   let right = anchor.column;
+  for (const [key, cell] of sheet.cells) {
+    if (!cell.content) continue;
+    const { row, column } = parseCellKey(key);
+    // Expansion is monotonic. Consume hits on an edge immediately and index
+    // only deferred cells, which might become reachable from a later edge.
+    if (row >= top && row <= bottom && column >= left - 1 && column <= right + 1) {
+      left = Math.min(left, column);
+      right = Math.max(right, column);
+      continue;
+    }
+    if (column >= left && column <= right && row >= top - 1 && row <= bottom + 1) {
+      top = Math.min(top, row);
+      bottom = Math.max(bottom, row);
+      continue;
+    }
+    rows.add(row, column);
+    columns.add(column, row);
+  }
+
   let changed = true;
   while (changed) {
     changed = false;

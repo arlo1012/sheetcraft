@@ -50,4 +50,15 @@ describe("current data region", () => {
       end: at(length - 1, 0),
     });
   });
+
+  test("resolves deferred edges in either insertion order and excludes diagonal islands", () => {
+    const start = at(0, 0);
+    const end = at(3, 2);
+    const path = [start, at(1, 0), at(1, 1), at(2, 1), at(2, 2), end, at(4, 3)];
+    for (const cells of [path, [...path].reverse()]) {
+      const sheet = createTestSheet();
+      for (const address of cells) setCellValue(sheet, address, 1);
+      expect(resolveContiguousDataRange(sheet, start)).toEqual({ start, end });
+    }
+  });
 });
