@@ -1,4 +1,4 @@
-import type { CellAddress, CellRange, Sheet } from "./workbook.js";
+import { getCell, type CellAddress, type CellRange, type Sheet } from "./workbook.js";
 import {
   assertCellAddress,
   assertCellRange,
@@ -6,30 +6,20 @@ import {
   parseCellKey,
 } from "./commands/helpers.js";
 
-function occupiedAddresses(sheet: Sheet): CellAddress[] {
-  return [...sheet.cells].flatMap(([key, cell]) => (cell.content ? [parseCellKey(key)] : []));
-}
-
-function hasContentInRow(
-  addresses: readonly CellAddress[],
-  row: number,
-  left: number,
-  right: number,
-): boolean {
-  return addresses.some(
-    (address) => address.row === row && address.column >= left && address.column <= right,
-  );
-}
-
-function hasContentInColumn(
-  addresses: readonly CellAddress[],
-  column: number,
-  top: number,
-  bottom: number,
-): boolean {
-  return addresses.some(
-    (address) => address.column === column && address.row >= top && address.row <= bottom,
-  );
+// Every interval tested during expansion contains the anchor coordinate.
+// Only the nearest occupied position on either side can decide an intersection.
+function createLineIndex(anchor: number) {
+  const before = new Map<number, number>();
+  const after = new Map<number, number>();
+  return {
+    add(line: number, position: number) {
+      if (position <= anchor) before.set(line, Math.max(position, before.get(line) ?? -Infinity));
+      else after.set(line, Math.min(position, after.get(line) ?? Infinity));
+    },
+    intersects(line: number, start: number, end: number) {
+      return (before.get(line) ?? -Infinity) >= start || (after.get(line) ?? Infinity) <= end;
+    },
+  };
 }
 
 /**
@@ -38,9 +28,16 @@ function hasContentInColumn(
  */
 export function resolveContiguousDataRange(sheet: Sheet, anchor: CellAddress): CellRange {
   assertCellAddress(anchor);
-  const addresses = occupiedAddresses(sheet);
-  if (!addresses.some((address) => address.row === anchor.row && address.column === anchor.column))
-    return { start: { ...anchor }, end: { ...anchor } };
+  if (!getCell(sheet, anchor)?.content) return { start: { ...anchor }, end: { ...anchor } };
+
+  const rows = createLineIndex(anchor.column);
+  const columns = createLineIndex(anchor.row);
+  for (const [key, cell] of sheet.cells) {
+    if (!cell.content) continue;
+    const { row, column } = parseCellKey(key);
+    rows.add(row, column);
+    columns.add(column, row);
+  }
 
   let top = anchor.row;
   let bottom = anchor.row;
@@ -49,19 +46,19 @@ export function resolveContiguousDataRange(sheet: Sheet, anchor: CellAddress): C
   let changed = true;
   while (changed) {
     changed = false;
-    while (hasContentInRow(addresses, top - 1, left, right)) {
+    while (rows.intersects(top - 1, left, right)) {
       top -= 1;
       changed = true;
     }
-    while (hasContentInRow(addresses, bottom + 1, left, right)) {
+    while (rows.intersects(bottom + 1, left, right)) {
       bottom += 1;
       changed = true;
     }
-    while (hasContentInColumn(addresses, left - 1, top, bottom)) {
+    while (columns.intersects(left - 1, top, bottom)) {
       left -= 1;
       changed = true;
     }
-    while (hasContentInColumn(addresses, right + 1, top, bottom)) {
+    while (columns.intersects(right + 1, top, bottom)) {
       right += 1;
       changed = true;
     }
