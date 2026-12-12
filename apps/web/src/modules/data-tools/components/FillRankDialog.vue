@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { Info } from "lucide-vue-next";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
@@ -9,54 +9,30 @@ import { Radio as TRadio, RadioGroup as TRadioGroup } from "tdesign-vue-next/es/
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceInput.vue";
 import { useAppI18n } from "../../../shared/i18n";
+import { useFillDraft, type FillDialogProps } from "../useFillDraft";
 import type { FillRankDraft } from "../fill-number-types";
 
-const props = withDefaults(
-  defineProps<{
-    visible: boolean;
-    initial: FillRankDraft;
-    error?: string;
+const props = defineProps<
+  FillDialogProps<FillRankDraft> & {
     picking?: boolean;
     selectSourceReference?: (current: string) => Promise<string | undefined>;
     selectDestinationReference?: (current: string) => Promise<string | undefined>;
-  }>(),
-  { error: "", picking: false },
-);
-const emit = defineEmits<{ close: []; apply: [draft: FillRankDraft] }>();
+  }
+>();
 const { t } = useAppI18n();
-const copy = (value: FillRankDraft): FillRankDraft => ({ ...value });
-const draft = ref(copy(props.initial));
-const canApply = computed(() =>
-  Boolean(draft.value.sourceRange.trim() && draft.value.destination.trim()),
+const { draft, canApply, applyDraft } = useFillDraft(props, ({ sourceRange, destination }) =>
+  Boolean(sourceRange.trim() && destination.trim()),
 );
 const tieOptions = computed(() => [
   { label: t("dataTools.fill.rankCompetition"), value: "competition" },
   { label: t("dataTools.fill.rankDense"), value: "dense" },
   { label: t("dataTools.fill.rankOrdinal"), value: "ordinal" },
 ]);
-
-watch(
-  () => props.visible,
-  (visible, previous) => {
-    if (visible && !previous) draft.value = copy(props.initial);
-  },
-);
-watch(
-  () => props.initial,
-  (value) => {
-    if (props.visible && !props.picking) draft.value = copy(value);
-  },
-);
-
-function apply(): void {
-  if (canApply.value) emit("apply", copy(draft.value));
-}
 </script>
 
 <template>
   <Dialog
-    v-if="visible"
-    :visible="visible && !picking"
+    :visible="!picking"
     :header="t('dataTools.fill.rank')"
     width="min(460px, calc(100vw - 32px))"
     placement="center"
@@ -64,8 +40,8 @@ function apply(): void {
     :cancel-btn="t('dataTools.fill.cancel')"
     :close-on-overlay-click="false"
     :confirm-on-enter="false"
-    @close="emit('close')"
-    @confirm="apply"
+    @close="close()"
+    @confirm="applyDraft"
   >
     <div class="fill-rank-dialog">
       <p class="fill-rank-dialog__hint">

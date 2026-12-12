@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { InputNumber as TInputNumber } from "tdesign-vue-next/es/input-number";
@@ -18,9 +18,10 @@ afterEach(() => {
 });
 
 test("number sequence publishes finite start, step, and direction", async () => {
+  const apply = vi.fn();
   wrapper = mount(FillNumberSequenceDialog, {
     attachTo: document.body,
-    props: { visible: true, initial: { axis: "rows", start: 1, step: 1 } },
+    props: { initial: { axis: "rows", start: 1, step: 1 }, apply, close: vi.fn() },
     global: { plugins: [createAppI18n("en-US")] },
   });
   const inputs = wrapper.findAllComponents(TInputNumber);
@@ -29,7 +30,7 @@ test("number sequence publishes finite start, step, and direction", async () => 
   wrapper.findComponent(TRadioGroup).vm.$emit("update:modelValue", "columns");
   await wrapper.vm.$nextTick();
   wrapper.findComponent(Dialog).vm.$emit("confirm");
-  expect(wrapper.emitted("apply")?.[0]?.[0]).toEqual({
+  expect(apply).toHaveBeenCalledExactlyOnceWith({
     axis: "columns",
     start: -2.5,
     step: 0.25,
@@ -44,9 +45,10 @@ test("rank keeps an in-progress draft while the range picker is open", async () 
     ties: "competition" as const,
     overwrite: false,
   };
+  const apply = vi.fn();
   wrapper = mount(FillRankDialog, {
     attachTo: document.body,
-    props: { visible: true, initial },
+    props: { initial, apply, close: vi.fn() },
     global: { plugins: [createAppI18n("en-US")] },
   });
   wrapper
@@ -57,18 +59,21 @@ test("rank keeps an in-progress draft while the range picker is open", async () 
     picking: true,
     initial: { ...initial, sourceRange: "=Sheet1!$D$1:$D$3" },
   });
+  expect(wrapper.findComponent(Dialog).props("visible")).toBe(false);
   await wrapper.setProps({ picking: false });
+  expect(wrapper.findComponent(Dialog).props("visible")).toBe(true);
   wrapper.findComponent(Dialog).vm.$emit("confirm");
-  expect(wrapper.emitted("apply")?.[0]?.[0]).toMatchObject({
+  expect(apply).toHaveBeenCalledExactlyOnceWith({
+    ...initial,
     sourceRange: "=Sheet1!$C$1:$C$3",
   });
 });
 
 test("rank publishes its order, tie method, and overwrite setting", async () => {
+  const apply = vi.fn();
   wrapper = mount(FillRankDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       initial: {
         sourceRange: "=Sheet1!$A$1:$A$3",
         destination: "=Sheet1!$B$1",
@@ -76,6 +81,8 @@ test("rank publishes its order, tie method, and overwrite setting", async () => 
         ties: "competition",
         overwrite: false,
       },
+      apply,
+      close: vi.fn(),
     },
     global: { plugins: [createAppI18n("en-US")] },
   });
@@ -84,7 +91,9 @@ test("rank publishes its order, tie method, and overwrite setting", async () => 
   wrapper.findComponent(TCheckbox).vm.$emit("update:modelValue", true);
   await wrapper.vm.$nextTick();
   wrapper.findComponent(Dialog).vm.$emit("confirm");
-  expect(wrapper.emitted("apply")?.[0]?.[0]).toMatchObject({
+  expect(apply).toHaveBeenCalledExactlyOnceWith({
+    sourceRange: "=Sheet1!$A$1:$A$3",
+    destination: "=Sheet1!$B$1",
     order: "ascending",
     ties: "dense",
     overwrite: true,

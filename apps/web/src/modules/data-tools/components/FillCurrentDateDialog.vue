@@ -1,53 +1,33 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import OptionList from "../../../shared/option-list/OptionList.vue";
 import { useAppI18n } from "../../../shared/i18n";
 import { fillDateFormats, formatFillDateSample } from "../fill-date-formats";
+import { useFillDraft, type FillDialogProps } from "../useFillDraft";
 import type { FillCurrentDateDraft } from "../fill-tool-types";
-const props = withDefaults(
-  defineProps<{
-    visible: boolean;
-    initial: FillCurrentDateDraft;
-    error?: string;
-    rangeLabel?: string;
-  }>(),
-  { error: "", rangeLabel: "" },
-);
-const emit = defineEmits<{ close: []; apply: [draft: FillCurrentDateDraft] }>();
+
+const props = defineProps<FillDialogProps<FillCurrentDateDraft> & { rangeLabel?: string }>();
 const { t } = useAppI18n();
-const draft = ref<FillCurrentDateDraft>({ ...props.initial });
-watch(
-  () => props.visible,
-  (visible) => {
-    if (visible) draft.value = { ...props.initial };
-  },
-);
-watch(
-  () => props.initial,
-  (value) => {
-    if (props.visible) draft.value = { ...value };
-  },
-  { deep: true },
-);
+const { draft, applyDraft } = useFillDraft(props);
 const formatOptions = computed<Array<{ value: string; label: string }>>(() =>
-  fillDateFormats.map((value) => ({ value, label: formatFillDateSample(value, draft.value) })),
+  fillDateFormats.map((value) => ({ value, label: formatFillDateSample(value, draft) })),
 );
-const sample = computed(() => formatFillDateSample(draft.value.format, draft.value));
+const sample = computed(() => formatFillDateSample(draft.format, draft));
 </script>
+
 <template>
   <Dialog
-    v-if="visible"
-    :visible="visible"
+    visible
     :header="t('dataTools.fill.currentDateTitle')"
     width="min(400px, calc(100vw - 32px))"
     :confirm-btn="t('dataTools.fill.apply')"
     :cancel-btn="t('dataTools.fill.cancel')"
     :close-on-overlay-click="false"
     :confirm-on-enter="false"
-    @close="emit('close')"
-    @confirm="emit('apply', { ...draft })"
+    @close="close()"
+    @confirm="applyDraft"
   >
     <div class="fill-dialog">
       <p v-if="rangeLabel" class="fill-dialog__range">

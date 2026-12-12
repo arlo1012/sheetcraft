@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Dialog } from "tdesign-vue-next/es/dialog";
@@ -7,24 +7,16 @@ import { DatePicker as TDatePicker, type DatePickerProps } from "tdesign-vue-nex
 import { InputNumber as TInputNumber } from "tdesign-vue-next/es/input-number";
 import { Radio as TRadio, RadioGroup as TRadioGroup } from "tdesign-vue-next/es/radio";
 import { useAppI18n } from "../../../shared/i18n";
+import { useFillDraft, type FillDialogProps } from "../useFillDraft";
 import type { FillSeriesDraft } from "../fill-tool-types";
 
-const props = withDefaults(
-  defineProps<{
-    visible: boolean;
-    initial: FillSeriesDraft;
-    error?: string;
-  }>(),
-  { error: "" },
-);
-const emit = defineEmits<{ close: []; apply: [draft: FillSeriesDraft] }>();
+const props = defineProps<FillDialogProps<FillSeriesDraft>>();
 const { t } = useAppI18n();
-const copy = (value: FillSeriesDraft): FillSeriesDraft => ({ ...value });
-const draft = ref(copy(props.initial));
-const isAuto = computed(() => draft.value.type === "auto");
-const isDate = computed(() => draft.value.type === "date");
+const { draft, canApply, applyDraft } = useFillDraft(props, isValidSeries);
+const isAuto = computed(() => draft.type === "auto");
+const isDate = computed(() => draft.type === "date");
 const datePickerMode = computed(() =>
-  draft.value.dateUnit === "year" ? "year" : draft.value.dateUnit === "month" ? "month" : "date",
+  draft.dateUnit === "year" ? "year" : draft.dateUnit === "month" ? "month" : "date",
 );
 const datePickerFormat = computed(() =>
   datePickerMode.value === "year"
@@ -35,7 +27,7 @@ const datePickerFormat = computed(() =>
 );
 const stepLabel = computed(() => {
   if (!isDate.value) return t("dataTools.fill.step");
-  switch (draft.value.dateUnit) {
+  switch (draft.dateUnit) {
     case "day":
       return t("dataTools.fill.stepDays");
     case "weekday":
@@ -46,91 +38,66 @@ const stepLabel = computed(() => {
       return t("dataTools.fill.stepYears");
   }
 });
-const stopIsValid = computed(() => {
-  const stop = draft.value.stop.trim();
-  if (!stop || isAuto.value) return true;
-  if (!isDate.value) return Number.isFinite(Number(stop));
-  return datePickerMode.value === "year"
-    ? /^\d{4}$/u.test(stop)
-    : datePickerMode.value === "month"
-      ? /^\d{4}-\d{2}$/u.test(stop)
-      : /^\d{4}-\d{2}-\d{2}$/u.test(stop);
-});
-const canApply = computed(
-  () =>
-    isAuto.value ||
-    ((draft.value.trend ||
-      (Number.isFinite(draft.value.step) &&
-        (!isDate.value || Number.isInteger(draft.value.step)))) &&
-      stopIsValid.value),
-);
-let resettingDraft = false;
-function resetDraft() {
-  resettingDraft = true;
-  draft.value = copy(props.initial);
-  resettingDraft = false;
+
+function isValidSeries({ type, step, trend, stop, dateUnit }: FillSeriesDraft): boolean {
+  if (type === "auto") return true;
+  if (!trend && (!Number.isFinite(step) || (type === "date" && !Number.isInteger(step))))
+    return false;
+  const limit = stop.trim();
+  if (!limit) return true;
+  if (type !== "date") return Number.isFinite(Number(limit));
+  return dateUnit === "year"
+    ? /^\d{4}$/u.test(limit)
+    : dateUnit === "month"
+      ? /^\d{4}-\d{2}$/u.test(limit)
+      : /^\d{4}-\d{2}-\d{2}$/u.test(limit);
 }
-watch(
-  () => props.visible,
-  (visible) => {
-    if (visible) resetDraft();
+
+const seriesType = computed({
+  get: () => draft.type,
+  set(type) {
+    if (isDate.value !== (type === "date")) draft.stop = "";
+    draft.type = type;
+    if (type !== "linear" && type !== "growth") draft.trend = false;
   },
-);
-watch(
-  () => props.initial,
-  () => {
-    if (props.visible) resetDraft();
-  },
-  { deep: true },
-);
-watch(
-  () => draft.value.type,
-  (type, previous) => {
-    if (resettingDraft) return;
-    if (type !== "linear" && type !== "growth") draft.value.trend = false;
-    if ((type === "date") !== (previous === "date")) draft.value.stop = "";
-  },
-  { flush: "sync" },
-);
-watch(
-  () => draft.value.dateUnit,
-  () => {
-    if (resettingDraft || !isDate.value || !draft.value.stop) return;
-    const match = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/u.exec(draft.value.stop);
+});
+const dateUnit = computed({
+  get: () => draft.dateUnit,
+  set(unit) {
+    if (unit === draft.dateUnit) return;
+    draft.dateUnit = unit;
+    if (!isDate.value || !draft.stop) return;
+    const match = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/u.exec(draft.stop);
     if (!match) {
-      draft.value.stop = "";
+      draft.stop = "";
       return;
     }
     const date = `${match[1]}-${match[2] ?? "01"}-${match[3] ?? "01"}`;
-    draft.value.stop = date.slice(
+    draft.stop = date.slice(
       0,
       datePickerMode.value === "year" ? 4 : datePickerMode.value === "month" ? 7 : 10,
     );
   },
-  { flush: "sync" },
-);
+});
 const updateDateStop: NonNullable<DatePickerProps["onChange"]> = (value) => {
-  draft.value.stop = typeof value === "string" ? value : "";
+  draft.stop = typeof value === "string" ? value : "";
 };
 function updateNumericStop(value: number | string): void {
-  draft.value.stop = String(value);
-}
-function apply(): void {
-  if (canApply.value) emit("apply", copy(draft.value));
+  draft.stop = String(value);
 }
 </script>
+
 <template>
   <Dialog
-    v-if="visible"
-    :visible="visible"
+    visible
     :header="t('dataTools.fill.seriesTitle')"
     width="min(480px, calc(100vw - 32px))"
     :confirm-btn="{ content: t('dataTools.fill.apply'), disabled: !canApply }"
     :cancel-btn="t('dataTools.fill.cancel')"
     :close-on-overlay-click="false"
     :confirm-on-enter="false"
-    @close="emit('close')"
-    @confirm="apply"
+    @close="close()"
+    @confirm="applyDraft"
   >
     <div class="fill-dialog">
       <div class="fill-dialog__options">
@@ -145,16 +112,14 @@ function apply(): void {
             <TRadio value="columns">{{ t("dataTools.fill.columns") }}</TRadio>
           </TRadioGroup>
           <div class="fill-dialog__trend">
-            <TCheckbox
-              v-model="draft.trend"
-              :disabled="isAuto || (draft.type !== 'linear' && draft.type !== 'growth')"
-              >{{ t("dataTools.fill.trend") }}</TCheckbox
-            >
+            <TCheckbox v-model="draft.trend" :disabled="isAuto || isDate">{{
+              t("dataTools.fill.trend")
+            }}</TCheckbox>
           </div>
         </div>
         <div class="fill-dialog__group" role="group" :aria-label="t('dataTools.fill.seriesType')">
           <span>{{ t("dataTools.fill.seriesType") }}</span>
-          <TRadioGroup v-model="draft.type" direction="vertical">
+          <TRadioGroup v-model="seriesType" direction="vertical">
             <TRadio value="linear">{{ t("dataTools.fill.linear") }}</TRadio>
             <TRadio value="growth">{{ t("dataTools.fill.growth") }}</TRadio>
             <TRadio value="date">{{ t("dataTools.fill.date") }}</TRadio>
@@ -169,7 +134,7 @@ function apply(): void {
           :aria-disabled="!isDate"
         >
           <span>{{ t("dataTools.fill.dateUnit") }}</span>
-          <TRadioGroup v-model="draft.dateUnit" direction="vertical" :disabled="!isDate">
+          <TRadioGroup v-model="dateUnit" direction="vertical" :disabled="!isDate">
             <TRadio value="day">{{ t("dataTools.fill.day") }}</TRadio>
             <TRadio value="weekday">{{ t("dataTools.fill.weekday") }}</TRadio>
             <TRadio value="month">{{ t("dataTools.fill.month") }}</TRadio>

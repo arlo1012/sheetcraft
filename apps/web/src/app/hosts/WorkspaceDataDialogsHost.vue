@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ActivePanel from "../../shared/tabs/ActivePanel.vue";
-import { defineAsyncComponent } from "vue";
+import { computed, defineAsyncComponent } from "vue";
 import type { ExcelDateSystem } from "@sheetcraft/core/formula";
 import type { CellAddress, CellRange, Sheet, SheetEvaluator } from "@sheetcraft/core/workbook";
 import type { useDataToolsController } from "../../modules/data-tools/useDataToolsController";
@@ -92,7 +92,7 @@ const SheetContextFilterDialog = defineAsyncComponent(
   () => import("../../modules/sheet-grid/components/SheetContextFilterDialog.vue"),
 );
 
-defineProps<{
+const props = defineProps<{
   busy: boolean;
   locale: string;
   dateSystem: ExcelDateSystem;
@@ -119,6 +119,11 @@ defineProps<{
   onCloseContextPanels: () => void;
   pickers: ReturnType<typeof useWorkspaceDataRangePickers>["pickers"];
 }>();
+
+const fillDialogProps = computed(() => ({
+  error: props.dataTools.fillError.value,
+  close: props.dataTools.closeFillTool,
+}));
 </script>
 
 <template>
@@ -207,60 +212,48 @@ defineProps<{
   <ActivePanel :name="dataTools.fillDialog.value">
     <template #numberSequence>
       <FillNumberSequenceDialog
-        :visible="true"
+        v-bind="fillDialogProps"
         :initial="dataTools.fillNumberSequenceInitial.value"
-        :error="dataTools.fillError.value"
-        @close="dataTools.closeFillTool"
-        @apply="dataTools.applyFillNumberSequence"
+        :apply="dataTools.applyFillNumberSequence"
       />
     </template>
     <template #rank>
       <FillRankDialog
-        :visible="true"
+        v-bind="fillDialogProps"
         :initial="dataTools.fillRankInitial.value"
-        :error="dataTools.fillError.value"
         :picking="pickers.pickingFillRankRange"
         :select-source-reference="pickers.selectFillRankSource"
         :select-destination-reference="pickers.selectFillRankDestination"
-        @close="dataTools.closeFillTool"
-        @apply="dataTools.applyFillRank"
+        :apply="dataTools.applyFillRank"
       />
     </template>
     <template #series>
       <FillSeriesDialog
-        :visible="true"
+        v-bind="fillDialogProps"
         :initial="dataTools.fillSeriesInitial.value"
-        :error="dataTools.fillError.value"
-        @close="dataTools.closeFillTool"
-        @apply="dataTools.applyFillSeries"
+        :apply="dataTools.applyFillSeries"
       />
     </template>
     <template #blanks>
       <FillBlanksDialog
-        :visible="true"
+        v-bind="fillDialogProps"
         :initial="dataTools.fillBlanksInitial.value"
-        :error="dataTools.fillError.value"
-        @close="dataTools.closeFillTool"
-        @apply="dataTools.applyFillBlanks"
+        :apply="dataTools.applyFillBlanks"
       />
     </template>
     <template #text>
       <FillTextDialog
-        :visible="true"
+        v-bind="fillDialogProps"
         :initial="dataTools.fillTextInitial.value"
-        :error="dataTools.fillError.value"
-        @close="dataTools.closeFillTool"
-        @apply="dataTools.applyFillText"
+        :apply="dataTools.applyFillText"
       />
     </template>
     <template #date>
       <FillCurrentDateDialog
-        :visible="true"
+        v-bind="fillDialogProps"
         :initial="dataTools.fillCurrentDateInitial.value"
-        :error="dataTools.fillError.value"
         :range-label="dataTools.fillRangeLabel.value"
-        @close="dataTools.closeFillTool"
-        @apply="dataTools.applyFillCurrentDate"
+        :apply="dataTools.applyFillCurrentDate"
       />
     </template>
   </ActivePanel>

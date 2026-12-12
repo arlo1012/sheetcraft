@@ -1,50 +1,32 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
 import { Info } from "lucide-vue-next";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Input as TInput } from "tdesign-vue-next/es/input";
 import { Radio as TRadio, RadioGroup as TRadioGroup } from "tdesign-vue-next/es/radio";
 import { useAppI18n } from "../../../shared/i18n";
+import { useFillDraft, type FillDialogProps } from "../useFillDraft";
 import type { FillBlanksDraft } from "../fill-tool-types";
-const props = withDefaults(
-  defineProps<{
-    visible: boolean;
-    initial: FillBlanksDraft;
-    error?: string;
-  }>(),
-  { error: "" },
-);
-const emit = defineEmits<{ close: []; apply: [draft: FillBlanksDraft] }>();
+
+const props = defineProps<FillDialogProps<FillBlanksDraft>>();
 const { t } = useAppI18n();
-const draft = ref<FillBlanksDraft>({ ...props.initial });
-const canApply = computed(() => draft.value.mode !== "value" || Boolean(draft.value.value));
-watch(
-  () => props.visible,
-  (visible) => {
-    if (visible) draft.value = { ...props.initial };
-  },
-);
-watch(
-  () => props.initial,
-  (value) => {
-    if (props.visible) draft.value = { ...value };
-  },
-  { deep: true },
+const { draft, canApply, applyDraft } = useFillDraft(
+  props,
+  ({ mode, value }) => mode !== "value" || Boolean(value),
 );
 </script>
+
 <template>
   <Dialog
-    v-if="visible"
-    :visible="visible"
+    visible
     :header="t('dataTools.fill.blanksTitle')"
     width="min(440px, calc(100vw - 32px))"
     :confirm-btn="{ content: t('dataTools.fill.apply'), disabled: !canApply }"
     :cancel-btn="t('dataTools.fill.cancel')"
     :close-on-overlay-click="false"
     :confirm-on-enter="false"
-    @close="emit('close')"
-    @confirm="canApply && emit('apply', { ...draft })"
+    @close="close()"
+    @confirm="applyDraft"
   >
     <div class="fill-blanks-dialog">
       <p class="fill-blanks-dialog__hint">
