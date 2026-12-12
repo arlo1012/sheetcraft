@@ -6,8 +6,8 @@ import type { SheetViewMode, SheetPageMargin } from "@sheetcraft/sheet-engine/pa
 import type { HeaderFooterEditTarget } from "../../page-layout/header-footer-editor";
 import type { PageLayoutRulerUnit } from "../../page-layout/page-layout-ruler";
 import type { PageMarginDragStart } from "../../page-layout/usePageMarginDrag";
-import type { PageViewPaintState } from "../../page-layout/page-view-types";
-import type { SheetRenderFrame } from "../rendering/sheet-render-frame";
+import type { PageViewPaintState } from "../../sheet-rendering/page-view-types";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 
 const PageHeaderFooterOverlay = defineAsyncComponent(
   () => import("../../page-layout/components/PageHeaderFooterOverlay.vue"),

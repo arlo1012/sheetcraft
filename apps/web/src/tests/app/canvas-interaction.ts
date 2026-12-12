@@ -1,7 +1,7 @@
 import type { CellAddress } from "@sheetcraft/core/workbook";
 import type { VueWrapper } from "@vue/test-utils";
 import SheetSurface from "../../modules/sheet-grid/components/SheetSurface.vue";
-import type { SheetRenderFrame } from "../../modules/sheet-grid/rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../modules/sheet-rendering/sheet-render-frame";
 
 export async function triggerCanvasCell(
   wrapper: VueWrapper,

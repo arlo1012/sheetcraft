@@ -4,8 +4,8 @@ import { DEFAULT_SHEET_PAGE_SETUP } from "@sheetcraft/core/page-setup";
 import PageLayoutRulers, {
   createPageLayoutRulerModel,
 } from "../../../../modules/page-layout/components/PageLayoutRulers.vue";
-import type { PageViewPaintState } from "../../../../modules/page-layout/page-view-types";
-import type { SheetRenderFrame } from "../../../../modules/sheet-grid/rendering/sheet-render-frame";
+import type { PageViewPaintState } from "../../../../modules/sheet-rendering/page-view-types";
+import type { SheetRenderFrame } from "../../../../modules/sheet-rendering/sheet-render-frame";
 import { createAppI18n } from "../../../../shared/i18n";
 
 const state: PageViewPaintState = {

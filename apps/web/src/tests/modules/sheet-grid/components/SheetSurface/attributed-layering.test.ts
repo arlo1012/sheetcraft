@@ -5,7 +5,7 @@ import { createSheetGeometry, type Rect } from "@sheetcraft/sheet-engine/geometr
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import type { CellAddress } from "@sheetcraft/core/workbook";
-import type { PageViewPaintState } from "../../../../../modules/page-layout/page-view-types";
+import type { PageViewPaintState } from "../../../../../modules/sheet-rendering/page-view-types";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
 import surfaceSource from "../../../../../modules/sheet-grid/components/SheetSurface.vue?raw";
 import * as cellScene from "../../../../../modules/sheet-grid/canvas/cell-scene";
@@ -17,7 +17,7 @@ import * as pagePainter from "../../../../../modules/page-layout/rendering/page-
 import * as guidePainter from "../../../../../modules/page-layout/rendering/page-break-guides";
 import * as headerPainter from "../../../../../modules/sheet-grid/rendering/header-painter";
 import * as overlayPainter from "../../../../../modules/sheet-grid/rendering/overlay-painter";
-import { createSheetRenderFrame } from "../../../../../modules/sheet-grid/rendering/sheet-render-frame";
+import { createSheetRenderFrame } from "../../../../../modules/sheet-rendering/sheet-render-frame";
 import type { SheetRenderEnvironment } from "../../../../../modules/sheet-grid/rendering/useSheetRenderEnvironment";
 import { createAppI18n } from "../../../../../shared/i18n";
 import { layoutCellText } from "../../../../../shared/cell-text/text-presentation";

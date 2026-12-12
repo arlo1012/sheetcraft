@@ -12,7 +12,7 @@ import {
   type GestureEvent,
   type PointerSession,
 } from "../../../shared/sheet-input/pointer-session";
-import type { SheetRenderFrame } from "../rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 
 const BORDER_HIT_TOLERANCE = 5;
 const FILL_HANDLE_EXCLUDE_SIZE = 9;

@@ -2,7 +2,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { watch } from "vue";
 import { MessagePlugin } from "tdesign-vue-next/es/message";
-import ImageInsertMenu from "../../../modules/home-tools/components/ImageInsertMenu.vue";
+import ImageInsertMenu from "../../../shared/images/ImageInsertMenu.vue";
 import * as imagePreparation from "../../../shared/image-assets/prepareImageAsset";
 import {
   createWorkbook,

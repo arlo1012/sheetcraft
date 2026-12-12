@@ -1,5 +1,5 @@
 import type { SheetDimensionAxis } from "@sheetcraft/core/workbook";
-import type { HeaderPane } from "./rendering/sheet-render-frame";
+import type { HeaderPane } from "../sheet-rendering/sheet-render-frame";
 
 export const OUTLINE_LEVEL_STEP = 20;
 export const OUTLINE_CONTROL_SIZE = 16;

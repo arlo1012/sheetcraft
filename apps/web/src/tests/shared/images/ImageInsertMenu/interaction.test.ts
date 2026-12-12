@@ -1,8 +1,8 @@
 // 未执行：按用户要求仅编写测试，避免额外内存占用。
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test } from "vitest";
-import ImageInsertMenu from "../../../../../modules/home-tools/components/ImageInsertMenu.vue";
-import { createAppI18n } from "../../../../../shared/i18n";
+import ImageInsertMenu from "../../../../shared/images/ImageInsertMenu.vue";
+import { createAppI18n } from "../../../../shared/i18n";
 
 const mountedWrappers: Array<{ unmount(): void }> = [];
 

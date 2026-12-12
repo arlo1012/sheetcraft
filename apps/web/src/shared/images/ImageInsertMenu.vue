@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { Image as ImageIcon, LayoutGrid } from "lucide-vue-next";
 import { computed, ref, useId } from "vue";
-import { useAppI18n } from "../../../shared/i18n";
-import MenuItem from "../../../shared/menu/MenuItem.vue";
-import MenuSeparator from "../../../shared/menu/MenuSeparator.vue";
-import MenuSurface from "../../../shared/menu/MenuSurface.vue";
-import RibbonMenuButton from "../../../shared/ribbon/RibbonMenuButton.vue";
-import { useMenu } from "../../../shared/menu/useMenu";
+import { useAppI18n } from "../i18n";
+import MenuItem from "../menu/MenuItem.vue";
+import MenuSeparator from "../menu/MenuSeparator.vue";
+import MenuSurface from "../menu/MenuSurface.vue";
+import RibbonMenuButton from "../ribbon/RibbonMenuButton.vue";
+import { useMenu } from "../menu/useMenu";
 
 defineOptions({ inheritAttrs: false });
 

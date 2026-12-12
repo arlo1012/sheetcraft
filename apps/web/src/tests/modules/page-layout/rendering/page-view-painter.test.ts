@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import type { PageViewPaintState } from "../../../../modules/page-layout/page-view-types";
+import type { PageViewPaintState } from "../../../../modules/sheet-rendering/page-view-types";
 import {
   clipPageBreakPreviewPrintArea,
   clipPageBreakPreviewOutside,

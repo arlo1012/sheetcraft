@@ -20,7 +20,7 @@ import { createSheetGridEditorKeydownHandler } from "../../../modules/sheet-grid
 import { useSheetGridSelectionAndNavigation } from "../../../modules/sheet-grid/composables/useSheetGridSelectionAndNavigation";
 import { useSheetAutoFill } from "../../../modules/sheet-grid/composables/useSheetAutoFill";
 import { useCellEditSession } from "../../../shared/cell-editing/useCellEditSession";
-import { createSheetRenderFrame } from "../../../modules/sheet-grid/rendering/sheet-render-frame";
+import { createSheetRenderFrame } from "../../../modules/sheet-rendering/sheet-render-frame";
 import { createAppI18nAsync } from "../../../shared/i18n";
 
 function createPopulatedSheet() {

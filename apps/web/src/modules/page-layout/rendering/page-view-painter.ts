@@ -1,6 +1,6 @@
 import type { Point, Rect, Size } from "@sheetcraft/sheet-engine/geometry";
 import { createCanvasPixelGrid } from "../../../shared/canvas/pixel-grid";
-import type { PageViewPaintState } from "../page-view-types";
+import type { PageViewPaintState } from "../../sheet-rendering/page-view-types";
 
 export const PAGE_LAYOUT_DESKTOP_COLOR = "#e5e7eb";
 

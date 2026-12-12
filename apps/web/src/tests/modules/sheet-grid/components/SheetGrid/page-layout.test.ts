@@ -9,7 +9,7 @@ import {
 import { createSetSheetPageSetupCommand } from "@sheetcraft/core/commands";
 import { executeWorkbookCommand, undoWorkbookCommand } from "@sheetcraft/core/history";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
-import type { PageViewPaintState } from "../../../../../modules/page-layout/page-view-types";
+import type { PageViewPaintState } from "../../../../../modules/sheet-rendering/page-view-types";
 import { activeCell, getCanvasLayout, getSheetRenderFrame, mountSheetGrid } from "./fixture";
 
 type Grid = ReturnType<typeof mountSheetGrid>;

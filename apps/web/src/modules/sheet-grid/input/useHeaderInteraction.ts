@@ -12,8 +12,8 @@ import {
   type PointerSession,
 } from "../../../shared/sheet-input/pointer-session";
 import { clientPointToElementSurface } from "../../../shared/sheet-input/surface-coordinates";
-import type { SheetRenderFrame } from "../rendering/sheet-render-frame";
-import { containsPoint } from "../rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
+import { containsPoint } from "../../sheet-rendering/sheet-render-frame";
 import type {
   HeaderFocus,
   HeaderHit,

@@ -1,6 +1,6 @@
 import type { SheetPageDecoration } from "@sheetcraft/core/page-decoration";
-import type { PageViewPaintState } from "../page-layout/page-view-types";
-import type { SheetRenderFrame } from "../sheet-grid/rendering/sheet-render-frame";
+import type { PageViewPaintState } from "../sheet-rendering/page-view-types";
+import type { SheetRenderFrame } from "../sheet-rendering/sheet-render-frame";
 
 function paintTiledImage(
   context: CanvasRenderingContext2D,

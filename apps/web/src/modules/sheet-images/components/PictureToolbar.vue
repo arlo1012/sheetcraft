@@ -33,7 +33,7 @@ import type {
 } from "../usePictureTools";
 import type { PictureSizeEdit, PictureToolGeometry } from "../picture-tool-geometry";
 import PictureAppearanceTools from "./PictureAppearanceTools.vue";
-import ImageInsertMenu from "../../home-tools/components/ImageInsertMenu.vue";
+import ImageInsertMenu from "../../../shared/images/ImageInsertMenu.vue";
 import { requireStandalonePicture } from "../picture-document-support";
 const props = withDefaults(
   defineProps<{

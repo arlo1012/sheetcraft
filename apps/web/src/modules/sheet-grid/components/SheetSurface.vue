@@ -36,7 +36,7 @@ import { createCanvasImageCache } from "../../../shared/images/canvas-image-cach
 import { clearCanvasTextMetrics } from "../canvas/cell-text-painter";
 import { paintSheetCellIndicators, paintSheetScene } from "../canvas/scene-painter";
 import type { SheetDisplaySnapshot } from "../canvas/sheet-display-snapshot";
-import type { SheetRenderFrame } from "../rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import type { SheetRenderEnvironment } from "../rendering/useSheetRenderEnvironment";
 import { createSheetRenderScheduler } from "../rendering/render-scheduler";
 import { paintSheetHeaders, type HeaderPaintState } from "../rendering/header-painter";
@@ -46,7 +46,7 @@ import {
   paintSheetForeground,
   paintSheetChrome,
 } from "../rendering/overlay-painter";
-import type { PageViewPaintState } from "../../page-layout/page-view-types";
+import type { PageViewPaintState } from "../../sheet-rendering/page-view-types";
 import type { SheetPagination } from "@sheetcraft/sheet-engine/page-layout";
 import {
   clipPageBreakPreviewOutside,

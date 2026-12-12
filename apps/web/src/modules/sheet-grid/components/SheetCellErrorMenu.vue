@@ -7,7 +7,7 @@ import MenuItem from "../../../shared/menu/MenuItem.vue";
 import MenuSeparator from "../../../shared/menu/MenuSeparator.vue";
 import MenuSurface from "../../../shared/menu/MenuSurface.vue";
 import { useMenu } from "../../../shared/menu/useMenu";
-import type { SheetRenderFrame } from "../rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 
 export type CellErrorQuickAction = {
   id: string;

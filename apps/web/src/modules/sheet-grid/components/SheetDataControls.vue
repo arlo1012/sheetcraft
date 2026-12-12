@@ -3,7 +3,7 @@ import { ChevronDown, Minus, Plus } from "lucide-vue-next";
 import { computed, nextTick, ref, useId, watch } from "vue";
 import { columnIndexToLabel } from "@sheetcraft/core/coordinates";
 import type { CellAddress, CellRange, SheetDimensionAxis } from "@sheetcraft/core/workbook";
-import type { SheetRenderFrame } from "../rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import {
   createOutlinePanes,
   getOutlineParents,

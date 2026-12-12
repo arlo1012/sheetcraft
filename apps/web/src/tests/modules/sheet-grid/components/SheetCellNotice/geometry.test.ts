@@ -1,6 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test } from "vitest";
-import type { SheetRenderFrame } from "../../../../../modules/sheet-grid/rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../../../../modules/sheet-rendering/sheet-render-frame";
 import SheetCellNotice from "../../../../../modules/sheet-grid/components/SheetCellNotice.vue";
 
 const wrappers: ReturnType<typeof mount>[] = [];

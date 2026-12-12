@@ -8,7 +8,7 @@ import PictureArrangeTools from "../../../../../modules/sheet-images/components/
 import PictureAssetTools from "../../../../../modules/sheet-images/components/PictureAssetTools.vue";
 import PictureRotationMenu from "../../../../../modules/sheet-images/components/PictureRotationMenu.vue";
 import PictureViewMenu from "../../../../../modules/sheet-images/components/PictureViewMenu.vue";
-import ImageInsertMenu from "../../../../../modules/home-tools/components/ImageInsertMenu.vue";
+import ImageInsertMenu from "../../../../../shared/images/ImageInsertMenu.vue";
 import RibbonButton from "../../../../../shared/ribbon/RibbonButton.vue";
 import { dimension, fixture, listener } from "./fixture";
 

@@ -5,7 +5,7 @@ import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import {
   createSheetRenderFrame,
   getSurfaceCell,
-} from "../../../../modules/sheet-grid/rendering/sheet-render-frame";
+} from "../../../modules/sheet-rendering/sheet-render-frame";
 
 function createLayout(options?: {
   freeze?: { rows: number; columns: number };

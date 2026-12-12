@@ -5,7 +5,7 @@ import { getCellValue } from "@sheetcraft/core/workbook";
 import type { SheetGridViewState } from "@sheetcraft/sheet-engine/view-state";
 import type { SheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
-import type { PageViewPaintState } from "../../../../../modules/page-layout/page-view-types";
+import type { PageViewPaintState } from "../../../../../modules/sheet-rendering/page-view-types";
 import { activeCell, getCanvasLayout, mountSheetGrid, triggerCell } from "./fixture";
 
 type Wrapper = ReturnType<typeof mountSheetGrid>["wrapper"];

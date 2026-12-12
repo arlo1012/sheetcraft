@@ -9,7 +9,7 @@ import type { Point } from "@sheetcraft/sheet-engine/geometry";
 import { areCellAddressesEqual } from "@sheetcraft/sheet-engine/selection";
 import type { SheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import type { HeaderInteractionState } from "../input/useHeaderInteraction";
-import { getSurfaceCell, type SheetRenderFrame } from "../rendering/sheet-render-frame";
+import { getSurfaceCell, type SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import type SheetNotePreviewType from "../components/SheetNotePreview.vue";
 import type { FormulaReferenceEditor } from "../../../shared/formula-editing/formula-editor-contract";
 import {

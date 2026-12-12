@@ -31,7 +31,7 @@ import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
 import SpreadsheetRibbon from "../../../app/SpreadsheetRibbon.vue";
 import SheetGrid from "../../../modules/sheet-grid/components/SheetGrid.vue";
 import SheetSurface from "../../../modules/sheet-grid/components/SheetSurface.vue";
-import type { SheetRenderFrame } from "../../../modules/sheet-grid/rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../../modules/sheet-rendering/sheet-render-frame";
 import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
 import { prepareImageAsset } from "../../../shared/image-assets/prepareImageAsset";
 import { createAppI18n } from "../../../shared/i18n";

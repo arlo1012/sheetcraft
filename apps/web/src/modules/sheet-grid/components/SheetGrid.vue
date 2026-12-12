@@ -58,7 +58,7 @@ import type { ExcelDateSystem } from "@sheetcraft/core/formula";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { DEFAULT_SHEET_PAGE_SETUP, type SheetPageSetup } from "@sheetcraft/core/page-setup";
 import type { SheetViewMode } from "@sheetcraft/sheet-engine/page-layout";
-import type { PageViewPaintState } from "../../page-layout/page-view-types";
+import type { PageViewPaintState } from "../../sheet-rendering/page-view-types";
 import { usePageBreakDrag } from "../../page-layout/usePageBreakDrag";
 import { usePageMarginDrag } from "../../page-layout/usePageMarginDrag";
 import { adjustSheetPageMargin } from "@sheetcraft/sheet-engine/page-layout";
@@ -195,7 +195,7 @@ import {
 } from "../../sheet-images/floating-image-painter";
 import { getDrawingThemeEffects } from "../../sheet-images/drawing-theme-effects";
 import { useSheetDisplaySnapshot } from "../canvas/sheet-display-snapshot";
-import { createSheetRenderFrame } from "../rendering/sheet-render-frame";
+import { createSheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import { useSheetRenderEnvironment } from "../rendering/useSheetRenderEnvironment";
 import { getOutlineGutterSize } from "../outline-layout";
 import type { FormulaReferenceOverlay as FormulaReferenceOverlayGroup } from "../rendering/overlay-types";

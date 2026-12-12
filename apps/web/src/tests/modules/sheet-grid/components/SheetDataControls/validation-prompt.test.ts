@@ -1,6 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test } from "vitest";
-import type { SheetRenderFrame } from "../../../../../modules/sheet-grid/rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../../../../modules/sheet-rendering/sheet-render-frame";
 import SheetDataControls from "../../../../../modules/sheet-grid/components/SheetDataControls.vue";
 import { createAppI18n } from "../../../../../shared/i18n";
 

@@ -12,7 +12,7 @@ import {
   redoWorkbookCommand,
 } from "@sheetcraft/core/history";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
-import type { PageViewPaintState } from "../../../../../modules/page-layout/page-view-types";
+import type { PageViewPaintState } from "../../../../../modules/sheet-rendering/page-view-types";
 import { activeCell, getSheetRenderFrame, mountSheetGrid, triggerCell } from "./fixture";
 
 type Grid = ReturnType<typeof mountSheetGrid>;

@@ -3,7 +3,7 @@ import { TriangleAlert, X } from "lucide-vue-next";
 import { vIconAction } from "../../../shared/focus/icon-action";
 import { computed, ref } from "vue";
 import type { CellAddress } from "@sheetcraft/core/workbook";
-import type { SheetRenderFrame } from "../rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 
 const props = withDefaults(
   defineProps<{

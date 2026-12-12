@@ -3,10 +3,10 @@ import type {
   CanvasCell,
   SheetCanvasScene,
 } from "../../../../modules/sheet-grid/canvas/cell-scene";
-import type { SheetRenderFrame } from "../../../../modules/sheet-grid/rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../../../modules/sheet-rendering/sheet-render-frame";
 import { getAttributedDomCells } from "../../../../modules/sheet-grid/canvas/attributed-dom-overlay";
 import type { CellTextLayout } from "../../../../shared/cell-text/text-presentation";
-import type { PageViewPaintState } from "../../../../modules/page-layout/page-view-types";
+import type { PageViewPaintState } from "../../../../modules/sheet-rendering/page-view-types";
 
 const frame = {
   body: { x: 40, y: 24, width: 200, height: 160 },

@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { getCanvasLayout, mountSheetGrid } from "./fixture";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
 import MenuItem from "../../../../../shared/menu/MenuItem.vue";
-import type { SheetRenderFrame } from "../../../../../modules/sheet-grid/rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../../../../modules/sheet-rendering/sheet-render-frame";
 
 function inlineOffset(element: HTMLElement): number {
   let offset = 0;

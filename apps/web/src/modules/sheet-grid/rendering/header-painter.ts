@@ -3,7 +3,7 @@ import type { SheetDimensionAxis } from "@sheetcraft/core/workbook";
 import type { SelectionMode } from "@sheetcraft/sheet-engine/selection";
 import type { Rect } from "@sheetcraft/sheet-engine/geometry";
 import { createCanvasPixelGrid } from "../../../shared/canvas/pixel-grid";
-import type { HeaderPane, SheetRenderFrame } from "./sheet-render-frame";
+import type { HeaderPane, SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import { paintGripIcon } from "./grip-painter";
 
 export type HeaderFocus = Readonly<{

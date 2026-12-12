@@ -3,7 +3,7 @@ import { createSheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import type { SheetPagination } from "@sheetcraft/sheet-engine/page-layout";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
-import { createSheetRenderFrame } from "../../../../modules/sheet-grid/rendering/sheet-render-frame";
+import { createSheetRenderFrame } from "../../../../modules/sheet-rendering/sheet-render-frame";
 import { paintPageBreakGuides } from "../../../../modules/page-layout/rendering/page-break-guides";
 
 function createContext() {

@@ -20,7 +20,7 @@ import {
 } from "../../shared/cell-editing/useCellEditSession";
 import { completeFormulaForCommit } from "../../shared/formula-editing/formula-commit";
 import { createShortcutDispatcher } from "../../shared/keyboard/shortcut-dispatcher";
-import type { SheetRenderFrame } from "./rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../sheet-rendering/sheet-render-frame";
 
 export type SheetGridEditorKeydownOptions = {
   rowHeaderWidth: number;

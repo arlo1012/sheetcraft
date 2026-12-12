@@ -10,7 +10,7 @@ import type {
 import type { FormulaReferenceEditor } from "../../../shared/formula-editing/formula-editor-contract";
 import type { MessageKey } from "../../../shared/i18n";
 import { useHeaderInteraction, type HeaderInteractionState } from "../input/useHeaderInteraction";
-import type { SheetRenderFrame } from "../rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import type {
   SheetAxisOperationOverlay,
   FormulaReferenceOverlay as FormulaReferenceOverlayGroup,

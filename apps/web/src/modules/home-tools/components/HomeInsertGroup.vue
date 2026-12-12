@@ -2,7 +2,7 @@
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
 import { Link2 } from "lucide-vue-next";
 import { useAppI18n } from "../../../shared/i18n";
-import ImageInsertMenu from "./ImageInsertMenu.vue";
+import ImageInsertMenu from "../../../shared/images/ImageInsertMenu.vue";
 
 defineProps<{ disabled: boolean; hyperlinkDisabled?: boolean; imageDisabled?: boolean }>();
 const emit = defineEmits<{ insertImage: [mode: "cell" | "floating"]; insertHyperlink: [] }>();

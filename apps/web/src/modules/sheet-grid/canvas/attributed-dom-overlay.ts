@@ -1,8 +1,8 @@
 import type { CellAddress } from "@sheetcraft/core/workbook";
 import type { Rect } from "@sheetcraft/sheet-engine/geometry";
 import type { FrozenPaneId } from "@sheetcraft/sheet-engine/frozen-layout";
-import type { PageViewPaintState } from "../../page-layout/page-view-types";
-import type { SheetRenderFrame } from "../rendering/sheet-render-frame";
+import type { PageViewPaintState } from "../../sheet-rendering/page-view-types";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import type { CanvasCell, SheetCanvasScene } from "./cell-scene";
 
 export type AttributedDomCell = Readonly<{

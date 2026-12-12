@@ -2,8 +2,8 @@
 import { computed, type CSSProperties } from "vue";
 import { getPagePaperSize, type SheetPageSetup } from "@sheetcraft/core/page-setup";
 import type { SheetPageMargin } from "@sheetcraft/sheet-engine/page-layout";
-import type { SheetRenderFrame } from "../../sheet-grid/rendering/sheet-render-frame";
-import type { PageViewPage, PageViewPaintState } from "../page-view-types";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
+import type { PageViewPage, PageViewPaintState } from "../../sheet-rendering/page-view-types";
 import type { PageMarginDragStart } from "../usePageMarginDrag";
 import { useAppI18n } from "../../../shared/i18n";
 

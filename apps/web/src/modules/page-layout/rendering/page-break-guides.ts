@@ -1,7 +1,7 @@
 import type { FrozenPaneId } from "@sheetcraft/sheet-engine/frozen-layout";
 import type { PageBreak, SheetPagination } from "@sheetcraft/sheet-engine/page-layout";
 import { createCanvasPixelGrid } from "../../../shared/canvas/pixel-grid";
-import type { SheetRenderFrame } from "../../sheet-grid/rendering/sheet-render-frame";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 
 const AUTOMATIC_BREAK_COLOR = "#5b9bd5";
 const MANUAL_BREAK_COLOR = "#2672d9";

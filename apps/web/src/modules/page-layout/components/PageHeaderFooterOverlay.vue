@@ -9,8 +9,8 @@ import type {
   HeaderFooterSection,
   HeaderFooterVariant,
 } from "../header-footer-editor";
-import type { SheetRenderFrame } from "../../sheet-grid/rendering/sheet-render-frame";
-import type { PageViewPaintState, PageViewPage } from "../page-view-types";
+import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
+import type { PageViewPaintState, PageViewPage } from "../../sheet-rendering/page-view-types";
 import PageHeaderFooterField from "./PageHeaderFooterField.vue";
 
 const props = withDefaults(

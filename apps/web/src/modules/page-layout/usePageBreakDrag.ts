@@ -10,8 +10,8 @@ import {
   type SheetPagination,
 } from "@sheetcraft/sheet-engine/page-layout";
 import type { RowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
-import type { SheetRenderFrame } from "../sheet-grid/rendering/sheet-render-frame";
-import type { PageViewPaintState } from "./page-view-types";
+import type { SheetRenderFrame } from "../sheet-rendering/sheet-render-frame";
+import type { PageViewPaintState } from "../sheet-rendering/page-view-types";
 
 type PageBoundaryHit = SheetPageBoundary | { kind: "corner"; corner: SheetPrintCorner };
 

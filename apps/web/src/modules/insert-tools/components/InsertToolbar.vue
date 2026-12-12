@@ -40,7 +40,7 @@ import {
 import { useAppI18n } from "../../../shared/i18n";
 import RibbonToolbar from "../../../shared/ribbon/RibbonToolbar.vue";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
-import ImageInsertMenu from "../../home-tools/components/ImageInsertMenu.vue";
+import ImageInsertMenu from "../../../shared/images/ImageInsertMenu.vue";
 import SparklineInsertMenu from "../../sparklines/components/SparklineInsertMenu.vue";
 import type { CellSparkline } from "@sheetcraft/core/sparklines";
 
