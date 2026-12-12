@@ -19,6 +19,8 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
+        // Preserve initialization order across grid, image and TDesign chunks.
+        strictExecutionOrder: true,
         codeSplitting: {
           groups: [
             {
@@ -42,40 +44,10 @@ export default defineConfig({
               priority: 35,
             },
             {
-              name: "vendor-tdesign-shared",
-              test: /node_modules[\\/](?:lodash(?:-es)?|@popperjs|dayjs|clipboard|tdesign-icons-vue-next|@tdesign-vue-next|tdesign-vue-next[\\/](?:es|lib)[\\/](?:_common|common|common-components|hooks|utils|config-provider|locale|style|tag))/,
-              priority: 32,
-              includeDependenciesRecursively: false,
-            },
-            {
-              name: "tdesign-image-viewer",
-              test: /node_modules[\\/]tdesign-vue-next[\\/](?:es|lib)[\\/]image-viewer[\\/]/,
-              priority: 28,
-              includeDependenciesRecursively: false,
-            },
-            {
-              name: "tdesign-image",
-              test: /node_modules[\\/]tdesign-vue-next[\\/](?:es|lib)[\\/]image[\\/]/,
-              priority: 27,
-              includeDependenciesRecursively: false,
-            },
-            {
+              // TDesign shares internal modules across components, including eager constants.
               name: "tdesign",
-              test: /node_modules[\\/]tdesign-vue-next[\\/](?:es|lib)[\\/](?:button|message|input|popup|tooltip|loading|select|select-input|radio|checkbox|input-number|dialog|textarea|alert|color-picker|switch)[\\/]/,
-              priority: 25,
-              includeDependenciesRecursively: false,
-            },
-            {
-              name: "tdesign-table",
-              test: /node_modules[\\/](?:tdesign-vue-next[\\/](?:es|lib)[\\/](?:table|pagination)[\\/]|sortablejs[\\/])/,
-              priority: 24,
-              includeDependenciesRecursively: false,
-            },
-            {
-              name: "tdesign-date-picker",
-              test: /node_modules[\\/]tdesign-vue-next[\\/](?:es|lib)[\\/](?:date-picker|time-picker)[\\/]/,
-              priority: 24,
-              includeDependenciesRecursively: false,
+              test: /node_modules[\\/](?:lodash(?:-es)?|@popperjs|dayjs|clipboard|tdesign-icons-vue-next|@tdesign-vue-next|tdesign-vue-next|sortablejs)[\\/]/,
+              priority: 32,
             },
             {
               name: "icons",
@@ -94,7 +66,7 @@ export default defineConfig({
             },
             {
               name: "sheet-grid",
-              test: /apps[\\/]web[\\/]src[\\/]modules[\\/]sheet-grid[\\/](?:canvas|rendering|composables|components[\\/](?:SheetGrid|SheetSurface|CellEditor|SheetFreezeHandles|SheetCellNotice|SheetCellErrorMenu|SheetDataControls|SheetHorizontalScrollbar|SheetGridObjectsOverlay|SheetGridPageLayoutOverlay)\.vue|(?!components[\\/]).+\.ts)/,
+              test: /apps[\\/]web[\\/]src[\\/]modules[\\/](?:sheet-grid|sheet-rendering)[\\/](?:canvas|rendering|composables|components[\\/](?:SheetGrid|SheetSurface|CellEditor|SheetFreezeHandles|SheetCellNotice|SheetCellErrorMenu|SheetDataControls|SheetHorizontalScrollbar|SheetGridObjectsOverlay|SheetGridPageLayoutOverlay)\.vue|(?!components[\\/]).+\.ts)/,
               priority: 15,
             },
             {
