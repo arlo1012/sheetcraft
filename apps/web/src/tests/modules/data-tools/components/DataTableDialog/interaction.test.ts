@@ -17,7 +17,7 @@ const initial = () => ({ range: "=Sheet1!$A$1:$C$3", rowInput: "", columnInput: 
 function dialog(props: Partial<InstanceType<typeof DataTableDialog>["$props"]> = {}) {
   const wrapper = mount(DataTableDialog, {
     attachTo: document.body,
-    props: { visible: true, initial: initial(), ...props },
+    props: { initial: initial(), ...props },
     global: { plugins: [createAppI18n("en-US")] },
   });
   mounted.push(wrapper);

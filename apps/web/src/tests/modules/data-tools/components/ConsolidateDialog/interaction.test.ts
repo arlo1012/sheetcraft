@@ -19,7 +19,6 @@ function mountDialog() {
   const wrapper = mount(ConsolidateDialog, {
     attachTo: host,
     props: {
-      visible: true,
       selectSourceReference: vi.fn(async () => "Other!$C$1:$C$4"),
       initial: {
         sources: ["Sheet1!A1:B2"],

@@ -27,7 +27,7 @@ describe("AdvancedFilterDialog", () => {
     const wrapper = mount(AdvancedFilterDialog, {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
-      props: { visible: true, initial },
+      props: { initial },
     });
     mounted.push(wrapper);
     const inputs = wrapper.findAllComponents({ name: "TInput" });
@@ -48,7 +48,7 @@ describe("AdvancedFilterDialog", () => {
   test("emits its exact range picker field and hides while picking", async () => {
     const wrapper = mount(AdvancedFilterDialog, {
       global: { plugins: [createAppI18n("en-US")] },
-      props: { visible: true, initial },
+      props: { initial },
     });
     mounted.push(wrapper);
     await wrapper.get('[aria-label="Select range: List range"]').trigger("click");
@@ -64,7 +64,6 @@ describe("AdvancedFilterDialog", () => {
           const draft = ref<AdvancedFilterDraft>({ ...initial, criteriaRange: "" });
           return () =>
             h(AdvancedFilterDialog, {
-              visible: true,
               initial: draft.value,
               onDraftChange: (next) => {
                 draft.value = { ...next };

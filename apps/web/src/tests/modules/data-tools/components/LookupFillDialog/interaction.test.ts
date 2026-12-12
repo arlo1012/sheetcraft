@@ -41,7 +41,6 @@ test("defaults fill fields to remaining matching headers without changing the in
   wrapper = mount(LookupFillDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       initial: value,
       sourceColumns: columns,
       targetColumns: columns,
@@ -67,7 +66,6 @@ test("creates an editable first lookup row that can be confirmed without changin
   wrapper = mount(LookupFillDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       initial: initial({
         matchFields: [],
         fillFields: [{ sourceColumn: 1, targetColumn: 1 }],
@@ -89,7 +87,6 @@ test("blocks the field step and names invalid mappings after a range becomes nar
   wrapper = mount(LookupFillDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       initial: initial({
         fillFields: [{ sourceColumn: 2, targetColumn: 2 }],
       }),
@@ -107,12 +104,14 @@ test("blocks the field step and names invalid mappings after a range becomes nar
   expect(button("Next")!.attributes("disabled")).toBeDefined();
 });
 
-test("clears either table without restoring defaults on reactive updates or Back", async () => {
-  wrapper = mount(LookupFillDialog, {
-    attachTo: document.body,
-    props: { visible: true, initial: initial(), sourceColumns: columns, targetColumns: columns },
-    global: { plugins: [createAppI18n("en-US")] },
-  });
+test("keeps cleared mappings during the session and restores defaults on reopen", async () => {
+  const mountDialog = () =>
+    mount(LookupFillDialog, {
+      attachTo: document.body,
+      props: { initial: initial(), sourceColumns: columns, targetColumns: columns },
+      global: { plugins: [createAppI18n("en-US")] },
+    });
+  wrapper = mountDialog();
   await button("Next")!.trigger("click");
   const tables = wrapper.findAllComponents(LookupFieldMappingTable);
   for (const table of tables) {
@@ -127,8 +126,8 @@ test("clears either table without restoring defaults on reactive updates or Back
   await button("Back")!.trigger("click");
   await button("Next")!.trigger("click");
   expect(wrapper.findAllComponents(TSelect)).toHaveLength(0);
-  await wrapper.setProps({ visible: false });
-  await wrapper.setProps({ visible: true });
+  wrapper.unmount();
+  wrapper = mountDialog();
   await button("Next")!.trigger("click");
   expect(wrapper.findAllComponents(TSelect)).toHaveLength(6);
 });
@@ -137,7 +136,6 @@ test("does not auto-match duplicated or missing headers", async () => {
   wrapper = mount(LookupFillDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       initial: initial(),
       sourceColumns: [columns[0]!, columns[1]!, { column: 2, label: "C", header: "Name" }],
       targetColumns: columns,

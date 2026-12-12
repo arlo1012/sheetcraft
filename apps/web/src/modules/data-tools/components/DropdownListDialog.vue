@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onScopeDispose, ref } from "vue";
 import { GripVertical, ChevronDown, ChevronUp, Pencil, PlusCircle, Trash2 } from "lucide-vue-next";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Button as TButton } from "tdesign-vue-next/es/button";
@@ -25,7 +25,6 @@ import type { DropdownListDraft, DropdownListInitial } from "../dropdown-list-ty
 
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     initial: DropdownListInitial;
     error?: string;
     suspended?: boolean;
@@ -53,9 +52,13 @@ function createDraft(value: DropdownListInitial): DropdownListDraft {
 }
 
 const draft = ref<DropdownListDraft>(createDraft(props.initial));
-const selectedIndex = ref(-1);
+const selectedIndex = ref(!props.suspended && draft.value.items.length ? 0 : -1);
 const editingIndex = ref<number>();
 const editingValue = ref("");
+let active = true;
+onScopeDispose(() => {
+  active = false;
+});
 const canDrag = computed(() => draft.value.mode === "manual" && editingIndex.value === undefined);
 const itemRows = computed(() => draft.value.items.map((text, id) => ({ id, text })));
 const itemColumns = computed<PrimaryTableCol[]>(() => [
@@ -104,19 +107,6 @@ const canConfirm = computed(() => {
 });
 const canEditSelected = computed(
   () => selectedIndex.value >= 0 && selectedIndex.value < draft.value.items.length,
-);
-
-function reset(): void {
-  draft.value = createDraft(props.initial);
-  selectedIndex.value = draft.value.items.length ? 0 : -1;
-  editingIndex.value = undefined;
-}
-watch(
-  () => props.visible,
-  (visible, wasVisible) => {
-    if (visible && !wasVisible && !props.suspended) reset();
-  },
-  { immediate: true },
 );
 
 function markChanged(): void {
@@ -229,19 +219,17 @@ function apply(): void {
   emit("apply", copy(draft.value));
 }
 async function selectRange(current: string): Promise<string | undefined> {
-  const original = draft.value;
   const selected = await props.selectReference?.(current, { singleCell: false });
-  return props.visible && draft.value === original ? selected : undefined;
+  return active ? selected : undefined;
 }
 </script>
 
 <template>
   <Dialog
-    v-if="visible"
     role="dialog"
     aria-modal="true"
     :aria-label="t('dataTools.dropdown.title')"
-    :visible="visible && !suspended"
+    :visible="!suspended"
     :header="t('dataTools.dropdown.title')"
     width="min(400px, calc(100vw - 32px))"
     placement="center"

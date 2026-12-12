@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Dialog } from "tdesign-vue-next/es/dialog";
@@ -9,23 +9,19 @@ import { useAppI18n } from "../../../shared/i18n";
 import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import type { DataToolColumn, SubtotalDraft } from "../data-tools-types";
 const props = defineProps<{
-  visible: boolean;
   columns: readonly DataToolColumn[];
   hasSubtotals?: boolean;
 }>();
 const emit = defineEmits<{ close: []; apply: [draft: SubtotalDraft]; removeAll: [] }>();
 const { t } = useAppI18n();
-function createDraft(): SubtotalDraft {
-  return {
-    groupColumn: props.columns[0]?.column ?? 0,
-    function: "sum",
-    valueColumns: props.columns.slice(1).map((column) => column.column),
-    replaceExisting: true,
-    pageBreaks: false,
-    summaryBelow: true,
-  };
-}
-const draft = ref<SubtotalDraft>(createDraft());
+const draft = ref<SubtotalDraft>({
+  groupColumn: props.columns[0]?.column ?? 0,
+  function: "sum",
+  valueColumns: props.columns.slice(1).map((column) => column.column),
+  replaceExisting: true,
+  pageBreaks: false,
+  summaryBelow: true,
+});
 const columns = computed(() =>
   props.columns.map((column) => ({
     label: column.header ? `${column.label} (${column.header})` : column.label,
@@ -40,12 +36,6 @@ const functions = computed(() => [
   { label: t("dataTools.outline.minimum"), value: "min" },
   { label: t("dataTools.outline.product"), value: "product" },
 ]);
-watch(
-  () => props.visible,
-  (visible) => {
-    if (visible) draft.value = createDraft();
-  },
-);
 function toggle(column: number, checked: boolean): void {
   draft.value.valueColumns = checked
     ? [...new Set([...draft.value.valueColumns, column])]
@@ -58,11 +48,10 @@ function apply(): void {
 </script>
 <template>
   <Dialog
-    v-if="visible"
+    visible
     role="dialog"
     aria-modal="true"
     :aria-label="t('dataTools.outline.subtotalTitle')"
-    :visible="visible"
     :header="t('dataTools.outline.subtotalTitle')"
     width="min(480px, calc(100vw - 32px))"
     placement="center"

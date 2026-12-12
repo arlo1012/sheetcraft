@@ -18,7 +18,6 @@ function open() {
   wrapper = mount(SubtotalDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       hasSubtotals: true,
       columns: [
         { column: 7, label: "H", header: "Category" },
@@ -67,13 +66,13 @@ test("uses WPS defaults on reopen and retains Remove All", async () => {
     .findAllComponents(TCheckbox)
     .find((check) => check.text() === "Summary below data")!
     .vm.$emit("update:modelValue", false);
-  await dialog.setProps({ visible: false });
-  await dialog.setProps({ visible: true });
+  dialog.unmount();
+  const reopened = open();
   await confirm().trigger("click");
-  expect(dialog.emitted("apply")?.at(-1)?.[0]).toMatchObject({ summaryBelow: true });
+  expect(reopened.emitted("apply")?.at(-1)?.[0]).toMatchObject({ summaryBelow: true });
   const remove = new DOMWrapper(document.body)
     .findAll("button")
     .find((button) => button.text() === "Remove All")!;
   await remove.trigger("click");
-  expect(dialog.emitted("removeAll")).toHaveLength(1);
+  expect(reopened.emitted("removeAll")).toHaveLength(1);
 });

@@ -31,7 +31,6 @@ function mountDialog(
   wrapper = mount(TextToColumnsDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       destinationLabel: "A1",
       preview: options.preview ?? ["2026-09-21", "001"],
       suggestions: options.suggestions ?? [suggestion],

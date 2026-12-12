@@ -10,7 +10,6 @@ import type { DuplicateToolDraft, DuplicateToolMode } from "../duplicate-tools-t
 
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     mode: DuplicateToolMode;
     initial: DuplicateToolDraft;
     error?: string;
@@ -39,15 +38,9 @@ async function pickRange() {
   return undefined;
 }
 watch(
-  () => props.visible,
-  (visible) => {
-    if (visible && !props.picking) draft.value = { ...props.initial };
-  },
-);
-watch(
   () => props.initial,
   (initial) => {
-    if (props.visible) draft.value = { ...initial };
+    draft.value = { ...initial };
   },
   { deep: true },
 );
@@ -61,13 +54,12 @@ watch(
 </script>
 <template>
   <Dialog
-    v-if="visible"
     role="dialog"
     aria-modal="true"
     :aria-label="title"
     width="min(420px, calc(100vw - 32px))"
     placement="center"
-    :visible="visible && !picking"
+    :visible="!picking"
     :header="title"
     :confirm-btn="{
       content: t('dataTools.duplicates.apply'),

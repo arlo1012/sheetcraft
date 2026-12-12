@@ -22,7 +22,6 @@ function mountDialog(overrides: Record<string, unknown> = {}) {
   const wrapper = mount(TextToColumnsDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       destinationLabel: "E1",
       previewRows: [{ row: 0, values: ["first", "second"] }],
       sourceRows: [{ row: 0, text: "first,second" }],
@@ -113,7 +112,7 @@ describe("TextToColumnsDialog flow regressions", () => {
           };
           return { onDraftChange, previewRows, suggestions };
         },
-        template: `<TextToColumnsDialog visible destination-label="E1" :preview-rows="previewRows" :suggestions="suggestions" @draft-change="onDraftChange" />`,
+        template: `<TextToColumnsDialog destination-label="E1" :preview-rows="previewRows" :suggestions="suggestions" @draft-change="onDraftChange" />`,
       }),
       { attachTo: document.body, global: { plugins: [createAppI18n("en-US")] } },
     );
@@ -152,12 +151,13 @@ describe("TextToColumnsDialog flow regressions", () => {
       columnTypes: ["text", "general"],
     });
 
-    await dialog.setProps({ visible: false });
-    await dialog.setProps({ visible: true });
-    await nextTick();
-    expect(dialog.emitted("draftChange")?.at(-1)?.[0]).toMatchObject({
+    mounted.splice(mounted.indexOf(dialog), 1);
+    dialog.unmount();
+    const reopened = mountDialog();
+    expect(reopened.emitted("draftChange")?.at(-1)?.[0]).toMatchObject({
       mode: "auto",
       autoSuggestionId: suggestion.id,
+      columnTypes: ["general", "general"],
     });
   });
 

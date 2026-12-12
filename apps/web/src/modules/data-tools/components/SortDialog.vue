@@ -32,7 +32,6 @@ import type {
 type SortRow = SortLevel & { id: number };
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     columns: readonly DataToolColumn[];
     rangeLabel?: string;
     initial?: SortInitial;
@@ -45,17 +44,24 @@ const emit = defineEmits<{ close: []; apply: [draft: SortDraft] }>();
 const { t } = useAppI18n();
 const contentRef = ref<HTMLElement | null>(null);
 const popupProps = { attach: () => contentRef.value ?? document.body };
-const rows = ref<SortRow[]>([]);
-const selectedId = ref<number>();
-const hasHeader = ref(true);
-const caseSensitive = ref(false);
-const sortMethod = ref<NonNullable<SortDraft["sortMethod"]>>("pinyin");
+let nextId = 0;
+const initialColumn =
+  props.columns.find((item) => item.column === props.initial?.column) ?? props.columns[0];
+const initialLevels: readonly SortLevel[] = props.initial?.levels?.length
+  ? props.initial.levels
+  : initialColumn
+    ? [{ column: initialColumn.column, direction: props.initial?.direction ?? "ascending" }]
+    : [];
+const rows = ref<SortRow[]>(initialLevels.map(createRow));
+const selectedId = ref(rows.value[0]?.id);
+const hasHeader = ref(props.initial?.headerLocked || (props.initial?.hasHeader ?? true));
+const caseSensitive = ref(props.initial?.caseSensitive ?? false);
+const sortMethod = ref<NonNullable<SortDraft["sortMethod"]>>(props.initial?.sortMethod ?? "pinyin");
 const optionsVisible = ref(false);
 const customListRowId = ref<number>();
 const customListRow = computed(() => rows.value.find((row) => row.id === customListRowId.value));
 const optionCaseSensitive = ref(false);
 const optionSortMethod = ref<NonNullable<SortDraft["sortMethod"]>>("pinyin");
-let nextId = 0;
 const maxLevels = 64;
 const selectedIndex = computed(() => rows.value.findIndex((row) => row.id === selectedId.value));
 const columnOptions = computed(() =>
@@ -206,6 +212,10 @@ function changeIcon(row: SortRow, value: unknown): void {
   const option = iconsFor(row).find((option) => option.value === value);
   if (option) row.icon = option.icon ? { ...option.icon } : null;
 }
+rows.value.forEach((row) => {
+  if (!hasHeader.value) syncColor(row);
+  syncIcon(row);
+});
 watch([hasHeader, () => props.colorColumns, () => props.iconColumns], () => {
   rows.value.forEach((row) => {
     syncColor(row);
@@ -235,43 +245,19 @@ const rowAttributes: TableRowAttributes<TableRowData> = ({ row }) => ({
   "data-sort-row": String(row.id),
   "aria-selected": String(selectedId.value === row.id),
 });
-watch(
-  () => props.visible,
-  (visible) => {
-    optionsVisible.value = false;
-    customListRowId.value = undefined;
-    if (!visible) return;
-    hasHeader.value = props.initial?.headerLocked || (props.initial?.hasHeader ?? true);
-    caseSensitive.value = props.initial?.caseSensitive ?? false;
-    sortMethod.value = props.initial?.sortMethod ?? "pinyin";
-    const column =
-      props.columns.find((item) => item.column === props.initial?.column) ?? props.columns[0];
-    const initialLevels = props.initial?.levels?.length
-      ? props.initial.levels
-      : column
-        ? [{ column: column.column, direction: props.initial?.direction ?? "ascending" }]
-        : [];
-    rows.value = initialLevels.map((level) => ({
-      ...level,
-      ...(level.customOrder ? { customOrder: [...level.customOrder] } : {}),
-      ...(level.icon ? { icon: { ...level.icon } } : {}),
-      id: ++nextId,
-    }));
-    rows.value.forEach(syncIcon);
-    selectedId.value = rows.value[0]?.id;
-  },
-  { immediate: true },
-);
 function selectRows(keys: Array<string | number>): void {
   if (typeof keys[0] === "number") selectedId.value = keys[0];
 }
-function insertLevel(level: SortLevel, afterIndex = selectedIndex.value): void {
-  const row = {
+function createRow(level: SortLevel): SortRow {
+  return {
     ...level,
     ...(level.customOrder ? { customOrder: [...level.customOrder] } : {}),
     ...(level.icon ? { icon: { ...level.icon } } : {}),
     id: ++nextId,
   };
+}
+function insertLevel(level: SortLevel, afterIndex = selectedIndex.value): void {
+  const row = createRow(level);
   rows.value.splice(afterIndex + 1, 0, row);
   selectedId.value = row.id;
 }
@@ -348,8 +334,7 @@ function apply(): void {
 
 <template>
   <Dialog
-    v-if="visible"
-    :visible="visible && !optionsVisible && customListRowId === undefined"
+    :visible="!optionsVisible && customListRowId === undefined"
     :header="t('dataTools.sort.title')"
     width="min(900px, calc(100vw - 32px))"
     placement="center"
@@ -563,15 +548,15 @@ function apply(): void {
     </div>
   </Dialog>
   <CustomSortListDialog
-    v-if="visible && customListRowId !== undefined"
+    v-if="customListRowId !== undefined"
     :visible="true"
     :initial-order="customListRow?.customOrder"
     @close="customListRowId = undefined"
     @apply="applyCustomList"
   />
   <Dialog
-    v-if="visible && optionsVisible"
-    :visible="visible && optionsVisible"
+    v-if="optionsVisible"
+    visible
     :header="t('dataTools.sort.optionsTitle')"
     width="min(320px, calc(100vw - 32px))"
     placement="center"

@@ -21,7 +21,6 @@ type Step = "ranges" | "fields" | "preview";
 type MappingKind = "matchFields" | "fillFields";
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     initial: LookupFillDraft;
     error?: string;
     preview?: LookupFillPreview;
@@ -213,15 +212,9 @@ function reset(value: LookupFillDraft): void {
 watch(
   () => props.initial,
   (value) => {
-    if (props.visible && !props.picking && !same(value, draft.value)) reset(value);
+    if (!props.picking && !same(value, draft.value)) reset(value);
   },
   { deep: true },
-);
-watch(
-  () => props.visible,
-  (visible) => {
-    if (visible && !props.picking) reset(props.initial);
-  },
 );
 watch(
   draft,
@@ -234,8 +227,7 @@ watch(
 
 <template>
   <Dialog
-    v-if="visible"
-    :visible="visible && !picking"
+    :visible="!picking"
     :header="t('dataTools.lookupFill.title')"
     :width="step === 'fields' ? 'min(860px, calc(100vw - 32px))' : 'min(640px, calc(100vw - 32px))'"
     placement="center"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onScopeDispose, ref } from "vue";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Dialog } from "tdesign-vue-next/es/dialog";
@@ -20,7 +20,6 @@ import {
 } from "../validation-draft";
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     initial?: DataValidationInitial;
     dateSystem?: ExcelDateSystem;
     suspended?: boolean;
@@ -49,8 +48,12 @@ const empty = (): DataValidationDraft => ({
   errorStyle: "stop",
   showErrorAlert: true,
 });
-const draft = ref<DataValidationDraft>(empty());
+const draft = ref(createValidationDraft(props.initial, props.dateSystem, empty));
 const activeTab = ref("settings");
+let active = true;
+onScopeDispose(() => {
+  active = false;
+});
 const operators = computed(() =>
   [
     "between",
@@ -76,15 +79,6 @@ const types = computed(() =>
     ),
   })),
 );
-watch(
-  () => props.visible,
-  (visible) => {
-    if (!visible) return;
-    activeTab.value = "settings";
-    draft.value = createValidationDraft(props.initial, props.dateSystem, empty);
-  },
-  { immediate: true },
-);
 const needsSecond = computed(
   () => draft.value.operator === "between" || draft.value.operator === "notBetween",
 );
@@ -108,9 +102,8 @@ async function selectDraftReference(
   current: string,
   singleCell: boolean,
 ): Promise<string | undefined> {
-  const original = draft.value;
   const selected = await props.selectReference?.(current, { singleCell });
-  return props.visible && draft.value === original ? selected : undefined;
+  return active ? selected : undefined;
 }
 function onDialogKeydown(event: KeyboardEvent): void {
   if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && canApply.value) {
@@ -121,13 +114,12 @@ function onDialogKeydown(event: KeyboardEvent): void {
 </script>
 <template>
   <Dialog
-    v-if="visible"
     role="dialog"
     aria-modal="true"
     placement="center"
     width="min(520px, calc(100vw - 32px))"
     :aria-label="t('dataTools.validation.title')"
-    :visible="visible && !suspended"
+    :visible="!suspended"
     :header="t('dataTools.validation.title')"
     :close-on-overlay-click="false"
     :confirm-on-enter="false"

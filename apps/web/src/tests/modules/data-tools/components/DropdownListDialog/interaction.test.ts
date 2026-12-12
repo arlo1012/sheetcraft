@@ -22,7 +22,7 @@ const initial = () => ({
 function mountDialog(overrides: Record<string, unknown> = {}) {
   wrapper = mount(DropdownListDialog, {
     attachTo: document.body,
-    props: { visible: true, initial: initial(), ...overrides },
+    props: { initial: initial(), ...overrides },
     global: { plugins: [createAppI18n("en-US")] },
   });
   return wrapper;

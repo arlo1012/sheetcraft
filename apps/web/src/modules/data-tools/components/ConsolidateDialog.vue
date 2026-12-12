@@ -12,7 +12,6 @@ import type { ConsolidateDraft, ConsolidatePreview } from "../consolidate-types"
 
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     initial: ConsolidateDraft;
     error?: string;
     preview?: ConsolidatePreview;
@@ -88,18 +87,9 @@ function removeSource(): void {
   );
 }
 watch(
-  () => props.visible,
-  (visible) => {
-    if (visible && !props.picking) {
-      draft.value = copyDraft(props.initial);
-      selectSource(draft.value.sources.length ? 0 : -1);
-    }
-  },
-);
-watch(
   () => props.initial,
   (initial) => {
-    if (props.visible && !props.picking) draft.value = copyDraft(initial);
+    if (!props.picking) draft.value = copyDraft(initial);
   },
   { deep: true },
 );
@@ -115,13 +105,12 @@ watch(
 
 <template>
   <Dialog
-    v-if="visible"
     role="dialog"
     aria-modal="true"
     :aria-label="t('dataTools.consolidate.title')"
     width="min(640px, calc(100vw - 32px))"
     placement="center"
-    :visible="visible && !picking"
+    :visible="!picking"
     :header="t('dataTools.consolidate.title')"
     :close-btn="!busy"
     :close-on-overlay-click="false"

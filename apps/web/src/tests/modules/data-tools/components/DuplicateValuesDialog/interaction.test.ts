@@ -21,7 +21,7 @@ function mountDialog(mode: "highlight" | "count" | "reject") {
   document.body.append(host);
   const wrapper = mount(DuplicateValuesDialog, {
     attachTo: host,
-    props: { visible: true, mode, initial },
+    props: { mode, initial },
     global: { plugins: [createAppI18n("en-US")] },
   });
   wrappers.push(wrapper);

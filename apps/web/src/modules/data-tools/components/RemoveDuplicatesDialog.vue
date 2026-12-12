@@ -6,7 +6,6 @@ import { Dialog } from "tdesign-vue-next/es/dialog";
 import { useAppI18n } from "../../../shared/i18n";
 import type { DataToolColumn, RemoveDuplicatesDraft } from "../data-tools-types";
 const props = defineProps<{
-  visible: boolean;
   columns: readonly DataToolColumn[];
   removalCount?: number;
   initial?: RemoveDuplicatesDraft;
@@ -18,7 +17,11 @@ const emit = defineEmits<{
   draftChange: [draft: RemoveDuplicatesDraft];
 }>();
 const { t } = useAppI18n();
-const draft = ref<RemoveDuplicatesDraft>({ hasHeader: true, columns: [] });
+const draft = ref<RemoveDuplicatesDraft>(
+  props.initial
+    ? { ...props.initial, columns: [...props.initial.columns] }
+    : { hasHeader: true, columns: props.columns.map((column) => column.column) },
+);
 const selectedCount = computed(
   () => props.columns.filter((column) => draft.value.columns.includes(column.column)).length,
 );
@@ -26,16 +29,6 @@ const allSelected = computed(
   () => props.columns.length > 0 && selectedCount.value === props.columns.length,
 );
 const partlySelected = computed(() => selectedCount.value > 0 && !allSelected.value);
-watch(
-  () => props.visible,
-  (visible) => {
-    if (visible)
-      draft.value = props.initial
-        ? { ...props.initial, columns: [...props.initial.columns] }
-        : { hasHeader: true, columns: props.columns.map((column) => column.column) };
-  },
-  { immediate: true },
-);
 watch(draft, (value) => emit("draftChange", { ...value, columns: [...value.columns] }), {
   deep: true,
 });
@@ -56,11 +49,10 @@ function invertSelection(): void {
 </script>
 <template>
   <Dialog
-    v-if="visible"
+    visible
     role="dialog"
     aria-modal="true"
     :aria-label="t('dataTools.removeDuplicates.title')"
-    :visible="visible"
     :header="t('dataTools.removeDuplicates.title')"
     :confirm-btn="{
       content: t('dataTools.removeDuplicates.confirm'),

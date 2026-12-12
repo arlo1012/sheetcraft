@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Dialog } from "tdesign-vue-next/es/dialog";
@@ -15,7 +15,6 @@ import {
 } from "../duplicate-error-preferences";
 
 const props = defineProps<{
-  visible: boolean;
   settings: ErrorCheckSettings;
   ignoredCount: number;
 }>();
@@ -61,17 +60,9 @@ const isDefaultRules = computed(() =>
   ERROR_CHECK_RULE_KEYS.every((key) => draft.value[key] === DEFAULT_ERROR_CHECK_SETTINGS[key]),
 );
 
-function restoreDraft(): void {
-  draft.value = { ...DEFAULT_ERROR_CHECK_SETTINGS, ...props.settings };
-  resetIgnored.value = false;
-}
-function close(): void {
-  restoreDraft();
-  emit("close");
-}
 function confirm(): void {
   emit("confirm", { settings: { ...draft.value }, resetIgnored: resetIgnored.value });
-  close();
+  emit("close");
 }
 function toggleResetIgnored(): void {
   if (props.ignoredCount > 0) resetIgnored.value = !resetIgnored.value;
@@ -86,31 +77,22 @@ function restoreDefaultRules(): void {
   for (const key of ERROR_CHECK_RULE_KEYS) next[key] = DEFAULT_ERROR_CHECK_SETTINGS[key];
   draft.value = next;
 }
-watch(
-  () => props.visible,
-  (visible) => {
-    if (visible) restoreDraft();
-  },
-  { immediate: true },
-);
 </script>
 
 <template>
   <Dialog
-    v-if="visible"
+    visible
     role="dialog"
     aria-modal="true"
     placement="center"
     width="min(620px, calc(100vw - 32px))"
-    :visible="visible"
     :header="t('dataTools.duplicates.errorChecks.title')"
     :aria-label="t('dataTools.duplicates.errorChecks.title')"
     :close-on-overlay-click="false"
     :confirm-on-enter="false"
-    @close="close"
+    @close="emit('close')"
   >
     <TForm
-      v-if="visible"
       class="duplicate-error-check-options-dialog sheetcraft-form-grid"
       label-align="top"
       :prevent-submit-default="true"
@@ -211,9 +193,13 @@ watch(
         "
         theme="info"
       >
-        <TButton theme="default" variant="base" data-duplicate-error-cancel @click="close">{{
-          t("dataTools.duplicates.errorChecks.cancel")
-        }}</TButton>
+        <TButton
+          theme="default"
+          variant="base"
+          data-duplicate-error-cancel
+          @click="emit('close')"
+          >{{ t("dataTools.duplicates.errorChecks.cancel") }}</TButton
+        >
         <TButton theme="primary" variant="base" data-duplicate-error-confirm @click="confirm">{{
           t("dataTools.duplicates.errorChecks.confirm")
         }}</TButton>

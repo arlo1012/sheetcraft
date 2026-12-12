@@ -17,7 +17,6 @@ import type {
 
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     draft: DataProofreadingDraft;
     issues: readonly DataProofreadingIssue[];
     hasScanned?: boolean;
@@ -108,12 +107,11 @@ function selectIssues(keys: Array<string | number>): void {
 
 <template>
   <Dialog
-    v-if="visible"
     role="dialog"
     aria-modal="true"
     width="min(980px, calc(100vw - 32px))"
     placement="center"
-    :visible="visible && !picking"
+    :visible="!picking"
     :header="t('proofreading.title')"
     :aria-label="t('proofreading.title')"
     :close-btn="!busy"

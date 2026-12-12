@@ -10,7 +10,6 @@ import { useAppI18n } from "../../../shared/i18n";
 import type { AdvancedFilterDraft } from "../data-tools-types";
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     initial: AdvancedFilterDraft;
     busy?: boolean;
     error?: string;
@@ -27,15 +26,9 @@ const emit = defineEmits<{
 const { t } = useAppI18n();
 const draft = ref<AdvancedFilterDraft>({ ...props.initial });
 watch(
-  () => props.visible,
-  (visible) => {
-    if (visible && !props.picking) draft.value = { ...props.initial };
-  },
-);
-watch(
   () => props.initial,
   (initial) => {
-    if (props.visible) draft.value = { ...initial };
+    draft.value = { ...initial };
   },
   { deep: true },
 );
@@ -61,12 +54,11 @@ function pickField(field: "listRange" | "criteriaRange" | "destination") {
 </script>
 <template>
   <Dialog
-    v-if="visible"
     role="dialog"
     aria-modal="true"
     :aria-label="t('dataTools.advanced.title')"
     width="min(460px, calc(100vw - 32px))"
-    :visible="visible && !picking"
+    :visible="!picking"
     :header="t('dataTools.advanced.title')"
     :confirm-btn="{ content: t('dataTools.advanced.apply'), disabled: busy || !canApply }"
     :cancel-btn="t('dataTools.common.cancel')"

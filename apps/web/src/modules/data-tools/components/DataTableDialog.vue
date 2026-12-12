@@ -13,7 +13,6 @@ import type { DataTableDraft, DataTablePreview } from "../data-table-types";
 
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     initial: DataTableDraft;
     busy?: boolean;
     error?: string;
@@ -103,15 +102,9 @@ function confirm(): void {
 }
 
 watch(
-  () => props.visible,
-  (visible) => {
-    if (visible && !props.suspended) draft.value = copyDraft(props.initial);
-  },
-);
-watch(
   () => props.initial,
   (initial) => {
-    if (props.visible && !props.suspended) draft.value = copyDraft(initial);
+    if (!props.suspended) draft.value = copyDraft(initial);
   },
   { deep: true },
 );
@@ -120,11 +113,10 @@ watch(draft, (value) => emit("draftChange", copyDraft(value)), { deep: true });
 
 <template>
   <Dialog
-    v-if="visible"
     role="dialog"
     aria-modal="true"
     :aria-label="t('dataTable.title')"
-    :visible="visible && !suspended"
+    :visible="!suspended"
     :header="t('dataTable.title')"
     width="min(600px, calc(100vw - 32px))"
     placement="center"

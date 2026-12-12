@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ActivePanel from "../../../shared/tabs/ActivePanel.vue";
-import { computed, ref, watch } from "vue";
+import { computed, onScopeDispose, ref, watch } from "vue";
 import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
@@ -24,7 +24,6 @@ import type { ExcelDateSystem } from "@sheetcraft/core/formula";
 
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     preview?: readonly string[];
     totalColumnCount?: number;
     previewRows?: readonly { row: number; values: readonly string[] }[];
@@ -64,7 +63,7 @@ const setupMode = ref<"auto" | "custom">("auto");
 const selectedColumn = ref(0);
 const breakPositionInput = ref("");
 const otherEnabled = ref(false);
-const defaultDraft = (): TextToColumnsDraft => ({
+const draft = ref<TextToColumnsDraft>({
   source: props.rangeLabel,
   mode: "auto",
   autoSuggestionId: undefined,
@@ -92,7 +91,10 @@ const defaultDraft = (): TextToColumnsDraft => ({
   destination: props.destinationLabel,
   overwrite: false,
 });
-const draft = ref(defaultDraft());
+let active = true;
+onScopeDispose(() => {
+  active = false;
+});
 const widthsInput = computed(() => {
   let offset = 0;
   return draft.value.fixedWidths.map((width) => (offset += width)).join(", ");
@@ -224,22 +226,9 @@ function copyDraft(): TextToColumnsDraft {
   };
 }
 watch(
-  () => props.visible,
-  (visible) => {
-    if (!visible) return;
-    step.value = 0;
-    setupMode.value = "auto";
-    selectedColumn.value = 0;
-    breakPositionInput.value = "";
-    otherEnabled.value = false;
-    draft.value = defaultDraft();
-  },
-  { immediate: true },
-);
-watch(
-  () => [props.visible, props.suggestions, draft.value.mode] as const,
-  ([, suggestions]) => {
-    if (!props.visible || draft.value.mode !== "auto" || !suggestions.length) return;
+  [() => props.suggestions, () => draft.value.mode],
+  ([suggestions, mode]) => {
+    if (mode !== "auto" || !suggestions.length) return;
     if (!suggestions.some((suggestion) => suggestion.id === draft.value.autoSuggestionId))
       chooseSuggestion(suggestions[0]!.id);
   },
@@ -258,22 +247,22 @@ watch(
   },
   { immediate: true },
 );
-watch(
-  draft,
-  () => {
-    if (props.visible) emit("draftChange", copyDraft());
-  },
-  { deep: true, immediate: true },
-);
+watch(draft, () => emit("draftChange", copyDraft()), { deep: true, immediate: true });
 watch(
   () => props.destinationLabel,
   (destination, previous) => {
-    if (props.visible && draft.value.destination === previous)
-      draft.value.destination = destination;
+    if (draft.value.destination === previous) draft.value.destination = destination;
   },
 );
+async function selectDraftReference(
+  current: string,
+  ...options: [RangeReferenceSelectionOptions?]
+): Promise<string | undefined> {
+  const selected = await props.selectReference?.(current, ...options);
+  return active ? selected : undefined;
+}
 function selectSourceReference(current: string): Promise<string | undefined> {
-  return props.selectReference?.(current, { singleCell: false }) ?? Promise.resolve(undefined);
+  return selectDraftReference(current, { singleCell: false });
 }
 function toggleDelimiter(delimiter: string, checked: boolean): void {
   draft.value.delimiters = checked
@@ -404,8 +393,7 @@ function confirm(): void {
 </script>
 <template>
   <Dialog
-    v-if="visible"
-    :visible="visible && !picking"
+    :visible="!picking"
     :header="t('dataTools.textToColumns.wizardTitle')"
     width="min(680px, calc(100vw - 32px))"
     placement="center"
@@ -602,7 +590,7 @@ function confirm(): void {
                 <RangeReferenceInput
                   v-model="draft.destination"
                   :label="t('dataTools.textToColumns.destination')"
-                  :select-reference="selectReference"
+                  :select-reference="selectReference ? selectDraftReference : undefined"
                 /><TCheckbox v-model="draft.overwrite">{{
                   t("dataTools.textToColumns.overwrite")
                 }}</TCheckbox>

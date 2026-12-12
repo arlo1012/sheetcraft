@@ -36,7 +36,6 @@ function mountDialog(overrides: Partial<InstanceType<typeof DataComparisonDialog
   const wrapper = mount(DataComparisonDialog, {
     attachTo: host,
     props: {
-      visible: true,
       action: "markDuplicate",
       initial,
       columns,

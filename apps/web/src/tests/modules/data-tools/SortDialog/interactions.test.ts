@@ -3,6 +3,7 @@ import { DOMWrapper, mount } from "@vue/test-utils";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import CustomSortListDialog from "../../../../modules/data-tools/components/CustomSortListDialog.vue";
 import SortDialog from "../../../../modules/data-tools/components/SortDialog.vue";
+import type { SortInitial } from "../../../../modules/data-tools/data-tools-types";
 import ConditionalFormatIcon from "../../../../shared/conditional-formatting/ConditionalFormatIcon.vue";
 import { createAppI18n, loadLocaleMessages } from "../../../../shared/i18n";
 
@@ -15,12 +16,15 @@ afterEach(() => {
   for (const wrapper of mounted.splice(0)) wrapper.unmount();
   document.body.innerHTML = "";
 });
-function fixture(headerLocked = false) {
+function unmount(wrapper: (typeof mounted)[number]) {
+  mounted.splice(mounted.indexOf(wrapper), 1);
+  wrapper.unmount();
+}
+function fixture(initial: Partial<SortInitial> = {}) {
   const wrapper = mount(SortDialog, {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
     props: {
-      visible: true,
       rangeLabel: "A1:B8",
       columns: [
         { column: 0, label: "A", header: "Name" },
@@ -48,7 +52,7 @@ function fixture(headerLocked = false) {
         },
         { column: 1, icons: [{ iconSet: "threeFlags", iconIndex: 2 }], headerIcon: null },
       ],
-      initial: { hasHeader: true, headerLocked, column: 0, direction: "ascending" },
+      initial: { hasHeader: true, column: 0, direction: "ascending", ...initial },
     },
   });
   mounted.push(wrapper);
@@ -70,15 +74,6 @@ function fixture(headerLocked = false) {
 
 describe("SortDialog", () => {
   test("enables icon sorting, previews the exact family and copies icon conditions independently", async () => {
-    const { wrapper, action, confirm } = fixture();
-    const fields = (field: string) =>
-      wrapper
-        .findAllComponents({ name: "TSelect" })
-        .filter((item) => item.attributes("data-sort-field") === field);
-    expect(fields("basis")[0]!.props("options")).toContainEqual({
-      label: "Conditional formatting icon",
-      value: "icon",
-    });
     const initial = {
       hasHeader: true,
       column: 0,
@@ -92,8 +87,15 @@ describe("SortDialog", () => {
         },
       ],
     };
-    await wrapper.setProps({ visible: false, initial });
-    await wrapper.setProps({ visible: true });
+    const { wrapper, action, confirm } = fixture(initial);
+    const fields = (field: string, dialog = wrapper) =>
+      dialog
+        .findAllComponents({ name: "TSelect" })
+        .filter((item) => item.attributes("data-sort-field") === field);
+    expect(fields("basis")[0]!.props("options")).toContainEqual({
+      label: "Conditional formatting icon",
+      value: "icon",
+    });
     expect(wrapper.getComponent(ConditionalFormatIcon).props()).toMatchObject({
       iconSet: "threeArrows",
       iconIndex: 0,
@@ -130,10 +132,10 @@ describe("SortDialog", () => {
       column: 0,
       direction: "descending",
     });
-    await wrapper.setProps({ visible: false });
-    await wrapper.setProps({ visible: true });
-    expect(fields("icon")).toHaveLength(1);
-    expect(fields("icon")[0]!.props("value")).toBe("threeArrows:0");
+    unmount(wrapper);
+    const reopened = fixture(initial).wrapper;
+    expect(fields("icon", reopened)).toHaveLength(1);
+    expect(fields("icon", reopened)[0]!.props("value")).toBe("threeArrows:0");
   });
 
   test("includes header icons only without a header and resets stale icons when the column changes", async () => {
@@ -180,7 +182,6 @@ describe("SortDialog", () => {
     expect(wrapper.emitted("apply")).toHaveLength(applies);
   });
   test("restores applied levels and options without mutating them when draft changes are cancelled", async () => {
-    const { wrapper, confirm } = fixture();
     const initial = {
       hasHeader: true,
       column: 0,
@@ -197,8 +198,7 @@ describe("SortDialog", () => {
         },
       ],
     };
-    await wrapper.setProps({ visible: false, initial });
-    await wrapper.setProps({ visible: true });
+    const { wrapper, confirm } = fixture(initial);
     confirm();
     expect(wrapper.emitted("apply")?.at(-1)?.[0]).toMatchObject({
       levels: initial.levels,
@@ -212,10 +212,10 @@ describe("SortDialog", () => {
     order.vm.$emit("update:value", "ascending");
     await wrapper.vm.$nextTick();
     expect(initial.levels[0]?.customOrder).toEqual(["High", "Low"]);
-    await wrapper.setProps({ visible: false });
-    await wrapper.setProps({ visible: true });
-    confirm();
-    expect(wrapper.emitted("apply")?.at(-1)?.[0]).toMatchObject({
+    unmount(wrapper);
+    const reopened = fixture(initial);
+    reopened.confirm();
+    expect(reopened.wrapper.emitted("apply")?.at(-1)?.[0]).toMatchObject({
       levels: initial.levels,
       caseSensitive: true,
     });
@@ -426,36 +426,28 @@ describe("SortDialog", () => {
 
   test("uses header labels only when enabled and resets draft on reopening", async () => {
     const { wrapper, action } = fixture();
-    const select = () => wrapper.findComponent({ name: "TSelect" });
+    const select = (dialog = wrapper) => dialog.findComponent({ name: "TSelect" });
     expect(select().props("options")[0].label).toBe("A (Name)");
     wrapper.findComponent({ name: "TCheckbox" }).vm.$emit("update:modelValue", false);
     await wrapper.vm.$nextTick();
     expect(select().props("options")[0].label).toBe("A");
     await action("copy");
-    await wrapper.setProps({ visible: false });
-    await wrapper.setProps({ visible: true });
-    expect(wrapper.findAllComponents({ name: "TSelect" })).toHaveLength(3);
-    expect(select().props("options")[0].label).toBe("A (Name)");
-    await wrapper.setProps({
-      visible: false,
-      colorColumns: [
-        {
-          column: 0,
-          cellColors: ["#ff0000", null],
-          fontColors: ["#20242c", "#00ff00"],
-          headerCellColor: "#0000ff",
-          headerFontColor: "#20242c",
-        },
-        { column: 1, cellColors: ["#ffff00"], fontColors: ["#20242c"], headerFontColor: "#20242c" },
-      ],
-      initial: { hasHeader: false, headerLocked: true, column: 1, direction: "descending" },
-    });
-    await wrapper.setProps({ visible: true });
-    expect(wrapper.findComponent({ name: "TCheckbox" }).props()).toMatchObject({
+    unmount(wrapper);
+    const reopened = fixture().wrapper;
+    expect(reopened.findAllComponents({ name: "TSelect" })).toHaveLength(3);
+    expect(select(reopened).props("options")[0].label).toBe("A (Name)");
+    unmount(reopened);
+    const locked = fixture({
+      hasHeader: false,
+      headerLocked: true,
+      column: 1,
+      direction: "descending",
+    }).wrapper;
+    expect(locked.findComponent({ name: "TCheckbox" }).props()).toMatchObject({
       disabled: true,
       modelValue: true,
     });
-    expect(select().props("value")).toBe(1);
+    expect(select(locked).props("value")).toBe(1);
   });
 
   test("applies options only on confirm and cancels without losing sort levels", async () => {
@@ -531,10 +523,10 @@ test("dragging sort levels changes the confirmed priority and cancels without ap
   expect(wrapper.emitted("apply")?.[0]?.[0]).toMatchObject({
     levels: [{ column: 1 }, { column: 0 }],
   });
-  await wrapper.setProps({ visible: false });
-  await wrapper.setProps({ visible: true });
-  await action("add");
-  const reopenedTable = wrapper.getComponent(PrimaryTable);
+  unmount(wrapper);
+  const reopened = fixture();
+  await reopened.action("add");
+  const reopenedTable = reopened.wrapper.getComponent(PrimaryTable);
   const reopenedRows = [...(reopenedTable.props("data") ?? [])];
   reopenedTable.vm.$emit("drag-sort", {
     currentIndex: 0,
@@ -545,10 +537,9 @@ test("dragging sort levels changes the confirmed priority and cancels without ap
     newData: [...reopenedRows].reverse(),
     sort: "row",
   });
-  await wrapper.vm.$nextTick();
-  wrapper.findAllComponents({ name: "TDialog" })[0]!.vm.$emit("close");
-  expect(wrapper.emitted("apply")).toHaveLength(1);
-  await wrapper.setProps({ visible: false });
-  await wrapper.setProps({ visible: true });
-  expect(wrapper.getComponent(PrimaryTable).props("data")).toHaveLength(1);
+  await reopened.wrapper.vm.$nextTick();
+  reopened.wrapper.findAllComponents({ name: "TDialog" })[0]!.vm.$emit("close");
+  expect(reopened.wrapper.emitted("apply")).toBeUndefined();
+  unmount(reopened.wrapper);
+  expect(fixture().wrapper.getComponent(PrimaryTable).props("data")).toHaveLength(1);
 });

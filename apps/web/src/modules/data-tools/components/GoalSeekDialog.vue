@@ -12,7 +12,6 @@ import type { SimulationMessageKey } from "../simulation-messages";
 import type { GoalSeekDraft, SimulationResult } from "../simulation-types";
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     initial: GoalSeekDraft;
     busy?: boolean;
     error?: string;
@@ -48,15 +47,9 @@ const confirmLabel = computed(() =>
   !props.result || !canApply.value ? tr("simulation.solve") : tr("simulation.apply"),
 );
 watch(
-  () => props.visible,
-  (visible) => {
-    if (visible && !props.suspended) draft.value = { ...props.initial };
-  },
-);
-watch(
   () => props.initial,
   (value) => {
-    if (props.visible && !props.suspended) draft.value = { ...value };
+    if (!props.suspended) draft.value = { ...value };
   },
   { deep: true },
 );
@@ -73,11 +66,10 @@ function confirm() {
 </script>
 <template>
   <Dialog
-    v-if="visible"
     role="dialog"
     aria-modal="true"
     :aria-label="tr('simulation.goalSeek')"
-    :visible="visible && !suspended"
+    :visible="!suspended"
     :header="tr('simulation.goalSeek')"
     width="min(440px, calc(100vw - 32px))"
     placement="center"

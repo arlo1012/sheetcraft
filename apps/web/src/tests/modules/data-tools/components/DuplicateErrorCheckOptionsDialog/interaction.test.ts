@@ -18,7 +18,7 @@ function mountDialog(ignoredCount = 2) {
   const wrapper = mount(DuplicateErrorCheckOptionsDialog, {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
-    props: { visible: true, settings, ignoredCount },
+    props: { settings, ignoredCount },
   });
   wrappers.push(wrapper);
   return wrapper;
@@ -43,8 +43,9 @@ describe("DuplicateErrorCheckOptionsDialog", () => {
   test("restores the original draft when reopened", async () => {
     const wrapper = mountDialog();
     await dialog().get("[data-duplicate-error-checks-enabled]").trigger("click");
-    await wrapper.setProps({ visible: false });
-    await wrapper.setProps({ visible: true });
+    wrappers.splice(wrappers.indexOf(wrapper), 1);
+    wrapper.unmount();
+    mountDialog();
     expect(
       (dialog().get("[data-duplicate-error-checks-enabled] input").element as HTMLInputElement)
         .checked,

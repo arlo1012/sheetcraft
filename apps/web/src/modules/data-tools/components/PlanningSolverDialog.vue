@@ -22,7 +22,6 @@ import type {
 } from "../simulation-types";
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     initial: PlanningDraft;
     busy?: boolean;
     error?: string;
@@ -75,15 +74,9 @@ const confirmLabel = computed(() =>
   !props.result || !canApply.value ? tr("simulation.solve") : tr("simulation.apply"),
 );
 watch(
-  () => props.visible,
-  (value) => {
-    if (value && !props.suspended) draft.value = copy(props.initial);
-  },
-);
-watch(
   () => props.initial,
   (value) => {
-    if (props.visible && !props.suspended) draft.value = copy(value);
+    if (!props.suspended) draft.value = copy(value);
   },
   { deep: true },
 );
@@ -137,11 +130,10 @@ const methodHint = computed(() =>
 </script>
 <template>
   <Dialog
-    v-if="visible"
     role="dialog"
     aria-modal="true"
     :aria-label="tr('simulation.planning')"
-    :visible="visible && !suspended"
+    :visible="!suspended"
     :header="tr('simulation.planning')"
     width="min(760px, calc(100vw - 32px))"
     placement="center"

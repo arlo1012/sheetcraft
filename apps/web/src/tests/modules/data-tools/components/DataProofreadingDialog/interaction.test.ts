@@ -42,7 +42,6 @@ function mountDialog(
   const wrapper = mount(DataProofreadingDialog, {
     attachTo: host,
     props: {
-      visible: true,
       draft: { range: "" },
       issues: [],
       selectedIds: [],

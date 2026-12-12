@@ -129,7 +129,6 @@ const fillDialogProps = computed(() => ({
 <template>
   <SortDialog
     v-if="dataTools.sortVisible.value"
-    :visible="true"
     :columns="dataTools.columns.value"
     :range-label="dataTools.rangeLabel.value"
     :initial="dataTools.sortInitial.value"
@@ -140,7 +139,6 @@ const fillDialogProps = computed(() => ({
   />
   <TextToColumnsDialog
     v-if="dataTools.textToColumnsVisible.value"
-    :visible="true"
     :preview="dataTools.splitPreview.value"
     :total-column-count="dataTools.splitColumnCount.value"
     :preview-rows="dataTools.splitPreviewRows.value"
@@ -158,7 +156,6 @@ const fillDialogProps = computed(() => ({
   />
   <RemoveDuplicatesDialog
     v-if="dataTools.removeDuplicatesVisible.value"
-    :visible="true"
     :initial="dataTools.removeDuplicatesInitial.value"
     :header-disabled="dataTools.removeDuplicatesIsTable.value"
     :columns="dataTools.columns.value"
@@ -169,7 +166,6 @@ const fillDialogProps = computed(() => ({
   />
   <DataValidationDialog
     v-if="dataTools.validationVisible.value"
-    :visible="true"
     :initial="dataTools.validationInitial.value"
     :suspended="pickers.pickingValidationRange"
     :select-reference="pickers.selectValidationReference"
@@ -180,7 +176,6 @@ const fillDialogProps = computed(() => ({
   />
   <SubtotalDialog
     v-if="dataTools.subtotalVisible.value"
-    :visible="true"
     :columns="dataTools.columns.value"
     :has-subtotals="dataTools.hasSubtotals.value"
     @close="dataTools.closeSubtotal"
@@ -189,7 +184,6 @@ const fillDialogProps = computed(() => ({
   />
   <DuplicateErrorCheckOptionsDialog
     v-if="duplicateErrorOptionsVisible"
-    :visible="true"
     :settings="duplicateCheckSettings"
     :ignored-count="ignoredDuplicateCount"
     @confirm="onConfirmDuplicateErrorOptions($event)"
@@ -197,7 +191,6 @@ const fillDialogProps = computed(() => ({
   />
   <ConsolidateDialog
     v-if="dataTools.consolidateVisible.value"
-    :visible="true"
     :initial="dataTools.consolidateDraft.value"
     :error="dataTools.consolidateError.value"
     :preview="dataTools.consolidatePreview.value"
@@ -259,7 +252,6 @@ const fillDialogProps = computed(() => ({
   </ActivePanel>
   <DropdownListDialog
     v-if="dataTools.dropdownListVisible.value"
-    :visible="true"
     :initial="dataTools.dropdownListInitial.value"
     :error="dataTools.dropdownListError.value"
     :suspended="pickers.pickingDropdownRange"
@@ -269,7 +261,6 @@ const fillDialogProps = computed(() => ({
   />
   <LookupFillDialog
     v-if="dataTools.lookupFillVisible.value"
-    :visible="true"
     :initial="dataTools.lookupFillDraft.value"
     :error="dataTools.lookupFillError.value"
     :preview="dataTools.lookupFillPreview.value"
@@ -284,7 +275,6 @@ const fillDialogProps = computed(() => ({
   />
   <DataComparisonDialog
     v-if="dataTools.comparisonVisible.value"
-    :visible="true"
     :action="dataTools.comparisonAction.value"
     :initial="dataTools.comparisonDraft.value"
     :columns="dataTools.comparisonColumns.value"
@@ -299,7 +289,6 @@ const fillDialogProps = computed(() => ({
   <ActivePanel :name="dataTools.simulationDialog.value">
     <template #dataTable>
       <DataTableDialog
-        :visible="true"
         :initial="dataTools.dataTableDraft.value"
         :busy="dataTools.simulationBusy.value"
         :error="dataTools.simulationError.value"
@@ -314,7 +303,6 @@ const fillDialogProps = computed(() => ({
     </template>
     <template #goalSeek>
       <GoalSeekDialog
-        :visible="true"
         :initial="dataTools.goalSeekDraft.value"
         :busy="dataTools.simulationBusy.value"
         :error="dataTools.simulationError.value"
@@ -329,7 +317,6 @@ const fillDialogProps = computed(() => ({
     </template>
     <template #planning>
       <PlanningSolverDialog
-        :visible="true"
         :initial="dataTools.planningDraft.value"
         :busy="dataTools.simulationBusy.value"
         :error="dataTools.simulationError.value"
@@ -345,7 +332,6 @@ const fillDialogProps = computed(() => ({
   </ActivePanel>
   <DataProofreadingDialog
     v-if="dataTools.proofreadingVisible.value"
-    :visible="true"
     :has-scanned="dataTools.proofreadingHasScanned.value"
     :draft="dataTools.proofreadingDraft.value"
     :issues="dataTools.proofreadingIssues.value"
@@ -367,7 +353,6 @@ const fillDialogProps = computed(() => ({
   />
   <DuplicateValuesDialog
     v-if="dataTools.duplicateValuesVisible.value"
-    :visible="true"
     :mode="dataTools.duplicateValuesMode.value"
     :initial="dataTools.duplicateValuesDraft.value"
     :error="dataTools.duplicateValuesError.value"
@@ -380,7 +365,6 @@ const fillDialogProps = computed(() => ({
   />
   <AdvancedFilterDialog
     v-if="dataTools.advancedFilterVisible.value"
-    :visible="true"
     :initial="dataTools.advancedFilterDraft.value"
     :error="dataTools.advancedFilterError.value"
     :busy="busy"

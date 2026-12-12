@@ -13,7 +13,6 @@ import type { DataComparisonAction, DataComparisonDraft } from "../data-comparis
 
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     action: DataComparisonAction;
     initial: DataComparisonDraft;
     columns: readonly DataToolColumn[];
@@ -90,22 +89,16 @@ function invertSelection(): void {
 }
 
 watch(
-  () => props.visible,
-  (visible) => {
-    if (visible && !props.picking) draft.value = copyDraft(props.initial);
-  },
-);
-watch(
   () => props.initial,
   (initial) => {
-    if (props.visible && !props.picking) draft.value = copyDraft(initial);
+    if (!props.picking) draft.value = copyDraft(initial);
   },
   { deep: true },
 );
 watch(
   () => props.picking,
   (picking, previous) => {
-    if (!picking && previous && props.visible) draft.value = copyDraft(props.initial);
+    if (!picking && previous) draft.value = copyDraft(props.initial);
   },
 );
 watch(
@@ -119,13 +112,12 @@ watch(
 
 <template>
   <Dialog
-    v-if="visible"
     role="dialog"
     aria-modal="true"
     :aria-label="title"
     width="min(500px, calc(100vw - 32px))"
     placement="center"
-    :visible="visible && !picking"
+    :visible="!picking"
     :header="title"
     :confirm-btn="{
       content: t('dataTools.comparison.apply'),

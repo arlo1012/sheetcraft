@@ -29,7 +29,7 @@ afterEach(() => {
 function mountDialog(overrides: Partial<InstanceType<typeof PlanningSolverDialog>["$props"]> = {}) {
   wrapper = mount(PlanningSolverDialog, {
     attachTo: document.body,
-    props: { visible: true, initial: initial(), ...overrides },
+    props: { initial: initial(), ...overrides },
     global: { plugins: [createAppI18n("en-US")] },
   });
   return wrapper;
