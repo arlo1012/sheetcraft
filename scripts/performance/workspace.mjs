@@ -1,0 +1,147 @@
+// Run after building packages. Pass another checkout to measure its controller and renderer.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const root = resolve(
+  process.argv[2] ?? fileURLToPath(new URL("../../", import.meta.url)),
+  "apps/web",
+);
+const vite = await createServer({
+  root,
+  configFile: false,
+  server: { middlewareMode: true, watch: null, hmr: false },
+  optimizeDeps: { noDiscovery: true },
+});
+try {
+  const load = (id) => vite.ssrLoadModule(id);
+  const rendering = existsSync(resolve(root, "src/modules/sheet-rendering/canvas"))
+    ? "/src/modules/sheet-rendering"
+    : "/src/modules/sheet-grid";
+  const { createRenderer, h, toRaw } = createRequire(resolve(root, "package.json"))("vue");
+  const { createAppI18n } = await load("/src/shared/i18n/index.ts");
+  const { useSpreadsheetWorkspaceController } = await load(
+    "/src/app/composables/useSpreadsheetWorkspaceController.ts",
+  );
+  const { createSheetDisplaySnapshot } = await load(
+    rendering + "/canvas/sheet-display-snapshot.ts",
+  );
+  const { getCellValuePresentationForGrid } = await load(rendering + "/cell-value-presentation.ts");
+  const { createAutoRowHeightCalculator } = await load("@sheetcraft/sheet-engine/row-height");
+  const { createWorkbook, getActiveSheet, setCellContent, setCellValue } = await load(
+    "@sheetcraft/core/workbook",
+  );
+  const { serializeWorkbook } = await load("@sheetcraft/core/serialization");
+  const { createSequentialIdFactory } = await load("@sheetcraft/core/runtime");
+  const renderer = createRenderer({
+    createElement: () => ({}),
+    insert() {},
+    remove() {},
+    parentNode: () => null,
+    nextSibling: () => null,
+  });
+  const digest = (data) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  const address = (row, column) => ({ row, column });
+
+  function measure(cellCount, { formulas = 0, refresh = false } = {}) {
+    const workbook = createWorkbook({ idFactory: createSequentialIdFactory() });
+    const sheet = getActiveSheet(workbook);
+    for (let i = 0; i < cellCount; i++)
+      setCellValue(sheet, address(Math.floor(i / 200), i % 200), i + 1);
+    for (let i = 0; i < formulas; i++)
+      setCellContent(sheet, address(i, 200), {
+        kind: "formula",
+        formula: { source: "=A" + (i + 1) + "*2" },
+      });
+    let controller;
+    const app = renderer.createApp({
+      setup() {
+        controller = useSpreadsheetWorkspaceController({ idFactory: createSequentialIdFactory() });
+        return () => h("div");
+      },
+    });
+    app.use(createAppI18n("en-US", { "en-US": {} })).mount({});
+    controller.replaceWorkbook(workbook);
+    const auto = createAutoRowHeightCalculator({ measure: () => 8 });
+    const samples = [];
+    const outputs = [];
+    for (let i = 0; i < (refresh ? 9 : 23); i++) {
+      const target = address(i % 50, 0);
+      const input = String(1_000_000 + i);
+      const start = performance.now();
+      const accepted = controller.commitCell({ address: target, input });
+      const values = [];
+      if (formulas) {
+        const evaluator = controller.activeSheetEvaluator.value;
+        for (let r = 0; r < formulas; r++) values.push(evaluator.getComputedValue(address(r, 200)));
+      }
+      if (refresh) {
+        const active = controller.activeSheet.value;
+        const display = createSheetDisplaySnapshot({
+          sheet: active,
+          evaluator: controller.activeSheetEvaluator.value,
+          revision: controller.workbookRevision.value,
+          dateSystem: "1900",
+          theme: workbook.theme,
+        });
+        const heights = auto.reconcile({
+          cells: display.autoRowHeightCells ?? active.cells,
+          getComputedValue: display.evaluator.getComputedValue,
+          formatPresentation: (at, cell, value) =>
+            getCellValuePresentationForGrid(
+              value,
+              display.getCellStyle(at),
+              "en-US",
+              "1900",
+              cell.content,
+            ),
+          getCellStyle: display.getCellStyle,
+          columnWidths: active.columnWidths,
+          rowCount: cellCount / 200,
+          columnCount: 200,
+          defaultColumnWidth: active.defaultColumnWidth,
+          defaultRowHeight: active.defaultRowHeight,
+        });
+        values.push(display.contentExtent, [...heights]);
+      }
+      const elapsed = performance.now() - start;
+      assert.equal(accepted, true);
+      if (i >= 2) samples.push(elapsed);
+      outputs.push(values);
+    }
+    const capture = () =>
+      digest([
+        serializeWorkbook(toRaw(controller.session.workbook)),
+        controller.session.history.undoStack,
+        controller.session.history.redoStack,
+        controller.workbookRevision.value,
+      ]);
+    const final = capture();
+    assert.equal(controller.undo(), true);
+    const undone = capture();
+    assert.equal(controller.redo(), true);
+    const checksum = digest([outputs, final, undone, capture()]);
+    app.unmount();
+    const median = samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)];
+    return { medianMs: +median.toFixed(3), digest: checksum };
+  }
+
+  console.log(
+    JSON.stringify(
+      {
+        node: process.version,
+        edit: measure(100000),
+        formulas: measure(10000, { formulas: 500 }),
+        refresh: measure(100000, { refresh: true }),
+      },
+      null,
+      2,
+    ),
+  );
+} finally {
+  await vite.close();
+}

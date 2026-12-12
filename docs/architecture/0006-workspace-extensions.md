@@ -14,9 +14,22 @@ precondition or an edit participant.
 on sheet selection. `activeSheetId` and the existing `sheetId` describe the
 active sheet. `targetSheetIds` lists direct targets and includes a restored
 target on replacement. It may be empty for a workbook command. Formula
-dependencies and indirect effects can extend beyond that list. Full calculation
-invalidation remains in place. Explicit recalculation emits
+dependencies and indirect effects can extend beyond that list.
+
+An automatic calculation session can reuse unrelated results when an edit
+and its recorded inverse both describe one numeric overwrite at the same
+address. The controller excludes metadata changes, tables, merged cells,
+filters and conditional formatting. Core tracks dependent cells, ranges and
+volatile or implicit inputs. It discards the whole cycle for possible spills,
+simulation tables, circular references and iterative calculation. Other commands,
+undo, redo and replacements continue to invalidate the entire automatic cycle.
+Manual calculation retains frozen values until explicit recalculation, which emits
 `calculation:recalculated` with its own counter and leaves history unchanged.
+
+The controller increments the workbook revision on each successful mutation.
+Grid consumers that supply a revision must advance it when mutating nested
+cell properties. Omit the revision for isolated reactive mounts that rely on
+Vue tracking those properties directly.
 
 ## Host interface
 
