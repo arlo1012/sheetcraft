@@ -33,9 +33,12 @@ const footerAlert = computed<{
   parts.push(t("proofreading.selected", { count: props.controller.selected.value.length }));
   return { theme: "info", message: parts.join(" · "), role: "status" };
 });
-watch([() => props.controller.panel.value, () => props.controller.scope.value], () => {
-  replacements.value = {};
-});
+watch(
+  () => props.controller.scope.value,
+  () => {
+    replacements.value = {};
+  },
+);
 function replacementFor(id: string) {
   const issue = props.controller.issues.value.find((issue) => issue.id === id);
   return replacements.value[id] ?? issue?.replacement ?? "";
@@ -90,12 +93,11 @@ function scan() {
 </script>
 <template>
   <Dialog
-    v-if="controller.panel.value === 'review'"
-    :visible="controller.panel.value === 'review'"
+    visible
     :header="t('wordProof.review')"
     width="960px"
     :close-on-overlay-click="false"
-    @close="controller.panel.value = undefined"
+    @close="controller.close"
   >
     <div class="word-review">
       <div class="word-review__toolbar">
@@ -209,7 +211,7 @@ function scan() {
         :status-role="footerAlert.role"
         aria-live="polite"
       >
-        <Button theme="default" variant="base" @click="controller.panel.value = undefined">{{
+        <Button theme="default" variant="base" @click="controller.close">{{
           t("wordProof.close")
         }}</Button>
         <Button theme="default" variant="base" @click="scan">{{ t("wordProof.scan") }}</Button>

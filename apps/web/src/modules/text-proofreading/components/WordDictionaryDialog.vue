@@ -21,10 +21,9 @@ const props = defineProps<{ controller: ReturnType<typeof useWordProofreading> }
 const { t } = useAppI18n();
 const entryRows = ref<WordRule[]>([{ word: "", replacement: "" }]);
 const originalWord = ref<string>();
-const returnTo = ref<"review" | "dictionary">();
 const category = ref<DictionaryCategory>("accepted");
 const word = ref("");
-const builtins = ref(true);
+const builtins = ref(props.controller.dictionary.value.builtins);
 const editingCategory = computed<DictionaryCategory>(() => {
   switch (props.controller.panel.value) {
     case "mistake":
@@ -41,22 +40,13 @@ const editingCategory = computed<DictionaryCategory>(() => {
 });
 watch(
   () => props.controller.panel.value,
-  (panel, previous) => {
-    returnTo.value =
-      panel !== "dictionary" &&
-      panel !== "review" &&
-      (previous === "review" || previous === "dictionary")
-        ? previous
-        : undefined;
+  () => {
     originalWord.value = undefined;
     word.value = "";
     entryRows.value = [{ word: "", replacement: "" }];
     builtins.value = props.controller.dictionary.value.builtins;
   },
   { flush: "sync" },
-);
-const visible = computed(
-  () => !!props.controller.panel.value && props.controller.panel.value !== "review",
 );
 const title = computed(() => {
   switch (props.controller.panel.value) {
@@ -78,9 +68,7 @@ const title = computed(() => {
 });
 const isEditor = computed(
   () =>
-    visible.value &&
-    props.controller.panel.value !== "dictionary" &&
-    props.controller.panel.value !== "settings",
+    props.controller.panel.value !== "dictionary" && props.controller.panel.value !== "settings",
 );
 const batchAccepted = computed(
   () => isSingleWordCategory(editingCategory.value) && !originalWord.value,
@@ -135,7 +123,13 @@ function openEntry(target: DictionaryCategory, entries?: WordRule[], original?: 
     entryRows.value = entries.map((row) => ({ ...row }));
   }
 }
-function saveWord() {
+function saveDraft() {
+  const { controller } = props;
+  if (controller.panel.value === "settings") {
+    if (controller.save({ ...controller.dictionary.value, builtins: builtins.value }))
+      controller.close();
+    return;
+  }
   const target = editingCategory.value;
   let entries = entryRows.value;
   if (isSingleWordCategory(target)) {
@@ -150,13 +144,8 @@ function saveWord() {
   }
   if (props.controller.addEntries(target, entries, originalWord.value)) {
     category.value = target;
-    finishEditor(true);
+    props.controller.finishDictionaryEdit(true);
   }
-}
-function finishEditor(saved = false) {
-  const target = returnTo.value;
-  props.controller.panel.value = target ?? (saved ? "dictionary" : undefined);
-  if (saved && target === "review") props.controller.scan();
 }
 function editEntry(target: DictionaryCategory, entry: WordRule) {
   openEntry(target, [entry], entry.word);
@@ -164,8 +153,7 @@ function editEntry(target: DictionaryCategory, entry: WordRule) {
 </script>
 <template>
   <Dialog
-    v-if="visible"
-    :visible="visible"
+    visible
     :header="title"
     :width="
       controller.panel.value === 'dictionary'
@@ -176,7 +164,7 @@ function editEntry(target: DictionaryCategory, entry: WordRule) {
     "
     :footer="controller.panel.value !== 'dictionary'"
     :close-on-overlay-click="false"
-    @close="finishEditor()"
+    @close="controller.finishDictionaryEdit()"
   >
     <div class="word-dictionary">
       <TAlert
@@ -220,17 +208,10 @@ function editEntry(target: DictionaryCategory, entry: WordRule) {
         :status="controller.error.value || (isEditor ? editorHint : undefined)"
         :theme="controller.error.value ? 'error' : 'info'"
       >
-        <Button theme="default" @click="finishEditor()">{{ t("wordProof.cancel") }}</Button>
-        <Button
-          theme="primary"
-          @click="
-            controller.panel.value === 'settings'
-              ? controller.save({ ...controller.dictionary.value, builtins }) &&
-                (controller.panel.value = undefined)
-              : saveWord()
-          "
-          >{{ t("wordProof.save") }}</Button
-        >
+        <Button theme="default" @click="controller.finishDictionaryEdit()">{{
+          t("wordProof.cancel")
+        }}</Button>
+        <Button theme="primary" @click="saveDraft">{{ t("wordProof.save") }}</Button>
       </DialogFooter>
     </template>
   </Dialog>

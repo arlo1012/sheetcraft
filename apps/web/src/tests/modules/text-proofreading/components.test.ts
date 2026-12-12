@@ -52,8 +52,9 @@ function fixture() {
         return () =>
           h("div", [
             h(ProofreadingToolbar, { busy: false, onOpen: controller.open }),
-            h(WordReviewDialog, { controller }),
-            h(WordDictionaryDialog, { controller }),
+            controller.panel.value === "review"
+              ? h(WordReviewDialog, { controller })
+              : controller.panel.value && h(WordDictionaryDialog, { controller }),
           ]);
       },
     }),
@@ -118,6 +119,33 @@ test("opens manual accepted-word entry without selecting results and returns to 
   expect(controller.panel.value).toBe("review");
   expect(controller.dictionary.value.accepted).toContain("再接再励");
   expect(controller.issues.value).toHaveLength(0);
+});
+
+test("cancelling an accepted-word entry returns to its original panel only once", async () => {
+  const { controller } = fixture();
+  await click("文字校对");
+  await click("添加正词");
+  await click("取消");
+  expect(controller.panel.value).toBe("review");
+  expect(document.querySelector(".word-review__toolbar-actions")).not.toBeNull();
+  expect(controller.dictionary.value.accepted).toEqual([]);
+
+  controller.close();
+  await nextTick();
+  controller.open("accepted");
+  await nextTick();
+  await click("取消");
+  expect(controller.panel.value).toBeUndefined();
+});
+
+test("opening settings preserves a disabled built-in dictionary", async () => {
+  const { controller } = fixture();
+  controller.save({ ...controller.dictionary.value, builtins: false });
+  controller.open("settings");
+  await nextTick();
+  await click("保存");
+  expect(controller.panel.value).toBeUndefined();
+  expect(controller.dictionary.value.builtins).toBe(false);
 });
 
 test("pastes multiple spreadsheet rows into mistake entry and saves them", async () => {

@@ -61,7 +61,7 @@ export function useWordProofreading(options: {
     [options.getGeneration, () => options.getSheet().id],
     ([generation], [previousGeneration]) => {
       if (navigating && generation === previousGeneration) return;
-      panel.value = undefined;
+      close();
       invalidate();
     },
     { flush: "sync" },
@@ -84,10 +84,30 @@ export function useWordProofreading(options: {
     selected.value = [];
     scanned.value = true;
   }
+  let dictionaryOrigin: "review" | "dictionary" | undefined;
+  function close() {
+    dictionaryOrigin = undefined;
+    panel.value = undefined;
+  }
   function open(value: NonNullable<typeof panel.value>) {
     if (options.isBusy() || !options.finishEditing()) return;
-    panel.value = value;
+    if (value !== panel.value) {
+      const previous = panel.value;
+      dictionaryOrigin =
+        value !== "review" &&
+        value !== "dictionary" &&
+        (previous === "review" || previous === "dictionary")
+          ? previous
+          : undefined;
+      panel.value = value;
+    }
     if (value === "review") scan();
+  }
+  function finishDictionaryEdit(saved = false) {
+    const origin = dictionaryOrigin;
+    dictionaryOrigin = undefined;
+    panel.value = origin ?? (saved ? "dictionary" : undefined);
+    if (saved && origin === "review") scan();
   }
   function save(value: unknown) {
     try {
@@ -245,6 +265,8 @@ export function useWordProofreading(options: {
     truncated,
     scanned,
     open,
+    close,
+    finishDictionaryEdit,
     scan,
     save,
     add,
