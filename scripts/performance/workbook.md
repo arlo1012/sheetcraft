@@ -98,3 +98,58 @@ separate series. The new policy considers cache size and range dependencies.
 With few cached formulas or many ranges it can still choose full recalculation.
 For production UI and external integration checks, see the
 [acceptance checklist](../../docs/acceptance/sheet-runtime.md).
+
+## Incremental display refresh
+
+Run both modes on the same checkout. `--full-scan` omits the layout revision
+hint. Both paths use the same controller, calculation session, Vue computed
+snapshot and row-height calculator.
+
+```sh
+node scripts/performance/workspace.mjs --full-scan
+node scripts/performance/workspace.mjs
+```
+
+Windows, Node 24.24.0, runtime `ef2022c8`, scripts `ac372344`. Each column
+reports the median of three process medians in milliseconds. Each process
+discards two refreshes and measures seven. The first refresh builds the
+candidate list. Both fixtures overwrite one existing value among 100,000
+unstyled cells. All six processes agreed on each case's digest, including
+the edited value, extent, row-height overrides and undo/redo state.
+
+| Edit through display refresh | Full scan | Reuse | Speedup |
+| ---------------------------- | --------: | ----: | ------: |
+| Number                       |     5.590 | 0.794 |   7.04× |
+| Single-line text             |    13.390 | 0.788 |  16.99× |
+
+The timer ends before DOM updates, painting or persistence. Inserts, styles,
+spills and dense formula sheets can still require a full scan. The other
+four workspace fixtures do not read a display snapshot.
+
+## Range dependency lookup
+
+Build Core in both checkouts and run the new script against each build.
+
+```sh
+node --expose-gc scripts/performance/range-dependencies.mjs /path/to/baseline
+node --expose-gc scripts/performance/range-dependencies.mjs
+```
+
+Windows, Node 24.24.0, baseline `0d4b3e47`, indexed Core `e9407135`.
+Each output formula depends on a distinct single-cell range in column B of
+another sheet. The script checks the exact dirty set for 13 batches of
+64 changes before timing lookups. Times are medians of three process medians
+in milliseconds. After warm-up, each process measures seven builds and nine
+rounds of 13 lookups. Lookup time is per batch.
+
+|  Ranges | Operation       | Baseline |  Indexed |
+| ------: | --------------- | -------: | -------: |
+|      64 | Build graph     |  0.02620 |  0.08500 |
+|      64 | Find dependents |  0.02266 |  0.02885 |
+| 100,000 | Build graph     | 13.63420 | 57.18960 |
+| 100,000 | Find dependents | 16.01995 |  0.06058 |
+
+The index costs more to build and the small graph was slower to query.
+The 264× lookup gain applies to this dispersed set of 100,000 ranges.
+Overlapping ranges can share buckets and need many more intersection checks.
+This benchmark excludes parsing, formula evaluation, workbook writes and UI work.

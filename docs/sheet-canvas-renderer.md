@@ -9,14 +9,31 @@ bitmap. Native editing and menus remain DOM adapters.
 ## Ownership and invalidation
 
 Core owns workbook state, calculation, commands and history. Sheet Engine owns
-geometry, hidden rows, selection and viewport contracts. The Web `sheet-grid`
-module owns the display snapshot, render frame, paint scheduling and native
-editor/menu adapters. The `sheet-images` module owns image editing and its painter.
+geometry, hidden rows, selection and viewport contracts. The Web `sheet-rendering`
+module builds the display snapshot. The workspace shares one snapshot with
+`SheetGrid`, which builds its own when mounted independently. The grid coordinates
+the render frame, paint scheduling and native editor/menu adapters. The
+`sheet-images` module owns image editing and its painter.
 
 `useSheetDisplaySnapshot` prepares document-derived spill values and content extent
 once per document change. Viewport scene preparation never scans all formulas.
+
+The controller records the last revision that could change the occupied area,
+row-height candidates or image references in `structureRevision`. A snapshot
+from the same sheet at or after that revision can reuse its sparse candidate
+map and copy its extent on a later verified single-line literal overwrite.
+All formulas remain candidates. The new snapshot refreshes computed values,
+spill projections and style caches. A previous spill or a dense candidate set
+requires a full scan. The same revision gates image asset collection.
+
+Only supply this signal when edits go through the controller. It advances on
+inserts, deletions, formatting, undo, redo, workbook replacement and any
+unclassified edit. That keeps a structural change visible even when several
+commands run before the next Vue update. Independent mounts can omit both
+revision signals to track reactive mutations directly.
+
 `SheetRenderFrame` projects the engine layout into surface coordinates for body
-panes and header items; header hit testing never resolves merged-cell anchors.
+panes and header items. Header hit testing never resolves merged-cell anchors.
 Editor clipping, image fragments and overlay ranges use the same engine layout.
 
 The centralized scheduler coalesces all invalidations into one animation-frame

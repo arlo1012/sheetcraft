@@ -20,14 +20,21 @@ An automatic calculation session can reuse unrelated results for plain
 numeric overwrites on one sheet. The controller checks that the recorded
 inverse contains only distinct addresses from the request, then invalidates
 those actual changes together. The inverse can omit unchanged values and
-reverse their order. Core skips this work for an empty cache. Above 64 requested
-cells it compares the batch size with the cached formula count and budgets up
-to 64 range checks per cached formula on average. Direct references use the
-reverse index. This limits the cost of matching many ranges to a large paste.
+reverse their order. Core skips this work for an empty cache. Above 64 actual
+changes it falls back to full invalidation if the batch exceeds the cached
+formula count or the estimated range checks exceed 64 per cached formula.
+The estimate uses average bucket occupancy across the active index levels.
+
+Direct references have a reverse index. Each range is stored once on its
+source sheet in the smallest aligned power-of-two block covering both endpoints
+on each axis. A point query visits one bucket per active level and checks exact
+intersection. Large edits can visit populated buckets without expanding every
+address. Invalidation follows both kinds of reference through the dependency
+chain, including references to empty cells.
+
 Edits without history use full invalidation. The controller excludes metadata
 changes, tables, merged cells, filters and conditional formatting.
-Core tracks dependent cells, ranges and
-volatile or implicit inputs. It discards the whole cycle for possible spills,
+Core tracks volatile or implicit inputs. It discards the whole cycle for possible spills,
 simulation tables, circular references and iterative calculation. Other commands,
 undo, redo and replacements continue to invalidate the entire automatic cycle.
 Manual calculation retains frozen values until explicit recalculation, which emits
@@ -36,7 +43,10 @@ Manual calculation retains frozen values until explicit recalculation, which emi
 The controller increments the workbook revision on each successful mutation.
 Grid consumers that supply a revision must advance it when mutating nested
 cell properties. Omit the revision for isolated reactive mounts that rely on
-Vue tracking those properties directly.
+Vue tracking those properties directly. The separate [display invalidation
+rules](../sheet-canvas-renderer.md#ownership-and-invalidation) also allow plain
+single-line text overwrites to reuse layout data. These edits still invalidate
+the automatic calculation cycle.
 
 ## Host interface
 
