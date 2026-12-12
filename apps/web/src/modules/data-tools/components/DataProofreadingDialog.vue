@@ -89,6 +89,10 @@ function issueTypeLabel(type: DataProofreadingIssueKind): string {
   return t(`proofreading.types.${type}`);
 }
 
+function issueReasonLabel(reason: DataProofreadingIssue["reason"]): string {
+  return t(`proofreading.reasons.${reason}`);
+}
+
 function updateRange(range: string): void {
   emit("draftChange", { range });
 }
@@ -154,7 +158,7 @@ function selectIssues(keys: Array<string | number>): void {
               {{ issueTypeLabel(row.type) }}
             </template>
             <template #reason="{ row }">
-              {{ t(`proofreading.reasons.${row.reason}`) }}
+              {{ issueReasonLabel(row.reason) }}
             </template>
             <template #address="{ row }">
               <TButton

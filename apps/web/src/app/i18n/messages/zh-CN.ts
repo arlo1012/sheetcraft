@@ -20,7 +20,7 @@ import { cellStylesZhCN } from "../../../modules/cell-styles/cell-style-messages
 import { simulationZhCN } from "../../../modules/data-tools/simulation-messages.zh-CN";
 import { dataTableZhCN } from "../../../modules/data-tools/data-table-messages.zh-CN";
 import { proofreadingZhCN } from "../../../modules/data-tools/proofreading-messages.zh-CN";
-import type { BootMessageSchema } from "../schema";
+import type { BootMessageSchema } from "../../../shared/i18n/schema";
 import { formulaToolsUiZhCN } from "./zh-CN/formula-tools";
 import { conditionalFormattingZhCN } from "../../../modules/conditional-formatting/conditional-formatting-messages.zh-CN";
 import { tableStylesZhCN } from "../../../modules/table-styles/table-style-messages.zh-CN";

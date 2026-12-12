@@ -1,28 +1,15 @@
-/** Display model for the data proofreading result list. */
-export type DataProofreadingIssueKind =
-  | "number"
-  | "date"
-  | "time"
-  | "percent"
-  | "currency"
-  | "identity";
+import type {
+  DataProofreadingKind,
+  DataProofreadingReason,
+} from "@sheetcraft/core/data-proofreading";
 
+export type DataProofreadingIssueKind = DataProofreadingKind;
+
+/** Display model for the data proofreading result list. */
 export type DataProofreadingIssue = {
   id: string;
   type: DataProofreadingIssueKind;
-  reason:
-    | "textNumber"
-    | "textDate"
-    | "textTime"
-    | "textPercent"
-    | "textCurrency"
-    | "identityText"
-    | "unsafeLeadingZero"
-    | "unsafePrecision"
-    | "ambiguousDate"
-    | "invalidDate"
-    | "invalidTime"
-    | "unsafeUnderflow";
+  reason: DataProofreadingReason;
   address: string;
   currentValue: string;
   proposedValue?: string;

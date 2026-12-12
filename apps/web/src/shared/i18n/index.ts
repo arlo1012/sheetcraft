@@ -23,6 +23,8 @@ export const APP_LOCALES = ["zh-CN", "en-US"] as const;
 
 const localeMessageCache = new Map<AppLocale, BootMessageSchema>();
 const localeLoadPromises = new Map<AppLocale, Promise<BootMessageSchema>>();
+type LocaleLoader = (locale: AppLocale) => Promise<BootMessageSchema>;
+let loadDictionary: LocaleLoader | undefined;
 const formulaMessageCache = new Map<AppLocale, FormulaFunctionMessages>();
 const formulaLoadPromises = new Map<AppLocale, Promise<FormulaFunctionMessages>>();
 const liveI18nInstances = new Set<WeakRef<AppI18n>>();
@@ -142,15 +144,13 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<BootMessage
     return inFlight;
   }
 
-  const promise = (
-    locale === "zh-CN"
-      ? import("./messages/zh-CN").then((mod) => mod.zhCN)
-      : import("./messages/en-US").then((mod) => mod.enUS)
-  ).then((messages) => {
-    localeMessageCache.set(locale, messages);
-    localeLoadPromises.delete(locale);
-    return messages;
-  });
+  if (!loadDictionary) throw new Error("A locale loader is required for uncached dictionaries.");
+  const promise = loadDictionary(locale)
+    .then((messages) => {
+      localeMessageCache.set(locale, messages);
+      return messages;
+    })
+    .finally(() => localeLoadPromises.delete(locale));
 
   localeLoadPromises.set(locale, promise);
   return promise;
@@ -186,14 +186,15 @@ export async function loadFormulaFunctionMessages(
           formulaFunctions: mod.formulaFunctionCopyEnUS,
           formulaArguments: mod.formulaArgumentLabelsEnUS,
         }))
-  ).then((catalog) => {
-    formulaMessageCache.set(locale, catalog);
-    formulaLoadPromises.delete(locale);
-    forEachLiveI18n((instance) => {
-      applyFormulaCatalog(instance.global, locale, catalog);
-    });
-    return catalog;
-  });
+  )
+    .then((catalog) => {
+      formulaMessageCache.set(locale, catalog);
+      forEachLiveI18n((instance) => {
+        applyFormulaCatalog(instance.global, locale, catalog);
+      });
+      return catalog;
+    })
+    .finally(() => formulaLoadPromises.delete(locale));
 
   formulaLoadPromises.set(locale, promise);
   return promise;
@@ -259,7 +260,11 @@ export function createAppI18n(
   return instance;
 }
 
-export async function createAppI18nAsync(locale = resolveInitialLocale()): Promise<AppI18n> {
+export async function createAppI18nAsync(
+  locale = resolveInitialLocale(),
+  loader?: LocaleLoader,
+): Promise<AppI18n> {
+  if (loader) loadDictionary = loader;
   const messages = await loadLocaleMessages(locale);
   return createAppI18n(locale, { [locale]: messages });
 }

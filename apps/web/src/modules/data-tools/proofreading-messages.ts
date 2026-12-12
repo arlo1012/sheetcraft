@@ -1,4 +1,4 @@
-import type { DataProofreadingIssueKind } from "./data-proofreading-types";
+import type { DataProofreadingIssue, DataProofreadingIssueKind } from "./data-proofreading-types";
 
 export type ProofreadingMessageSchema = {
   proofreading: {
@@ -27,7 +27,7 @@ export type ProofreadingMessageSchema = {
     selected: string;
     unsafe: string;
     types: Record<DataProofreadingIssueKind, string>;
-    reasons: Record<string, string>;
+    reasons: Record<DataProofreadingIssue["reason"], string>;
     invalidRange: string;
     rangeChanged: string;
     scanFailed: string;

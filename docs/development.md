@@ -30,9 +30,11 @@ state from a Vue component.
 3. Define component boundaries with typed props, emits, and slots. Keep
    command construction and workbook-session execution in the Web adapter,
    such as `src/app/composables/useSpreadsheetWorkspaceController.ts`.
-4. Add both locales before exposing a label: visible text, ARIA labels,
-   validation feedback, status text, and menu text use `useAppI18n()` and the
-   typed schema in `src/shared/i18n/schema.ts`.
+4. Add both locales before exposing a label. The application composes feature
+   dictionaries under `src/app/i18n/messages`. The English dictionary defines
+   the keys and TypeScript checks the Chinese dictionary against them. Use
+   `useAppI18n()` for visible text, ARIA labels, validation, status and menus.
+   Keep imports of product modules out of `src/shared/i18n`.
 5. Put feature layout and interaction state in scoped SCSS. Use semantic
    `--sheetcraft-*` tokens; add framework mappings or approved internal overrides
    only in `src/shared/styles/_tdesign.scss`.

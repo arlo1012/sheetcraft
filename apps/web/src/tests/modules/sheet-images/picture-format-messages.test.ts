@@ -7,8 +7,8 @@ import {
 import { pictureFormatEnUS } from "../../../modules/sheet-images/picture-format-messages.en-US";
 import { pictureFormatZhCN } from "../../../modules/sheet-images/picture-format-messages.zh-CN";
 import { PICTURE_FORMAT_LABEL_KEYS } from "../../../modules/sheet-images/picture-format-pane-model";
-import { enUS } from "../../../shared/i18n/messages/en-US";
-import { zhCN } from "../../../shared/i18n/messages/zh-CN";
+import { enUS } from "../../../app/i18n/messages/en-US";
+import { zhCN } from "../../../app/i18n/messages/zh-CN";
 
 const locales = [
   { locale: "en-US", messages: pictureFormatEnUS, application: enUS },

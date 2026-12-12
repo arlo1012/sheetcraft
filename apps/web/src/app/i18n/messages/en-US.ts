@@ -20,7 +20,6 @@ import { cellStylesEnUS } from "../../../modules/cell-styles/cell-style-messages
 import { simulationEnUS } from "../../../modules/data-tools/simulation-messages.en-US";
 import { dataTableEnUS } from "../../../modules/data-tools/data-table-messages.en-US";
 import { proofreadingEnUS } from "../../../modules/data-tools/proofreading-messages.en-US";
-import type { BootMessageSchema } from "../schema";
 import { formulaToolsUiEnUS } from "./en-US/formula-tools";
 import { conditionalFormattingEnUS } from "../../../modules/conditional-formatting/conditional-formatting-messages.en-US";
 import { tableStylesEnUS } from "../../../modules/table-styles/table-style-messages.en-US";
@@ -2226,4 +2225,4 @@ export const enUS = {
     clearColumnOne: "Clear column contents",
     clearColumns: "Clear {count} columns",
   },
-} satisfies BootMessageSchema;
+};
