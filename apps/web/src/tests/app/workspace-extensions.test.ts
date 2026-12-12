@@ -137,6 +137,21 @@ describe("number selection agent protocol", () => {
 });
 
 describe("workspace extensions", () => {
+  test.each(["unsubscribe", "unmount"])(
+    "detaches a retained listener handle once after %s",
+    (exit) => {
+      const { extensions, runtime, unmount } = workspace();
+      const detach = vi.fn();
+      vi.spyOn(runtime.events, "on").mockReturnValueOnce(detach);
+      const stop = extensions.watchChanges(vi.fn());
+      if (exit === "unmount") unmount();
+      else stop();
+      expect(detach).toHaveBeenCalledOnce();
+      stop();
+      expect(detach).toHaveBeenCalledOnce();
+    },
+  );
+
   test("delivers change summaries asynchronously until unsubscribed", async () => {
     const { c, extensions } = workspace();
     const listener = vi.fn();

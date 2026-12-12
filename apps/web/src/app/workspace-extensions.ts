@@ -227,6 +227,15 @@ function createNumberGrant(initial: ReturnType<typeof captureNumberSelection>) {
   return { grant, revoke, generation: initial.snapshot.generation };
 }
 
+// Hosts can retain a stop handle after unmount. Drop its link to the listener and workspace.
+function unsubscribeOnce(cleanup: (() => void) | undefined) {
+  return () => {
+    const release = cleanup;
+    cleanup = undefined;
+    release?.();
+  };
+}
+
 /** Created by SpreadsheetWorkspace. Only the two tools of an explicit grant may cross an agent bridge. */
 export function createWorkspaceExtensions(runtime: WorkspaceRuntime, actions: HostActions) {
   const nextId = createBrowserIdFactory();
@@ -249,15 +258,16 @@ export function createWorkspaceExtensions(runtime: WorkspaceRuntime, actions: Ho
     const off = runtime.events.on("command:executed", async ({ generation, revision }) => {
       // Deliver after the command stack unwinds. The bus isolates rejected observers.
       await Promise.resolve();
-      if (subscriptions.has(off) && generation === runtime.workbookGeneration.value) {
+      if (subscriptions.has(stop) && generation === runtime.workbookGeneration.value) {
         await listener(Object.freeze({ generation, revision }));
       }
     });
-    subscriptions.add(off);
-    return () => {
-      subscriptions.delete(off);
+    const stop = unsubscribeOnce(() => {
+      subscriptions.delete(stop);
       off();
-    };
+    });
+    subscriptions.add(stop);
+    return stop;
   }
 
   function openNumberSelection() {
