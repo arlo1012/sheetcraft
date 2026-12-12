@@ -19,6 +19,7 @@ import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
 import SheetSurface from "../../../modules/sheet-grid/components/SheetSurface.vue";
 import type { WorkbookStore } from "../../../modules/workbook-persistence/workbookStore";
 import { createAppI18n } from "../../../shared/i18n";
+import { createTestClipboardEvent } from "../../modules/sheet-grid/components/SheetGrid/clipboard-fixture";
 import { triggerCanvasCell } from "../canvas-interaction";
 
 const mounted: Array<{ unmount(): void }> = [];
@@ -76,6 +77,60 @@ afterEach(() => {
 });
 
 describe("workspace formula authoring", () => {
+  test("uses blanks in an array IF through edit, paste, undo and redo", async () => {
+    const wrapper = await mountWorkspace(createMemoryStore().store);
+    const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+    const select = async (column: number) => {
+      const address = { row: 0, column };
+      await triggerCanvasCell(wrapper, address, "mousedown", { button: 0, buttons: 1 });
+      await triggerCanvasCell(wrapper, address, "mouseup", { button: 0 });
+    };
+    const paste = async (text: string) => {
+      const { event } = createTestClipboardEvent("paste", new Map([["text/plain", text]]));
+      editor.element.dispatchEvent(event);
+      await flushPromises();
+    };
+    const read = () =>
+      wrapper.getComponent(SheetSurface).props("display").getComputedValue({ row: 0, column: 3 });
+    await editor.trigger("keydown", { key: "1" });
+    await editor.trigger("keydown", { key: "Enter" });
+    expect(editor.attributes("data-cell-editor")).toBe("A2");
+    // A late native input can arrive even without a cancelable beforeinput.
+    editor.element.value = "\n";
+    editor.element.dispatchEvent(new InputEvent("input", { inputType: "insertLineBreak" }));
+    await nextTick();
+    await select(1);
+    await paste("10\t20");
+    await select(3);
+    await editor.trigger("keydown", { key: "=" });
+    await editor.setValue("=SUM(IF(A1:A2,B1,C1))");
+    await editor.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(read()).toBe(30);
+    expect(
+      getCellContent(wrapper.getComponent(SheetSurface).props("display").sheet, {
+        row: 1,
+        column: 0,
+      }),
+    ).toBeNull();
+    await select(1);
+    await paste("45\t14");
+    expect(read()).toBe(59);
+    await select(0);
+    await paste("0");
+    expect(read()).toBe(28);
+    for (const [key, expected] of [
+      ["z", 59],
+      ["z", 30],
+      ["y", 59],
+      ["y", 28],
+    ] as const) {
+      await editor.trigger("keydown", { key, ctrlKey: true });
+      await flushPromises();
+      expect(read()).toBe(expected);
+    }
+  });
+
   test("renders matching Core suggestions from the grid editor with SUM as the default", async () => {
     const memory = createMemoryStore();
     const wrapper = await mountWorkspace(memory.store);

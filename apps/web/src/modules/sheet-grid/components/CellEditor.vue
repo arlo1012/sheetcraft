@@ -339,7 +339,25 @@ function onFocus(): void {
   if (props.editSession?.state.active) props.editSession.activateSurface("grid");
 }
 
+// Enter ends the session synchronously. The reused textarea can still receive
+// its native line break before Vue updates the editing prop or after navigation.
+function isIdleLineBreak(event: Event): boolean {
+  if (props.editSession?.state.active ?? props.editing) return false;
+  if (event instanceof InputEvent) {
+    if (event.isComposing) return false;
+    if (event.inputType === "insertLineBreak" || event.inputType === "insertParagraph") return true;
+    if (event.inputType && event.inputType !== "insertText") return false;
+    if (event.data != null)
+      return event.data === "\n" || event.data === "\r" || event.data === "\r\n";
+  }
+  return event.type === "input" && readInputValue(event) === "\n";
+}
+
 function onInput(event: Event): void {
+  if (isIdleLineBreak(event)) {
+    (event.target as HTMLTextAreaElement).value = "";
+    return;
+  }
   if (props.editing && event instanceof InputEvent && event.inputType === "insertFromPaste")
     props.editSession?.markPasted();
   emit("update:modelValue", readInputValue(event));
@@ -347,6 +365,10 @@ function onInput(event: Event): void {
 }
 
 function onBeforeInput(event: Event): void {
+  if (isIdleLineBreak(event)) {
+    event.preventDefault();
+    return;
+  }
   if (!(event instanceof InputEvent) || !props.editing) return;
   if (
     props.editSession &&

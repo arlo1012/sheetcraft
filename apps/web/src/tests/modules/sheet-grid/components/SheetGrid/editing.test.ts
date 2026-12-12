@@ -19,6 +19,59 @@ describe("cell editor", () => {
     expect(session.history.undoStack).toHaveLength(1);
   });
 
+  test.each(["insertLineBreak", "insertParagraph", "insertText"])(
+    "cancels a native line break (%s) before Vue updates the selection after Enter",
+    async (inputType) => {
+      const { wrapper } = mountSheetGrid();
+      const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+      await editor.trigger("keydown", { key: "1" });
+      const enter = new KeyboardEvent("keydown", { key: "Enter", cancelable: true });
+      editor.element.dispatchEvent(enter);
+      expect(enter.defaultPrevented).toBe(true);
+      const before = new InputEvent("beforeinput", {
+        inputType,
+        data: inputType === "insertText" ? "\n" : null,
+        cancelable: true,
+      });
+      editor.element.dispatchEvent(before);
+      expect(before.defaultPrevented).toBe(true);
+      await nextTick();
+      expect(activeCell(wrapper)).toBe("A2");
+    },
+  );
+
+  test("a late input after Enter cannot overwrite an existing destination on blur", async () => {
+    const { session, sheet, wrapper } = mountSheetGrid();
+    const next = { row: 1, column: 0 };
+    setCellValue(sheet, next, "keep");
+    const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+    await editor.trigger("keydown", { key: "5" });
+    await editor.trigger("keydown", { key: "Enter" });
+    editor.element.value = "\n";
+    editor.element.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: "\n" }));
+    await nextTick();
+    expect(editor.element.value).toBe("");
+    expect(editor.classes()).not.toContain("is-editing");
+    await editor.trigger("blur");
+    expect(getCellValue(sheet, next)).toBe("keep");
+    expect(session.history.undoStack).toHaveLength(1);
+  });
+
+  test("keeps explicit paste and ordinary typing available after Enter", async () => {
+    const { sheet, wrapper } = mountSheetGrid();
+    const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+    await editor.trigger("keydown", { key: "Enter" });
+    editor.element.value = "\n";
+    editor.element.dispatchEvent(new InputEvent("input", { inputType: "insertFromPaste" }));
+    await nextTick();
+    expect(editor.classes()).toContain("is-editing");
+    await editor.trigger("keydown", { key: "Enter" });
+    expect(getCellValue(sheet, { row: 1, column: 0 })).toBe("\n");
+    await editor.setValue("next");
+    await editor.trigger("keydown", { key: "Enter" });
+    expect(getCellValue(sheet, { row: 2, column: 0 })).toBe("next");
+  });
+
   test("uses Enter to navigate and F2 to edit existing content", async () => {
     const { session, sheet, wrapper } = mountSheetGrid();
     setCellValue(sheet, { row: 1, column: 0 }, "Original");
