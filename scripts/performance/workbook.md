@@ -153,3 +153,28 @@ The index costs more to build and the small graph was slower to query.
 The 264× lookup gain applies to this dispersed set of 100,000 ranges.
 Overlapping ranges can share buckets and need many more intersection checks.
 This benchmark excludes parsing, formula evaluation, workbook writes and UI work.
+
+## Paste preparation and formula memory
+
+These separate local probes used Windows and Node 24.24.0 with baseline
+`a917f23c`. They are outside the workbook script above.
+
+For `7f98a4da`, time numeric TSV from `pasteCapturedText` up to the `onPaste`
+callback. Exclude workbook changes and rendering. Warm up three times and take
+the median of nine interleaved samples per version. In separate runs with
+`--max-semi-space-size=160`, measure the change in `heapUsed` over preparation.
+This measures allocations during the sample, excluding peak and retained heap
+measurements.
+
+| Rows × columns | Baseline time | New time | Baseline heap change | New heap change |
+| -------------- | ------------: | -------: | -------------------: | --------------: |
+| 10,000 × 10    |      37.37 ms | 24.69 ms |            58.44 MiB |       42.58 MiB |
+| 100,000 × 1    |     190.07 ms | 80.33 ms |           153.22 MiB |       86.97 MiB |
+
+For `89eaf7f7`, preload 20,000 rows where A contains the row number and
+B contains `=A1*2+1` filled down. With `--expose-gc`, collect garbage before
+creating each calculation session and again after reading all B values.
+Keep the session live and report the additional heap above the loaded workbook.
+After one warmup the medians of five runs were 30.79 MiB before and 15.45 MiB
+after. Median cold read time fell from 207.88 ms to 170.28 ms. Every run
+returned the same sum of 400,040,000.

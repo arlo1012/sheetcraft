@@ -51,6 +51,24 @@ save/load feedback. Low-level workbook mutators remain available for domain
 implementation and setup; Web user edits go through the controller's command
 entry so history and change notification stay consistent.
 
+### Command validation and replay
+
+`useWorkspaceCommands` coordinates edit checks, calculation invalidation and
+revision events. Core calls the replay guard for each candidate, including the
+one reached after skipping an obsolete entry. A rejected candidate stays on
+its stack. Only the entry that changed the workbook determines the published
+operation and target sheets.
+
+### Saving while edits continue
+
+Overlapping saves share a pending write. After a successful receipt, the Web
+application snapshots the latest revision if the document changed and uses
+the returned storage version for the next write. On teardown it captures the
+last eligible changes while the document is still available. A failed write
+stops automatic retries. A manual retry uses current data and still checks for
+version conflicts. IndexedDB can reopen a closed connection on the next
+operation. Forced shutdown can lose changes that have yet to commit.
+
 ## Consequences
 
 - Selection updates have one source of truth.
