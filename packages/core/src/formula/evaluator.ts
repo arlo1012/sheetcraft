@@ -31,6 +31,7 @@ import {
   createFormulaError,
   isFormulaError,
   type CellContent,
+  type FormulaArray,
   type FormulaAst,
   type FormulaExpression,
   type FormulaRangeBounds,
@@ -313,17 +314,22 @@ export function createWorkbookEvaluator(
   type Dependency = { sheetId: string; address: CellAddress };
   type Frame = Dependency & { stage: "prepare" | "select" | "evaluate" };
   const memo = new Map<string, FormulaValue>();
-  const runtimeMemo = new Map<string, FormulaRuntimeValue>();
+  const arrayResults = new Map<string, FormulaArray>();
   const spills = new Map<string, { root: CellAddress; value: FormulaValue }>();
   const spillTargetsByRoot = new Map<string, CellAddress[]>();
   const discovering = new Set<string>();
-  const state = new Map<string, "visiting" | "done">();
+  const visiting = new Set<string>();
   const indexes = new Map<string, SparseRangeIndex>();
   const spillIndexes = new Map<string, SparseRangeIndex>();
   const formulaDependencies = new Map<string, Set<string>>();
-  const formulaDependencyLists = new Map<string, Dependency[]>();
-  const formulaDependencyRanges = new Map<string, FormulaDependencyRange[]>();
-  const implicitDependencies = new Set<string>();
+  const dependencyReports = new Map<
+    string,
+    {
+      inputs: Map<string, Dependency>;
+      ranges: FormulaDependencyRange[];
+      implicit: boolean;
+    }
+  >();
   const formulaAddresses = new Map<string, Dependency>();
   const possibleSpillRoots = new Map<string, CellAddress[]>();
   const rangeUsedBoundsCache = new Map<string, FormulaRangeBounds>();
@@ -412,6 +418,7 @@ export function createWorkbookEvaluator(
     value: FormulaRuntimeValue,
   ): FormulaValue => {
     if (!isFormulaArray(value)) return scalarize(value);
+    const rootKey = keyFor(targetSheetId, root);
     const rows = value.rows.length;
     const columns = value.rows[0]?.length ?? 0;
     if (
@@ -428,16 +435,16 @@ export function createWorkbookEvaluator(
     };
     if (sheet.mergedCells.some((merge) => doMergedCellRangesIntersect(merge, range)))
       return createFormulaError("SPILL");
-    const rootKey = keyFor(targetSheetId, root);
     for (let row = 0; row < rows; row += 1)
       for (let column = 0; column < columns; column += 1) {
         if (row === 0 && column === 0) continue;
         const address = { row: root.row + row, column: root.column + column };
         if (contentFor(targetSheetId, address) || spills.has(keyFor(targetSheetId, address)))
           return createFormulaError("SPILL");
-        if (formulaDependencies.get(rootKey)?.has(keyFor(targetSheetId, address)))
+        if (dependencyReports.get(rootKey)?.inputs.has(keyFor(targetSheetId, address)))
           return createFormulaError("CYCLE");
       }
+    arrayResults.set(rootKey, value);
     let projected = spillIndexes.get(targetSheetId);
     if (!projected) {
       projected = { rows: [], byRow: new Map() };
@@ -462,7 +469,7 @@ export function createWorkbookEvaluator(
     for (let row = root.row; row < root.row + rows; row++)
       projected.byRow.get(row)?.sort((a, b) => a.column - b.column);
     if (spillTargets.length) {
-      spillTargetsByRoot.set(rootKey, spillTargets);
+      if (options?.onFormulaEvaluated) spillTargetsByRoot.set(rootKey, spillTargets);
       rangeUsedBoundsCache.clear();
     }
     return scalarize(value);
@@ -478,7 +485,7 @@ export function createWorkbookEvaluator(
         root.row <= address.row &&
         root.column <= address.column &&
         !memo.has(rootKey) &&
-        state.get(rootKey) !== "visiting"
+        !visiting.has(rootKey)
       )
         resolve(targetSheetId, root);
     }
@@ -695,8 +702,7 @@ export function createWorkbookEvaluator(
       if (!targetSheetId) return createFormulaError("REF");
       const value = resolve(targetSheetId, target);
       if (isFormulaError(value)) return value;
-      const runtime = runtimeMemo.get(keyFor(targetSheetId, target));
-      return runtime && isFormulaArray(runtime) ? runtime : createFormulaError("REF");
+      return arrayResults.get(keyFor(targetSheetId, target)) ?? createFormulaError("REF");
     },
     resolveCell: (target: CellAddress & { sheetName?: string }) => {
       const targetSheetId = sheetForName(target.sheetName, fromSheetId);
@@ -755,6 +761,7 @@ export function createWorkbookEvaluator(
       contentFor(dependency.sheetId, dependency.address)?.kind === "formula" &&
       !memo.has(keyFor(dependency.sheetId, dependency.address));
     const collectedRanges: FormulaDependencyRange[] = [];
+    let implicit = false;
     const collect = (
       expression: FormulaExpression,
       mode: "prepare" | "select" | "shape",
@@ -775,7 +782,7 @@ export function createWorkbookEvaluator(
         const sheet = workbook.sheets.get(targetSheetId)!;
         // Filter thresholds, merged blocks and table filters can consult other rows.
         if (exclusions && (sheet.filter || sheet.tables?.some((table) => table.filter)))
-          implicitDependencies.add(key);
+          implicit = true;
         for (const target of getSparseRangeAddresses(indexFor(targetSheetId), start, end)) {
           if (exclusions) {
             const targetContent = contentFor(targetSheetId, target);
@@ -879,7 +886,7 @@ export function createWorkbookEvaluator(
         if (current.kind !== "function") return;
         const name = normalizeFormulaFunctionName(current.name);
         if ((name === "SUMIF" || name === "AVERAGEIF") && mayExtendValueRange(current.args)) {
-          implicitDependencies.add(key);
+          implicit = true;
           for (const argument of current.args) visit(argument);
           if (mode === "prepare" || dependencies.some(unresolvedFormula)) return;
           // The criteria can select formulas outside the written value range.
@@ -990,29 +997,26 @@ export function createWorkbookEvaluator(
       for (const dependency of dependencies) {
         const inputKey = keyFor(dependency.sheetId, dependency.address);
         // Unselected values cannot introduce a cycle into the selected branch.
-        if (mode === "shape" && state.get(inputKey) === "visiting") continue;
+        if (mode === "shape" && visiting.has(inputKey)) continue;
         unique.set(inputKey, dependency);
       }
       return [...unique.values()];
     };
     const dependencies = collect(ast.expression, stage);
-    formulaAddresses.set(key, { sheetId: fromSheetId, address });
-    const keys =
-      stage === "prepare" ? new Set<string>() : (formulaDependencies.get(key) ?? new Set<string>());
-    const mergedList = new Map<string, Dependency>();
-    if (stage === "select") {
-      for (const existing of formulaDependencyLists.get(key) ?? []) {
-        mergedList.set(keyFor(existing.sheetId, existing.address), existing);
-      }
+    const previous = stage === "select" ? dependencyReports.get(key) : undefined;
+    const inputs = previous?.inputs ?? new Map<string, Dependency>();
+    for (const dependency of dependencies)
+      inputs.set(keyFor(dependency.sheetId, dependency.address), dependency);
+    dependencyReports.set(key, {
+      inputs,
+      ranges: collectedRanges,
+      implicit: implicit || !!previous?.implicit,
+    });
+    // Only iterative evaluation needs a complete graph after publishing results.
+    if (workbook.calculation.iterative) {
+      formulaAddresses.set(key, { sheetId: fromSheetId, address });
+      formulaDependencies.set(key, new Set(inputs.keys()));
     }
-    for (const dependency of dependencies) {
-      const depKey = keyFor(dependency.sheetId, dependency.address);
-      keys.add(depKey);
-      mergedList.set(depKey, dependency);
-    }
-    formulaDependencies.set(key, keys);
-    formulaDependencyLists.set(key, [...mergedList.values()]);
-    formulaDependencyRanges.set(key, collectedRanges);
     return dependencies;
   };
 
@@ -1093,24 +1097,31 @@ export function createWorkbookEvaluator(
     source: string,
     value: FormulaRuntimeValue,
   ): void => {
-    if (!options?.onFormulaEvaluated) return;
     const key = keyFor(targetSheetId, address);
+    const report = dependencyReports.get(key);
+    const spillTargets = spillTargetsByRoot.get(key);
+    if (!workbook.calculation.iterative) {
+      dependencyReports.delete(key);
+      if (spillTargets) spillTargetsByRoot.delete(key);
+    }
+    if (!options?.onFormulaEvaluated) return;
     const ast = getFormulaAst(source);
     options.onFormulaEvaluated({
       sheetId: targetSheetId,
       address,
       source,
       value,
-      dependencies: formulaDependencyLists.get(key) ?? [],
-      ranges: formulaDependencyRanges.get(key) ?? [],
+      dependencies: report ? [...report.inputs.values()] : [],
+      ranges: report?.ranges ?? [],
       volatile: ast ? isVolatileAst(ast) : false,
-      ...(implicitDependencies.has(key) ? { implicitDependencies: true } : {}),
-      spillTargets: spillTargetsByRoot.get(key) ?? [],
+      ...(report?.implicit ? { implicitDependencies: true } : {}),
+      spillTargets: spillTargets ?? [],
     });
   };
 
   const markCircularReference = (key: string) => {
     memo.set(key, createFormulaError("CYCLE"));
+    if (!workbook.calculation.iterative) dependencyReports.delete(key);
     options?.onCircularReference?.();
   };
 
@@ -1132,9 +1143,8 @@ export function createWorkbookEvaluator(
       );
       if (cached === undefined) return false;
       const cachedKey = keyFor(currentSheetId, address);
-      runtimeMemo.set(cachedKey, cached);
       memo.set(cachedKey, registerSpill(currentSheetId, address, cached));
-      state.set(cachedKey, "done");
+      visiting.delete(cachedKey);
       return true;
     };
     if (hydrateCachedFormula(targetSheetId, target, source)) {
@@ -1145,8 +1155,7 @@ export function createWorkbookEvaluator(
       const tableValue = evaluateSimulationTable(targetSheetId, target, simulation.expression);
       if (tableValue !== undefined) {
         memo.set(targetKey, tableValue);
-        runtimeMemo.set(targetKey, tableValue);
-        state.set(targetKey, "done");
+        visiting.delete(targetKey);
         reportEvaluated(targetSheetId, target, source.formula.source, tableValue);
         return tableValue;
       }
@@ -1161,11 +1170,11 @@ export function createWorkbookEvaluator(
       if (content?.kind !== "formula") continue;
       if (frame.stage === "prepare") {
         if (hydrateCachedFormula(frame.sheetId, frame.address, content)) continue;
-        if (state.get(frameKey) === "visiting") {
+        if (visiting.has(frameKey)) {
           markCircularReference(frameKey);
           continue;
         }
-        state.set(frameKey, "visiting");
+        visiting.add(frameKey);
         stack.push({ ...frame, stage: "select" });
         for (const dependency of dependenciesFor(
           frame.sheetId,
@@ -1178,7 +1187,7 @@ export function createWorkbookEvaluator(
             memo.has(dependencyKey)
           )
             continue;
-          if (state.get(dependencyKey) === "visiting") markCircularReference(dependencyKey);
+          if (visiting.has(dependencyKey)) markCircularReference(dependencyKey);
           else stack.push({ ...dependency, stage: "prepare" });
         }
         continue;
@@ -1198,7 +1207,7 @@ export function createWorkbookEvaluator(
             memo.has(dependencyKey)
           )
             continue;
-          if (state.get(dependencyKey) === "visiting") markCircularReference(dependencyKey);
+          if (visiting.has(dependencyKey)) markCircularReference(dependencyKey);
           else stack.push({ ...dependency, stage: "prepare" });
         }
         continue;
@@ -1207,9 +1216,8 @@ export function createWorkbookEvaluator(
       if (ast) {
         const tableValue = evaluateSimulationTable(frame.sheetId, frame.address, ast.expression);
         if (tableValue !== undefined) {
-          runtimeMemo.set(frameKey, tableValue);
           memo.set(frameKey, tableValue);
-          state.set(frameKey, "done");
+          visiting.delete(frameKey);
           reportEvaluated(frame.sheetId, frame.address, content.formula.source, tableValue);
           continue;
         }
@@ -1219,9 +1227,8 @@ export function createWorkbookEvaluator(
         address: frame.address,
         now: () => cycleNow,
       });
-      runtimeMemo.set(frameKey, runtime);
       memo.set(frameKey, registerSpill(frame.sheetId, frame.address, runtime));
-      state.set(frameKey, "done");
+      visiting.delete(frameKey);
       reportEvaluated(frame.sheetId, frame.address, content.formula.source, runtime);
     }
     return valueFor(targetSheetId, target);
@@ -1258,14 +1265,14 @@ export function createWorkbookEvaluator(
     for (const [key, cached] of memo) {
       if (isFormulaError(cached) && cached.code === "CYCLE") {
         memo.delete(key);
-        runtimeMemo.delete(key);
-        state.delete(key);
+        arrayResults.delete(key);
+        visiting.delete(key);
       }
     }
     for (const [key, result] of solved) {
       memo.set(key, result);
-      runtimeMemo.set(key, result);
-      state.set(key, "done");
+      arrayResults.delete(key);
+      visiting.delete(key);
       const target = formulaAddresses.get(key);
       if (target) {
         const content = contentFor(target.sheetId, target.address);
@@ -1296,7 +1303,7 @@ export function createWorkbookEvaluator(
         const value = compute(targetSheetId, address);
         if (isFormulaError(value) && (value.code === "SPILL" || value.code === "CYCLE"))
           return value;
-        return runtimeMemo.get(keyFor(targetSheetId, address)) ?? value;
+        return arrayResults.get(keyFor(targetSheetId, address)) ?? value;
       },
       getSpillProjections: function* () {
         for (const [key, projection] of spills) {

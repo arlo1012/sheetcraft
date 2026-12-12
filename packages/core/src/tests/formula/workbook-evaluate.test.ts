@@ -1,8 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { isFormulaError } from "../../formula/types.js";
 import { createTestWorkbook } from "../helpers.js";
 import {
   createSheetEvaluator,
+  createWorkbookEvaluator,
   getActiveSheet,
   getCellComputedValue,
   getCellContent,
@@ -10,6 +11,37 @@ import {
 } from "../../workbook.js";
 
 describe("sheet formula evaluation", () => {
+  test("publishes dependencies once and preserves cached scalar and spill results", () => {
+    const workbook = createTestWorkbook();
+    const sheet = getActiveSheet(workbook);
+    const at = (column: number, row = 0) => ({ row, column });
+    setCellContent(sheet, at(0), { kind: "literal", value: 1 });
+    const formulas = [
+      "=A1+1",
+      "=IF(B1,SUM(A1:B1)+A1,C1)",
+      "=SEQUENCE(2,1,C1)",
+      "=SUM(D1#)",
+      "=SEQUENCE(2,1,F2+1)",
+    ];
+    formulas.forEach((source, index) =>
+      setCellContent(sheet, at(index + 1), { kind: "formula", formula: { source } }),
+    );
+    const onFormulaEvaluated = vi.fn();
+    const evaluator = createWorkbookEvaluator(workbook, sheet.id, { onFormulaEvaluated });
+    expect(evaluator.getComputedValue(at(4))).toBe(9);
+    expect(evaluator.getRuntimeValue?.(at(1))).toBe(2);
+    expect(evaluator.getRuntimeValue?.(at(3))).toMatchObject({ rows: [[4], [5]] });
+    expect(evaluator.getComputedValue(at(3, 1))).toBe(5);
+    expect(onFormulaEvaluated).toHaveBeenCalledTimes(4);
+    expect(onFormulaEvaluated.mock.calls[1]?.[0]).toMatchObject({
+      dependencies: [{ address: at(1) }, { address: at(0) }],
+      ranges: [{ start: at(0), end: at(1) }],
+    });
+    expect(onFormulaEvaluated.mock.calls[2]?.[0]).toMatchObject({ spillTargets: [at(3, 1)] });
+    // The array still needs its inputs while checking for a spill over its own source.
+    expect(evaluator.getRuntimeValue?.(at(5))).toMatchObject({ code: "CYCLE" });
+  });
+
   test("keeps raw formula source while calculating direct and indirect dependencies", () => {
     const sheet = getActiveSheet(createTestWorkbook());
     setCellContent(sheet, { row: 0, column: 0 }, { kind: "literal", value: 4 });
