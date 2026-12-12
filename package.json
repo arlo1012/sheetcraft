@@ -44,6 +44,8 @@
     "verify:worker": "bun run build:packages && bun scripts/verify-worker-bundle.mts && bun scripts/verify-xlsx-worker.mts",
     "check:bundle": "bun run build && bun scripts/check-web-bundle.mts",
     "ci": "bun run format:check && bun run lint && bun run typecheck && bun run test && bun run check:boundaries && bun run check:compatibility && bun run verify:packages && bun run verify:worker && bun run check:bundle",
+    "ci:local": "node scripts/regression/local-ci.mjs",
+    "test:ci-local": "node --test scripts/regression/local-ci.test.mjs scripts/regression/browser.test.mjs",
     "format": "oxfmt .",
     "format:check": "oxfmt --check ."
   },

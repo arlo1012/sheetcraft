@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { checkCell, exerciseGrid, press, waitForGrid } from "./browser-grid.mjs";
+
+const idle = { cell: "J2", editing: false, draft: "", input: "" };
+
+test("SR-22 rejects a stale edit, a raw newline, overwritten text and a wrong result", () => {
+  checkCell(idle, "J2", "");
+  for (const stale of [{ editing: true }, { draft: "\n" }, { input: "\n" }])
+    assert.throws(() => checkCell({ ...idle, ...stale }, "J2", ""));
+  assert.throws(() => checkCell(idle, "J2", "keep"));
+  const formula = { ...idle, cell: "K1", input: "=ISBLANK(J2)", display: "FALSE" };
+  assert.throws(() => checkCell(formula, "K1", formula.input, "TRUE"));
+});
+
+test("the grid scenario sends native Enter and stops before leaving a dirty J2", async () => {
+  const start = {
+    ...idle,
+    cell: "A1",
+    grid: { x: 40, y: 20, w: 96, h: 24 },
+    reload: false,
+    status: "idle",
+  };
+  const states = [start, { ...idle, cell: "J1" }, { ...idle, input: "\n" }];
+  const keys = [];
+  const send = async (method, params) => {
+    if (method === "Runtime.evaluate") return { result: { value: states.shift() } };
+    if (method === "Input.dispatchKeyEvent") keys.push(params);
+  };
+  const report = { steps: [] };
+  await assert.rejects(exerciseGrid(send, "about:blank", report), /J2 formula bar/);
+  assert.equal(report.lastState.input, "\n");
+  assert.deepEqual(
+    keys.map(({ key, type, text }) => [key, type, text]),
+    [
+      ["5", "keyDown", "5"],
+      ["5", "keyUp", undefined],
+      ["Enter", "keyDown", "\r"],
+      ["Enter", "keyUp", undefined],
+    ],
+  );
+});
+
+test("modifier shortcuts never inject text", async () => {
+  for (const [key, modifiers] of [
+    ["Enter", 1],
+    ["z", 2],
+    ["y", 2],
+  ]) {
+    const events = [];
+    await press((_, params) => events.push(params), key, modifiers);
+    assert.deepEqual(
+      events.map((event) => event.type),
+      ["rawKeyDown", "keyUp"],
+    );
+    assert.ok(events.every((event) => event.modifiers === modifiers && !event.text));
+  }
+});
+
+test("a saved old page cannot satisfy the reload check, and storage errors fail promptly", async () => {
+  const oldPage = { status: "saved", reload: false, grid: { w: 96 } };
+  const newPage = { ...oldPage, reload: true };
+  const pages = [oldPage, newPage];
+  assert.equal(await waitForGrid(async () => pages.shift(), "saved", true), newPage);
+  await assert.rejects(
+    waitForGrid(async () => ({ status: "error" }), "saved"),
+    /storage/,
+  );
+});
+
+test("missing executable fails closed and writes a report without starting a browser", (t) => {
+  const output = mkdtempSync(join(tmpdir(), "sheetcraft browser test-"));
+  t.after(() => rmSync(output, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("./browser.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, [script, "--out-dir", output], {
+    env: { ...process.env, SHEETCRAFT_BROWSER_PATH: join(output, "missing") },
+    timeout: 5000,
+  });
+  assert.equal(result.status, 1);
+  const report = JSON.parse(readFileSync(join(output, "report.json"), "utf8"));
+  assert.equal(report.status, "failed");
+  assert.match(report.error, /SHEETCRAFT_BROWSER_PATH|Node.js 22\.12/);
+  assert.deepEqual(report.steps, []);
+  assert.equal(existsSync(join(output, "failure.png")), false);
+});

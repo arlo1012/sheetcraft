@@ -1,0 +1,19 @@
+# 本地浏览器回归
+
+在仓库根目录运行 `node scripts/regression/local-ci.mjs --browser`，由[本地 CI](../../docs/ci.md)构建并检查生产包。需要 Node.js 22.12+、已安装的仓库依赖和本机 Chrome 或 Edge。脚本会查找常用安装位置，也可用环境变量 `SHEETCRAFT_BROWSER_PATH` 指定浏览器可执行文件的完整路径。不会安装浏览器。
+
+已有当前提交的 `apps/web/dist` 时可单独运行。修改应用后先用 `bun run build` 更新产物。
+
+```sh
+node scripts/regression/browser.mjs
+```
+
+脚本在 `127.0.0.1` 的临时端口启动 Vite 预览，限制外网请求，使用全新的无头浏览器配置目录。运行结束后关闭本轮浏览器和预览服务并清理临时配置。无需启动已有开发服务、登录或打开工作簿。
+
+- 按 [SR-22](../../docs/acceptance/sheet-runtime.md#enter-提交回归) 点击 J1 并键入 5，用浏览器原生 Enter 提交。检查 J2 的编辑态、未提交文本、公式栏原文和 `ISBLANK`。再给 J2 填入 `keep`，改写 J1，验证下一格和撤销、重做。另测 Alt+Enter 换行和 Tab 移动。
+- 用 Enter 逐格录入 SR-03 的数据，核对 A2 留空、D1 计算结果 30 → 59 → 28、撤销和重做、自动保存与刷新重开。B1 和 C1 分别录入，原清单中同时覆盖两格的操作仍需单独验收。
+- 在“文件 → 本地历史版本”中恢复首次保存的版本，确认 J1 回到 5，J2、A1 和 D1 均为空。整个过程使用独立的临时浏览器配置。
+
+独立运行默认写入 `test-results/regression/browser/report.json`，可用 `--out-dir <目录>` 指定输出目录。失败返回非零退出码，报告包含步骤和最后读取到的状态。可捕获页面时另存 `failure.png`。以本轮报告的 `screenshot` 字段为准。
+
+仅检查脚本、不启动浏览器时运行 `node --test scripts/regression/browser.test.mjs`。
