@@ -10,6 +10,9 @@ import { useAppI18n } from "../../../shared/i18n";
 type MarginUnit = "mm" | "cm" | "in";
 const MILLIMETRES_PER_UNIT: Record<MarginUnit, number> = { mm: 1, cm: 10, in: 25.4 };
 
+const SIDE_MARGINS = ["left", "right"] as const;
+const PAGE_MARGINS = [...SIDE_MARGINS, "top", "bottom", "header", "footer"] as const;
+
 const props = withDefaults(
   defineProps<{
     state: PageViewPaintState;
@@ -29,6 +32,10 @@ const emit = defineEmits<{
   adjust: [payload: { margin: SheetPageMargin; valueMm: number }];
 }>();
 const { locale, t } = useAppI18n();
+const handleMargins = computed<readonly SheetPageMargin[]>(() => {
+  if (!props.showHandles) return [];
+  return props.state.showWhiteSpace === false ? SIDE_MARGINS : PAGE_MARGINS;
+});
 const unitLabel = computed(() =>
   t(
     props.unit === "cm"
@@ -67,11 +74,21 @@ function label(margin: SheetPageMargin): string {
     value: props.setup.margins[margin].toFixed(1),
   });
 }
+function isSideMargin(margin: SheetPageMargin): boolean {
+  return margin === "left" || margin === "right";
+}
+
+function minimum(margin: SheetPageMargin): number {
+  if (margin === "top") return props.setup.margins.header;
+  if (margin === "bottom") return props.setup.margins.footer;
+  return 0;
+}
+
 function position(page: PageViewPage, margin: SheetPageMargin): CSSProperties {
   const paper = page.paperRect;
   const { bodyScrollPosition: scroll } = props.frame.layout;
   const thickness = 8 * (props.state.uiScale ?? 1);
-  const vertical = margin === "left" || margin === "right";
+  const vertical = isSideMargin(margin);
   const distance = props.setup.margins[margin] / props.state.millimetresPerUnit;
   const offset = vertical
     ? margin === "left"
@@ -141,123 +158,35 @@ function keydown(margin: SheetPageMargin, event: KeyboardEvent): void {
       <div
         v-if="activeMargin"
         class="page-layout-margins__guide"
-        :class="{ 'is-vertical': activeMargin === 'left' || activeMargin === 'right' }"
+        :class="{ 'is-vertical': isSideMargin(activeMargin) }"
         :style="position(page, activeMargin)"
         aria-hidden="true"
         data-page-margin-guide
       />
-      <template v-if="showHandles">
-        <button
-          type="button"
-          role="slider"
-          class="page-layout-margins__handle is-vertical"
-          :class="{ 'is-active': activeMargin === 'left' }"
-          :style="position(page, 'left')"
-          :disabled="disabled"
-          :aria-label="marginName('left')"
-          aria-orientation="horizontal"
-          :aria-valuemin="0"
-          :aria-valuemax="maximum('left')"
-          :aria-valuenow="setup.margins.left"
-          :aria-valuetext="label('left')"
-          :title="`${label('left')} — ${t('pageLayout.marginDragHint')}`"
-          data-page-margin="left"
-          @pointerdown="emit('start', { margin: 'left', page, event: $event })"
-          @keydown="keydown('left', $event)"
-        />
-        <button
-          type="button"
-          role="slider"
-          class="page-layout-margins__handle is-vertical"
-          :class="{ 'is-active': activeMargin === 'right' }"
-          :style="position(page, 'right')"
-          :disabled="disabled"
-          :aria-label="marginName('right')"
-          aria-orientation="horizontal"
-          :aria-valuemin="0"
-          :aria-valuemax="maximum('right')"
-          :aria-valuenow="setup.margins.right"
-          :aria-valuetext="label('right')"
-          :title="`${label('right')} — ${t('pageLayout.marginDragHint')}`"
-          data-page-margin="right"
-          @pointerdown="emit('start', { margin: 'right', page, event: $event })"
-          @keydown="keydown('right', $event)"
-        />
-        <template v-if="state.showWhiteSpace !== false">
-          <button
-            type="button"
-            role="slider"
-            class="page-layout-margins__handle"
-            :class="{ 'is-active': activeMargin === 'top' }"
-            :style="position(page, 'top')"
-            :disabled="disabled"
-            :aria-label="marginName('top')"
-            aria-orientation="vertical"
-            :aria-valuemin="setup.margins.header"
-            :aria-valuemax="maximum('top')"
-            :aria-valuenow="setup.margins.top"
-            :aria-valuetext="label('top')"
-            :title="`${label('top')} — ${t('pageLayout.marginDragHint')}`"
-            data-page-margin="top"
-            @pointerdown="emit('start', { margin: 'top', page, event: $event })"
-            @keydown="keydown('top', $event)"
-          />
-          <button
-            type="button"
-            role="slider"
-            class="page-layout-margins__handle"
-            :class="{ 'is-active': activeMargin === 'bottom' }"
-            :style="position(page, 'bottom')"
-            :disabled="disabled"
-            :aria-label="marginName('bottom')"
-            aria-orientation="vertical"
-            :aria-valuemin="setup.margins.footer"
-            :aria-valuemax="maximum('bottom')"
-            :aria-valuenow="setup.margins.bottom"
-            :aria-valuetext="label('bottom')"
-            :title="`${label('bottom')} — ${t('pageLayout.marginDragHint')}`"
-            data-page-margin="bottom"
-            @pointerdown="emit('start', { margin: 'bottom', page, event: $event })"
-            @keydown="keydown('bottom', $event)"
-          />
-          <button
-            type="button"
-            role="slider"
-            class="page-layout-margins__handle is-header-footer"
-            :class="{ 'is-active': activeMargin === 'header' }"
-            :style="position(page, 'header')"
-            :disabled="disabled"
-            :aria-label="marginName('header')"
-            aria-orientation="vertical"
-            :aria-valuemin="0"
-            :aria-valuemax="maximum('header')"
-            :aria-valuenow="setup.margins.header"
-            :aria-valuetext="label('header')"
-            :title="`${label('header')} — ${t('pageLayout.marginDragHint')}`"
-            data-page-margin="header"
-            @pointerdown="emit('start', { margin: 'header', page, event: $event })"
-            @keydown="keydown('header', $event)"
-          />
-          <button
-            type="button"
-            role="slider"
-            class="page-layout-margins__handle is-header-footer"
-            :class="{ 'is-active': activeMargin === 'footer' }"
-            :style="position(page, 'footer')"
-            :disabled="disabled"
-            :aria-label="marginName('footer')"
-            aria-orientation="vertical"
-            :aria-valuemin="0"
-            :aria-valuemax="maximum('footer')"
-            :aria-valuenow="setup.margins.footer"
-            :aria-valuetext="label('footer')"
-            :title="`${label('footer')} — ${t('pageLayout.marginDragHint')}`"
-            data-page-margin="footer"
-            @pointerdown="emit('start', { margin: 'footer', page, event: $event })"
-            @keydown="keydown('footer', $event)"
-          />
-        </template>
-      </template>
+      <button
+        v-for="margin in handleMargins"
+        :key="margin"
+        type="button"
+        role="slider"
+        class="page-layout-margins__handle"
+        :class="{
+          'is-vertical': isSideMargin(margin),
+          'is-header-footer': margin === 'header' || margin === 'footer',
+          'is-active': activeMargin === margin,
+        }"
+        :style="position(page, margin)"
+        :disabled="disabled"
+        :aria-label="marginName(margin)"
+        :aria-orientation="isSideMargin(margin) ? 'horizontal' : 'vertical'"
+        :aria-valuemin="minimum(margin)"
+        :aria-valuemax="maximum(margin)"
+        :aria-valuenow="setup.margins[margin]"
+        :aria-valuetext="label(margin)"
+        :title="`${label(margin)} — ${t('pageLayout.marginDragHint')}`"
+        :data-page-margin="margin"
+        @pointerdown="emit('start', { margin, page, event: $event })"
+        @keydown="keydown(margin, $event)"
+      />
     </template>
     <output
       v-if="showDragValue && dragPoint && dragValue"

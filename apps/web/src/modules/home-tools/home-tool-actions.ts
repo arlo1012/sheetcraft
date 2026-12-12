@@ -1,15 +1,14 @@
 import { inject, provide, type InjectionKey } from "vue";
 import type { CellStyleDefinition } from "@sheetcraft/core/cell-styles";
 import type { CellMergeMode, CellValueConversionMode } from "@sheetcraft/core/commands";
-import type { PivotTableStyleDefinition } from "@sheetcraft/core/pivot-table-styles";
 import type {
   CellBorderAction,
   CellBorderFormatPatch,
   CellStylePatch,
 } from "@sheetcraft/core/style";
-import type { TableStyleDefinition } from "@sheetcraft/core/table-styles";
 import type { CellFormatTab } from "../cell-format/components/CellFormatDialog.vue";
 import type { ConditionalFormatQuickRule } from "../conditional-formatting/components/ConditionalFormattingMenu.vue";
+import type { TableStylesMenuActions } from "../table-styles/table-ui-types";
 import type { FilterValueKey } from "./components/data-tool-state";
 
 export interface HomeToolActions {
@@ -49,15 +48,7 @@ export interface HomeToolActions {
     deleteStyle(style: CellStyleDefinition): void;
     openMerge(): void;
   };
-  tableStyles: {
-    applyStyle(style: TableStyleDefinition): void;
-    openStyle(style?: TableStyleDefinition): void;
-    deleteStyle(style: TableStyleDefinition): void;
-    openPivotStyle(style?: PivotTableStyleDefinition): void;
-    deletePivotStyle(style: PivotTableStyleDefinition): void;
-    clearStyle(): void;
-    openSettings(): void;
-  };
+  tableStyles: TableStylesMenuActions;
   insertImage(mode: "cell" | "floating"): void;
   insertHyperlink(): void;
   print(): void;

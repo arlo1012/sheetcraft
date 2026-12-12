@@ -92,7 +92,10 @@ test("picks a lookup source across sheets, preserves the target and fills throug
   dialog.vm.$emit("pickRange", "sourceRange");
   await flushPromises();
   expect(dialog.props("picking")).toBe(true);
-  wrapper.getComponent(WorkbookStatusBar).vm.$emit("select", "details");
+  await wrapper
+    .getComponent(WorkbookStatusBar)
+    .get('[role="tab"][title="Details (double-click to rename)"]')
+    .trigger("click");
   await flushPromises();
   await triggerCanvasCell(wrapper, { row: 0, column: 0 }, "mousedown", { button: 0, buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mousemove", { buttons: 1 });
@@ -113,13 +116,10 @@ test("picks a lookup source across sheets, preserves the target and fills throug
   dialog.vm.$emit("apply", draft);
   await flushPromises();
   expect(wrapper.findComponent(LookupFillDialog).exists()).toBe(false);
-  wrapper.getComponent(WorkbookStatusBar).vm.$emit(
-    "select",
-    wrapper
-      .getComponent(WorkbookStatusBar)
-      .props("sheets")
-      .find((sheet: { name: string }) => sheet.name === "Summary")!.id,
-  );
+  await wrapper
+    .getComponent(WorkbookStatusBar)
+    .get('[role="tab"][title="Summary (double-click to rename)"]')
+    .trigger("click");
   await flushPromises();
   expect(
     getCellContent(wrapper.getComponent(SheetGrid).props("sheet"), { row: 0, column: 1 }),
@@ -180,7 +180,10 @@ test("stages a cross-sheet consolidation reference without changing the source l
   const pending = dialog.props("selectSourceReference")!("Summary!A1");
   await flushPromises();
   expect(dialog.props("picking")).toBe(true);
-  wrapper.getComponent(WorkbookStatusBar).vm.$emit("select", "details");
+  await wrapper
+    .getComponent(WorkbookStatusBar)
+    .get('[role="tab"][title="Details (double-click to rename)"]')
+    .trigger("click");
   await flushPromises();
   await triggerCanvasCell(wrapper, { row: 0, column: 0 }, "mousedown", { button: 0, buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mousemove", { buttons: 1 });

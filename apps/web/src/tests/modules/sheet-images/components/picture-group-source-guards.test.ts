@@ -1,3 +1,4 @@
+import { pictureToolbarTestActions } from "./picture-toolbar-test-actions";
 import { captureDisplayCommit } from "./numeric-test-actions";
 import MenuItem from "../../../../shared/menu/MenuItem.vue";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
@@ -50,6 +51,7 @@ describe("standalone ribbon owned-group refusal", () => {
     expect(() =>
       mount(PictureToolbar, {
         props: {
+          actions: pictureToolbarTestActions(),
           image: container,
           geometry: { width: 200, height: 100, angleDeg: 0 },
           resizeHandler,
@@ -80,7 +82,7 @@ describe("standalone ribbon owned-group refusal", () => {
     const before = structuredClone(container);
     expect(() =>
       mount(PictureAppearanceTools, {
-        props: { image: container, disabled: false },
+        props: { formatHandler: vi.fn(), image: container, disabled: false },
         global: {
           plugins: [createAppI18n("en-US")],
           config: { warnHandler: () => {} },
@@ -98,7 +100,11 @@ describe("standalone ribbon owned-group refusal", () => {
     const before = structuredClone(container);
     expect(() =>
       mount(PictureAppearanceTools, {
-        props: { image: container as unknown as FloatingImage, disabled: false },
+        props: {
+          formatHandler: vi.fn(),
+          image: container as unknown as FloatingImage,
+          disabled: false,
+        },
         global: {
           plugins: [createAppI18n("en-US")],
           config: { warnHandler: () => {} },
@@ -116,8 +122,10 @@ describe("standalone ribbon owned-group refusal", () => {
     const resizeHandler = vi.fn(() => true);
     const aspectRatioHandler = vi.fn(() => true);
     const appearanceHandler = vi.fn(() => true);
+    const actions = pictureToolbarTestActions();
     const wrapper = mount(PictureToolbar, {
       props: {
+        actions,
         image: picture(),
         resizeHandler,
         aspectRatioHandler,
@@ -160,7 +168,9 @@ describe("standalone ribbon owned-group refusal", () => {
     expect(resizeHandler).not.toHaveBeenCalled();
     expect(aspectRatioHandler).not.toHaveBeenCalled();
     expect(appearanceHandler).not.toHaveBeenCalled();
-    for (const event of ["resize", "aspectRatio", "appearance", "rotate", "compress"])
+    expect(actions.rotate).not.toHaveBeenCalled();
+    expect(actions.compress).not.toHaveBeenCalled();
+    for (const event of ["resize", "aspectRatio", "appearance"])
       expect(wrapper.emitted(event)).toBeUndefined();
     expect(container).toEqual(before);
   });
@@ -171,7 +181,7 @@ describe("standalone ribbon owned-group refusal", () => {
       const errors: unknown[] = [];
       const wrapper = mount(PictureAppearanceTools, {
         attachTo: document.body,
-        props: { image: picture(), disabled: false },
+        props: { formatHandler: vi.fn(), image: picture(), disabled: false },
         global: {
           plugins: [createAppI18n("en-US")],
           config: { errorHandler: (error) => errors.push(error), warnHandler: () => {} },

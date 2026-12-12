@@ -1,6 +1,6 @@
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { afterEach, expect, test, vi } from "vitest";
-import { createWorkbook, getActiveSheet } from "@sheetcraft/core/workbook";
+import { createWorkbook, getActiveSheet, type Sheet } from "@sheetcraft/core/workbook";
 import { createPictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
 import { isFramedShapeDrawing } from "@sheetcraft/core/sheet-drawings";
 import { frameShapeView } from "../../../modules/sheet-drawings/shape-view-layout";
@@ -63,6 +63,11 @@ async function fixture(canonical = false) {
     sheet: getActiveSheet(state.session.workbook),
   };
 }
+function shapeAt(sheet: Sheet, index: number) {
+  const drawing = sheet.drawings?.[index];
+  if (drawing?.kind !== "shape") throw new Error(`Expected a shape at index ${index}.`);
+  return drawing;
+}
 function fillIntent(before: ShapeFormatSnapshot): ShapeFormatIntent {
   return {
     owner: { ...before.owner },
@@ -79,7 +84,7 @@ function fillIntent(before: ShapeFormatSnapshot): ShapeFormatIntent {
 }
 test("real Workspace connects selection, detailed pane command, Undo/Redo and stable pane ownership", async () => {
   const { wrapper, state, grid, sheet } = await fixture();
-  grid.vm.$emit("formatDrawing", sheet.drawings![0]);
+  grid.props("actions").drawings.formatDrawing(shapeAt(sheet, 0));
   await flushPromises();
   const pane = wrapper.getComponent(ShapeFormatPane),
     uid = pane.vm.$.uid;
@@ -108,7 +113,7 @@ test("real Workspace connects selection, detailed pane command, Undo/Redo and st
 });
 test("old pane callback cannot edit a new selection or a newly protected real workbook", async () => {
   const { wrapper, state, grid, sheet } = await fixture();
-  grid.vm.$emit("formatDrawing", sheet.drawings![0]);
+  grid.props("actions").drawings.formatDrawing(shapeAt(sheet, 0));
   await flushPromises();
   const old = wrapper.getComponent(ShapeFormatPane),
     intent = fillIntent(old.props("snapshot")!),
@@ -116,7 +121,7 @@ test("old pane callback cannot edit a new selection or a newly protected real wo
   grid.vm.$emit("selectedDrawingChange", "two");
   await flushPromises();
   expect(wrapper.findComponent(ShapeFormatPane).exists()).toBe(false);
-  grid.vm.$emit("formatDrawing", sheet.drawings![1]);
+  grid.props("actions").drawings.formatDrawing(shapeAt(sheet, 1));
   await flushPromises();
   const before = serializeWorkbook(state.session.workbook);
   expect(submit(intent)).toBe(false);
@@ -134,11 +139,11 @@ test("old pane callback cannot edit a new selection or a newly protected real wo
 
 test("real Workspace admits snapshot60 and keeps canonical Size/Properties edits and history connected", async () => {
   const { wrapper, state, grid, sheet } = await fixture(true);
-  const source = sheet.drawings![0]!;
+  const source = shapeAt(sheet, 0);
   expect(isFramedShapeDrawing(source)).toBe(true);
   const before = serializeWorkbook(state.session.workbook);
   expect(before.version).toBe(116);
-  grid.vm.$emit("formatDrawing", source);
+  grid.props("actions").drawings.formatDrawing(source);
   await flushPromises();
   const pane = wrapper.getComponent(ShapeFormatPane),
     snapshot = pane.props("snapshot")!;

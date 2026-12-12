@@ -17,15 +17,15 @@ defineProps<{ choice: NumberFormatPresetChoice }>();
 </script>
 
 <template>
-  <CaseSensitive v-if="choice === 'general'" aria-hidden="true" />
-  <Hash v-else-if="choice === 'number'" aria-hidden="true" />
-  <Coins v-else-if="choice === 'currency'" aria-hidden="true" />
-  <Calculator v-else-if="choice === 'accounting'" aria-hidden="true" />
-  <CalendarDays v-else-if="choice === 'shortDate'" aria-hidden="true" />
-  <CalendarRange v-else-if="choice === 'longDate'" aria-hidden="true" />
-  <Clock v-else-if="choice === 'time'" aria-hidden="true" />
-  <Percent v-else-if="choice === 'percent'" aria-hidden="true" />
-  <Divide v-else-if="choice === 'fraction'" aria-hidden="true" />
-  <Superscript v-else-if="choice === 'scientific'" aria-hidden="true" />
-  <Type v-else aria-hidden="true" />
+  <CaseSensitive v-if="choice === 'general'" />
+  <Hash v-else-if="choice === 'number'" />
+  <Coins v-else-if="choice === 'currency'" />
+  <Calculator v-else-if="choice === 'accounting'" />
+  <CalendarDays v-else-if="choice === 'shortDate'" />
+  <CalendarRange v-else-if="choice === 'longDate'" />
+  <Clock v-else-if="choice === 'time'" />
+  <Percent v-else-if="choice === 'percent'" />
+  <Divide v-else-if="choice === 'fraction'" />
+  <Superscript v-else-if="choice === 'scientific'" />
+  <Type v-else />
 </template>

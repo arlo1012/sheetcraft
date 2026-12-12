@@ -2,12 +2,14 @@ import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { describe, expect, test, vi } from "vitest";
 import type { SheetDrawing, SheetChartDrawing } from "@sheetcraft/core/sheet-drawings";
+import { createSheetEvaluator, createWorkbook, getActiveSheet } from "@sheetcraft/core/workbook";
 import { createSheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import DrawingContent from "../../../modules/sheet-drawings/components/DrawingContent.vue";
 import SheetDrawingLayer from "../../../modules/sheet-drawings/components/SheetDrawingLayer.vue";
 import { createAppI18n } from "../../../shared/i18n";
+import { controlDrawing } from "../form-controls/fixture";
 
 const drawing: SheetDrawing = {
   id: "drawing",
@@ -111,6 +113,27 @@ describe("drawing layer", () => {
       expect(content()).toBeUndefined();
       await wrapper.setProps({ drawings: [] });
       expect(wrapper.findComponent(DrawingContent).exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  test("reports form control changes with the owning drawing id", async () => {
+    const wrapper = fixture();
+    const control = controlDrawing("list");
+    const sheet = getActiveSheet(createWorkbook({ id: "controls", sheetId: "sheet" }));
+    sheet.drawings = [control];
+    const listSelector = `#form-control-list-${control.id}`;
+    try {
+      await wrapper.setProps({
+        drawings: [control],
+        sheet,
+        evaluator: createSheetEvaluator(sheet),
+      });
+      await vi.dynamicImportSettled();
+      await nextTick();
+      await wrapper.get(listSelector).setValue("2");
+      expect(wrapper.emitted("controlChange")).toEqual([[control.id, 2]]);
     } finally {
       wrapper.unmount();
     }

@@ -1,6 +1,6 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import SheetAxisContextMenu from "../../../../../modules/sheet-grid/components/SheetAxisContextMenu.vue";
 import { createAppI18n } from "../../../../../shared/i18n";
 const anchor = (host: HTMLElement) => ({
@@ -11,10 +11,12 @@ describe("SheetAxisContextMenu", () => {
   test("exposes practical column actions and reports the selected action", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetAxisContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        clipboard,
         axis: "column",
         selectionCount: 2,
         maxBeforeCount: 3,
@@ -36,17 +38,13 @@ describe("SheetAxisContextMenu", () => {
       await menu.trigger("keydown", { key: "c", ctrlKey: true });
       await menu.trigger("keydown", { key: "x", metaKey: true });
       await menu.trigger("keydown", { key: "v", ctrlKey: true });
-      expect(wrapper.emitted("copy")).toHaveLength(1);
-      expect(wrapper.emitted("cut")).toHaveLength(1);
-      expect(wrapper.emitted("paste")).toHaveLength(1);
+      expect(clipboard.mock.calls).toEqual([["copy"], ["cut"], ["paste"]]);
       const input = menu.get<HTMLInputElement>("input");
       await input.trigger("keydown", { key: "c", ctrlKey: true });
-      expect(wrapper.emitted("copy")).toHaveLength(1);
       await wrapper.setProps({ readOnly: true });
       await menu.trigger("keydown", { key: "x", metaKey: true });
       await menu.trigger("keydown", { key: "v", ctrlKey: true });
-      expect(wrapper.emitted("cut")).toHaveLength(1);
-      expect(wrapper.emitted("paste")).toHaveLength(1);
+      expect(clipboard.mock.calls).toEqual([["copy"], ["cut"], ["paste"]]);
       await menu.get('[data-axis-action="column-statistics"]').trigger("click");
       expect(wrapper.emitted("action")?.at(-1)).toEqual([{ type: "columnStatistics" }]);
     } finally {
@@ -57,10 +55,12 @@ describe("SheetAxisContextMenu", () => {
   test("keeps write operations disabled in read-only mode", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetAxisContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        clipboard,
         axis: "row",
         selectionCount: 1,
         maxBeforeCount: 3,
@@ -92,10 +92,12 @@ describe("SheetAxisContextMenu", () => {
   test("keeps an invalid insert count disabled until it returns within the axis boundary", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetAxisContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        clipboard,
         axis: "row",
         selectionCount: 1,
         maxBeforeCount: 2,

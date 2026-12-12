@@ -5,6 +5,8 @@ import InsertToolbar from "../../../modules/insert-tools/components/InsertToolba
 import ShapeInsertMenu from "../../../modules/sheet-drawings/components/ShapeInsertMenu.vue";
 import { createAppI18n } from "../../../shared/i18n";
 
+import { createToolbarActions } from "./toolbar-actions";
+
 const wrappers: VueWrapper[] = [];
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
@@ -13,6 +15,8 @@ afterEach(() => {
 function toolbar(insertShapeHandler?: () => boolean) {
   const wrapper = mount(InsertToolbar, {
     props: {
+      actions: createToolbarActions(),
+      insertSymbolTextHandler: vi.fn(() => true),
       disabled: false,
       pivotDisabled: false,
       pivotManageDisabled: false,
@@ -47,14 +51,14 @@ test("a handler enables the shape gallery with owner identity and prevents legac
   expect(wrapper.getComponent(ShapeInsertMenu).props("ownerId")).toBe("workbook/sheet");
   expect(wrapper.getComponent(ShapeInsertMenu).props("editSessionId")).toBe("edit-session");
   await wrapper.get('[data-insert-tool="shape"]').trigger("click");
-  expect(wrapper.emitted("insertDrawing")).toBeUndefined();
+  expect(wrapper.props("actions").insertDrawing).not.toHaveBeenCalled();
   document.body.querySelector<HTMLButtonElement>('[data-shape-choice="heart"]')!.click();
   await nextTick();
   expect(handler).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ id: "heart", kind: "preset", preset: "heart" }),
     false,
   );
-  expect(wrapper.emitted("insertDrawing")).toBeUndefined();
+  expect(wrapper.props("actions").insertDrawing).not.toHaveBeenCalled();
   expect(document.body.querySelector(".shape-insert-menu")).toBeNull();
   await wrapper.setProps({ imageDisabled: true });
   expect(wrapper.getComponent(ShapeInsertMenu).props("disabled")).toBe(true);
@@ -62,13 +66,13 @@ test("a handler enables the shape gallery with owner identity and prevents legac
   expect(document.body.querySelector(".shape-insert-menu")).toBeNull();
 });
 
-test("the old shape event stays available only when no choice handler is supplied", async () => {
+test("direct shape insertion stays available only when no choice handler is supplied", async () => {
   const wrapper = toolbar();
   expect(wrapper.findComponent(ShapeInsertMenu).exists()).toBe(false);
   await wrapper.get('[data-insert-tool="shape"]').trigger("click");
-  expect(wrapper.emitted("insertDrawing")).toEqual([["shape"]]);
+  expect(wrapper.props("actions").insertDrawing).toHaveBeenCalledExactlyOnceWith("shape");
   expect(document.body.querySelector(".shape-insert-menu")).toBeNull();
   await wrapper.setProps({ imageDisabled: true });
   await wrapper.get('[data-insert-tool="shape"]').trigger("click");
-  expect(wrapper.emitted("insertDrawing")).toEqual([["shape"]]);
+  expect(wrapper.props("actions").insertDrawing).toHaveBeenCalledExactlyOnceWith("shape");
 });

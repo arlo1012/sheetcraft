@@ -51,7 +51,7 @@ test("real PictureFormatEffects expanded Shadow header mouse opens and retains i
     const grid = wrapper.getComponent(SheetGrid);
     grid.vm.selectFloatingImages([picture.id]);
     await flushPromises();
-    grid.vm.$emit("formatOwnedPicture", undefined, grid.props("sheet"));
+    grid.props("actions").pictures.formatOwnedPicture(undefined, grid.props("sheet"));
     await vi.waitFor(() => expect(wrapper.findComponent(PictureFormatPane).exists()).toBe(true));
     const pane = wrapper.getComponent(PictureFormatPane);
     await pane.get('[role="tab"][id$="effects-tab"]').trigger("click");

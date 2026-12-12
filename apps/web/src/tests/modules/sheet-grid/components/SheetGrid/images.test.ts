@@ -167,7 +167,7 @@ describe("SheetGrid cell images", () => {
     wrapper.unmount();
   });
   test("routes a native bitmap paste to floating image insertion without pasting its text", async () => {
-    const { wrapper, sheet } = mountSheetGrid();
+    const { actions, wrapper, sheet } = mountSheetGrid();
     const event = new Event("paste", { bubbles: true, cancelable: true });
     const file = new File(["image"], "pasted.png", { type: "image/png" });
     Object.defineProperty(event, "clipboardData", {
@@ -180,12 +180,12 @@ describe("SheetGrid cell images", () => {
     wrapper.get("textarea.cell-editor").element.dispatchEvent(event);
     await wrapper.vm.$nextTick();
     expect(event.defaultPrevented).toBe(true);
-    expect(wrapper.emitted("pasteImageFile")).toEqual([[file, "floating"]]);
+    expect(actions.pictures.pasteImageFile).toHaveBeenCalledExactlyOnceWith(file, "floating");
     expect(getCellContent(sheet, { row: 0, column: 0 })).toBeNull();
     wrapper.unmount();
   });
   test("pastes an image into the cell after double-clicking to edit", async () => {
-    const { wrapper } = mountSheetGrid();
+    const { actions, wrapper } = mountSheetGrid();
     await triggerCell(wrapper, { row: 0, column: 0 }, "dblclick", { button: 0 });
     expect(wrapper.get("textarea.cell-editor").classes()).toContain("is-editing");
     const file = new File(["image"], "pasted.png", { type: "image/png" });
@@ -200,7 +200,7 @@ describe("SheetGrid cell images", () => {
     wrapper.get("textarea.cell-editor").element.dispatchEvent(event);
     await wrapper.vm.$nextTick();
     expect(event.defaultPrevented).toBe(true);
-    expect(wrapper.emitted("pasteImageFile")).toEqual([[file, "cell"]]);
+    expect(actions.pictures.pasteImageFile).toHaveBeenCalledExactlyOnceWith(file, "cell");
     expect(wrapper.get("textarea.cell-editor").classes()).not.toContain("is-editing");
     wrapper.unmount();
   });

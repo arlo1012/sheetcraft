@@ -179,7 +179,7 @@ describe("numeric text cell errors", () => {
       await flushPromises();
       expect(grid.getComponent(CellEditor).props("displayValue")).toBe(display);
       expect(grid.props("errorCells")).toEqual(new Set());
-      grid.vm.$emit("undo");
+      grid.props("actions").workbook.undo();
       await flushPromises();
       expect(getCellContent(sheet, address)).toEqual({ kind: "literal", value });
       expect(getCellStyle(sheet, address)?.numberFormat).toBeUndefined();

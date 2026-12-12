@@ -1,3 +1,4 @@
+import { pictureToolbarTestActions } from "./picture-toolbar-test-actions";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import PictureOwnedLeafRibbon from "../../../../modules/sheet-images/components/PictureOwnedLeafRibbon.vue";
@@ -68,7 +69,7 @@ describe("actual owned leaf source ribbon", () => {
   test("protected viewing does not enable the Effects edit entry", async () => {
     const f = fixture();
     const tools = f.wrapper.getComponent(PictureAppearanceTools);
-    const editFormat = tools.vm.$.vnode.props!.onFormat as () => void;
+    const editFormat = tools.props("formatHandler");
     await f.wrapper.setProps({ disabled: true });
     editFormat();
     expect(f.format).not.toHaveBeenCalled();
@@ -142,8 +143,10 @@ describe("actual owned leaf source ribbon", () => {
   });
   test("framed root replacement requires and calls the real source capability; format remains reachable", async () => {
     const replace = vi.fn();
+    const actions = pictureToolbarTestActions();
     const wrapper = mount(PictureToolbar, {
       props: {
+        actions,
         image: framedPicture(),
         disabled: false,
         selectionCount: 1,
@@ -157,7 +160,7 @@ describe("actual owned leaf source ribbon", () => {
     await button(wrapper, "replace").trigger("click");
     expect(replace).toHaveBeenCalledOnce();
     await button(wrapper, "format").trigger("click");
-    expect(wrapper.emitted("format")).toHaveLength(1);
+    expect(actions.openFormat).toHaveBeenCalledOnce();
     await wrapper.setProps({ canReplace: false });
     await button(wrapper, "replace").trigger("click");
     expect(replace).toHaveBeenCalledOnce();

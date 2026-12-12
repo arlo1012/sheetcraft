@@ -3,6 +3,7 @@ import { inject } from "vue";
 import type { EquationNode } from "@sheetcraft/core/equation-document";
 import { EQUATION_EDITOR_CONTEXT } from "./equation-editor-context";
 import EquationEditingSequence from "./EquationEditingSequence.vue";
+import EquationEditingScriptSlots from "./EquationEditingScriptSlots.vue";
 const props = defineProps<{ node: EquationNode }>();
 const editor = inject(EQUATION_EDITOR_CONTEXT)!;
 const delimiters = {
@@ -116,39 +117,18 @@ function matrixBracket(side: "left" | "right"): string {
       />
     </span>
     <span v-else-if="node.kind === 'script'" class="equation-script">
-      <span v-if="node.presuperscript || node.presubscript" class="script-slots script-preslots">
-        <EquationEditingSequence
-          v-if="node.presuperscript"
-          class="script-superscript"
-          data-equation-role="presuperscript"
-          :sequence="node.presuperscript"
-          :label="editor.labels.value.superscript"
-        />
-        <EquationEditingSequence
-          v-if="node.presubscript"
-          class="script-subscript"
-          data-equation-role="presubscript"
-          :sequence="node.presubscript"
-          :label="editor.labels.value.subscript"
-        />
-      </span>
+      <EquationEditingScriptSlots
+        v-if="node.presuperscript || node.presubscript"
+        :superscript="node.presuperscript"
+        :subscript="node.presubscript"
+        before
+      />
       <EquationEditingSequence :sequence="node.base" :label="editor.labels.value.base" />
-      <span v-if="node.superscript || node.subscript" class="script-slots">
-        <EquationEditingSequence
-          v-if="node.superscript"
-          class="script-superscript"
-          data-equation-role="superscript"
-          :sequence="node.superscript"
-          :label="editor.labels.value.superscript"
-        />
-        <EquationEditingSequence
-          v-if="node.subscript"
-          class="script-subscript"
-          data-equation-role="subscript"
-          :sequence="node.subscript"
-          :label="editor.labels.value.subscript"
-        />
-      </span>
+      <EquationEditingScriptSlots
+        v-if="node.superscript || node.subscript"
+        :superscript="node.superscript"
+        :subscript="node.subscript"
+      />
     </span>
     <span v-else-if="node.kind === 'radical'" class="equation-radical">
       <EquationEditingSequence
@@ -164,8 +144,16 @@ function matrixBracket(side: "left" | "right"): string {
         :label="editor.labels.value.radicand"
       />
     </span>
-    <span v-else-if="node.kind === 'nary'" class="equation-nary" :class="`limits-${node.limits}`">
-      <span class="nary-operator">
+    <span
+      v-else-if="'body' in node"
+      :key="node.kind"
+      :class="[
+        `equation-${node.kind}`,
+        node.kind === 'nary' && `limits-${node.limits}`,
+        { 'accent-under': underAccent() },
+      ]"
+    >
+      <span v-if="node.kind === 'nary'" class="nary-operator">
         <EquationEditingSequence
           v-if="node.upper"
           class="nary-upper"
@@ -180,27 +168,14 @@ function matrixBracket(side: "left" | "right"): string {
           :label="editor.labels.value.lower"
         />
       </span>
-      <EquationEditingSequence :sequence="node.body" :label="editor.labels.value.body" />
-    </span>
-    <span v-else-if="node.kind === 'delimiter'" class="equation-delimiter">
-      <span class="delimiter-glyph" aria-hidden="true">{{ delimiters[node.left] }}</span>
-      <EquationEditingSequence :sequence="node.body" :label="editor.labels.value.body" />
-      <span class="delimiter-glyph" aria-hidden="true">{{ delimiters[node.right] }}</span>
-    </span>
-    <span v-else-if="node.kind === 'function'" class="equation-function">
-      <span class="function-name">{{ node.name }}</span>
-      <EquationEditingSequence :sequence="node.body" :label="editor.labels.value.body" />
-    </span>
-    <span
-      v-else-if="node.kind === 'accent'"
-      class="equation-accent"
-      :class="{ 'accent-under': underAccent() }"
-    >
-      <span class="accent-glyph" aria-hidden="true">{{ accents[node.name] }}</span>
-      <EquationEditingSequence :sequence="node.body" :label="editor.labels.value.body" />
-    </span>
-    <span v-else-if="node.kind === 'limit'" class="equation-limit">
-      <span class="limit-name">
+      <span v-else-if="node.kind === 'delimiter'" class="delimiter-glyph" aria-hidden="true">
+        {{ delimiters[node.left] }}
+      </span>
+      <span v-else-if="node.kind === 'function'" class="function-name">{{ node.name }}</span>
+      <span v-else-if="node.kind === 'accent'" class="accent-glyph" aria-hidden="true">
+        {{ accents[node.name] }}
+      </span>
+      <span v-else-if="node.kind === 'limit'" class="limit-name">
         <span>{{ node.name }}</span>
         <EquationEditingSequence
           v-if="node.subscript"
@@ -210,6 +185,9 @@ function matrixBracket(side: "left" | "right"): string {
         />
       </span>
       <EquationEditingSequence :sequence="node.body" :label="editor.labels.value.body" />
+      <span v-if="node.kind === 'delimiter'" class="delimiter-glyph" aria-hidden="true">
+        {{ delimiters[node.right] }}
+      </span>
     </span>
     <span
       v-else-if="node.kind === 'annotation'"
@@ -222,9 +200,6 @@ function matrixBracket(side: "left" | "right"): string {
         :label="editor.labels.value.annotation"
       />
       <EquationEditingSequence :sequence="node.base" :label="editor.labels.value.base" />
-    </span>
-    <span v-else-if="node.kind === 'box'" class="equation-box">
-      <EquationEditingSequence :sequence="node.body" :label="editor.labels.value.body" />
     </span>
     <span v-else-if="node.kind === 'matrix'" class="equation-matrix">
       <span class="delimiter-glyph" aria-hidden="true">{{ matrixBracket("left") }}</span>
@@ -289,18 +264,6 @@ function matrixBracket(side: "left" | "right"): string {
   display: inline-flex;
   align-items: center;
   gap: 0.08em;
-}
-.script-slots {
-  display: inline-flex;
-  flex-direction: column;
-  font-size: 0.7em;
-  gap: 0.1em;
-}
-.script-superscript {
-  transform: translateY(-0.45em);
-}
-.script-subscript {
-  transform: translateY(0.35em);
 }
 .radical-degree {
   align-self: flex-start;

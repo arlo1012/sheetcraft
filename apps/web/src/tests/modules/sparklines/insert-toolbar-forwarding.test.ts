@@ -1,6 +1,6 @@
-// 未执行：按用户要求仅编写测试，避免额外内存占用。
+import { createToolbarActions } from "../insert-tools/toolbar-actions";
 import { shallowMount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import InsertToolbar from "../../../modules/insert-tools/components/InsertToolbar.vue";
 import SparklineInsertMenu from "../../../modules/sparklines/components/SparklineInsertMenu.vue";
 import { createAppI18n } from "../../../shared/i18n";
@@ -14,6 +14,8 @@ afterEach(() => {
 function mountToolbar(sparklineDisabled = false) {
   const wrapper = shallowMount(InsertToolbar, {
     props: {
+      actions: createToolbarActions(),
+      insertSymbolTextHandler: vi.fn(() => true),
       disabled: false,
       pivotDisabled: false,
       pivotManageDisabled: false,
@@ -41,7 +43,7 @@ describe("InsertToolbar sparkline insertion", () => {
 
       wrapper.getComponent(SparklineInsertMenu).vm.$emit("insert", type);
 
-      expect(wrapper.emitted("insertSparkline")).toEqual([[type]]);
+      expect(wrapper.props("actions").insertSparkline).toHaveBeenCalledExactlyOnceWith(type);
     },
   );
 
@@ -55,6 +57,6 @@ describe("InsertToolbar sparkline insertion", () => {
 
     await wrapper.setProps({ sparklineDisabled: false });
     expect(menu.props("disabled")).toBe(false);
-    expect(wrapper.emitted("insertSparkline")).toBeUndefined();
+    expect(wrapper.props("actions").insertSparkline).not.toHaveBeenCalled();
   });
 });

@@ -6,7 +6,7 @@ import { getFloatingImageSheetRect } from "@sheetcraft/sheet-engine/floating-ima
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import SheetFloatingImageLayer from "../../../../../modules/sheet-images/components/SheetFloatingImageLayer.vue";
-import SheetPictureSelectionToolbar from "../../../../../modules/sheet-images/components/SheetPictureSelectionToolbar.vue";
+import FloatingObjectSelectionToolbar from "../../../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue";
 import { createAppI18n } from "../../../../../shared/i18n";
 const mounted: VueWrapper[] = [];
 afterEach(() => {
@@ -54,9 +54,9 @@ function fixture() {
 }
 async function toolbar(wrapper: VueWrapper) {
   await vi.waitFor(() =>
-    expect(wrapper.findComponent(SheetPictureSelectionToolbar).exists()).toBe(true),
+    expect(wrapper.findComponent(FloatingObjectSelectionToolbar).exists()).toBe(true),
   );
-  return wrapper.getComponent(SheetPictureSelectionToolbar);
+  return wrapper.getComponent(FloatingObjectSelectionToolbar);
 }
 function action(name: string): HTMLButtonElement {
   return document.querySelector(`[data-picture-selection-action="${name}"]`)!;

@@ -1,6 +1,6 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import SheetCellContextMenu from "../../../../../modules/sheet-grid/components/SheetCellContextMenu.vue";
 import { createAppI18n } from "../../../../../shared/i18n";
 const anchor = (host: HTMLElement) => ({
@@ -11,10 +11,11 @@ describe("SheetCellContextMenu", () => {
   test("opens insert submenu with keyboard and reports a cell shift action", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetCellContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
-      props: { anchor: anchor(host) },
+      props: { clipboard, anchor: anchor(host) },
     });
     try {
       await nextTick();
@@ -36,10 +37,11 @@ describe("SheetCellContextMenu", () => {
   test("uses compact clipboard controls and keeps mutation actions read-only", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetCellContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
-      props: { anchor: anchor(host), readOnly: true },
+      props: { clipboard, anchor: anchor(host), readOnly: true },
     });
     try {
       await nextTick();
@@ -59,10 +61,11 @@ describe("SheetCellContextMenu", () => {
   test("handles clipboard shortcuts while respecting read-only and cut constraints", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetCellContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
-      props: { anchor: anchor(host), cutDisabledReason: "Filtered rows" },
+      props: { clipboard, anchor: anchor(host), cutDisabledReason: "Filtered rows" },
     });
     try {
       await nextTick();
@@ -70,12 +73,10 @@ describe("SheetCellContextMenu", () => {
       await menu.trigger("keydown", { key: "c", ctrlKey: true });
       await menu.trigger("keydown", { key: "x", metaKey: true });
       await menu.trigger("keydown", { key: "v", ctrlKey: true });
-      expect(wrapper.emitted("copy")).toHaveLength(1);
-      expect(wrapper.emitted("cut")).toBeUndefined();
-      expect(wrapper.emitted("paste")).toHaveLength(1);
+      expect(clipboard.mock.calls).toEqual([["copy"], ["paste"]]);
       await wrapper.setProps({ readOnly: true });
       await menu.trigger("keydown", { key: "v", metaKey: true });
-      expect(wrapper.emitted("paste")).toHaveLength(1);
+      expect(clipboard.mock.calls).toEqual([["copy"], ["paste"]]);
     } finally {
       wrapper.unmount();
       host.remove();
@@ -84,10 +85,12 @@ describe("SheetCellContextMenu", () => {
   test("returns from a submenu with Escape and keeps left-arrow editing inside count inputs", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetCellContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        clipboard,
         anchor: anchor(host),
         range: { start: { row: 2, column: 2 }, end: { row: 2, column: 2 } },
       },
@@ -117,10 +120,12 @@ describe("SheetCellContextMenu", () => {
   test("allows inserting rows and columns before a selection at A1", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetCellContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        clipboard,
         anchor: anchor(host),
         range: { start: { row: 0, column: 0 }, end: { row: 0, column: 0 } },
       },
@@ -145,10 +150,11 @@ describe("SheetCellContextMenu", () => {
   test("opens a submenu on hover without moving keyboard focus", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetCellContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
-      props: { anchor: anchor(host) },
+      props: { clipboard, anchor: anchor(host) },
     });
     try {
       await nextTick();

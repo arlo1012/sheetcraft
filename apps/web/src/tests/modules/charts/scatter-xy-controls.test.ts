@@ -97,8 +97,9 @@ describe("XY scatter insertion choices", () => {
   });
 
   test("ChartInsertTools forwards the complete scatter choice unchanged", () => {
+    const actions = { insertChart: vi.fn(), insertDashboard: vi.fn() };
     const wrapper = shallowMount(ChartInsertTools, {
-      props: { disabled: false },
+      props: { actions, disabled: false },
       global: { plugins: [createAppI18n("en-US")] },
     });
     wrappers.push(wrapper);
@@ -109,7 +110,7 @@ describe("XY scatter insertion choices", () => {
       followTheme: true,
     };
     wrapper.getComponent(ScatterInsertMenu).vm.$emit("insert", choice);
-    expect(wrapper.emitted("insert")).toEqual([[choice]]);
+    expect(actions.insertChart.mock.calls).toEqual([[choice]]);
   });
 });
 

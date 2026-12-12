@@ -1,6 +1,6 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import SheetCellContextMenu from "../../../../../modules/sheet-grid/components/SheetCellContextMenu.vue";
 import { createAppI18n } from "../../../../../shared/i18n";
 
@@ -9,10 +9,12 @@ describe("SheetCellContextMenu filtered selection", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const reason = "Cannot cut a range that crosses hidden rows.";
+    const clipboard = vi.fn();
     const wrapper = mount(SheetCellContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        clipboard,
         anchor: {
           contextElement: host,
           getBoundingClientRect: () => new DOMRect(16, 16, 0, 0),
@@ -31,7 +33,7 @@ describe("SheetCellContextMenu filtered selection", () => {
 
       await body.get('ul[role="menu"]').trigger("keydown", { key: "x", ctrlKey: true });
       await cut.trigger("click");
-      expect(wrapper.emitted("cut")).toBeUndefined();
+      expect(clipboard).not.toHaveBeenCalled();
     } finally {
       wrapper.unmount();
       host.remove();

@@ -46,7 +46,10 @@ describe("SpreadsheetWorkspace cross-sheet formula authoring", () => {
     input.element.focus();
     await nextTick();
     await input.setValue("=SUM(");
-    wrapper.findComponent(WorkbookStatusBar).vm.$emit("select", "details");
+    await wrapper
+      .getComponent(WorkbookStatusBar)
+      .get('[role="tab"][title="Details (double-click to rename)"]')
+      .trigger("click");
     await flushPromises();
 
     expect(wrapper.findComponent(SheetGrid).props("sheet").id).toBe("details");
@@ -86,8 +89,12 @@ describe("SpreadsheetWorkspace cross-sheet formula authoring", () => {
     input.element.focus();
     await nextTick();
     await input.setValue("=Details!A1");
-    wrapper.findComponent(WorkbookStatusBar).vm.$emit("select", "details");
+    await wrapper
+      .getComponent(WorkbookStatusBar)
+      .get('[role="tab"][title="Details (double-click to rename)"]')
+      .trigger("click");
     await flushPromises();
+    expect(wrapper.getComponent(SheetGrid).props("sheet").id).toBe("details");
     await input.trigger("keydown", { key: "Escape" });
     await flushPromises();
 

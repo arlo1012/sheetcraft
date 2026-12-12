@@ -214,6 +214,24 @@ const chartPreparing = computed(() => {
 const preparing = computed(
   () => resourcePreparing.value || equationPreparing.value || chartPreparing.value,
 );
+const previewNotice = computed<{ role: "alert" | "status"; text: string } | undefined>(() => {
+  if (!documentsPreview.value.length) {
+    return { role: "alert", text: t(previewResult.value.errorKey ?? "pagePrint.invalidRange") };
+  }
+  if (chartFailure.value) {
+    return { role: "alert", text: t("pagePrint.unsupportedCharts") + " " + chartFailure.value };
+  }
+  if (equationFailure.value) {
+    return {
+      role: "alert",
+      text: t("pagePrint.unsupportedEquations") + " " + equationFailure.value,
+    };
+  }
+  if (chartPreparing.value) return { role: "status", text: t("pagePrint.preparingCharts") };
+  if (equationPreparing.value) return { role: "status", text: t("pagePrint.preparingEquations") };
+  if (resourcePreparing.value) return { role: "status", text: t("pagePrint.preparingResources") };
+  return undefined;
+});
 const pages = computed(() => collectPrintJobPages(documentsPreview.value));
 const validPageRange = computed(
   () =>
@@ -623,22 +641,7 @@ onBeforeUnmount(() => {
         </button>
       </aside>
       <section class="page-print-preview__page" :aria-label="t('pagePrint.preview')">
-        <p v-if="!documentsPreview.length" role="alert">
-          {{ t(previewResult.errorKey ?? "pagePrint.invalidRange") }}
-        </p>
-        <p v-else-if="chartFailure" role="alert">
-          {{ t("pagePrint.unsupportedCharts") }} {{ chartFailure }}
-        </p>
-        <p v-else-if="chartPreparing && !equationFailure" role="status">
-          {{ t("pagePrint.preparingCharts") }}
-        </p>
-        <p v-else-if="equationPreparing && !equationFailure" role="status">
-          {{ t("pagePrint.preparingEquations") }}
-        </p>
-        <p v-else-if="equationFailure" role="alert">
-          {{ t("pagePrint.unsupportedEquations") }} {{ equationFailure }}
-        </p>
-        <p v-else-if="resourcePreparing" role="status">{{ t("pagePrint.preparingResources") }}</p>
+        <p v-if="previewNotice" :role="previewNotice.role">{{ previewNotice.text }}</p>
         <canvas v-else ref="pageCanvas" />
         <p v-if="renderFailure && !equationFailure && !chartFailure" role="alert">
           {{ t("pagePrint.failed") }} {{ renderFailure }}

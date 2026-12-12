@@ -1,3 +1,4 @@
+import { pictureToolbarTestActions } from "./picture-toolbar-test-actions";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, expect, test, vi } from "vitest";
 import PictureToolbar from "../../../../modules/sheet-images/components/PictureToolbar.vue";
@@ -27,6 +28,7 @@ function toolbar(overrides: Record<string, unknown> = {}) {
   const wrapper = mount(PictureToolbar, {
     attachTo: document.body,
     props: {
+      actions: pictureToolbarTestActions(),
       image: picture(),
       disabled: false,
       selectionCount: 1,

@@ -5,7 +5,7 @@ import { createSheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import SheetFloatingImageLayer from "../../../../../modules/sheet-images/components/SheetFloatingImageLayer.vue";
-import SheetFloatingImageContextMenu from "../../../../../modules/sheet-images/components/SheetFloatingImageContextMenu.vue";
+import PictureContextMenu from "../../../../../modules/sheet-images/components/PictureContextMenu.vue";
 import { createAppI18n } from "../../../../../shared/i18n";
 import { legacyPicture } from "../../owned-picture-clipboard/fixture";
 
@@ -36,8 +36,7 @@ function fixture() {
       new MouseEvent("contextmenu", { button: 2, clientX: 100, clientY: 90 }),
     );
     await nextTick();
-    return wrapper.getComponent(SheetFloatingImageContextMenu).vm.$.vnode.props!
-      .onCopy as () => void;
+    return wrapper.getComponent(PictureContextMenu).props("actions").copy;
   };
   return { wrapper, open };
 }
@@ -46,7 +45,7 @@ describe("standalone picture context-menu owner lease", () => {
   test("a closed menu callback cannot act on a reopened instance", async () => {
     const f = fixture();
     const oldCopy = await f.open();
-    f.wrapper.getComponent(SheetFloatingImageContextMenu).vm.$emit("close", false);
+    f.wrapper.getComponent(PictureContextMenu).props("actions").close(false);
     await nextTick();
     const currentCopy = await f.open();
     oldCopy();
@@ -70,15 +69,14 @@ test.each(["replace", "save", "crop", "annotate", "format"] as const)(
     const f = fixture();
     await f.wrapper.setProps({ assetUrls: new Map([["synthetic-asset", "blob:source"]]) });
     await f.open();
-    const menu = f.wrapper.getComponent(SheetFloatingImageContextMenu),
-      key = `on${action[0]!.toUpperCase()}${action.slice(1)}`;
-    const old = menu.vm.$.vnode.props![key] as () => void;
-    menu.vm.$emit("close", false);
+    const menu = f.wrapper.getComponent(PictureContextMenu);
+    const old = menu.props("actions")[action];
+    menu.props("actions").close(false);
     await nextTick();
     await f.open();
     old();
     expect(f.wrapper.emitted("sourceAction")).toBeUndefined();
-    f.wrapper.getComponent(SheetFloatingImageContextMenu).vm.$emit(action);
+    f.wrapper.getComponent(PictureContextMenu).props("actions")[action]();
     expect(f.wrapper.emitted("sourceAction")).toEqual([
       [action, ["legacy"], f.wrapper.props("owner")],
     ]);
@@ -92,15 +90,15 @@ test("source actions respect readonly and source availability without preventing
     assetUrls: new Map([["synthetic-asset", "blob:source"]]),
   });
   await f.open();
-  f.wrapper.getComponent(SheetFloatingImageContextMenu).vm.$emit("replace");
+  f.wrapper.getComponent(PictureContextMenu).props("actions").replace();
   expect(f.wrapper.emitted("sourceAction")).toBeUndefined();
-  f.wrapper.getComponent(SheetFloatingImageContextMenu).vm.$emit("save");
+  f.wrapper.getComponent(PictureContextMenu).props("actions").save();
   expect(f.wrapper.emitted("sourceAction")?.at(-1)?.[0]).toBe("save");
   await f.wrapper.setProps({ readOnly: false, assetUrls: new Map() });
   await f.open();
-  f.wrapper.getComponent(SheetFloatingImageContextMenu).vm.$emit("save");
+  f.wrapper.getComponent(PictureContextMenu).props("actions").save();
   expect(f.wrapper.emitted("sourceAction")).toHaveLength(1);
-  f.wrapper.getComponent(SheetFloatingImageContextMenu).vm.$emit("replace");
+  f.wrapper.getComponent(PictureContextMenu).props("actions").replace();
   expect(f.wrapper.emitted("sourceAction")?.at(-1)?.[0]).toBe("replace");
 });
 
@@ -108,12 +106,12 @@ test("busy source tools reject captured commands without closing or changing the
   const f = fixture();
   await f.wrapper.setProps({ assetUrls: new Map([["synthetic-asset", "blob:source"]]) });
   await f.open();
-  const menu = f.wrapper.getComponent(SheetFloatingImageContextMenu);
-  const crop = menu.vm.$.vnode.props!.onCrop as () => void;
+  const menu = f.wrapper.getComponent(PictureContextMenu);
+  const crop = menu.props("actions").crop;
   await f.wrapper.setProps({ sourceToolsDisabled: true });
   crop();
   expect(f.wrapper.emitted("sourceAction")).toBeUndefined();
-  expect(f.wrapper.findComponent(SheetFloatingImageContextMenu).exists()).toBe(true);
+  expect(f.wrapper.findComponent(PictureContextMenu).exists()).toBe(true);
   await f.wrapper.setProps({ sourceToolsDisabled: false });
   crop();
   expect(f.wrapper.emitted("sourceAction")).toEqual([
@@ -124,12 +122,12 @@ test("busy source tools reject captured commands without closing or changing the
 test("preview observes the same busy guard without changing its original trigger event", async () => {
   const f = fixture();
   await f.open();
-  const menu = f.wrapper.getComponent(SheetFloatingImageContextMenu);
-  const preview = menu.vm.$.vnode.props!.onPreview as () => void;
+  const menu = f.wrapper.getComponent(PictureContextMenu);
+  const preview = menu.props("actions").preview;
   await f.wrapper.setProps({ sourceToolsDisabled: true });
   preview();
   expect(f.wrapper.emitted("preview")).toBeUndefined();
-  expect(f.wrapper.findComponent(SheetFloatingImageContextMenu).exists()).toBe(true);
+  expect(f.wrapper.findComponent(PictureContextMenu).exists()).toBe(true);
   await f.wrapper.setProps({ sourceToolsDisabled: false });
   preview();
   expect(f.wrapper.emitted("preview")).toHaveLength(1);

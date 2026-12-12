@@ -71,7 +71,7 @@ async function fixture(framed = false, openPane = true) {
   ]);
   await flushPromises();
   if (openPane) {
-    grid.vm.$emit("format-owned-picture", undefined, grid.props("sheet"));
+    grid.props("actions").pictures.formatOwnedPicture(undefined, grid.props("sheet"));
     await flushPromises();
   }
   expect(wrapper.findComponent(PictureFormatPane).exists()).toBe(openPane);

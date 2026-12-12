@@ -22,10 +22,6 @@ import {
   Trash2,
   ArrowLeft,
   ArrowRight,
-  ChartColumn,
-  ChartLine,
-  ChartBar,
-  ChartPie,
   ChartNoAxesCombined,
   Hash,
   LetterText,
@@ -40,6 +36,7 @@ import {
 import type { Sheet, Workbook, SheetEvaluator } from "@sheetcraft/core/workbook";
 import { useAppI18n } from "../../shared/i18n";
 import { downloadBlob } from "../../shared/files/download";
+import ChartTypeIcon from "../charts/components/ChartTypeIcon.vue";
 import DashboardWidgetView from "./DashboardWidgetView.vue";
 import { dashboardLayout } from "./dashboard-layout";
 const props = defineProps<{
@@ -294,13 +291,11 @@ function choose(kind: DashboardKind) {
             :disabled="disabled"
             @click="choose(kind)"
           >
-            <ChartColumn v-if="kind === 'column'" /><ChartLine
-              v-else-if="kind === 'line'"
-            /><ChartBar v-else-if="kind === 'bar'" /><ChartPie
-              v-else-if="kind === 'pie'"
-            /><ChartNoAxesCombined v-else-if="kind === 'combo'" /><Hash
-              v-else-if="kind === 'number'"
-            /><LetterText v-else />{{ t(`dashboard.${kind}`) }}
+            <ChartNoAxesCombined v-if="kind === 'combo'" aria-hidden="true" />
+            <Hash v-else-if="kind === 'number'" aria-hidden="true" />
+            <LetterText v-else-if="kind === 'text'" aria-hidden="true" />
+            <ChartTypeIcon v-else :type="kind" />
+            {{ t(`dashboard.${kind}`) }}
           </button>
         </div>
       </div>

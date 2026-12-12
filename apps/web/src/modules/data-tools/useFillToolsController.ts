@@ -1,4 +1,4 @@
-import { computed, ref, watch } from "vue";
+import { readonly, ref, watch } from "vue";
 import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import { MessagePlugin } from "tdesign-vue-next/es/message";
 import {
@@ -287,14 +287,9 @@ export function useFillToolsController(options: Options) {
   watch(options.getGeneration, closeFillTool);
   return {
     flashFill,
-    fillNumberSequenceVisible: computed(() => active.value === "numberSequence"),
-    fillRankVisible: computed(() => active.value === "rank"),
+    fillDialog: readonly(active),
     fillNumberSequenceInitial,
     fillRankInitial,
-    fillSeriesVisible: computed(() => active.value === "series"),
-    fillBlanksVisible: computed(() => active.value === "blanks"),
-    fillTextVisible: computed(() => active.value === "text"),
-    fillCurrentDateVisible: computed(() => active.value === "date"),
     fillSeriesInitial,
     fillBlanksInitial,
     fillTextInitial,

@@ -26,8 +26,47 @@ import type { FillDirection } from "@sheetcraft/sheet-engine/fill-selection";
 import DataFillTool from "./DataFillTool.vue";
 import DataSortTool from "./DataSortTool.vue";
 import type { DuplicateToolMode } from "../duplicate-tools-types";
+export interface DataToolbarActions {
+  sort(direction: "ascending" | "descending"): void;
+  openSort(): void;
+  openGoalSeek(): void;
+  openPlanning(): void;
+  openDataTable(): void;
+  openDataProofreading(): void;
+  toggleFilter(): void;
+  openAdvancedFilter(): void;
+  clearFilter(): void;
+  reapplyFilter(): void;
+  openTextToColumns(): void;
+  openRemoveDuplicates(): void;
+  openDuplicateValues(mode: DuplicateToolMode): void;
+  openConsolidate(): void;
+  openLookupFill(): void;
+  openComparison(action: DataComparisonAction): void;
+  clearDuplicateHighlights(): void;
+  clearDuplicateRejections(): void;
+  openValidation(): void;
+  openDropdownList(): void;
+  openFillSeries(): void;
+  fillCurrentDate(format: string): void;
+  openFillBlanks(): void;
+  openFillText(position: "start" | "end" | "index"): void;
+  openFillNumberSequence(): void;
+  openFillRank(): void;
+  flashFill(): void;
+  group(axis: "rows" | "columns"): void;
+  ungroup(axis: "rows" | "columns"): void;
+  clearOutline(): void;
+  openSubtotal(): void;
+  setGroupsCollapsed(collapsed: boolean): void;
+}
+
 const props = withDefaults(
   defineProps<{
+    actions: DataToolbarActions;
+    errorCheckOptions: () => void;
+    fill: (direction: FillDirection) => void;
+
     disabled?: boolean;
     sortDisabled?: boolean;
     filterCriteriaDisabled?: boolean;
@@ -49,43 +88,7 @@ const props = withDefaults(
     editSessionId: undefined,
   },
 );
-const emit = defineEmits<{
-  sort: [direction: "ascending" | "descending"];
-  openSort: [];
-  openGoalSeek: [];
-  openPlanning: [];
-  openDataTable: [];
-  openProofreading: [];
-  toggleFilter: [];
-  advancedFilter: [];
-  clearFilter: [];
-  reapplyFilter: [];
-  openTextToColumns: [];
-  openRemoveDuplicates: [];
-  openDuplicateValues: [mode: DuplicateToolMode];
-  openConsolidate: [];
-  openLookupFill: [];
-  openComparison: [action: DataComparisonAction];
-  clearDuplicateHighlights: [];
-  clearDuplicateRejections: [];
-  errorCheckOptions: [];
-  openValidation: [];
-  openDropdownList: [];
-  fill: [direction: FillDirection];
-  openFillSeries: [];
-  openFillCurrentDate: [format: string];
-  openFillBlanks: [];
-  openFillText: [position: "start" | "end" | "index"];
-  openFillNumberSequence: [];
-  openFillRank: [];
-  flashFill: [];
-  group: [axis: "rows" | "columns"];
-  ungroup: [axis: "rows" | "columns"];
-  clearOutline: [];
-  expand: [];
-  collapse: [];
-  openSubtotal: [];
-}>();
+
 const { t } = useAppI18n();
 </script>
 <template>
@@ -102,13 +105,13 @@ const { t } = useAppI18n();
     >
       <DataSortTool
         :disabled="(sortDisabled ?? disabled) || !capabilities.sort"
-        @sort="emit('sort', $event)"
-        @custom="emit('openSort')"
+        @sort="actions.sort"
+        @custom="actions.openSort"
       /><DataFilterTool
         :disabled="disabled"
         :active="filterActive"
-        @toggle="emit('toggleFilter')"
-        @advanced="emit('advancedFilter')"
+        @toggle="actions.toggleFilter"
+        @advanced="actions.openAdvancedFilter"
       />
       <div class="data-toolbar__stack">
         <RibbonButton
@@ -118,14 +121,14 @@ const { t } = useAppI18n();
           :label="t('dataTools.filter.showAll')"
           :text="t('dataTools.filter.showAll')"
           data-data-action="clear-filter"
-          @activate="emit('clearFilter')"
+          @activate="actions.clearFilter"
           ><FunnelX /></RibbonButton
         ><RibbonButton
           :disabled="(filterCriteriaDisabled ?? disabled) || !filterActive"
           :label="t('dataTools.filter.reapply')"
           :text="t('dataTools.filter.reapply')"
           data-data-action="reapply-filter"
-          @activate="emit('reapplyFilter')"
+          @activate="actions.reapplyFilter"
           ><RefreshCw
         /></RibbonButton>
       </div>
@@ -140,14 +143,14 @@ const { t } = useAppI18n();
         :disabled="disabled || fillDisabled"
         :can-fill-rows="canFillRows"
         :can-fill-columns="canFillColumns"
-        @fill="emit('fill', $event)"
-        @series="emit('openFillSeries')"
-        @current-date="emit('openFillCurrentDate', $event)"
-        @blanks="emit('openFillBlanks')"
-        @insert-text="emit('openFillText', $event)"
-        @number-sequence="emit('openFillNumberSequence')"
-        @rank="emit('openFillRank')"
-        @flash-fill="emit('flashFill')"
+        @fill="fill"
+        @series="actions.openFillSeries"
+        @current-date="actions.fillCurrentDate"
+        @blanks="actions.openFillBlanks"
+        @insert-text="actions.openFillText"
+        @number-sequence="actions.openFillNumberSequence"
+        @rank="actions.openFillRank"
+        @flash-fill="actions.flashFill"
       />
       <div class="data-toolbar__stack">
         <RibbonButton
@@ -155,7 +158,7 @@ const { t } = useAppI18n();
           :label="t('dataTools.textToColumns.title')"
           :text="t('dataTools.textToColumns.title')"
           data-data-action="split"
-          @activate="emit('openTextToColumns')"
+          @activate="actions.openTextToColumns"
           ><Columns3
         /></RibbonButton>
         <RibbonButton
@@ -163,7 +166,7 @@ const { t } = useAppI18n();
           :label="t('dataTools.consolidate.title')"
           :text="t('dataTools.consolidate.title')"
           data-data-action="consolidate"
-          @activate="emit('openConsolidate')"
+          @activate="actions.openConsolidate"
           ><Combine
         /></RibbonButton>
       </div>
@@ -172,16 +175,16 @@ const { t } = useAppI18n();
           variant="compact"
           :disabled="disabled"
           :remove-duplicates="capabilities.removeDuplicates"
-          @open="emit('openDuplicateValues', $event)"
-          @clear-highlights="emit('clearDuplicateHighlights')"
-          @clear-rejections="emit('clearDuplicateRejections')"
-          @remove="emit('openRemoveDuplicates')"
-          @error-check-options="emit('errorCheckOptions')"
+          @open="actions.openDuplicateValues"
+          @clear-highlights="actions.clearDuplicateHighlights"
+          @clear-rejections="actions.clearDuplicateRejections"
+          @remove="actions.openRemoveDuplicates"
+          @error-check-options="errorCheckOptions"
         />
         <DataComparisonTool
           variant="compact"
           :disabled="comparisonDisabled ?? disabled"
-          @open="emit('openComparison', $event)"
+          @open="actions.openComparison"
         />
       </div>
       <div class="data-toolbar__stack">
@@ -190,7 +193,7 @@ const { t } = useAppI18n();
           :label="t('dataTools.lookupFill.title')"
           :text="t('dataTools.lookupFill.title')"
           data-data-action="lookup-fill"
-          @activate="emit('openLookupFill')"
+          @activate="actions.openLookupFill"
           ><Search
         /></RibbonButton>
         <RibbonButton
@@ -198,7 +201,7 @@ const { t } = useAppI18n();
           :label="t('dataTools.dropdownList')"
           :text="t('dataTools.dropdownList')"
           data-data-action="dropdown-list"
-          @activate="emit('openDropdownList')"
+          @activate="actions.openDropdownList"
           ><DropdownListIcon
         /></RibbonButton>
       </div>
@@ -208,7 +211,7 @@ const { t } = useAppI18n();
         :label="t('dataTools.validation.title')"
         :text="t('dataTools.validation.title')"
         data-data-action="validation"
-        @activate="emit('openValidation')"
+        @activate="actions.openValidation"
         ><ListChecks
       /></RibbonButton>
     </section>
@@ -220,9 +223,9 @@ const { t } = useAppI18n();
     >
       <DataSimulationTool
         :disabled="disabled"
-        @goal-seek="emit('openGoalSeek')"
-        @planning="emit('openPlanning')"
-        @data-table="emit('openDataTable')"
+        @goal-seek="actions.openGoalSeek"
+        @planning="actions.openPlanning"
+        @data-table="actions.openDataTable"
       />
       <RibbonButton
         variant="tall"
@@ -230,7 +233,7 @@ const { t } = useAppI18n();
         :label="t('proofreading.title')"
         :text="t('proofreading.title')"
         data-data-action="proofreading"
-        @activate="emit('openProofreading')"
+        @activate="actions.openDataProofreading"
         ><ClipboardCheck
       /></RibbonButton>
     </section>
@@ -246,16 +249,16 @@ const { t } = useAppI18n();
         :label="t('dataTools.outline.subtotal')"
         :text="t('dataTools.outline.subtotal')"
         data-data-action="subtotal"
-        @activate="emit('openSubtotal')"
+        @activate="actions.openSubtotal"
         ><Sigma /></RibbonButton
       ><DataOutlineTools
         :disabled="disabled"
         :ungroup-rows="capabilities.ungroupRows"
         :ungroup-columns="capabilities.ungroupColumns"
         :clear-outline="capabilities.clearOutline"
-        @group="emit('group', $event)"
-        @ungroup="emit('ungroup', $event)"
-        @clear-outline="emit('clearOutline')"
+        @group="actions.group"
+        @ungroup="actions.ungroup"
+        @clear-outline="actions.clearOutline"
       />
       <div class="data-toolbar__stack data-toolbar__stack--outline">
         <RibbonButton
@@ -263,14 +266,14 @@ const { t } = useAppI18n();
           :label="t('dataTools.outline.expand')"
           :text="t('dataTools.outline.expandShort')"
           data-data-action="expand"
-          @activate="emit('expand')"
+          @activate="actions.setGroupsCollapsed(false)"
           ><SquarePlus /></RibbonButton
         ><RibbonButton
           :disabled="disabled || !capabilities.collapse"
           :label="t('dataTools.outline.collapse')"
           :text="t('dataTools.outline.collapseShort')"
           data-data-action="collapse"
-          @activate="emit('collapse')"
+          @activate="actions.setGroupsCollapsed(true)"
           ><SquareMinus
         /></RibbonButton>
       </div>

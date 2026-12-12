@@ -191,39 +191,41 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <img
-    v-if="visible && src && hasTransform"
-    :key="sourceGeneration"
-    :data-preview-source-generation="sourceGeneration"
-    class="sheet-image-preview__probe"
-    :src="src"
-    alt=""
-    aria-hidden="true"
-    @load="onPresentationSourceLoad"
-    @error="onPresentationSourceError"
-  />
-  <TDialog
-    v-if="visible && presentationError"
-    :visible="true"
-    :header="t('image.preview')"
-    :footer="false"
-    @close="emit('close')"
-    >{{ t("image.assetUnavailable") }}</TDialog
-  >
-  <AsyncImageViewer
-    v-if="visible && viewerSource"
-    :attach="'body'"
-    :close-on-esc-keydown="true"
-    :close-on-overlay="true"
-    :images="[{ mainImage: viewerSource, thumbnail: viewerSource }]"
-    :title="altText || t('image.preview')"
-    :visible="viewerReady"
-    :z-index="1100"
-    @close="emit('close')"
-    @vue:mounted="revealViewerAfterMount"
-  >
-    <template #trigger />
-  </AsyncImageViewer>
+  <template v-if="visible">
+    <img
+      v-if="src && hasTransform"
+      :key="sourceGeneration"
+      :data-preview-source-generation="sourceGeneration"
+      class="sheet-image-preview__probe"
+      :src="src"
+      alt=""
+      aria-hidden="true"
+      @load="onPresentationSourceLoad"
+      @error="onPresentationSourceError"
+    />
+    <TDialog
+      v-if="presentationError"
+      :visible="true"
+      :header="t('image.preview')"
+      :footer="false"
+      @close="emit('close')"
+      >{{ t("image.assetUnavailable") }}</TDialog
+    >
+    <AsyncImageViewer
+      v-if="viewerSource"
+      :attach="'body'"
+      :close-on-esc-keydown="true"
+      :close-on-overlay="true"
+      :images="[{ mainImage: viewerSource, thumbnail: viewerSource }]"
+      :title="altText || t('image.preview')"
+      :visible="viewerReady"
+      :z-index="1100"
+      @close="emit('close')"
+      @vue:mounted="revealViewerAfterMount"
+    >
+      <template #trigger />
+    </AsyncImageViewer>
+  </template>
 </template>
 
 <style scoped lang="scss">

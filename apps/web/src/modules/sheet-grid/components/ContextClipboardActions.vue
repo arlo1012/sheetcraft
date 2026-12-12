@@ -2,9 +2,11 @@
 import { Clipboard, ClipboardPaste, Copy, Scissors, Stamp } from "lucide-vue-next";
 import { useAppI18n } from "../../../shared/i18n";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
+import type { SheetClipboardHandler } from "../context-menu-contracts";
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
+    execute: SheetClipboardHandler;
     readOnly?: boolean;
     contentReadOnly?: boolean;
     cutDisabledReason?: string;
@@ -20,14 +22,6 @@ const props = withDefaults(
   },
 );
 
-const emit = defineEmits<{
-  cut: [];
-  copy: [];
-  paste: [];
-  pasteValues: [];
-  pasteFormats: [];
-}>();
-
 const { t } = useAppI18n();
 </script>
 
@@ -42,7 +36,7 @@ const { t } = useAppI18n();
       :label="t('cellMenu.copy')"
       :title="`${t('cellMenu.copy')} (${t('cellMenu.copyShortcut')})`"
       data-context-clipboard-action="copy"
-      @activate="emit('copy')"
+      @activate="execute('copy')"
     >
       <Copy :size="17" aria-hidden="true" />
     </RibbonButton>
@@ -52,7 +46,7 @@ const { t } = useAppI18n();
       :title="cutDisabledReason ?? `${t('cellMenu.cut')} (${t('cellMenu.cutShortcut')})`"
       :aria-description="cutDisabledReason"
       data-context-clipboard-action="cut"
-      @activate="emit('cut')"
+      @activate="execute('cut')"
     >
       <Scissors :size="17" aria-hidden="true" />
     </RibbonButton>
@@ -61,7 +55,7 @@ const { t } = useAppI18n();
       :disabled="contentReadOnly ?? readOnly"
       :title="`${t('cellMenu.paste')} (${t('cellMenu.pasteShortcut')})`"
       data-context-clipboard-action="paste"
-      @activate="emit('paste')"
+      @activate="execute('paste')"
     >
       <ClipboardPaste :size="17" aria-hidden="true" />
     </RibbonButton>
@@ -70,7 +64,7 @@ const { t } = useAppI18n();
       :disabled="(contentReadOnly ?? readOnly) || pasteSpecialDisabled"
       :title="`${t('cellMenu.pasteValues')} (Ctrl+Shift+V)`"
       data-context-clipboard-action="paste-values"
-      @activate="emit('pasteValues')"
+      @activate="execute('paste-values')"
     >
       <Clipboard :size="17" aria-hidden="true" />
     </RibbonButton>
@@ -78,7 +72,7 @@ const { t } = useAppI18n();
       :label="t('cellMenu.pasteFormats')"
       :disabled="readOnly || pasteSpecialDisabled || pasteFormatsDisabled"
       data-context-clipboard-action="paste-formats"
-      @activate="emit('pasteFormats')"
+      @activate="execute('paste-formats')"
     >
       <Stamp :size="17" aria-hidden="true" />
     </RibbonButton>

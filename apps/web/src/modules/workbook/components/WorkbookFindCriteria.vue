@@ -5,29 +5,19 @@ import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Dropdown, DropdownItem, DropdownMenu } from "tdesign-vue-next/es/dropdown";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import { ChevronDown, ChevronUp } from "lucide-vue-next";
-import type { SheetSearchFormat } from "@sheetcraft/core/search";
 import WorkbookFindFormatControl from "./WorkbookFindFormatControl.vue";
 import WorkbookFindQueryInput from "./WorkbookFindQueryInput.vue";
 import { useAppI18n } from "../../../shared/i18n";
-import type { WorkbookFindFormatMode, WorkbookFindOptions } from "../workbook-find-types";
+import type {
+  WorkbookFindCriteriaActions,
+  WorkbookFindCriteriaState,
+} from "../workbook-find-types";
 
 defineProps<{
-  query: string;
-  history: readonly string[];
-  options: WorkbookFindOptions;
-  expanded: boolean;
-  format?: SheetSearchFormat;
-  formatSummary?: string;
+  criteria: WorkbookFindCriteriaState;
+  actions: WorkbookFindCriteriaActions;
 }>();
-const emit = defineEmits<{
-  updateQuery: [value: string];
-  find: [direction: "forward" | "backward"];
-  updateOptions: [options: Partial<WorkbookFindOptions>];
-  updateExpanded: [expanded: boolean];
-  pickFormat: [mode: WorkbookFindFormatMode];
-  configureFormat: [];
-  clearFormat: [];
-}>();
+defineSlots<{ "after-query"?: () => unknown }>();
 const { t } = useAppI18n();
 const queryInput = ref<InstanceType<typeof WorkbookFindQueryInput>>();
 const specialOpen = ref(false);
@@ -44,12 +34,6 @@ const lookInOptions = computed(() => [
   { value: "formulas", label: t("navigation.findLookInFormulas") },
   { value: "values", label: t("navigation.findLookInValues") },
 ]);
-function updateOptions(options: Partial<WorkbookFindOptions>): void {
-  emit("updateOptions", options);
-}
-function find(direction: "forward" | "backward"): void {
-  emit("find", direction);
-}
 function insertSpecial(text: string): void {
   queryInput.value?.insertText(text);
 }
@@ -61,28 +45,25 @@ defineExpose({ focusQuery });
 
 <template>
   <section class="workbook-find-criteria">
-    <div class="workbook-find-criteria__query-row" :class="{ 'is-expanded': expanded }">
+    <div class="workbook-find-criteria__query-row" :class="{ 'is-expanded': criteria.expanded }">
       <span class="workbook-find-criteria__query-label">{{ t("navigation.findQueryLabel") }}</span>
       <WorkbookFindQueryInput
         ref="queryInput"
         class="workbook-find-criteria__query"
-        :value="query"
-        :history="history"
-        @update:value="emit('updateQuery', $event)"
-        @find="find"
+        :value="criteria.query"
+        :history="criteria.history"
+        :actions="actions"
       />
       <WorkbookFindFormatControl
-        v-if="expanded"
-        :format="format"
-        :summary="formatSummary"
-        @pick-format="emit('pickFormat', $event)"
-        @configure-format="emit('configureFormat')"
-        @clear-format="emit('clearFormat')"
+        v-if="criteria.expanded"
+        :format="criteria.format"
+        :summary="criteria.formatSummary"
+        :actions="actions.format"
       />
     </div>
     <slot name="after-query" />
     <section
-      v-if="expanded"
+      v-if="criteria.expanded"
       id="find-options"
       class="workbook-find-criteria__options"
       :aria-label="t('navigation.findOptions')"
@@ -91,18 +72,18 @@ defineExpose({ focusQuery });
         <span>{{ t("navigation.findScope") }}</span>
         <TSelect
           class="workbook-find-criteria__select"
-          :value="options.scope"
+          :value="criteria.options.scope"
           :options="scopeOptions"
           :aria-label="t('navigation.findScope')"
           @change="
-            updateOptions({
+            actions.updateOptions({
               scope: $event === 'workbook' ? 'workbook' : 'sheet',
             })
           "
         />
         <TCheckbox
-          :checked="options.matchCase"
-          @change="updateOptions({ matchCase: Boolean($event) })"
+          :checked="criteria.options.matchCase"
+          @change="actions.updateOptions({ matchCase: Boolean($event) })"
           >{{ t("navigation.findMatchCase") }}</TCheckbox
         >
       </div>
@@ -110,18 +91,18 @@ defineExpose({ focusQuery });
         <span>{{ t("navigation.findOrder") }}</span>
         <TSelect
           class="workbook-find-criteria__select"
-          :value="options.order"
+          :value="criteria.options.order"
           :options="orderOptions"
           :aria-label="t('navigation.findOrder')"
           @change="
-            updateOptions({
+            actions.updateOptions({
               order: $event === 'columns' ? 'columns' : 'rows',
             })
           "
         />
         <TCheckbox
-          :checked="options.matchEntireCell"
-          @change="updateOptions({ matchEntireCell: Boolean($event) })"
+          :checked="criteria.options.matchEntireCell"
+          @change="actions.updateOptions({ matchEntireCell: Boolean($event) })"
           >{{ t("navigation.findMatchEntireCell") }}</TCheckbox
         >
       </div>
@@ -129,18 +110,18 @@ defineExpose({ focusQuery });
         <span>{{ t("navigation.findLookIn") }}</span>
         <TSelect
           class="workbook-find-criteria__select"
-          :value="options.lookIn"
+          :value="criteria.options.lookIn"
           :options="lookInOptions"
           :aria-label="t('navigation.findLookIn')"
           @change="
-            updateOptions({
+            actions.updateOptions({
               lookIn: $event === 'formulas' || $event === 'values' ? $event : 'smart',
             })
           "
         />
         <TCheckbox
-          :checked="options.matchWidth"
-          @change="updateOptions({ matchWidth: Boolean($event) })"
+          :checked="criteria.options.matchWidth"
+          @change="actions.updateOptions({ matchWidth: Boolean($event) })"
           >{{ t("navigation.findMatchWidth") }}</TCheckbox
         >
       </div>
@@ -190,12 +171,14 @@ defineExpose({ focusQuery });
       </Dropdown>
       <Button
         variant="outline"
-        :aria-expanded="expanded"
+        :aria-expanded="criteria.expanded"
         aria-controls="find-options"
-        @click="emit('updateExpanded', !expanded)"
+        @click="actions.updateExpanded(!criteria.expanded)"
         >{{ t("navigation.findOptions")
         }}<template #suffix
-          ><ChevronUp v-if="expanded" :size="14" /><ChevronDown v-else :size="14" /></template
+          ><ChevronUp v-if="criteria.expanded" :size="14" /><ChevronDown
+            v-else
+            :size="14" /></template
       ></Button>
     </div>
   </section>

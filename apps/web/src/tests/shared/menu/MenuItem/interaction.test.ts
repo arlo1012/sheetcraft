@@ -24,6 +24,25 @@ describe("MenuItem", () => {
     }
   });
 
+  test("shares the checked state with the default indicator and preserves the icon column", async () => {
+    const wrapper = mount(MenuItem, {
+      props: { role: "menuitemcheckbox", checked: false },
+      slots: { default: "Show grid lines" },
+    });
+
+    const icon = wrapper.get(".sheetcraft-menu-item__icon");
+    expect(wrapper.attributes("aria-checked")).toBe("false");
+    expect(icon.find("svg").exists()).toBe(false);
+    await wrapper.setProps({ checked: true });
+    expect(wrapper.attributes("aria-checked")).toBe("true");
+    expect(icon.find(".lucide-check").exists()).toBe(true);
+    await wrapper.setProps({ checked: "mixed" });
+    expect(wrapper.attributes("aria-checked")).toBe("mixed");
+    expect(icon.find(".lucide-minus").exists()).toBe(true);
+    expect(icon.find(".lucide-check").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   test("keeps trailing controls outside menuitem semantics and blocks disabled activation", async () => {
     const wrapper = mount(MenuItem, {
       attachTo: document.body,

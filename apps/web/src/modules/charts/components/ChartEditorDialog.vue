@@ -28,6 +28,7 @@ import {
 } from "../../../shared/range-reference/formatRangeReference";
 import ChartContent from "./ChartContent.vue";
 import ChartTypeNavigation from "./ChartTypeNavigation.vue";
+import ActivePanel from "../../../shared/tabs/ActivePanel.vue";
 import BubbleThumbnail from "./BubbleThumbnail.vue";
 import { inferChartInsertHeaders } from "../chart-insert-headers";
 import StockThumbnail from "./StockThumbnail.vue";
@@ -45,6 +46,7 @@ import {
   type ScatterStyle,
 } from "@sheetcraft/core/chart-presentation";
 import ChartSubtypeControls from "./ChartSubtypeControls.vue";
+import ChartThumbnailChoices from "./ChartThumbnailChoices.vue";
 import ChartComboControls from "./ChartComboControls.vue";
 import {
   applyChartDesignIntent,
@@ -99,6 +101,34 @@ const designFailed = ref(false);
 const commonType = computed(() =>
   isCommonChartType(draft.value.chart.type) ? draft.value.chart.type : undefined,
 );
+const subtypePanel = computed(() => {
+  const type = draft.value.chart.type;
+  switch (type) {
+    case "stock":
+    case "scatter":
+    case "bubble":
+      return type;
+    case "pie":
+    case "doughnut":
+      return "pie";
+    default:
+      return "single";
+  }
+});
+const bubbleShadings = ["flat", "shaded"] as const;
+type BubbleShading = (typeof bubbleShadings)[number];
+const stockStyle = computed(() => draft.value.chart.presentation?.stockStyle ?? "hlc");
+const scatterStyle = computed(() => draft.value.chart.presentation?.scatterStyle ?? "marker");
+const pieFamily = computed(() => pieChartFamily(draft.value.chart));
+const bubbleShading = computed<BubbleShading>(() =>
+  draft.value.chart.presentation?.bubbleShading ? "shaded" : "flat",
+);
+const stockStyleLabel = (style: StockStyle) => t(`chart.stockStyle.${style}`);
+const scatterStyleLabel = (style: ScatterStyle) => t(`chart.xy.variant.${style}`);
+const pieFamilyLabel = (family: PieFamily) => t(`chart.pieMenu.${family}`);
+const bubbleShadingLabel = (shading: BubbleShading) =>
+  t(shading === "shaded" ? "chart.bubbleShaded" : "chart.bubbleFlat");
+
 function applyDesign(intent: ChartDesignIntent): boolean {
   if (props.disabled) return false;
   try {
@@ -136,10 +166,10 @@ function selectPieFamily(family: PieFamily) {
     return;
   draft.value.chart = changePieFamily(draft.value.chart, family);
 }
-function selectBubbleShading(shaded: boolean) {
+function selectBubbleShading(shading: BubbleShading) {
   if (props.disabled || draft.value.chart.type !== "bubble") return;
   const presentation = { ...draft.value.chart.presentation };
-  if (shaded) presentation.bubbleShading = true;
+  if (shading === "shaded") presentation.bubbleShading = true;
   else delete presentation.bubbleShading;
   draft.value.chart = normalizeSheetChart({ ...draft.value.chart, presentation });
 }
@@ -353,16 +383,16 @@ function typeDisabled(type: ChartType): boolean {
 }
 const selectedSubtype = computed(() => {
   const type = commonType.value;
-  if (draft.value.chart.type === "pie" || draft.value.chart.type === "doughnut")
-    return t(`chart.pieMenu.${pieChartFamily(draft.value.chart)}`);
-  if (draft.value.chart.type === "bubble")
-    return t(
-      draft.value.chart.presentation?.bubbleShading ? "chart.bubbleShaded" : "chart.bubbleFlat",
-    );
-  if (draft.value.chart.type === "stock")
-    return t(`chart.stockStyle.${draft.value.chart.presentation?.stockStyle ?? "hlc"}`);
-  if (draft.value.chart.type === "scatter")
-    return t(`chart.xy.variant.${draft.value.chart.presentation?.scatterStyle ?? "marker"}`);
+  switch (subtypePanel.value) {
+    case "pie":
+      return pieFamilyLabel(pieFamily.value);
+    case "bubble":
+      return bubbleShadingLabel(bubbleShading.value);
+    case "stock":
+      return stockStyleLabel(stockStyle.value);
+    case "scatter":
+      return scatterStyleLabel(scatterStyle.value);
+  }
   if (!type) return t(`chart.${draft.value.chart.type}`);
   const variant = getChartVariant(draft.value.chart) ?? "standard";
   if (type === "line") return t(`chart.variant.line.${variant}`);
@@ -483,90 +513,70 @@ function onDialogKeydown(event: KeyboardEvent): void {
             :disabled="disabled"
             :apply="applyDesign"
           />
-          <div
-            v-else-if="draft.chart.type === 'stock'"
-            class="scatter-variants"
-            role="group"
-            :aria-label="t('chart.subtypes')"
-          >
-            <button
-              v-for="style in stockStyles"
-              :key="style"
-              type="button"
-              :disabled="disabled"
-              :aria-pressed="(draft.chart.presentation?.stockStyle ?? 'hlc') === style"
-              :data-stock-variant="style"
-              :aria-label="t(`chart.stockStyle.${style}`)"
-              :title="t(`chart.stockStyle.${style}`)"
-              @click="selectStockStyle(style)"
-            >
-              <StockThumbnail :variant="style" />
-            </button>
-          </div>
-          <div
-            v-else-if="draft.chart.type === 'scatter'"
-            class="scatter-variants"
-            role="group"
-            :aria-label="t('chart.subtypes')"
-          >
-            <button
-              v-for="style in scatterStyles"
-              :key="style"
-              type="button"
-              :disabled="disabled"
-              :aria-pressed="(draft.chart.presentation?.scatterStyle ?? 'marker') === style"
-              :data-scatter-variant="style"
-              :aria-label="t(`chart.xy.variant.${style}`)"
-              :title="t(`chart.xy.variant.${style}`)"
-              @click="selectScatterStyle(style)"
-            >
-              <ScatterThumbnail :colors="scatterColors" :variant="style" />
-            </button>
-          </div>
-          <div
-            v-else-if="draft.chart.type === 'pie' || draft.chart.type === 'doughnut'"
-            class="scatter-variants"
-            role="group"
-            :aria-label="t('chart.subtypes')"
-          >
-            <button
-              v-for="family in pieFamilies"
-              :key="family"
-              type="button"
-              :disabled="disabled"
-              :aria-pressed="pieChartFamily(draft.chart) === family"
-              :data-pie-variant="family"
-              :aria-label="t(`chart.pieMenu.${family}`)"
-              :title="t(`chart.pieMenu.${family}`)"
-              @click="selectPieFamily(family)"
-            >
-              <PieThumbnail :family="family" :colors="scatterColors" />
-            </button>
-          </div>
-          <div
-            v-else-if="draft.chart.type === 'bubble'"
-            class="scatter-variants"
-            role="group"
-            :aria-label="t('chart.subtypes')"
-          >
-            <button
-              v-for="shaded in [false, true]"
-              :key="String(shaded)"
-              type="button"
-              :disabled="disabled"
-              :data-bubble-variant="shaded ? 'shaded' : 'flat'"
-              :aria-pressed="!!draft.chart.presentation?.bubbleShading === shaded"
-              :title="t(shaded ? 'chart.bubbleShaded' : 'chart.bubbleFlat')"
-              :aria-label="t(shaded ? 'chart.bubbleShaded' : 'chart.bubbleFlat')"
-              @click="selectBubbleShading(shaded)"
-            >
-              <BubbleThumbnail :shaded="shaded" :colors="scatterColors" />
-            </button>
-          </div>
-          <div v-else class="chart-selector__single-type">
-            <strong>{{ t(`chart.${draft.chart.type}`) }}</strong>
-            <span v-if="draft.chart.type === 'combo'">{{ t("chart.comboHint") }}</span>
-          </div>
+          <ActivePanel v-else :name="subtypePanel">
+            <template #stock>
+              <ChartThumbnailChoices
+                :variants="stockStyles"
+                :selected="stockStyle"
+                :disabled="disabled"
+                item-data-attribute="data-stock-variant"
+                :variant-label="stockStyleLabel"
+                @select="selectStockStyle"
+              >
+                <template #thumbnail="{ variant }">
+                  <StockThumbnail :variant="variant" />
+                </template>
+              </ChartThumbnailChoices>
+            </template>
+            <template #scatter>
+              <ChartThumbnailChoices
+                :variants="scatterStyles"
+                :selected="scatterStyle"
+                :disabled="disabled"
+                item-data-attribute="data-scatter-variant"
+                :variant-label="scatterStyleLabel"
+                @select="selectScatterStyle"
+              >
+                <template #thumbnail="{ variant }">
+                  <ScatterThumbnail :colors="scatterColors" :variant="variant" />
+                </template>
+              </ChartThumbnailChoices>
+            </template>
+            <template #pie>
+              <ChartThumbnailChoices
+                :variants="pieFamilies"
+                :selected="pieFamily"
+                :disabled="disabled"
+                item-data-attribute="data-pie-variant"
+                :variant-label="pieFamilyLabel"
+                @select="selectPieFamily"
+              >
+                <template #thumbnail="{ variant }">
+                  <PieThumbnail :family="variant" :colors="scatterColors" />
+                </template>
+              </ChartThumbnailChoices>
+            </template>
+            <template #bubble>
+              <ChartThumbnailChoices
+                :variants="bubbleShadings"
+                :selected="bubbleShading"
+                :disabled="disabled"
+                item-data-attribute="data-bubble-variant"
+                :variant-label="bubbleShadingLabel"
+                @select="selectBubbleShading"
+              >
+                <template #thumbnail="{ variant }">
+                  <BubbleThumbnail :shaded="variant === 'shaded'" :colors="scatterColors" />
+                </template>
+              </ChartThumbnailChoices>
+            </template>
+            <template #single>
+              <div class="chart-selector__single-type">
+                <strong>{{ t(`chart.${draft.chart.type}`) }}</strong>
+                <span v-if="draft.chart.type === 'combo'">{{ t("chart.comboHint") }}</span>
+              </div>
+            </template>
+          </ActivePanel>
         </div>
         <h3 class="chart-selector__preview-title" aria-live="polite">{{ selectedSubtype }}</h3>
         <div
@@ -578,7 +588,7 @@ function onDialogKeydown(event: KeyboardEvent): void {
             {{
               draft.chart.type === "stock" && previewStatus === "invalid"
                 ? t("chart.stockSourceHint", {
-                    count: stockSeriesCount(draft.chart.presentation?.stockStyle ?? "hlc"),
+                    count: stockSeriesCount(stockStyle),
                     order: selectedSubtype,
                   })
                 : t(previewStatus === "invalid" ? "chart.invalidSource" : "chart.previewNoData")
@@ -877,26 +887,5 @@ function onDialogKeydown(event: KeyboardEvent): void {
       max-height: 95px;
     }
   }
-}
-.scatter-variants {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.scatter-variants button {
-  width: 56px;
-  padding: 3px;
-  background: transparent;
-  border: 1px solid var(--sheetcraft-border-subtle);
-  border-radius: var(--sheetcraft-radius-default);
-  cursor: pointer;
-}
-.scatter-variants button[aria-pressed="true"] {
-  background: var(--sheetcraft-action-primary-subtle);
-  border-color: var(--sheetcraft-action-primary);
-}
-.scatter-variants svg {
-  display: block;
-  width: 100%;
 }
 </style>

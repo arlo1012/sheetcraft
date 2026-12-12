@@ -1,3 +1,4 @@
+import { createSortActions } from "./sort-actions";
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test } from "vitest";
 import type { SheetFilterCondition } from "@sheetcraft/core/workbook";
@@ -22,6 +23,7 @@ function panel(criteria?: SheetFilterCondition) {
       preferredKind: "number",
       hasCriteria: Boolean(criteria),
       canSort: true,
+      sortActions: createSortActions(),
       criteria,
       colors: { cellColors: [null, "#ff0000", "#0000ff"], fontColors: ["#000000", "#ff0000"] },
     },

@@ -93,8 +93,8 @@ describe("SheetGrid owned picture routes", () => {
       expect(owned.props("selectedRootId")).toBe(legacy.id);
       expect(serializeWorkbook(f.session.workbook)).toEqual(before);
       expect(f.session.history.undoStack).toHaveLength(0);
-      expect(f.wrapper.emitted("deleteFloatingImages")).toBeUndefined();
-      expect(f.wrapper.emitted("deleteFloatingImage")).toBeUndefined();
+      expect(f.actions.pictures.deleteFloatingImages).not.toHaveBeenCalled();
+      expect(f.actions.pictures.deleteFloatingImage).not.toHaveBeenCalled();
       expect(f.wrapper.emitted("imageFeedback")?.at(-1)).toEqual(["picture.operationFailed"]);
     } finally {
       f.wrapper.unmount();
@@ -124,7 +124,7 @@ describe("SheetGrid owned picture routes", () => {
       expect(owned.props("selectedRootIds")).toEqual([group.id]);
       expect(serializeWorkbook(f.session.workbook)).toEqual(before);
       expect(f.session.history.undoStack).toHaveLength(0);
-      expect(f.wrapper.emitted("clearCells")).toBeUndefined();
+      expect(f.actions.cells.clearCells).not.toHaveBeenCalled();
 
       owned.vm.$emit("delete", path, { ...f.sheet });
       expect(apply).toHaveBeenCalledOnce();

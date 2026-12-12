@@ -5,7 +5,7 @@ import { activeCell, mountSheetGrid, triggerCell } from "./fixture";
 
 describe("SheetGrid read-only mode", () => {
   test("keeps navigation while preventing keyboard cell edits and clears", async () => {
-    const { wrapper, sheet } = mountSheetGrid({
+    const { actions, wrapper, sheet } = mountSheetGrid({
       beforeMount: (currentSheet) =>
         setCellContent(currentSheet, { row: 0, column: 0 }, { kind: "literal", value: "locked" }),
     });
@@ -20,7 +20,7 @@ describe("SheetGrid read-only mode", () => {
       kind: "literal",
       value: "locked",
     });
-    expect(wrapper.emitted("commitCell")).toBeUndefined();
+    expect(actions.cells.commitCell).not.toHaveBeenCalled();
     expect(activeCell(wrapper)).toBe("B1");
     wrapper.unmount();
   });

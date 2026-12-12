@@ -8,7 +8,7 @@ import { pictureGroup } from "../../modules/sheet-images/picture-group-fixture";
 import SheetOwnedPictureGroupLayer from "../../../modules/sheet-images/components/SheetOwnedPictureGroupLayer.vue";
 import PictureToolbar from "../../../modules/sheet-images/components/PictureToolbar.vue";
 import PictureArrangeTools from "../../../modules/sheet-images/components/PictureArrangeTools.vue";
-import SheetPictureSelectionToolbar from "../../../modules/sheet-images/components/SheetPictureSelectionToolbar.vue";
+import FloatingObjectSelectionToolbar from "../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue";
 import PictureOwnedLeafRibbon from "../../../modules/sheet-images/components/PictureOwnedLeafRibbon.vue";
 import * as pictureExport from "../../../modules/sheet-images/picture-source-export";
 import * as download from "../../../shared/files/download";
@@ -112,7 +112,10 @@ test("selects every newly inserted floating batch picture without selecting pre-
   expect(addedIds).toHaveLength(2);
   const grid = wrapper.getComponent(SheetGrid);
   expect(grid.emitted("selectedFloatingImageChange")?.at(-1)?.[1]).toEqual(addedIds);
-  expect(wrapper.getComponent(SheetPictureSelectionToolbar).props("count")).toBe(2);
+  expect(wrapper.getComponent(FloatingObjectSelectionToolbar).props()).toMatchObject({
+    attrKind: "picture",
+    count: 2,
+  });
 });
 
 test("a local insertion dialog supersedes conversion without accepting its stale callback", async () => {
@@ -434,7 +437,7 @@ describe("workspace cell image entry points", () => {
         save = vi.spyOn(download, "downloadBlob").mockImplementation(() => {});
       if (kind === "owned")
         wrapper.getComponent(PictureOwnedLeafRibbon).vm.$emit("export", "png", false);
-      else wrapper.getComponent(PictureToolbar).vm.$emit("export", "png", false);
+      else wrapper.getComponent(PictureToolbar).props("actions").exportPictures("png", false);
       await flushPromises();
       expect(render).toHaveBeenCalledOnce();
       expect(save).toHaveBeenCalledOnce();
@@ -616,16 +619,17 @@ test("ribbon and floating alignment references share one state without a documen
   grid.vm.selectFloatingImages([first.id, "extra"]);
   await flushPromises();
   await vi.waitFor(() =>
-    expect(wrapper.findComponent(SheetPictureSelectionToolbar).exists()).toBe(true),
+    expect(wrapper.findComponent(FloatingObjectSelectionToolbar).exists()).toBe(true),
   );
   const before = sheet.floatingImages.map(cloneFloatingImage),
     arrange = wrapper.getComponent(PictureArrangeTools);
   arrange.vm.$emit("reference", "last-selected");
   await flushPromises();
-  expect(wrapper.getComponent(SheetPictureSelectionToolbar).props("alignmentReference")).toBe(
+  expect(wrapper.getComponent(FloatingObjectSelectionToolbar).props("alignmentReference")).toBe(
     "last-selected",
   );
-  const bar = wrapper.getComponent(SheetPictureSelectionToolbar);
+  const bar = wrapper.getComponent(FloatingObjectSelectionToolbar);
+  expect(bar.props("attrKind")).toBe("picture");
   bar.vm.$emit("reference", "selection", bar.props("selectionKey"));
   await flushPromises();
   expect(wrapper.getComponent(PictureArrangeTools).props("alignmentReference")).toBe("selection");

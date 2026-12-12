@@ -224,7 +224,7 @@ const callbacks = computed(() => {
       :appearance-commit-handler="appearanceHandler ? callbacks.appearance : undefined"
       :pick-transparent-color="pickTransparentColor"
       @change="callbacks.appearance"
-      @format="callbacks.format"
+      :format-handler="callbacks.format"
     />
     <RibbonButton
       variant="tall"

@@ -1,6 +1,6 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import SheetCellContextMenu from "../../../../../modules/sheet-grid/components/SheetCellContextMenu.vue";
 import { createAppI18n } from "../../../../../shared/i18n";
 
@@ -8,10 +8,12 @@ describe("pivot Show Details context menu entry", () => {
   test("group and ungroup are independently gated and emit dedicated actions", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetCellContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        clipboard,
         anchor: { contextElement: host, getBoundingClientRect: () => new DOMRect(16, 16, 0, 0) },
         groupPivotField: true,
         ungroupPivotField: false,
@@ -36,10 +38,12 @@ describe("pivot Show Details context menu entry", () => {
   test("appears only for an eligible value cell and emits its dedicated action", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetCellContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        clipboard,
         anchor: { contextElement: host, getBoundingClientRect: () => new DOMRect(16, 16, 0, 0) },
         showPivotDetails: false,
       },

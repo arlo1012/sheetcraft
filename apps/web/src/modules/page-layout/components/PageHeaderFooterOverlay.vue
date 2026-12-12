@@ -3,11 +3,14 @@ import { computed, type CSSProperties } from "vue";
 import { useAppI18n } from "../../../shared/i18n";
 import { getSheetHeaderFooterOptions, type SheetPageSetup } from "@sheetcraft/core/page-setup";
 import { parseHeaderFooterRuns } from "../header-footer-text";
-import type {
-  HeaderFooterEditTarget,
-  HeaderFooterPart,
-  HeaderFooterSection,
-  HeaderFooterVariant,
+import {
+  getHeaderFooterParts,
+  getPageHeaderFooterVariant,
+  HEADER_FOOTER_PARTS,
+  HEADER_FOOTER_SECTIONS,
+  type HeaderFooterEditTarget,
+  type HeaderFooterSection,
+  type HeaderFooterVariant,
 } from "../header-footer-editor";
 import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import type { PageViewPaintState, PageViewPage } from "../../sheet-rendering/page-view-types";
@@ -29,34 +32,25 @@ const emit = defineEmits<{ open: [target: HeaderFooterEditTarget] }>();
 const { t } = useAppI18n();
 const headerFooter = computed(() => getSheetHeaderFooterOptions(props.setup));
 const now = new Date();
+const uiScale = computed(() => props.state.uiScale ?? 1);
+const fontScale = computed(() => (headerFooter.value.scaleWithDocument ? 1 : uiScale.value));
+
 function variant(page: PageViewPage): HeaderFooterVariant {
-  const pageNumber = page.pageNumber ?? 1;
-  if (headerFooter.value.differentFirst && pageNumber === 1) return "first";
-  if (headerFooter.value.differentOddEven && pageNumber % 2 === 0) return "even";
-  return "odd";
+  return getPageHeaderFooterVariant(headerFooter.value, page.pageNumber ?? 1);
 }
-function value(section: HeaderFooterSection, part: HeaderFooterPart, page: PageViewPage): string {
-  const target = variant(page);
-  if (target === "odd") return props.setup[section][part];
-  const key = `${target}${section === "header" ? "Header" : "Footer"}` as
-    | "firstHeader"
-    | "firstFooter"
-    | "evenHeader"
-    | "evenFooter";
-  return headerFooter.value[key][part];
-}
-function fontScale(): number {
-  return headerFooter.value.scaleWithDocument ? 1 : (props.state.uiScale ?? 1);
+
+function parts(section: HeaderFooterSection, page: PageViewPage) {
+  return getHeaderFooterParts(props.setup, headerFooter.value, variant(page), section);
 }
 function rowHeight(section: HeaderFooterSection, page: PageViewPage): number {
-  const scale = fontScale();
+  const values = parts(section, page);
   return Math.max(
-    28 * (props.state.uiScale ?? 1),
-    ...(["left", "center", "right"] as const).map((part) => {
-      const runs = parseHeaderFooterRuns(value(section, part, page));
-      const lines = Math.max(1, value(section, part, page).split(/\r?\n/).length);
+    28 * uiScale.value,
+    ...HEADER_FOOTER_PARTS.map((part) => {
+      const runs = parseHeaderFooterRuns(values[part]);
+      const lines = Math.max(1, values[part].split(/\r?\n/).length);
       const size = Math.max(10, ...runs.map((run) => run.format.fontSize));
-      return Math.ceil(((size * 4 * scale * lines) / 3) * 1.2 + 4);
+      return Math.ceil(((size * 4 * fontScale.value * lines) / 3) * 1.2 + 4);
     }),
   );
 }
@@ -67,7 +61,7 @@ function availableHeight(section: HeaderFooterSection): number {
 function sectionVisible(section: HeaderFooterSection, page: PageViewPage): boolean {
   if (props.state.showWhiteSpace === false) return false;
   if (props.disabled && sectionEmpty(section, page)) return false;
-  return availableHeight(section) >= 18 * (props.state.uiScale ?? 1);
+  return availableHeight(section) >= 18 * uiScale.value;
 }
 function style(page: PageViewPage, section: HeaderFooterSection): CSSProperties {
   const { bodyScrollPosition: scroll } = props.frame.layout;
@@ -90,9 +84,8 @@ function style(page: PageViewPage, section: HeaderFooterSection): CSSProperties 
   };
 }
 function sectionEmpty(section: HeaderFooterSection, page: PageViewPage): boolean {
-  return (["left", "center", "right"] as const).every(
-    (part) => parseHeaderFooterRuns(value(section, part, page)).length === 0,
-  );
+  const values = parts(section, page);
+  return HEADER_FOOTER_PARTS.every((part) => parseHeaderFooterRuns(values[part]).length === 0);
 }
 </script>
 
@@ -112,113 +105,38 @@ function sectionEmpty(section: HeaderFooterSection, page: PageViewPage): boolean
     @paste.stop
   >
     <template v-for="page in state.pages" :key="`${page.paperRect.x}:${page.paperRect.y}`">
-      <div
-        v-if="sectionVisible('header', page)"
-        class="page-header-footer-overlay__row"
-        data-page-section-row="header"
-        :style="style(page, 'header')"
-        :data-paper-number="page.pageNumber"
-      >
-        <PageHeaderFooterField
-          :value="value('header', 'left', page)"
-          section="header"
-          part="left"
-          :variant="variant(page)"
-          :page-number="page.pageNumber"
-          :page-count="pageCount"
-          :sheet-name="sheetName"
-          :file-name="fileName"
-          :now="now"
-          :font-scale="fontScale()"
-          :ui-scale="state.uiScale ?? 1"
-          :disabled="disabled"
-          @open="emit('open', $event)"
-        />
-        <PageHeaderFooterField
-          :value="value('header', 'center', page)"
-          section="header"
-          part="center"
-          :placeholder="sectionEmpty('header', page) ? t('pageLayout.addHeader') : undefined"
-          :variant="variant(page)"
-          :page-number="page.pageNumber"
-          :page-count="pageCount"
-          :sheet-name="sheetName"
-          :file-name="fileName"
-          :now="now"
-          :font-scale="fontScale()"
-          :ui-scale="state.uiScale ?? 1"
-          :disabled="disabled"
-          @open="emit('open', $event)"
-        />
-        <PageHeaderFooterField
-          :value="value('header', 'right', page)"
-          section="header"
-          part="right"
-          :variant="variant(page)"
-          :page-number="page.pageNumber"
-          :page-count="pageCount"
-          :sheet-name="sheetName"
-          :file-name="fileName"
-          :now="now"
-          :font-scale="fontScale()"
-          :ui-scale="state.uiScale ?? 1"
-          :disabled="disabled"
-          @open="emit('open', $event)"
-        />
-      </div>
-      <div
-        v-if="sectionVisible('footer', page)"
-        class="page-header-footer-overlay__row"
-        data-page-section-row="footer"
-        :style="style(page, 'footer')"
-      >
-        <PageHeaderFooterField
-          :value="value('footer', 'left', page)"
-          section="footer"
-          part="left"
-          :variant="variant(page)"
-          :page-number="page.pageNumber"
-          :page-count="pageCount"
-          :sheet-name="sheetName"
-          :file-name="fileName"
-          :now="now"
-          :font-scale="fontScale()"
-          :ui-scale="state.uiScale ?? 1"
-          :disabled="disabled"
-          @open="emit('open', $event)"
-        />
-        <PageHeaderFooterField
-          :value="value('footer', 'center', page)"
-          section="footer"
-          part="center"
-          :placeholder="sectionEmpty('footer', page) ? t('pageLayout.addFooter') : undefined"
-          :variant="variant(page)"
-          :page-number="page.pageNumber"
-          :page-count="pageCount"
-          :sheet-name="sheetName"
-          :file-name="fileName"
-          :now="now"
-          :font-scale="fontScale()"
-          :ui-scale="state.uiScale ?? 1"
-          :disabled="disabled"
-          @open="emit('open', $event)"
-        />
-        <PageHeaderFooterField
-          :value="value('footer', 'right', page)"
-          section="footer"
-          part="right"
-          :variant="variant(page)"
-          :page-number="page.pageNumber"
-          :page-count="pageCount"
-          :sheet-name="sheetName"
-          :file-name="fileName"
-          :now="now"
-          :font-scale="fontScale()"
-          :ui-scale="state.uiScale ?? 1"
-          :disabled="disabled"
-          @open="emit('open', $event)"
-        />
-      </div>
+      <template v-for="section in HEADER_FOOTER_SECTIONS" :key="section">
+        <div
+          v-if="sectionVisible(section, page)"
+          class="page-header-footer-overlay__row"
+          :data-page-section-row="section"
+          :style="style(page, section)"
+          :data-paper-number="section === 'header' ? page.pageNumber : undefined"
+        >
+          <PageHeaderFooterField
+            v-for="part in HEADER_FOOTER_PARTS"
+            :key="part"
+            :value="parts(section, page)[part]"
+            :section="section"
+            :part="part"
+            :placeholder="
+              part === 'center' && sectionEmpty(section, page)
+                ? t(section === 'header' ? 'pageLayout.addHeader' : 'pageLayout.addFooter')
+                : undefined
+            "
+            :variant="variant(page)"
+            :page-number="page.pageNumber"
+            :page-count="pageCount"
+            :sheet-name="sheetName"
+            :file-name="fileName"
+            :now="now"
+            :font-scale="fontScale"
+            :ui-scale="uiScale"
+            :disabled="disabled"
+            @open="emit('open', $event)"
+          />
+        </div>
+      </template>
     </template>
   </div>
 </template>

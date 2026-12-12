@@ -1,3 +1,4 @@
+import { createSortActions } from "./sort-actions";
 import { nextTick } from "vue";
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -32,6 +33,7 @@ function panel(criteria?: SheetFilterCondition) {
       preferredKind: "text",
       hasCriteria: Boolean(criteria),
       canSort: true,
+      sortActions: createSortActions(),
       criteria,
     },
     global: { plugins: [createAppI18n("en-US")] },

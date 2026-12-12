@@ -16,10 +16,12 @@ import MenuSurface from "../../../shared/menu/MenuSurface.vue";
 import { useMenu } from "../../../shared/menu/useMenu";
 import RibbonMenuButton from "../../../shared/ribbon/RibbonMenuButton.vue";
 import { TABLE_STYLE_THEME_COLORS } from "../table-style-presentation";
+import type { TableStylesMenuActions } from "../table-ui-types";
 import TableStyleGallery from "./TableStyleGallery.vue";
 
 const props = withDefaults(
   defineProps<{
+    actions: TableStylesMenuActions;
     variant?: "compact" | "tall";
     label?: string;
     customStyles?: readonly TableStyleDefinition[];
@@ -41,17 +43,6 @@ const props = withDefaults(
     editSessionId: undefined,
   },
 );
-const emit = defineEmits<{
-  apply: [style: TableStyleDefinition];
-  create: [];
-  edit: [style: TableStyleDefinition];
-  delete: [style: TableStyleDefinition];
-  createPivot: [];
-  editPivot: [style: PivotTableStyleDefinition];
-  deletePivot: [style: PivotTableStyleDefinition];
-  clear: [];
-  manage: [];
-}>();
 const { t } = useAppI18n();
 const accentColor = ref<string>(props.themeAccentColor ?? TABLE_STYLE_THEME_COLORS[1]);
 const expanded = ref(false);
@@ -104,41 +95,9 @@ const { open, floatingStyles, dismiss, toggleMenu, onTriggerKeydown } = useMenu(
   },
 });
 
-function apply(style: TableStyleDefinition | PivotTableStyleDefinition): void {
+function dismissAndRun(action: () => void): void {
   dismiss("programmatic", true);
-  emit("apply", style as TableStyleDefinition);
-}
-function create(): void {
-  dismiss("programmatic", true);
-  emit("create");
-}
-function edit(style: TableStyleDefinition | PivotTableStyleDefinition): void {
-  dismiss("programmatic", true);
-  emit("edit", style as TableStyleDefinition);
-}
-function createPivot(): void {
-  dismiss("programmatic", true);
-  emit("createPivot");
-}
-function editPivot(style: TableStyleDefinition | PivotTableStyleDefinition): void {
-  dismiss("programmatic", true);
-  emit("editPivot", style as PivotTableStyleDefinition);
-}
-function deleteStyle(style: TableStyleDefinition | PivotTableStyleDefinition): void {
-  dismiss("programmatic", true);
-  emit("delete", style as TableStyleDefinition);
-}
-function deletePivot(style: TableStyleDefinition | PivotTableStyleDefinition): void {
-  dismiss("programmatic", true);
-  emit("deletePivot", style as PivotTableStyleDefinition);
-}
-function clear(): void {
-  dismiss("programmatic", true);
-  emit("clear");
-}
-function manage(): void {
-  dismiss("programmatic", true);
-  emit("manage");
+  action();
 }
 </script>
 
@@ -219,9 +178,9 @@ function manage(): void {
               show-categories
               :columns="expanded ? 7 : 4"
               :compact="expanded"
-              @select="apply"
-              @edit="edit"
-              @delete="deleteStyle"
+              @select="dismissAndRun(() => actions.applyStyle($event as TableStyleDefinition))"
+              @edit="dismissAndRun(() => actions.openStyle($event as TableStyleDefinition))"
+              @delete="dismissAndRun(() => actions.deleteStyle($event as TableStyleDefinition))"
             />
             <GallerySection
               v-if="customPivotStyles.length"
@@ -235,25 +194,31 @@ function manage(): void {
                 show-categories
                 compact
                 :columns="4"
-                @select="editPivot"
-                @edit="editPivot"
-                @delete="deletePivot"
+                @select="
+                  dismissAndRun(() => actions.openPivotStyle($event as PivotTableStyleDefinition))
+                "
+                @edit="
+                  dismissAndRun(() => actions.openPivotStyle($event as PivotTableStyleDefinition))
+                "
+                @delete="
+                  dismissAndRun(() => actions.deletePivotStyle($event as PivotTableStyleDefinition))
+                "
               />
             </GallerySection>
           </div>
         </template>
         <template #footer>
           <MenuSeparator />
-          <MenuItem @select="create"
+          <MenuItem @select="dismissAndRun(() => actions.openStyle())"
             ><template #icon><Plus /></template>{{ t("tableStyles.newStyle") }}</MenuItem
           >
-          <MenuItem @select="createPivot"
+          <MenuItem @select="dismissAndRun(() => actions.openPivotStyle())"
             ><template #icon><Plus /></template>{{ t("tableStyles.newPivotStyle") }}</MenuItem
           >
-          <MenuItem v-if="hasTable" @select="manage"
+          <MenuItem v-if="hasTable" @select="dismissAndRun(() => actions.openSettings())"
             ><template #icon><Settings2 /></template>{{ t("tables.settings") }}</MenuItem
           >
-          <MenuItem v-if="hasTable" @select="clear"
+          <MenuItem v-if="hasTable" @select="dismissAndRun(() => actions.clearStyle())"
             ><template #icon><Eraser /></template>{{ t("tableStyles.clearStyle") }}</MenuItem
           >
         </template>

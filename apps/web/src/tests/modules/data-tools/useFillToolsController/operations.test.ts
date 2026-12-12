@@ -53,7 +53,7 @@ describe("fill tools controller", () => {
       5,
       null,
     ]);
-    expect(f.controller.fillBlanksVisible.value).toBe(false);
+    expect(f.controller.fillDialog.value).toBeUndefined();
     undoWorkbookCommand(f.session);
     expect(getCellValue(getActiveSheet(f.session.workbook), { row: 1, column: 0 })).toBe(null);
   });
@@ -247,7 +247,7 @@ describe("fill tools controller", () => {
       dateUnit: "day",
       stop: "2026-02-29",
     });
-    expect(f.controller.fillSeriesVisible.value).toBe(true);
+    expect(f.controller.fillDialog.value).toBe("series");
     expect(f.controller.fillError.value).not.toBe("");
     expect(getCellValue(f.sheet, { row: 0, column: 0 })).toBe(seed);
     expect(getCellValue(f.sheet, { row: 1, column: 0 })).toBe(null);
@@ -264,7 +264,7 @@ describe("fill tools controller", () => {
     const f = fixture(true);
     f.controller.openFillText();
     f.controller.applyFillText({ position: "end", from: "left", index: 0, text: "!" });
-    expect(f.controller.fillTextVisible.value).toBe(true);
+    expect(f.controller.fillDialog.value).toBe("text");
     expect(f.controller.fillError.value).not.toBe("");
     expect(getCellValue(f.sheet, { row: 0, column: 0 })).toBe(null);
   });
@@ -284,7 +284,7 @@ describe("fill tools controller", () => {
     ];
     f.controller.openFillBlanks();
     f.controller.applyFillBlanks({ mode: "value", value: "99" });
-    expect(f.controller.fillBlanksVisible.value).toBe(true);
+    expect(f.controller.fillDialog.value).toBe("blanks");
     expect(f.controller.fillError.value).toContain("validation");
     expect([0, 1, 2].map((row) => getCellValue(f.sheet, { row, column: 0 }))).toEqual([
       null,
@@ -302,7 +302,7 @@ describe("fill tools controller", () => {
     expect(f.controller.fillError.value).not.toBe("");
     f.sheet.properties.protected = true;
     f.controller.applyFillSeries(f.controller.fillSeriesInitial.value);
-    expect(f.controller.fillSeriesVisible.value).toBe(true);
+    expect(f.controller.fillDialog.value).toBe("series");
     expect(getCellValue(f.sheet, { row: 1, column: 0 })).toBe(null);
   });
 });
@@ -318,7 +318,7 @@ describe("number and quick fill integration", () => {
       [0, 1].flatMap((row) => [0, 1].map((column) => getCellValue(f.sheet, { row, column }))),
     ).toEqual([10, 8, 6, 4]);
     expect(getCellValue(f.sheet, { row: 2, column: 1 })).toBeNull();
-    expect(f.controller.fillNumberSequenceVisible.value).toBe(false);
+    expect(f.controller.fillDialog.value).toBeUndefined();
     undoWorkbookCommand(f.session);
     expect(getCellValue(getActiveSheet(f.session.workbook), { row: 0, column: 0 })).toBeNull();
   });
@@ -338,10 +338,10 @@ describe("number and quick fill integration", () => {
       kind: "custom",
       code: "yyyymmdd",
     });
-    expect(f.controller.fillCurrentDateVisible.value).toBe(false);
+    expect(f.controller.fillDialog.value).toBeUndefined();
     const blocked = fixture(true);
     blocked.controller.fillCurrentDate("yyyy.m.d");
-    expect(blocked.controller.fillCurrentDateVisible.value).toBe(true);
+    expect(blocked.controller.fillDialog.value).toBe("date");
     expect(blocked.controller.fillError.value).not.toBe("");
   });
   test("ranks into another sheet, protects existing contents and supports undo", () => {
@@ -353,7 +353,7 @@ describe("number and quick fill integration", () => {
     f.controller.openFillRank();
     const draft = { ...f.controller.fillRankInitial.value, destination: "=Results!$B$1" };
     f.controller.applyFillRank(draft);
-    expect(f.controller.fillRankVisible.value).toBe(true);
+    expect(f.controller.fillDialog.value).toBe("rank");
     expect(f.controller.fillError.value).toContain("contains data");
     expect(getCellValue(output, { row: 0, column: 1 })).toBeNull();
     f.controller.applyFillRank({ ...draft, overwrite: true });
@@ -362,7 +362,7 @@ describe("number and quick fill integration", () => {
         getCellValue(f.session.workbook.sheets.get(output.id)!, { row, column: 1 }),
       ),
     ).toEqual([3, 1, 1]);
-    expect(f.controller.fillRankVisible.value).toBe(false);
+    expect(f.controller.fillDialog.value).toBeUndefined();
     undoWorkbookCommand(f.session);
     expect(getCellValue(f.session.workbook.sheets.get(output.id)!, { row: 1, column: 1 })).toBe(
       "keep",
@@ -379,11 +379,11 @@ describe("number and quick fill integration", () => {
       if (retry) {
         f.controller.applyFillRank(draft);
         expect(f.controller.fillError.value).toContain("contains data");
-        expect(f.controller.fillRankVisible.value).toBe(true);
+        expect(f.controller.fillDialog.value).toBe("rank");
       }
       f.controller.applyFillRank({ ...draft, overwrite: true });
       expect(f.controller.fillError.value).toBe("");
-      expect(f.controller.fillRankVisible.value).toBe(false);
+      expect(f.controller.fillDialog.value).toBeUndefined();
       expect([0, 1, 2].map((row) => getCellValue(f.sheet, { row, column: 1 }))).toEqual([3, 1, 1]);
       expect(f.session.history.undoStack).toHaveLength(0);
       expect(f.session.history.revision).toBe(0);

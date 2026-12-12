@@ -1,3 +1,4 @@
+import { createGridTestActions } from "./grid-actions";
 import { mount } from "@vue/test-utils";
 import type { AutoRowHeightInput } from "@sheetcraft/sheet-engine/row-height";
 import { nextTick, reactive } from "vue";
@@ -77,6 +78,7 @@ describe("SheetGrid formula evaluation", () => {
     const wrapper = mount(SheetGrid, {
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        actions: createGridTestActions(),
         sheet,
         initialRowCount: 8,
         initialColumnCount: 4,

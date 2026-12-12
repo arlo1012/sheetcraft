@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import WorkbookStatusBar from "../../../../../modules/workbook/components/WorkbookStatusBar.vue";
 import { createSheet } from "@sheetcraft/core/workbook";
 import { createAppI18nAsync } from "../../../../../shared/i18n";
+import { createStatusBarActions } from "./fixture";
 import { STATUS_BAR_SETTINGS_STORAGE_KEY } from "../../../../../modules/workbook/composables/useStatusBarSettings";
 
 beforeEach(() => localStorage.removeItem(STATUS_BAR_SETTINGS_STORAGE_KEY));
@@ -13,6 +14,7 @@ async function mountStatusBar(locale: "en-US" | "zh-CN" = "en-US") {
   return mount(WorkbookStatusBar, {
     global: { plugins: [await createAppI18nAsync(locale)] },
     props: {
+      ...createStatusBarActions(),
       sheets,
       activeSheetId: "sheet-2",
       selectionSummary: {
@@ -59,6 +61,7 @@ describe("WorkbookStatusBar", () => {
     const wrapper = mount(WorkbookStatusBar, {
       global: { plugins: [await createAppI18nAsync("en-US")] },
       props: {
+        ...createStatusBarActions(),
         sheets,
         activeSheetId: "sheet-1",
         selectionSummary: {
@@ -87,7 +90,7 @@ describe("WorkbookStatusBar", () => {
     ).toBe("100%");
   });
 
-  test("renders real workbook state and forwards sheet commands", async () => {
+  test("renders workbook state and runs the supplied sheet actions", async () => {
     const wrapper = await mountStatusBar();
 
     expect(wrapper.get("footer").attributes("aria-label")).toBe("Workbook status");
@@ -113,11 +116,51 @@ describe("WorkbookStatusBar", () => {
       .get('[title="Sheet1 (double-click to rename)"]')
       .trigger("keydown", { key: "ArrowRight", altKey: true, shiftKey: true });
 
-    expect(wrapper.emitted("add")).toHaveLength(1);
-    expect(wrapper.emitted("select")?.[0]).toEqual(["sheet-1"]);
-    expect(wrapper.emitted("delete")?.[0]).toEqual(["sheet-1"]);
-    expect(wrapper.emitted("duplicate")?.[0]).toEqual(["sheet-1"]);
-    expect(wrapper.emitted("move")?.[0]).toEqual([{ sheetId: "sheet-1", toIndex: 1 }]);
+    const { sheetActions } = wrapper.props();
+    expect(sheetActions.add).toHaveBeenCalledExactlyOnceWith();
+    expect(sheetActions.select).toHaveBeenCalledExactlyOnceWith("sheet-1");
+    expect(sheetActions.delete).toHaveBeenCalledExactlyOnceWith("sheet-1");
+    expect(sheetActions.duplicate).toHaveBeenCalledExactlyOnceWith("sheet-1");
+    expect(sheetActions.move).toHaveBeenCalledExactlyOnceWith({ sheetId: "sheet-1", toIndex: 1 });
+    wrapper.unmount();
+  });
+
+  test("runs view actions and updates display and highlight models from the status bar", async () => {
+    const wrapper = await mountStatusBar();
+    const { viewActions } = wrapper.props();
+    try {
+      await wrapper.get('[data-view-control="page-layout-view"]').trigger("click");
+      await wrapper.get('[data-view-control="zoom-in"]').trigger("click");
+      await wrapper.get('[data-view-control="eye-comfort"]').trigger("click");
+      expect(viewActions.setViewMode).toHaveBeenCalledExactlyOnceWith("page-layout");
+      expect(viewActions.setZoom).toHaveBeenCalledExactlyOnceWith(110);
+      expect(viewActions.setEyeComfort).toHaveBeenCalledExactlyOnceWith(true);
+
+      await wrapper.setProps({ fullscreenAvailable: true });
+      await wrapper.get('[data-view-control="fullscreen"]').trigger("click");
+      expect(viewActions.toggleFullscreen).toHaveBeenCalledTimes(1);
+
+      const body = new DOMWrapper(document.body);
+      await wrapper.get('[data-view-control="zoom-menu"]').trigger("click");
+      await body.get("[data-zoom-fit-selection]").trigger("click");
+      expect(viewActions.fitSelection).toHaveBeenCalledExactlyOnceWith();
+
+      await wrapper.get('[data-view-control="display-settings"]').trigger("click");
+      const displayMenu = body.get("[data-display-settings-menu]");
+      await displayMenu.get('[data-display-option="headers"]').trigger("click");
+      await displayMenu.get('[data-display-option="grid-lines"]').trigger("click");
+      await displayMenu.get('[data-display-option="axis-quick-tools"]').trigger("click");
+      expect(wrapper.emitted("update:showHeaders")).toEqual([[false]]);
+      expect(wrapper.emitted("update:showGridLines")).toEqual([[false]]);
+      expect(wrapper.emitted("update:showAxisQuickTools")).toEqual([[true]]);
+
+      await wrapper.get('[data-view-control="highlight-color"]').trigger("click");
+      await body.get('[data-color-swatch="#d6e5ff"]').trigger("click");
+      expect(wrapper.emitted("update:highlightColor")).toEqual([["#d6e5ff"]]);
+      expect(wrapper.emitted("update:highlightEnabled")).toEqual([[true]]);
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   test("copies a selection summary stat on click", async () => {
@@ -142,6 +185,7 @@ describe("WorkbookStatusBar", () => {
     const wrapper = mount(WorkbookStatusBar, {
       global: { plugins: [await createAppI18nAsync("en-US")] },
       props: {
+        ...createStatusBarActions(),
         sheets: [createSheet("Sheet1", "sheet-1")],
         activeSheetId: "sheet-1",
         selectionSummary: {
@@ -167,6 +211,7 @@ describe("WorkbookStatusBar", () => {
     const wrapper = mount(WorkbookStatusBar, {
       global: { plugins: [await createAppI18nAsync("en-US")] },
       props: {
+        ...createStatusBarActions(),
         sheets: [createSheet("Sheet1", "sheet-1")],
         activeSheetId: "sheet-1",
         selectionSummary: {

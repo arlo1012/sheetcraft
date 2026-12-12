@@ -200,23 +200,21 @@ onBeforeUnmount(() => {
           @pointerdown.prevent.stop="start('source', $event)"
           @dblclick.prevent.stop
         />
-        <polygon
-          v-if="maskPaths"
-          class="sheet-picture-crop-overlay__outline"
-          :points="polygon(fragment)"
-        />
-        <path
-          v-for="(path, index) in maskPaths"
-          :key="index"
-          class="sheet-picture-crop-overlay__body"
-          :d="path"
-          :transform="maskTransform(fragment)"
-          fill-rule="nonzero"
-          data-picture-crop-source
-          data-image-crop-selection
-          @pointerdown.prevent.stop="start('source', $event)"
-          @dblclick.prevent.stop
-        />
+        <template v-else>
+          <polygon class="sheet-picture-crop-overlay__outline" :points="polygon(fragment)" />
+          <path
+            v-for="(path, index) in maskPaths"
+            :key="index"
+            class="sheet-picture-crop-overlay__body"
+            :d="path"
+            :transform="maskTransform(fragment)"
+            fill-rule="nonzero"
+            data-picture-crop-source
+            data-image-crop-selection
+            @pointerdown.prevent.stop="start('source', $event)"
+            @dblclick.prevent.stop
+          />
+        </template>
         <path class="sheet-picture-crop-overlay__grid" :d="gridPath(fragment)" />
       </svg>
       <SheetPictureCropHandle :fragment="fragment" :layout="layout" direction="n" @start="start" />

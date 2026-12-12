@@ -22,7 +22,11 @@ import { useContextMenu } from "../../../shared/menu/useContextMenu";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
 import MenuSeparator from "../../../shared/menu/MenuSeparator.vue";
 import MenuSurface from "../../../shared/menu/MenuSurface.vue";
-import type { SheetContextAction, SheetContextMenuState } from "../context-menu-contracts";
+import type {
+  SheetClipboardHandler,
+  SheetContextAction,
+  SheetContextMenuState,
+} from "../context-menu-contracts";
 import AxisInsertMenuItem from "./AxisInsertMenuItem.vue";
 import SheetDimensionInput from "./SheetDimensionInput.vue";
 import ContextClipboardActions from "./ContextClipboardActions.vue";
@@ -38,6 +42,7 @@ const props = withDefaults(
     minimumSize: number;
     maximumSize: number;
     anchor: FloatingReference;
+    clipboard: SheetClipboardHandler;
     readOnly?: boolean;
     dimensionReadOnly?: boolean;
     insertReadOnly?: boolean;
@@ -56,11 +61,6 @@ const emit = defineEmits<{
   resize: [size: number];
   delete: [];
   clear: [];
-  cut: [];
-  copy: [];
-  paste: [];
-  pasteValues: [];
-  pasteFormats: [];
   action: [action: SheetContextAction];
   close: [restoreFocus: boolean];
 }>();
@@ -109,16 +109,16 @@ function dispatch(action: SheetContextAction): void {
   )
     emit("action", action);
 }
-function onKeydown(event: KeyboardEvent): void {
+function onKeydown(event: KeyboardEvent): void | Promise<void> {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
     return;
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
   const key = event.key.toLowerCase();
   if (key !== "c" && key !== "x" && key !== "v") return;
   event.preventDefault();
-  if (key === "c") emit("copy");
-  if (key === "x" && !props.readOnly && !props.cutDisabledReason) emit("cut");
-  if (key === "v" && !props.readOnly) emit("paste");
+  if (key === "c") return props.clipboard("copy");
+  if (key === "x" && !props.readOnly && !props.cutDisabledReason) return props.clipboard("cut");
+  if (key === "v" && !props.readOnly) return props.clipboard("paste");
 }
 function requestInsert(direction: "before" | "after", count: number): void {
   if (props.insertReadOnly ?? props.readOnly) return;
@@ -170,15 +170,11 @@ function requestClear(mode: "contents" | "formats" | "all"): void {
       >
         <li role="none">
           <ContextClipboardActions
+            :execute="clipboard"
             :read-only="readOnly"
             :cut-disabled-reason="cutDisabledReason"
             :paste-special-disabled="pasteSpecialDisabled"
             :paste-formats-disabled="pasteFormatsDisabled"
-            @cut="emit('cut')"
-            @copy="emit('copy')"
-            @paste="emit('paste')"
-            @paste-values="emit('pasteValues')"
-            @paste-formats="emit('pasteFormats')"
           />
         </li>
         <MenuSeparator />

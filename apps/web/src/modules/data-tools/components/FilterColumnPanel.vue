@@ -55,6 +55,11 @@ const props = withDefaults(
     preferredKind: "text" | "number" | "date";
     hasCriteria: boolean;
     canSort: boolean;
+    sortActions: {
+      sortFilterColumn(direction: "ascending" | "descending"): void;
+      openFilterSort(): void;
+      sortFilterColumnColor(sort: FilterColorSort): void;
+    };
     disabled?: boolean;
     settings?: FilterPanelSettings;
     includesMergedCells?: boolean;
@@ -76,9 +81,6 @@ const emit = defineEmits<{
       allowMergedCells: boolean;
     },
   ];
-  sort: [direction: "ascending" | "descending"];
-  openSort: [];
-  sortColor: [sort: FilterColorSort];
   clear: [];
   "update:settings": [settings: FilterPanelSettings];
   close: [];
@@ -305,13 +307,13 @@ onBeforeUnmount(() => {
       layer="popover"
       viewport-inset="8px"
     >
-      <FilterSortBar :disabled="disabled || !canSort" @sort="emit('sort', $event)">
+      <FilterSortBar :disabled="disabled || !canSort" @sort="sortActions.sortFilterColumn">
         <FilterColorSortMenu
           ref="colorSortMenuRef"
           :colors="colors"
           :disabled="disabled || !canSort"
-          @select="emit('sortColor', $event)"
-          @custom="emit('openSort')"
+          @select="sortActions.sortFilterColumnColor"
+          @custom="sortActions.openFilterSort"
         />
       </FilterSortBar>
       <TTabs

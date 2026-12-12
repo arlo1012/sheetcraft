@@ -35,9 +35,28 @@ import type { PictureSizeEdit, PictureToolGeometry } from "../picture-tool-geome
 import PictureAppearanceTools from "./PictureAppearanceTools.vue";
 import ImageInsertMenu from "../../../shared/images/ImageInsertMenu.vue";
 import { requireStandalonePicture } from "../picture-document-support";
+export type PictureToolbarActions = {
+  insertImage: (mode: "cell" | "floating") => void | Promise<void>;
+  openFormat: (target?: "effects") => void;
+  rotate: (turns: -1 | 1 | 2) => void;
+  flip: (axis: "horizontal" | "vertical") => void;
+  group: () => void;
+  ungroup: () => void;
+  align: (action: PictureAlignment, reference: PictureAlignmentReference) => void;
+  setAlignmentReference: (reference: PictureAlignmentReference) => void;
+  layer: (action: PictureLayerAction) => void;
+  toggleSelectionPane: () => void;
+  compress: () => void;
+  batchSize: () => void;
+  exportPictures: (format: PictureFileFormat, all?: boolean) => void | Promise<void>;
+  setPreviewOnDoubleClick: (value: boolean) => void;
+  printPictures: () => void | Promise<void>;
+};
+
 const props = withDefaults(
   defineProps<{
     image: FloatingImage;
+    actions: PictureToolbarActions;
     geometry?: PictureToolGeometry;
     error?: string;
     draftOwnerKey?: number;
@@ -84,27 +103,12 @@ const emit = defineEmits<{
   resize: [intent: PictureSizeEdit];
   aspectRatio: [value: boolean];
   appearance: [patch: Partial<ImageAppearance> | undefined];
-  insertImage: [mode: "cell" | "floating"];
   crop: [];
-  rotate: [turns: -1 | 1 | 2];
-  flip: [axis: "horizontal" | "vertical"];
   restore: [];
   replace: [];
-  group: [];
-  ungroup: [];
-  align: [action: PictureAlignment, reference: PictureAlignmentReference];
-  reference: [reference: PictureAlignmentReference];
-  layer: [action: PictureLayerAction];
-  selectionPane: [];
-  compress: [];
   annotate: [];
-  batchSize: [];
-  export: [format: PictureFileFormat, all?: boolean];
   preview: [];
-  viewSettings: [value: boolean];
-  print: [];
   convertToCell: [];
-  format: [target?: "effects"];
 }>();
 const { t } = useAppI18n();
 const appearanceTools = ref<InstanceType<typeof PictureAppearanceTools>>();
@@ -220,6 +224,7 @@ const formatCallback = computed(() => {
   const image = props.image,
     owner = props.draftOwnerKey,
     draftKey = props.appearanceDraftKey;
+  const openFormat = props.actions.openFormat;
   return (target?: "effects"): void => {
     requireStandalonePicture(props.image);
     if (
@@ -227,11 +232,12 @@ const formatCallback = computed(() => {
       props.selectionCount !== 1 ||
       image !== props.image ||
       owner !== props.draftOwnerKey ||
-      draftKey !== props.appearanceDraftKey
+      draftKey !== props.appearanceDraftKey ||
+      openFormat !== props.actions.openFormat
     )
       return;
-    if (target === "effects") emit("format", target);
-    else emit("format");
+    if (target === "effects") openFormat(target);
+    else openFormat();
   };
 });
 const replaceCallback = computed(() => {
@@ -324,20 +330,22 @@ const convertCallback = computed(() => {
     else emit("convertToCell");
   };
 });
-function sourceAction(action: () => void): void {
+function sourceAction(action: () => void | Promise<void>): void | Promise<void> {
   requireStandalonePicture(props.image);
-  action();
+  return action();
 }
 const arrangeCallbacks = computed(() => {
   const image = props.image,
     owner = props.draftOwnerKey;
+  const { align, setAlignmentReference } = props.actions;
   const current = () => !props.disabled && image === props.image && owner === props.draftOwnerKey;
   return {
     align: (action: PictureAlignment, reference: PictureAlignmentReference) => {
-      if (current()) emit("align", action, reference);
+      if (current() && align === props.actions.align) align(action, reference);
     },
     reference: (reference: PictureAlignmentReference) => {
-      if (current()) emit("reference", reference);
+      if (current() && setAlignmentReference === props.actions.setAlignmentReference)
+        setAlignmentReference(reference);
     },
   };
 });
@@ -379,7 +387,7 @@ const restoreCallback = computed(() => {
           compact
           :text="t('image.insertMenu')"
           :disabled="disabled"
-          @insert-image="emit('insertImage', $event)"
+          @insert-image="actions.insertImage"
         />
       </div>
     </section>
@@ -473,12 +481,12 @@ const restoreCallback = computed(() => {
       :appearance-commit-handler="appearanceHandler ? appearanceCallback : undefined"
       :pick-transparent-color="selectionCount === 1 ? pickTransparentColor : undefined"
       @change="appearanceCallback"
-      @format="formatCallback"
+      :format-handler="formatCallback"
     />
     <PictureRotationMenu
       :disabled="disabled"
-      @rotate="(turns) => sourceAction(() => emit('rotate', turns))"
-      @flip="(axis) => sourceAction(() => emit('flip', axis))"
+      @rotate="(turns) => sourceAction(() => actions.rotate(turns))"
+      @flip="(axis) => sourceAction(() => actions.flip(axis))"
     />
     <PictureArrangeTools
       compact
@@ -490,12 +498,12 @@ const restoreCallback = computed(() => {
       :grid-disabled="false"
       :count="selectionCount"
       :grouped="!!standaloneImage.groupId"
-      @group="!groupCreateDisabled && sourceAction(() => emit('group'))"
-      @ungroup="sourceAction(() => emit('ungroup'))"
+      @group="!groupCreateDisabled && sourceAction(actions.group)"
+      @ungroup="sourceAction(actions.ungroup)"
       @align="arrangeCallbacks.align"
       @reference="arrangeCallbacks.reference"
-      @layer="(action) => sourceAction(() => emit('layer', action))"
-      @selection-pane="emit('selectionPane')"
+      @layer="(action) => sourceAction(() => actions.layer(action))"
+      @selection-pane="actions.toggleSelectionPane"
     />
     <PictureViewMenu
       :disabled="!!busy"
@@ -504,7 +512,7 @@ const restoreCallback = computed(() => {
       "
       :preview-on-double-click="previewOnDoubleClick"
       @preview="previewCallback"
-      @change="emit('viewSettings', $event)"
+      @change="actions.setPreviewOnDoubleClick"
     />
     <RibbonButton
       variant="tall"
@@ -541,11 +549,11 @@ const restoreCallback = computed(() => {
       :owner-key="draftOwnerKey"
       :export-disabled="isFramed && !sizeAvailable"
       :print-disabled="isFramed"
-      @compress="sourceAction(() => emit('compress'))"
-      @batch-size="sourceAction(() => emit('batchSize'))"
-      @export="(format, all) => sourceAction(() => emit('export', format, all))"
+      @compress="sourceAction(actions.compress)"
+      @batch-size="sourceAction(actions.batchSize)"
+      @export="(format, all) => sourceAction(() => actions.exportPictures(format, all))"
       @preview="previewCallback"
-      @print="sourceAction(() => emit('print'))"
+      @print="sourceAction(actions.printPictures)"
     />
   </RibbonToolbar>
 </template>

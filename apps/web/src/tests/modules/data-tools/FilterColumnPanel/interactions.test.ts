@@ -1,3 +1,4 @@
+import { createSortActions } from "./sort-actions";
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test } from "vitest";
 import { Button as TButton } from "tdesign-vue-next/es/button";
@@ -27,6 +28,7 @@ function panel(criteria?: SheetFilterCondition) {
       preferredKind: "number",
       hasCriteria: Boolean(criteria),
       canSort: true,
+      sortActions: createSortActions(),
       criteria,
       colors: { cellColors: [null, "#ff0000"], fontColors: ["#008000", "#000000"] },
     },

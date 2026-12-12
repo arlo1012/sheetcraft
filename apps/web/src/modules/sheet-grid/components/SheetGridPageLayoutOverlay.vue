@@ -2,7 +2,7 @@
 import { defineAsyncComponent } from "vue";
 import type { CellRange } from "@sheetcraft/core/workbook";
 import type { SheetPageSetup } from "@sheetcraft/core/page-setup";
-import type { SheetViewMode, SheetPageMargin } from "@sheetcraft/sheet-engine/page-layout";
+import type { SheetPageMargin } from "@sheetcraft/sheet-engine/page-layout";
 import type { HeaderFooterEditTarget } from "../../page-layout/header-footer-editor";
 import type { PageLayoutRulerUnit } from "../../page-layout/page-layout-ruler";
 import type { PageMarginDragStart } from "../../page-layout/usePageMarginDrag";
@@ -23,8 +23,7 @@ const PageWhiteSpaceControls = defineAsyncComponent(
 );
 
 defineProps<{
-  viewMode: SheetViewMode;
-  pageView?: PageViewPaintState;
+  pageView: PageViewPaintState;
   renderFrame: SheetRenderFrame;
   pageSetup: SheetPageSetup;
   sheetName: string;
@@ -40,62 +39,59 @@ defineProps<{
   dragPoint?: { x: number; y: number };
   pageUiScale: number;
   rulersLabel: string;
-}>();
-
-const emit = defineEmits<{
-  openHeaderFooter: [target: HeaderFooterEditTarget];
-  marginStart: [payload: PageMarginDragStart];
-  marginAdjust: [payload: { margin: SheetPageMargin; valueMm: number }];
-  toggleWhiteSpace: [];
+  actions: {
+    openHeaderFooter: (target: HeaderFooterEditTarget) => void;
+    startMarginDrag: (payload: PageMarginDragStart) => void;
+    adjustMargin: (payload: { margin: SheetPageMargin; valueMm: number }) => void;
+    toggleWhiteSpace: () => void;
+  };
 }>();
 </script>
 
 <template>
-  <template v-if="viewMode === 'page-layout' && pageView">
-    <PageHeaderFooterOverlay
-      v-if="showPageWhiteSpace"
-      :state="pageView"
-      :frame="renderFrame"
-      :setup="pageSetup"
-      :sheet-name="sheetName"
-      :disabled="readOnly"
-      :page-count="pageCount"
-      :file-name="fileName"
-      @open="emit('openHeaderFooter', $event)"
-    />
-    <PageLayoutRulers
-      v-if="showPageRulers"
-      :state="pageView"
-      :frame="renderFrame"
-      :unit="pageRulerUnit"
-      :setup="pageSetup"
-      :selection="selectedRange"
-      :active-margin="activeMargin"
-      :drag-point="dragPoint"
-      :disabled="readOnly"
-      :print-scale="pageUiScale"
-      :label="rulersLabel"
-      @margin-start="emit('marginStart', $event)"
-      @margin-adjust="emit('marginAdjust', $event)"
-    />
-    <PageLayoutMargins
-      v-if="showPageMargins || activeMargin"
-      :state="pageView"
-      :frame="renderFrame"
-      :setup="pageSetup"
-      :disabled="readOnly"
-      :active-margin="activeMargin"
-      :drag-point="dragPoint"
-      :unit="pageRulerUnit"
-      :show-handles="showPageMargins"
-      :show-drag-value="!showPageRulers"
-      @start="emit('marginStart', $event)"
-      @adjust="emit('marginAdjust', $event)"
-    />
-    <PageWhiteSpaceControls
-      :state="pageView"
-      :frame="renderFrame"
-      @toggle="emit('toggleWhiteSpace')"
-    />
-  </template>
+  <PageHeaderFooterOverlay
+    v-if="showPageWhiteSpace"
+    :state="pageView"
+    :frame="renderFrame"
+    :setup="pageSetup"
+    :sheet-name="sheetName"
+    :disabled="readOnly"
+    :page-count="pageCount"
+    :file-name="fileName"
+    @open="actions.openHeaderFooter"
+  />
+  <PageLayoutRulers
+    v-if="showPageRulers"
+    :state="pageView"
+    :frame="renderFrame"
+    :unit="pageRulerUnit"
+    :setup="pageSetup"
+    :selection="selectedRange"
+    :active-margin="activeMargin"
+    :drag-point="dragPoint"
+    :disabled="readOnly"
+    :print-scale="pageUiScale"
+    :label="rulersLabel"
+    @margin-start="actions.startMarginDrag"
+    @margin-adjust="actions.adjustMargin"
+  />
+  <PageLayoutMargins
+    v-if="showPageMargins || activeMargin"
+    :state="pageView"
+    :frame="renderFrame"
+    :setup="pageSetup"
+    :disabled="readOnly"
+    :active-margin="activeMargin"
+    :drag-point="dragPoint"
+    :unit="pageRulerUnit"
+    :show-handles="showPageMargins"
+    :show-drag-value="!showPageRulers"
+    @start="actions.startMarginDrag"
+    @adjust="actions.adjustMargin"
+  />
+  <PageWhiteSpaceControls
+    :state="pageView"
+    :frame="renderFrame"
+    @toggle="actions.toggleWhiteSpace"
+  />
 </template>

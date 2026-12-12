@@ -82,13 +82,9 @@ const { open, floatingStyles, dismiss, toggleMenu, onTriggerKeydown } = useMenu(
   },
 });
 
-function select(action: "save" | "exportJson" | "reload" | "reset" | "history"): void {
+function runAfterClose(action: () => void): void {
   closeMenu();
-  if (action === "save") emit("save");
-  else if (action === "exportJson") emit("exportJson");
-  else if (action === "reset") emit("reset");
-  else if (action === "history") emit("history");
-  else emit("reload");
+  action();
 }
 
 function chooseFile(): void {
@@ -187,40 +183,46 @@ function onFileChange(event: Event): void {
       :aria-hidden="!open"
     >
       <template v-if="canReset">
-        <MenuItem data-workbook-file="reload" @select="select('reload')">
+        <MenuItem data-workbook-file="reload" @select="runAfterClose(() => emit('reload'))">
           <template #icon><RotateCcw :size="15" /></template>
           {{ t("persistence.retryOpen") }}
         </MenuItem>
-        <MenuItem data-workbook-file="import" @select="chooseFile">
-          <template #icon><Upload :size="15" /></template>
-          {{ t("persistence.importBackup") }}
+      </template>
+      <template v-else>
+        <MenuItem data-workbook-file="save" @select="runAfterClose(() => emit('save'))">
+          <template #icon><Save :size="15" /></template>
+          {{ t("persistence.save") }}
         </MenuItem>
-        <MenuItem danger data-workbook-file="reset" @select="select('reset')">
+        <MenuSeparator />
+      </template>
+      <MenuItem data-workbook-file="import" @select="chooseFile">
+        <template #icon><Upload :size="15" /></template>
+        {{ t(canReset ? "persistence.importBackup" : "persistence.importJson") }}
+      </MenuItem>
+      <template v-if="canReset">
+        <MenuItem danger data-workbook-file="reset" @select="runAfterClose(() => emit('reset'))">
           <template #icon><FilePlus2 :size="15" /></template>
           {{ t("persistence.resetBlank") }}
         </MenuItem>
         <MenuSeparator />
       </template>
-      <MenuItem v-if="!canReset" data-workbook-file="save" @select="select('save')">
-        <template #icon><Save :size="15" /></template>
-        {{ t("persistence.save") }}
-      </MenuItem>
-      <MenuSeparator v-if="!canReset" />
-      <MenuItem v-if="!canReset" data-workbook-file="import" @select="chooseFile">
-        <template #icon><Upload :size="15" /></template>
-        {{ t("persistence.importJson") }}
-      </MenuItem>
-      <MenuItem data-workbook-file="export" @select="select('exportJson')">
+      <MenuItem data-workbook-file="export" @select="runAfterClose(() => emit('exportJson'))">
         <template #icon><Download :size="15" /></template>
         {{ t("persistence.exportJson") }}
       </MenuItem>
       <slot name="extra-menu-actions" :close="closeMenu" />
-      <MenuSeparator v-if="!canReset" />
-      <MenuItem v-if="!canReset" data-workbook-file="reload" @select="select('reload')">
-        <template #icon><RotateCcw :size="15" /></template>
-        {{ t("persistence.reloadSaved") }}
-      </MenuItem>
-      <MenuItem v-if="hasHistory" data-workbook-file="history" @select="select('history')">
+      <template v-if="!canReset">
+        <MenuSeparator />
+        <MenuItem data-workbook-file="reload" @select="runAfterClose(() => emit('reload'))">
+          <template #icon><RotateCcw :size="15" /></template>
+          {{ t("persistence.reloadSaved") }}
+        </MenuItem>
+      </template>
+      <MenuItem
+        v-if="hasHistory"
+        data-workbook-file="history"
+        @select="runAfterClose(() => emit('history'))"
+      >
         <template #icon><History :size="15" /></template>
         {{ t("persistence.historyTitle") }}
       </MenuItem>

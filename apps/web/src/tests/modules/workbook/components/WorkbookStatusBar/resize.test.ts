@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSheet } from "@sheetcraft/core/workbook";
 import WorkbookStatusBar from "../../../../../modules/workbook/components/WorkbookStatusBar.vue";
 import { createAppI18n } from "../../../../../shared/i18n";
+import { createStatusBarActions } from "./fixture";
 
 class MockResizeObserver {
   static instances: MockResizeObserver[] = [];
@@ -31,6 +32,7 @@ function mountStatusBar(): VueWrapper {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
     props: {
+      ...createStatusBarActions(),
       sheets: [createSheet("Sheet1", "sheet-1")],
       activeSheetId: "sheet-1",
       selectionSummary: {

@@ -4,7 +4,7 @@ import { getSheetRenderFrame, mountSheetGrid } from "./fixture";
 
 describe("SheetGrid row outlines", () => {
   test("uses separate nested lanes and keeps level buttons clear of row labels", async () => {
-    const { wrapper } = mountSheetGrid({
+    const { actions, wrapper } = mountSheetGrid({
       beforeMount(sheet) {
         sheet.outlineGroups = [
           { id: "outer", axis: "row", start: 1, end: 5, collapsed: false },
@@ -30,9 +30,9 @@ describe("SheetGrid row outlines", () => {
     const levels = levelBar.findAll("button");
     expect(levels.map((level) => level.text())).toEqual(["1", "2", "3"]);
     await levels[1]!.trigger("click");
-    expect(wrapper.emitted("outlineLevel")?.[0]?.[0]).toEqual({ axis: "row", level: 1 });
+    expect(actions.data.outlineLevel.mock.calls[0]?.[0]).toEqual({ axis: "row", level: 1 });
     await wrapper.get('[data-outline-id="inner"]').trigger("click");
-    expect(wrapper.emitted("outlineToggle")?.[0]?.[0]).toEqual({ id: "inner", collapsed: true });
+    expect(actions.data.outlineToggle.mock.calls[0]?.[0]).toEqual({ id: "inner", collapsed: true });
   });
 
   test.each([false, true])(
@@ -72,7 +72,7 @@ describe("SheetGrid row outlines", () => {
   );
 
   test("keeps a group starting at row 1 reopenable and hides nested controls", async () => {
-    const { wrapper } = mountSheetGrid({
+    const { actions, wrapper } = mountSheetGrid({
       beforeMount(sheet) {
         sheet.outlineGroups = [
           { id: "outer", axis: "row", start: 0, end: 3, collapsed: true },
@@ -91,7 +91,10 @@ describe("SheetGrid row outlines", () => {
     const control = wrapper.get('[data-outline-id="outer"]');
     expect(control.attributes("aria-expanded")).toBe("false");
     await control.trigger("click");
-    expect(wrapper.emitted("outlineToggle")?.[0]?.[0]).toEqual({ id: "outer", collapsed: false });
+    expect(actions.data.outlineToggle.mock.calls[0]?.[0]).toEqual({
+      id: "outer",
+      collapsed: false,
+    });
   });
 
   test.each([1, 4])(

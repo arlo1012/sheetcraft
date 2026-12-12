@@ -23,6 +23,7 @@ import type { FloatingReference } from "../../../shared/floating/useFloatingPane
 import { createContextMenuPoint } from "../../../shared/menu/useContextMenu";
 import type { Sheet, SheetProperties } from "@sheetcraft/core/workbook";
 import { getVisibleSheets } from "../sheet-navigation";
+import type { SheetTabActions } from "../workbook-status-bar-actions";
 import { getSheetTabColorStyles } from "../sheet-tab-color";
 import SheetTabMenu from "./SheetTabMenu.vue";
 import WorkbookSheetNavigator from "./WorkbookSheetNavigator.vue";
@@ -33,18 +34,11 @@ const props = defineProps<{
   sheets: readonly Sheet[];
   activeSheetId: string;
   structureProtected?: boolean;
+  actions: SheetTabActions;
 }>();
 
 const emit = defineEmits<{
   contentWidth: [width: number];
-  select: [sheetId: string];
-  add: [];
-  duplicate: [sheetId: string];
-  rename: [payload: { sheetId: string; name: string }];
-  move: [payload: { sheetId: string; toIndex: number }];
-  delete: [sheetId: string];
-  updateProperties: [payload: { sheetId: string; patch: Partial<SheetProperties> }];
-  restore: [sheetId: string];
 }>();
 
 const visibleSheets = computed(() => getVisibleSheets(props.sheets));
@@ -60,7 +54,7 @@ function moveTarget(sheet: Sheet, direction: -1 | 1): Sheet | undefined {
 
 function updatePropertiesFromMenu(sheet: Sheet, patch: Partial<SheetProperties>): void {
   closeMenu();
-  emit("updateProperties", { sheetId: sheet.id, patch });
+  props.actions.updateProperties({ sheetId: sheet.id, patch });
   void nextTick(() => tabButtons.get(patch.hidden ? props.activeSheetId : sheet.id)?.focus());
 }
 
@@ -118,7 +112,7 @@ function commitRename(sheet: Sheet): void {
   const name = renameValue.value.trim();
   renamingSheetId.value = undefined;
   if (name !== sheet.name) {
-    emit("rename", { sheetId: sheet.id, name });
+    props.actions.rename({ sheetId: sheet.id, name });
   }
   void nextTick(() => tabButtons.get(sheet.id)?.focus());
 }
@@ -166,7 +160,7 @@ function renameFromMenu(sheet: Sheet): void {
 function duplicateFromMenu(sheet: Sheet): void {
   if (props.structureProtected) return;
   closeMenu();
-  emit("duplicate", sheet.id);
+  props.actions.duplicate(sheet.id);
   void nextTick(() => tabButtons.get(props.activeSheetId)?.focus());
 }
 
@@ -175,7 +169,7 @@ function moveFromMenu(sheet: Sheet, direction: -1 | 1): void {
   if (!target) return;
   const toIndex = props.sheets.indexOf(target);
   closeMenu();
-  emit("move", { sheetId: sheet.id, toIndex });
+  props.actions.move({ sheetId: sheet.id, toIndex });
   void nextTick(() => tabButtons.get(sheet.id)?.focus());
 }
 
@@ -184,12 +178,22 @@ function deleteFromMenu(sheet: Sheet): void {
     return;
   }
   closeMenu();
-  emit("delete", sheet.id);
+  props.actions.delete(sheet.id);
 }
 
 function selectSheet(sheetId: string): void {
   closeMenu();
-  emit("select", sheetId);
+  props.actions.select(sheetId);
+}
+
+function restoreSheet(sheetId: string): void {
+  if (!props.structureProtected) props.actions.restore(sheetId);
+}
+
+function addSheet(): void {
+  if (props.structureProtected) return;
+  closeMenu();
+  props.actions.add();
 }
 
 function updateScrollState(): void {
@@ -387,7 +391,7 @@ function onTabDrop(sheet: Sheet, event: DragEvent): void {
   if (!sourceSheetId || toIndex === undefined) {
     return;
   }
-  emit("move", { sheetId: sourceSheetId, toIndex });
+  props.actions.move({ sheetId: sourceSheetId, toIndex });
   void nextTick(() => tabButtons.get(sourceSheetId)?.focus());
 }
 
@@ -438,7 +442,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
   }
   event.preventDefault();
   closeMenu();
-  emit("select", sheet.id);
+  props.actions.select(sheet.id);
   void nextTick(() => tabButtons.get(sheet.id)?.focus());
 }
 </script>
@@ -451,7 +455,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
         :active-sheet-id="activeSheetId"
         @select="selectSheet"
         :structure-protected="structureProtected"
-        @restore="!structureProtected && emit('restore', $event)"
+        @restore="restoreSheet"
         @open="closeMenu()"
       />
       <span
@@ -578,7 +582,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
         :active-sheet-id="activeSheetId"
         :structure-protected="structureProtected"
         @select="selectSheet"
-        @restore="!structureProtected && emit('restore', $event)"
+        @restore="restoreSheet"
         @open="closeMenu()"
       />
     </div>
@@ -588,10 +592,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
       class="workbook-sheet-tabs__add"
       :aria-label="t('sheetTabs.add')"
       :title="t('sheetTabs.add')"
-      @click="
-        closeMenu();
-        if (!structureProtected) emit('add');
-      "
+      @click="addSheet"
     >
       <Plus :size="16" aria-hidden="true" />
     </span>
@@ -608,7 +609,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
       :can-hide="!structureProtected && visibleSheets.length > 1"
       :can-delete="!structureProtected && visibleSheets.length > 1"
       :is-open="true"
-      @insert="!structureProtected && (closeMenu(), emit('add'))"
+      @insert="addSheet"
       @duplicate="duplicateFromMenu(menuSheet)"
       @rename="renameFromMenu(menuSheet)"
       @move-left="moveFromMenu(menuSheet, -1)"
@@ -617,7 +618,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
       @protect="updatePropertiesFromMenu(menuSheet, { protected: $event })"
       @pin="updatePropertiesFromMenu(menuSheet, { pinned: $event })"
       @hide="updatePropertiesFromMenu(menuSheet, { hidden: true })"
-      @restore="!structureProtected && emit('restore', $event)"
+      @restore="restoreSheet"
       @tab-color="setTabColor(menuSheet, $event)"
       @close="closeMenu"
     />

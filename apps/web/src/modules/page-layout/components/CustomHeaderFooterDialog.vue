@@ -23,7 +23,17 @@ import {
   insertAtSelection,
   mergeHeaderFooterFormat,
 } from "../useHeaderFooterFields";
-import type { HeaderFooterEditTarget, HeaderFooterEditorAction } from "../header-footer-editor";
+import {
+  getHeaderFooterParts,
+  HEADER_FOOTER_PART_NAMES,
+  HEADER_FOOTER_PARTS,
+  HEADER_FOOTER_SECTIONS,
+  type HeaderFooterEditTarget,
+  type HeaderFooterEditorAction,
+  type HeaderFooterPart,
+  type HeaderFooterSection,
+  type HeaderFooterVariant,
+} from "../header-footer-editor";
 import type { HeaderFooterFormat } from "../header-footer-text";
 import PageHeaderFooterToolbar from "./PageHeaderFooterToolbar.vue";
 import { getHeaderFooterTypographyStyle } from "../header-footer-font-presentation";
@@ -41,9 +51,6 @@ const fieldRoot = ref<HTMLElement>();
 const draft = ref<SheetPageSetup>(cloneHeaderFooterDraft(props.setup));
 const setupError = ref("");
 const section = computed(() => props.target?.section ?? "header");
-type HeaderFooterVariant = "odd" | "first" | "even";
-type HeaderFooterSection = "header" | "footer";
-type HeaderFooterPart = keyof SheetHeaderFooterParts;
 type HeaderFooterActiveContext = {
   section: HeaderFooterSection;
   part: HeaderFooterPart;
@@ -76,9 +83,12 @@ const headerFooterToolbarContext = computed(() => {
   const context = activeHeaderFooterContext.value;
   if (!context) return undefined;
   const key = sectionKey(context.variant, context.section, context.part);
-  const raw = variantParts(draft.value, headerFooter.value, context.variant, context.section)[
-    context.part
-  ];
+  const raw = getHeaderFooterParts(
+    draft.value,
+    headerFooter.value,
+    context.variant,
+    context.section,
+  )[context.part];
   return {
     ...context,
     format:
@@ -109,17 +119,6 @@ function emptyHeaderFooterEditorText(): HeaderFooterEditorText {
   };
 }
 
-function variantParts(
-  setup: SheetPageSetup,
-  options: SheetHeaderFooterOptions,
-  variant: HeaderFooterVariant,
-  section: HeaderFooterSection,
-): SheetHeaderFooterParts {
-  if (variant === "odd") return setup[section];
-  if (variant === "first") return section === "header" ? options.firstHeader : options.firstFooter;
-  return section === "header" ? options.evenHeader : options.evenFooter;
-}
-
 function sectionKey(
   variant: HeaderFooterVariant,
   section: HeaderFooterSection,
@@ -133,9 +132,9 @@ function resetHeaderFooterText(): void {
   headerFooter.value = options;
   const text = emptyHeaderFooterEditorText();
   for (const variant of ["odd", "first", "even"] as const)
-    for (const section of ["header", "footer"] as const) {
-      const source = variantParts(draft.value, options, variant, section);
-      for (const part of ["left", "center", "right"] as const)
+    for (const section of HEADER_FOOTER_SECTIONS) {
+      const source = getHeaderFooterParts(draft.value, options, variant, section);
+      for (const part of HEADER_FOOTER_PARTS)
         text[variant][section][part] = decodeHeaderFooterText(source[part], fieldLabels.value);
     }
   headerFooterText.value = text;
@@ -158,10 +157,10 @@ function applyHeaderFooterText(setup: SheetPageSetup): SheetPageSetup {
   const options = headerFooter.value;
   const result = cloneHeaderFooterDraft({ ...setup, headerFooter: options });
   for (const variant of ["odd", "first", "even"] as const)
-    for (const section of ["header", "footer"] as const)
-      for (const part of ["left", "center", "right"] as const) {
+    for (const section of HEADER_FOOTER_SECTIONS)
+      for (const part of HEADER_FOOTER_PARTS) {
         if (!changedHeaderFooterSections.has(sectionKey(variant, section, part))) continue;
-        const source = variantParts(result, options, variant, section);
+        const source = getHeaderFooterParts(result, options, variant, section);
         const format =
           headerFooterFormats.get(sectionKey(variant, section, part)) ??
           parseHeaderFooterRuns(source[part])[0]?.format;
@@ -170,18 +169,7 @@ function applyHeaderFooterText(setup: SheetPageSetup): SheetPageSetup {
           fieldLabels.value,
           format,
         );
-        if (variant === "odd") result[section][part] = encoded;
-        else {
-          const target =
-            variant === "first"
-              ? section === "header"
-                ? result.headerFooter!.firstHeader
-                : result.headerFooter!.firstFooter
-              : section === "header"
-                ? result.headerFooter!.evenHeader
-                : result.headerFooter!.evenFooter;
-          target[part] = encoded;
-        }
+        getHeaderFooterParts(result, result.headerFooter!, variant, section)[part] = encoded;
       }
   return result;
 }
@@ -241,9 +229,12 @@ function handleHeaderFooterAction(action: HeaderFooterEditorAction): void {
     };
     void nextTick(() => focusHeaderFooterInput(context, inserted.caret));
   } else if (action.type === "format") {
-    const raw = variantParts(draft.value, headerFooter.value, context.variant, context.section)[
-      context.part
-    ];
+    const raw = getHeaderFooterParts(
+      draft.value,
+      headerFooter.value,
+      context.variant,
+      context.section,
+    )[context.part];
     const format = headerFooterFormats.get(key) ?? parseHeaderFooterRuns(raw)[0]?.format;
     headerFooterFormats.set(key, mergeHeaderFooterFormat(format, action.patch));
     changedHeaderFooterSections.add(key);
@@ -269,7 +260,7 @@ function headerFooterInputStyle(
       ? context.variant
       : headerFooterVariant.value;
   const key = sectionKey(variant, section, part);
-  const raw = variantParts(draft.value, headerFooter.value, variant, section)[part];
+  const raw = getHeaderFooterParts(draft.value, headerFooter.value, variant, section)[part];
   const format =
     headerFooterFormats.get(key) ??
     parseHeaderFooterRuns(raw)[0]?.format ??
@@ -387,54 +378,22 @@ watch(
           @action="handleHeaderFooterAction"
         />
         <div class="header-footer-custom-dialog__fields">
-          <label class="header-footer-custom-dialog__field">
-            <span>{{ t("pageLayout.headerFooterLeft") }}</span>
+          <label
+            v-for="part in HEADER_FOOTER_PARTS"
+            :key="part"
+            class="header-footer-custom-dialog__field"
+          >
+            <span>{{ t(`pageLayout.headerFooter${HEADER_FOOTER_PART_NAMES[part]}`) }}</span>
             <TTextarea
-              :model-value="headerFooterText[headerFooterVariant][section].left"
-              @update:model-value="updateHeaderFooterText(section, 'left', String($event))"
-              :aria-label="
-                t(section === 'header' ? 'pageLayout.headerLeft' : 'pageLayout.footerLeft')
-              "
+              :model-value="headerFooterText[headerFooterVariant][section][part]"
+              @update:model-value="updateHeaderFooterText(section, part, String($event))"
+              :aria-label="t(`pageLayout.${section}${HEADER_FOOTER_PART_NAMES[part]}`)"
               :maxlength="1024"
               :allow-input-over-max="false"
-              :style="headerFooterInputStyle(section, 'left')"
-              :data-page-setup="`${section}-left`"
-              @focus="(_, context) => setHeaderFooterContext(section, 'left', context)"
-              @click="setHeaderFooterContext(section, 'left', $event)"
-              @keydown="onHeaderFooterKeydown"
-            />
-          </label>
-          <label class="header-footer-custom-dialog__field">
-            <span>{{ t("pageLayout.headerFooterCenter") }}</span>
-            <TTextarea
-              :model-value="headerFooterText[headerFooterVariant][section].center"
-              @update:model-value="updateHeaderFooterText(section, 'center', String($event))"
-              :aria-label="
-                t(section === 'header' ? 'pageLayout.headerCenter' : 'pageLayout.footerCenter')
-              "
-              :maxlength="1024"
-              :allow-input-over-max="false"
-              :style="headerFooterInputStyle(section, 'center')"
-              :data-page-setup="`${section}-center`"
-              @focus="(_, context) => setHeaderFooterContext(section, 'center', context)"
-              @click="setHeaderFooterContext(section, 'center', $event)"
-              @keydown="onHeaderFooterKeydown"
-            />
-          </label>
-          <label class="header-footer-custom-dialog__field">
-            <span>{{ t("pageLayout.headerFooterRight") }}</span>
-            <TTextarea
-              :model-value="headerFooterText[headerFooterVariant][section].right"
-              @update:model-value="updateHeaderFooterText(section, 'right', String($event))"
-              :aria-label="
-                t(section === 'header' ? 'pageLayout.headerRight' : 'pageLayout.footerRight')
-              "
-              :maxlength="1024"
-              :allow-input-over-max="false"
-              :style="headerFooterInputStyle(section, 'right')"
-              :data-page-setup="`${section}-right`"
-              @focus="(_, context) => setHeaderFooterContext(section, 'right', context)"
-              @click="setHeaderFooterContext(section, 'right', $event)"
+              :style="headerFooterInputStyle(section, part)"
+              :data-page-setup="`${section}-${part}`"
+              @focus="(_, context) => setHeaderFooterContext(section, part, context)"
+              @click="setHeaderFooterContext(section, part, $event)"
               @keydown="onHeaderFooterKeydown"
             />
           </label>

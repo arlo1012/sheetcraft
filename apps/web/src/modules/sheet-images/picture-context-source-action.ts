@@ -6,3 +6,14 @@ export type PictureContextSourceAction =
   | "annotate"
   | "preview"
   | "format";
+
+/** Operations captured for the selection that opened a picture context menu. */
+export type PictureContextMenuActions = Record<PictureContextSourceAction, () => void> & {
+  copy: () => void;
+  cut: () => void;
+  paste: () => void;
+  delete: () => void;
+  convert: () => void;
+  ungroup?: () => void;
+  close: (restoreFocus: boolean) => void;
+};

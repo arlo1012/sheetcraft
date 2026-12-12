@@ -12,7 +12,7 @@ export function useSparklineSettingsDialog<Args extends unknown[], Initial, Inpu
   apply: (context: SparklineToolContext, initial: Initial, value: Input) => boolean,
 ) {
   type Draft = {
-    key: string;
+    dialogId: string;
     initial: Initial;
     confirm: (value: Input) => void;
     close: () => void;
@@ -33,7 +33,7 @@ export function useSparklineSettingsDialog<Args extends unknown[], Initial, Inpu
     if (!context || context.disabled) return;
     const initial = initialize(context, ...args);
     const draft: Draft = {
-      key: `${context.key}:${++sequence}`,
+      dialogId: `${context.key}:${++sequence}`,
       initial,
       confirm(value) {
         if (dialog.value !== draft || options.getContext() !== context || context.disabled) return;

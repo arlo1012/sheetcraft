@@ -22,7 +22,11 @@ import type { SheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layo
 import { getPivotActiveField } from "../../pivot-tables/pivot-active-field";
 import { captureCellPictureSourcePresentation } from "../../sheet-images/cell-picture-presentation";
 import type { PictureSourcePresentation } from "../../sheet-images/picture-source-presentation";
-import type { SheetContextAction, SheetContextRequest } from "../context-menu-contracts";
+import type {
+  SheetClipboardAction,
+  SheetContextAction,
+  SheetContextRequest,
+} from "../context-menu-contracts";
 import type { FloatingReference } from "../../../shared/floating/useFloatingPanel";
 import { createContextMenuPoint } from "../../../shared/menu/useContextMenu";
 
@@ -289,9 +293,7 @@ export function useSheetGridContextMenus(options: SheetGridContextMenusOptions) 
     };
   }
 
-  async function requestCellClipboard(
-    action: "cut" | "copy" | "paste" | "paste-values" | "paste-formats",
-  ): Promise<void> {
+  async function requestCellClipboard(action: SheetClipboardAction): Promise<void> {
     if (
       options.isReadOnly() &&
       action !== "copy" &&
@@ -318,9 +320,7 @@ export function useSheetGridContextMenus(options: SheetGridContextMenusOptions) 
     options.focusEditor();
   }
 
-  async function requestAxisClipboard(
-    action: "cut" | "copy" | "paste" | "paste-values" | "paste-formats",
-  ): Promise<void> {
+  async function requestAxisClipboard(action: SheetClipboardAction): Promise<void> {
     if (!axisContextMenu.value || (options.isReadOnly() && action !== "copy")) return;
     axisContextMenu.value = undefined;
     options.clearFloatingClipboard();

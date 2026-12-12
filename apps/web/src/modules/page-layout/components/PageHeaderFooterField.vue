@@ -5,11 +5,12 @@ import {
   getHeaderFooterScriptStyle,
   getHeaderFooterTypographyStyle,
 } from "../header-footer-font-presentation";
-import type {
-  HeaderFooterEditTarget,
-  HeaderFooterPart,
-  HeaderFooterSection,
-  HeaderFooterVariant,
+import {
+  HEADER_FOOTER_PART_NAMES,
+  type HeaderFooterEditTarget,
+  type HeaderFooterPart,
+  type HeaderFooterSection,
+  type HeaderFooterVariant,
 } from "../header-footer-editor";
 import { useAppI18n } from "../../../shared/i18n";
 
@@ -35,19 +36,7 @@ const emit = defineEmits<{ open: [target: HeaderFooterEditTarget] }>();
 const { t, locale } = useAppI18n();
 const now = props.now ?? new Date();
 const label = computed(() =>
-  t(
-    props.section === "header"
-      ? props.part === "left"
-        ? "pageLayout.headerLeft"
-        : props.part === "center"
-          ? "pageLayout.headerCenter"
-          : "pageLayout.headerRight"
-      : props.part === "left"
-        ? "pageLayout.footerLeft"
-        : props.part === "center"
-          ? "pageLayout.footerCenter"
-          : "pageLayout.footerRight",
-  ),
+  t(`pageLayout.${props.section}${HEADER_FOOTER_PART_NAMES[props.part]}`),
 );
 const previewRuns = computed(() =>
   previewHeaderFooterRuns(props.value, {

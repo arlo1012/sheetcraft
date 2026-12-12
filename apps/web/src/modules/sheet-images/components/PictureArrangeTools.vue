@@ -135,48 +135,49 @@ function chooseReference(next: PictureAlignmentReference): void {
         ><AlignStartVertical
       /></RibbonMenuButton>
     </div>
-    <div v-if="!compact" class="picture-arrange__stack">
+    <template v-if="!compact">
+      <div class="picture-arrange__stack">
+        <RibbonButton
+          :label="t('picture.forward')"
+          :text="t('picture.forward')"
+          :disabled="disabled"
+          @activate="emit('layer', 'forward')"
+          ><BringToFront
+        /></RibbonButton>
+        <RibbonButton
+          :label="t('picture.backward')"
+          :text="t('picture.backward')"
+          :disabled="disabled"
+          @activate="emit('layer', 'backward')"
+          ><SendToBack
+        /></RibbonButton>
+      </div>
+      <div class="picture-arrange__stack">
+        <RibbonButton
+          :label="t('picture.front')"
+          :text="t('picture.front')"
+          :disabled="disabled"
+          @activate="emit('layer', 'front')"
+          ><BringToFront
+        /></RibbonButton>
+        <RibbonButton
+          :label="t('picture.back')"
+          :text="t('picture.back')"
+          :disabled="disabled"
+          @activate="emit('layer', 'back')"
+          ><SendToBack
+        /></RibbonButton>
+      </div>
       <RibbonButton
-        :label="t('picture.forward')"
-        :text="t('picture.forward')"
-        :disabled="disabled"
-        @activate="emit('layer', 'forward')"
-        ><BringToFront
+        variant="tall"
+        :label="t('picture.selectionPane')"
+        :text="t('picture.selectionPane')"
+        @activate="emit('selectionPane')"
+        ><List
       /></RibbonButton>
-      <RibbonButton
-        :label="t('picture.backward')"
-        :text="t('picture.backward')"
-        :disabled="disabled"
-        @activate="emit('layer', 'backward')"
-        ><SendToBack
-      /></RibbonButton>
-    </div>
-    <div v-if="!compact" class="picture-arrange__stack">
-      <RibbonButton
-        :label="t('picture.front')"
-        :text="t('picture.front')"
-        :disabled="disabled"
-        @activate="emit('layer', 'front')"
-        ><BringToFront
-      /></RibbonButton>
-      <RibbonButton
-        :label="t('picture.back')"
-        :text="t('picture.back')"
-        :disabled="disabled"
-        @activate="emit('layer', 'back')"
-        ><SendToBack
-      /></RibbonButton>
-    </div>
-    <RibbonButton
-      v-if="!compact"
-      variant="tall"
-      :label="t('picture.selectionPane')"
-      :text="t('picture.selectionPane')"
-      @activate="emit('selectionPane')"
-      ><List
-    /></RibbonButton>
+    </template>
     <RibbonMenuButton
-      v-if="compact"
+      v-else
       ref="layerButtonRef"
       variant="tall"
       :label="t('picture.layers')"

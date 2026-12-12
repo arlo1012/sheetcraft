@@ -27,7 +27,7 @@ function dispatchPointer(type: "pointermove" | "pointerup", point: MouseEventIni
 
 describe("SheetGrid hyperlinks", () => {
   test("opens a hyperlink after a completed primary click and still selects its cell", async () => {
-    const { sheet, wrapper } = mountSheetGrid();
+    const { actions, sheet, wrapper } = mountSheetGrid();
     const address = { row: 1, column: 1 };
     setCellHyperlink(sheet, address, { target: "https://example.com", tooltip: "Open example" });
     const point = cellClientPoint(wrapper, address);
@@ -37,11 +37,11 @@ describe("SheetGrid hyperlinks", () => {
     await wrapper.vm.$nextTick();
 
     expect(activeCell(wrapper)).toBe("B2");
-    expect(wrapper.emitted("openHyperlink")).toEqual([[address]]);
+    expect(actions.links.openHyperlink).toHaveBeenCalledExactlyOnceWith(address);
   });
 
   test("does not open a hyperlink when the pointer gesture becomes a selection drag", async () => {
-    const { sheet, wrapper } = mountSheetGrid();
+    const { actions, sheet, wrapper } = mountSheetGrid();
     const address = { row: 0, column: 0 };
     setCellHyperlink(sheet, address, { target: "https://example.com" });
     const start = cellClientPoint(wrapper, address);
@@ -52,11 +52,11 @@ describe("SheetGrid hyperlinks", () => {
     dispatchPointer("pointerup", { button: 0, ...end });
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.emitted("openHyperlink")).toBeUndefined();
+    expect(actions.links.openHyperlink).not.toHaveBeenCalled();
   });
 
   test("keeps a hyperlink inert for a secondary-button click", async () => {
-    const { sheet, wrapper } = mountSheetGrid();
+    const { actions, sheet, wrapper } = mountSheetGrid();
     const address = { row: 0, column: 0 };
     setCellHyperlink(sheet, address, { target: "https://example.com" });
     const point = cellClientPoint(wrapper, address);
@@ -65,6 +65,6 @@ describe("SheetGrid hyperlinks", () => {
     dispatchPointer("pointerup", { button: 2, ...point });
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.emitted("openHyperlink")).toBeUndefined();
+    expect(actions.links.openHyperlink).not.toHaveBeenCalled();
   });
 });

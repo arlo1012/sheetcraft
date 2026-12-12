@@ -1,9 +1,19 @@
 import { isRef, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
-import { beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import ViewToolbar from "../../../../../modules/view-tools/components/ViewToolbar.vue";
 import { createAppI18n, loadLocaleMessages } from "../../../../../shared/i18n";
+
+function createToolbarActions() {
+  return {
+    setViewMode: vi.fn(),
+    toggleFullscreen: vi.fn(),
+    fitSelection: vi.fn(),
+    freeze: vi.fn(),
+    unfreeze: vi.fn(),
+  };
+}
 
 let zhMessages!: Awaited<ReturnType<typeof loadLocaleMessages>>;
 
@@ -15,6 +25,7 @@ function mountToolbar(overrides = {}, i18n = createAppI18n("en-US")) {
   return mount(ViewToolbar, {
     global: { plugins: [i18n] },
     props: {
+      actions: createToolbarActions(),
       viewMode: "normal",
       showFormulaBar: true,
       showHeaders: true,
@@ -56,7 +67,7 @@ describe("ViewToolbar", () => {
     await wrapper.get('[data-view-tool="page-layout-view"]').trigger("click");
     await wrapper.get('[data-view-tool="normal-view"]').trigger("click");
 
-    expect(wrapper.emitted("update:viewMode")).toEqual([
+    expect(vi.mocked(wrapper.props("actions").setViewMode).mock.calls).toEqual([
       ["page-break-preview"],
       ["page-layout"],
       ["normal"],

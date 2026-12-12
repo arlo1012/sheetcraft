@@ -3,7 +3,7 @@ import { activeCell, mountSheetGrid, triggerCell } from "./fixture";
 
 describe("SheetGrid navigation", () => {
   test("requests a table body expansion from the final data cell on Tab", async () => {
-    const { wrapper } = mountSheetGrid({
+    const { actions, wrapper } = mountSheetGrid({
       beforeMount(sheet) {
         sheet.tables = [
           {
@@ -30,7 +30,7 @@ describe("SheetGrid navigation", () => {
     await triggerCell(wrapper, { row: 4, column: 2 }, "mousedown", { button: 0 });
     await wrapper.get("textarea.cell-editor").trigger("keydown", { key: "Tab" });
 
-    expect(wrapper.emitted("tableExpandRequest")?.[0]?.[0]).toEqual({
+    expect(actions.data.tableExpandRequest.mock.calls[0]?.[0]).toEqual({
       tableId: "table-1",
       range: { start: { row: 2, column: 1 }, end: { row: 5, column: 2 } },
       next: { row: 5, column: 1 },

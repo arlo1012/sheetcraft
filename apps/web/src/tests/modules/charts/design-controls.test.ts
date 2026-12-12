@@ -278,10 +278,11 @@ describe("concrete chart subtype and owned style controls", () => {
 });
 
 describe("insert subtype intents", () => {
-  test("line menu emits a typed variant; its main entry still emits the legacy string", async () => {
+  test("line menu inserts a typed variant and the main entry inserts a standard line chart", async () => {
+    const actions = { insertChart: vi.fn(), insertDashboard: vi.fn() };
     const wrapper = mount(ChartInsertTools, {
       attachTo: document.body,
-      props: { disabled: false },
+      props: { actions, disabled: false },
       global: { plugins: [createAppI18n("en-US")] },
     });
     mounted.push(wrapper);
@@ -289,7 +290,7 @@ describe("insert subtype intents", () => {
       .findAllComponents(RibbonSplitButton)
       .find((button) => button.props("label") === "Line")!;
     line.vm.$emit("activate");
-    expect(wrapper.emitted("insert")).toEqual([["line"]]);
+    expect(actions.insertChart.mock.calls).toEqual([["line"]]);
     line.vm.$emit("menuKeydown", new KeyboardEvent("keydown", { key: "ArrowDown" }));
     await flushPromises();
     expect(wrapper.getComponent(ChartSubtypeControls).findAll("button")).toHaveLength(6);
@@ -299,7 +300,7 @@ describe("insert subtype intents", () => {
       .get('[data-chart-variant="percentStacked"]')
       .trigger("click");
     await flushPromises();
-    expect(wrapper.emitted("insert")).toEqual([
+    expect(actions.insertChart.mock.calls).toEqual([
       ["line"],
       [{ type: "line", variant: "percentStacked" }],
     ]);
@@ -309,7 +310,7 @@ describe("insert subtype intents", () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await flushPromises();
     expect(wrapper.findComponent(ChartSubtypeControls).exists()).toBe(false);
-    expect(wrapper.emitted("insert")).toHaveLength(2);
+    expect(actions.insertChart.mock.calls).toHaveLength(2);
   });
 });
 

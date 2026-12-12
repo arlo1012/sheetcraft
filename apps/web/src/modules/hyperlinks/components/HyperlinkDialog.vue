@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivePanel from "../../../shared/tabs/ActivePanel.vue";
 import { computed, nextTick, ref } from "vue";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Form, FormItem } from "tdesign-vue-next/es/form";
@@ -194,79 +195,83 @@ function onDialogKeydown(event: KeyboardEvent): void {
         <p v-if="!draft.canEditDisplay" class="hyperlink-form__hint">
           {{ t("hyperlinks.formulaTextHint") }}
         </p>
-        <template v-if="kind === 'web'">
-          <FormItem :label="t('hyperlinks.address')"
-            ><TInput
-              v-model="webAddress"
-              placeholder="https://"
-              v-native-control="{ attributes: { 'aria-label': t('hyperlinks.address') } }"
-              data-hyperlink-target
-          /></FormItem>
-          <p class="hyperlink-form__hint">{{ t("hyperlinks.webHint") }}</p>
-        </template>
-        <template v-else-if="kind === 'location'">
-          <FormItem :label="t('hyperlinks.cellReference')"
-            ><TInput
-              :model-value="selectedName ?? cellReference"
-              @update:model-value="cellReference = String($event)"
-              :disabled="!!selectedName"
-              placeholder="A1"
-              v-native-control="{ attributes: { 'aria-label': t('hyperlinks.cellReference') } }"
-              data-hyperlink-reference
-          /></FormItem>
-          <div class="hyperlink-form__location-lists">
-            <FormItem :label="t('hyperlinks.sheet')">
-              <OptionList
-                class="hyperlink-form__list"
-                :model-value="selectedName ? undefined : sheetName"
-                :options="sheets.map((s) => ({ value: s.name, label: s.name }))"
-                :label="t('hyperlinks.sheet')"
-                item-data-attribute="data-hyperlink-sheet"
-                @select="chooseSheet"
-              />
-            </FormItem>
-            <FormItem :label="t('hyperlinks.definedNames')">
-              <OptionList
-                class="hyperlink-form__list"
-                :model-value="selectedName"
-                :options="names.map((value) => ({ value, label: value }))"
-                :label="t('hyperlinks.definedNames')"
-                item-data-attribute="data-hyperlink-name"
-                @select="selectedName = $event"
-              />
-            </FormItem>
-          </div>
-        </template>
-        <template v-else-if="kind === 'email'">
-          <FormItem :label="t('hyperlinks.emailAddress')"
-            ><TInput
-              v-model="emailAddress"
-              v-native-control="{ attributes: { 'aria-label': t('hyperlinks.emailAddress') } }"
-              data-hyperlink-email
-          /></FormItem>
-          <FormItem :label="t('hyperlinks.emailSubject')"
-            ><TInput
-              v-model="emailSubject"
-              v-native-control="{ attributes: { 'aria-label': t('hyperlinks.emailSubject') } }"
-              data-hyperlink-subject
-          /></FormItem>
-          <FormItem :label="t('hyperlinks.recentEmails')"
-            ><OptionList
-              class="hyperlink-form__list hyperlink-form__list--recent"
-              :model-value="emailAddress"
-              :options="recentEmails.map((value) => ({ value, label: value }))"
-              :label="t('hyperlinks.recentEmails')"
-              item-data-attribute="data-hyperlink-recent-email"
-              @select="emailAddress = $event"
-          /></FormItem>
-        </template>
-        <FormItem v-else :label="t('hyperlinks.cloudAddress')"
-          ><TInput
-            v-model="cloudAddress"
-            placeholder="https://"
-            v-native-control="{ attributes: { 'aria-label': t('hyperlinks.cloudAddress') } }"
-            data-hyperlink-cloud
-        /></FormItem>
+        <ActivePanel :name="kind">
+          <template #web>
+            <FormItem :label="t('hyperlinks.address')"
+              ><TInput
+                v-model="webAddress"
+                placeholder="https://"
+                v-native-control="{ attributes: { 'aria-label': t('hyperlinks.address') } }"
+                data-hyperlink-target
+            /></FormItem>
+            <p class="hyperlink-form__hint">{{ t("hyperlinks.webHint") }}</p>
+          </template>
+          <template #location>
+            <FormItem :label="t('hyperlinks.cellReference')"
+              ><TInput
+                :model-value="selectedName ?? cellReference"
+                @update:model-value="cellReference = String($event)"
+                :disabled="!!selectedName"
+                placeholder="A1"
+                v-native-control="{ attributes: { 'aria-label': t('hyperlinks.cellReference') } }"
+                data-hyperlink-reference
+            /></FormItem>
+            <div class="hyperlink-form__location-lists">
+              <FormItem :label="t('hyperlinks.sheet')">
+                <OptionList
+                  class="hyperlink-form__list"
+                  :model-value="selectedName ? undefined : sheetName"
+                  :options="sheets.map((s) => ({ value: s.name, label: s.name }))"
+                  :label="t('hyperlinks.sheet')"
+                  item-data-attribute="data-hyperlink-sheet"
+                  @select="chooseSheet"
+                />
+              </FormItem>
+              <FormItem :label="t('hyperlinks.definedNames')">
+                <OptionList
+                  class="hyperlink-form__list"
+                  :model-value="selectedName"
+                  :options="names.map((value) => ({ value, label: value }))"
+                  :label="t('hyperlinks.definedNames')"
+                  item-data-attribute="data-hyperlink-name"
+                  @select="selectedName = $event"
+                />
+              </FormItem>
+            </div>
+          </template>
+          <template #email>
+            <FormItem :label="t('hyperlinks.emailAddress')"
+              ><TInput
+                v-model="emailAddress"
+                v-native-control="{ attributes: { 'aria-label': t('hyperlinks.emailAddress') } }"
+                data-hyperlink-email
+            /></FormItem>
+            <FormItem :label="t('hyperlinks.emailSubject')"
+              ><TInput
+                v-model="emailSubject"
+                v-native-control="{ attributes: { 'aria-label': t('hyperlinks.emailSubject') } }"
+                data-hyperlink-subject
+            /></FormItem>
+            <FormItem :label="t('hyperlinks.recentEmails')"
+              ><OptionList
+                class="hyperlink-form__list hyperlink-form__list--recent"
+                :model-value="emailAddress"
+                :options="recentEmails.map((value) => ({ value, label: value }))"
+                :label="t('hyperlinks.recentEmails')"
+                item-data-attribute="data-hyperlink-recent-email"
+                @select="emailAddress = $event"
+            /></FormItem>
+          </template>
+          <template #cloud>
+            <FormItem :label="t('hyperlinks.cloudAddress')"
+              ><TInput
+                v-model="cloudAddress"
+                placeholder="https://"
+                v-native-control="{ attributes: { 'aria-label': t('hyperlinks.cloudAddress') } }"
+                data-hyperlink-cloud
+            /></FormItem>
+          </template>
+        </ActivePanel>
         <TAlert v-if="error" theme="error" :message="error" role="alert" />
       </Form>
     </div>

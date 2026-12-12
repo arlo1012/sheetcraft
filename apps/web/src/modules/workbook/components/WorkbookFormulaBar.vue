@@ -71,14 +71,26 @@ const richInputRef = ref<InstanceType<typeof CellTextInput>>();
 const formulaBarRoot = ref<HTMLDivElement>();
 const expanded = ref(false);
 
+function navigate(address: string): void {
+  emit("navigate", address);
+}
+
+function cancelAddressEdit(): void {
+  emit("cancelEdit", props.sheetId);
+}
+
+function togglePreview(): void {
+  if (!isComposing.value) emit("updatePreviewing", !props.previewing);
+}
+
 function openInsertFunction(): void {
-  if (!props.readOnly && !props.formulaEditorDisabled && !isComposing.value) {
+  if (!formulaToolsDisabled.value) {
     emit("openInsertFunction");
   }
 }
 
 function openFormulaEditor(): void {
-  if (!props.readOnly && !props.formulaEditorDisabled && !isComposing.value) {
+  if (!formulaToolsDisabled.value) {
     emit("openFormulaEditor");
   }
 }
@@ -139,7 +151,19 @@ const formulaTargetLabel = computed(() =>
     ? `${!editingThisSheet.value && props.editTargetSheetName ? `${props.editTargetSheetName}!` : ""}${getCellAddressLabel(formulaTarget.value)}`
     : props.addressLabel,
 );
+const currentEditorAddress = computed(() =>
+  formulaFocused.value ? formulaTargetLabel.value : props.addressLabel,
+);
+const editorLabel = computed(() => t("formulaBar.editor", { address: currentEditorAddress.value }));
+const textareaLabel = computed(() =>
+  props.previewing
+    ? t("formulaBar.previewValue", { address: currentEditorAddress.value })
+    : editorLabel.value,
+);
 const isComposing = computed(() => showsSessionDraft.value && editSession.state.composing);
+const formulaToolsDisabled = computed(
+  () => props.readOnly || props.formulaEditorDisabled || isComposing.value,
+);
 const showFormulaColors = computed(
   () =>
     !props.previewing &&
@@ -486,8 +510,8 @@ defineExpose({
       :address-label="addressLabel"
       :selection-dimension-label="selectionDimensionLabel"
       :defined-names="definedNames"
-      @navigate="emit('navigate', $event)"
-      @cancel="emit('cancelEdit', sheetId)"
+      :navigate="navigate"
+      :cancel-edit="cancelAddressEdit"
     />
 
     <div class="workbook-formula-bar__editor" :class="{ 'is-expanded': expanded }">
@@ -503,17 +527,17 @@ defineExpose({
           :aria-disabled="isComposing"
           data-formula-preview-trigger
           @mousedown.prevent
-          @click="!isComposing && emit('updatePreviewing', !previewing)"
-          @keydown.enter.prevent="!isComposing && emit('updatePreviewing', !previewing)"
-          @keydown.space.prevent="!isComposing && emit('updatePreviewing', !previewing)"
+          @click="togglePreview"
+          @keydown.enter.prevent="togglePreview"
+          @keydown.space.prevent="togglePreview"
         />
         <span
           class="workbook-formula-bar__action workbook-formula-bar__fx"
           role="button"
-          :tabindex="readOnly || formulaEditorDisabled || isComposing ? -1 : 0"
+          :tabindex="formulaToolsDisabled ? -1 : 0"
           :aria-label="t('formulaTools.insertFunction')"
           :title="t('formulaTools.insertFunction')"
-          :aria-disabled="readOnly || formulaEditorDisabled || isComposing"
+          :aria-disabled="formulaToolsDisabled"
           aria-haspopup="dialog"
           data-formula-insert-trigger
           @click="openInsertFunction"
@@ -523,83 +547,69 @@ defineExpose({
         >
       </div>
       <div class="workbook-formula-bar__formula">
-        <label v-if="!useRichText" :for="formulaInputId" class="ui-visually-hidden">
-          {{
-            t("formulaBar.editor", {
-              address: formulaFocused ? formulaTargetLabel : addressLabel,
-            })
-          }}
-        </label>
-        <span v-else class="ui-visually-hidden">
-          {{
-            t("formulaBar.editor", {
-              address: formulaFocused ? formulaTargetLabel : addressLabel,
-            })
-          }}
-        </span>
-        <CellTextInput
-          @clipboard-copy="emit('clipboardCopy')"
-          v-if="useRichText"
-          ref="richInputRef"
-          class="workbook-formula-bar__rich-input"
-          :class="{ 'is-expanded': expanded }"
-          :model-value="formulaDraft"
-          :font-runs="formulaFontRuns"
-          :edit-session="editSession"
-          surface="formula-bar"
-          :label="
-            t('formulaBar.editor', { address: formulaFocused ? formulaTargetLabel : addressLabel })
-          "
-          :read-only="readOnly || previewing"
-          :wrap="expanded"
-          :placeholder="t('formulaBar.placeholder')"
-          data-formula-input
-          @update:model-value="editSession.setDraft"
-          @focus="onFormulaFocus"
-          @blur="onFormulaBlur"
-          @keydown="onFormulaKeydown"
-          @composition-start="onFormulaCompositionStart"
-          @composition-end="onRichCompositionEnd"
-        />
-        <Textarea
-          v-else
-          v-native-control="{
-            onElement: setFormulaInput,
-            attributes: {
-              id: formulaInputId,
-              name: 'formula-bar-input',
-              ...formulaAssistRef?.inputAria,
-              'aria-label': t(previewing ? 'formulaBar.previewValue' : 'formulaBar.editor', {
-                address: formulaFocused ? formulaTargetLabel : addressLabel,
-              }),
-              'aria-readonly': readOnly || previewing ? true : undefined,
-              'aria-keyshortcuts': 'Alt+Enter Control+F2 F2 F4',
-              'data-formula-input': '',
-              'data-cell-edit-session': editSession.id,
-              'data-cell-edit-surface': 'formula-bar',
-              rows: expanded ? 5 : 1,
-              wrap: expanded ? 'soft' : 'off',
-              autocomplete: 'off',
-              spellcheck: false,
-            },
-          }"
-          class="sheetcraft-formula-textarea"
-          :class="{ 'has-formula-colors': showFormulaColors, 'is-expanded': expanded }"
-          :value="previewing ? (previewValue ?? '') : formulaDraft"
-          :readonly="readOnly || previewing"
-          :placeholder="t('formulaBar.placeholder')"
-          @input="onFormulaInput"
-          @beforeinput.capture="onFormulaBeforeInput"
-          @paste.capture="editSession.markPasted()"
-          @focus="onFormulaFocus"
-          @blur="(_value, { e }) => onFormulaBlur(e)"
-          @keydown="(_value, { e }) => onFormulaKeydown(e)"
-          @select="captureSelection"
-          @keyup="captureSelection"
-          @click="captureSelection"
-          @compositionstart="onFormulaCompositionStart"
-          @compositionend="onFormulaCompositionEnd"
-        />
+        <template v-if="useRichText">
+          <span class="ui-visually-hidden">{{ editorLabel }}</span>
+          <CellTextInput
+            @clipboard-copy="emit('clipboardCopy')"
+            ref="richInputRef"
+            class="workbook-formula-bar__rich-input"
+            :class="{ 'is-expanded': expanded }"
+            :model-value="formulaDraft"
+            :font-runs="formulaFontRuns"
+            :edit-session="editSession"
+            surface="formula-bar"
+            :label="editorLabel"
+            :read-only="readOnly || previewing"
+            :wrap="expanded"
+            :placeholder="t('formulaBar.placeholder')"
+            data-formula-input
+            @update:model-value="editSession.setDraft"
+            @focus="onFormulaFocus"
+            @blur="onFormulaBlur"
+            @keydown="onFormulaKeydown"
+            @composition-start="onFormulaCompositionStart"
+            @composition-end="onRichCompositionEnd"
+          />
+        </template>
+        <template v-else>
+          <label :for="formulaInputId" class="ui-visually-hidden">{{ editorLabel }}</label>
+          <Textarea
+            v-native-control="{
+              onElement: setFormulaInput,
+              attributes: {
+                id: formulaInputId,
+                name: 'formula-bar-input',
+                ...formulaAssistRef?.inputAria,
+                'aria-label': textareaLabel,
+                'aria-readonly': readOnly || previewing ? true : undefined,
+                'aria-keyshortcuts': 'Alt+Enter Control+F2 F2 F4',
+                'data-formula-input': '',
+                'data-cell-edit-session': editSession.id,
+                'data-cell-edit-surface': 'formula-bar',
+                rows: expanded ? 5 : 1,
+                wrap: expanded ? 'soft' : 'off',
+                autocomplete: 'off',
+                spellcheck: false,
+              },
+            }"
+            class="sheetcraft-formula-textarea"
+            :class="{ 'has-formula-colors': showFormulaColors, 'is-expanded': expanded }"
+            :value="previewing ? (previewValue ?? '') : formulaDraft"
+            :readonly="readOnly || previewing"
+            :placeholder="t('formulaBar.placeholder')"
+            @input="onFormulaInput"
+            @beforeinput.capture="onFormulaBeforeInput"
+            @paste.capture="editSession.markPasted()"
+            @focus="onFormulaFocus"
+            @blur="(_value, { e }) => onFormulaBlur(e)"
+            @keydown="(_value, { e }) => onFormulaKeydown(e)"
+            @select="captureSelection"
+            @keyup="captureSelection"
+            @click="captureSelection"
+            @compositionstart="onFormulaCompositionStart"
+            @compositionend="onFormulaCompositionEnd"
+          />
+        </template>
         <FormulaTextOverlay
           :input="formulaInput"
           :value="formulaDraft"
@@ -646,10 +656,10 @@ defineExpose({
         class="workbook-formula-bar__action workbook-formula-bar__editor-trigger"
         :size="15"
         role="button"
-        :tabindex="readOnly || formulaEditorDisabled || isComposing ? -1 : 0"
+        :tabindex="formulaToolsDisabled ? -1 : 0"
         :aria-label="t('formulaBar.openEditor')"
         :title="t('formulaBar.openEditor')"
-        :aria-disabled="readOnly || formulaEditorDisabled || isComposing"
+        :aria-disabled="formulaToolsDisabled"
         :data-cell-edit-session="editSession.id"
         aria-haspopup="dialog"
         data-formula-editor-trigger

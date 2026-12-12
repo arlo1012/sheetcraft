@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId } from "vue";
-import { Check, ListFilter } from "lucide-vue-next";
+import { ListFilter } from "lucide-vue-next";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
 import MenuSeparator from "../../../shared/menu/MenuSeparator.vue";
 import MenuSurface from "../../../shared/menu/MenuSurface.vue";
@@ -77,62 +77,55 @@ function isSelectedSort(
     >
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="settings.showItemCount"
+        :checked="settings.showItemCount"
         @select="toggle('showItemCount')"
       >
-        <template #icon><Check v-if="settings.showItemCount" /></template>
         {{ t("dataTools.filter.showItemCount") }}
       </MenuItem>
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="settings.showTotalCount"
+        :checked="settings.showTotalCount"
         @select="toggle('showTotalCount')"
       >
-        <template #icon><Check v-if="settings.showTotalCount" /></template>
         {{ t("dataTools.filter.showTotalCount") }}
       </MenuItem>
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="settings.showCriteria"
+        :checked="settings.showCriteria"
         @select="toggle('showCriteria')"
       >
-        <template #icon><Check v-if="settings.showCriteria" /></template>
         {{ t("dataTools.filter.showCriteria") }}
       </MenuItem>
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="settings.checkedFirst"
+        :checked="settings.checkedFirst"
         @select="toggle('checkedFirst')"
       >
-        <template #icon><Check v-if="settings.checkedFirst" /></template>
         {{ t("dataTools.filter.checkedFirst") }}
       </MenuItem>
       <template v-if="mergedCellSettings">
         <MenuSeparator />
         <MenuItem
           role="menuitemcheckbox"
-          :aria-checked="settings.allowMergedCells"
+          :checked="settings.allowMergedCells"
           @select="toggle('allowMergedCells')"
         >
-          <template #icon><Check v-if="settings.allowMergedCells" /></template>
           {{ t("dataTools.filter.allowMergedCells") }}
         </MenuItem>
       </template>
       <MenuSeparator />
       <MenuItem
         role="menuitemradio"
-        :aria-checked="isSelectedSort('count', 'descending')"
+        :checked="isSelectedSort('count', 'descending')"
         @select="sort('count', 'descending')"
       >
-        <template #icon><Check v-if="isSelectedSort('count', 'descending')" /></template>
         {{ t("dataTools.filter.sortCountDescending") }}
       </MenuItem>
       <MenuItem
         role="menuitemradio"
-        :aria-checked="isSelectedSort('name', 'ascending')"
+        :checked="isSelectedSort('name', 'ascending')"
         @select="sort('name', 'ascending')"
       >
-        <template #icon><Check v-if="isSelectedSort('name', 'ascending')" /></template>
         {{ t("dataTools.filter.sortNameAscending") }}
       </MenuItem>
     </MenuSurface>

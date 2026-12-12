@@ -1,3 +1,4 @@
+import { createGridTestActions } from "./grid-actions";
 import { DOMWrapper, mount, type VueWrapper } from "@vue/test-utils";
 import { reactive } from "vue";
 import type {
@@ -27,7 +28,6 @@ import {
 import { parseCellContent } from "@sheetcraft/core/input";
 import {
   getActiveSheet,
-  type CellRange,
   type SheetDimensionAxis,
   type SheetEvaluator,
 } from "@sheetcraft/core/workbook";
@@ -69,12 +69,50 @@ export function mountSheetGrid(options?: SheetGridFixtureOptions) {
   ) as WorkbookSession;
   const sheet = getActiveSheet(session.workbook);
   options?.beforeMount?.(sheet);
+  const actions = createGridTestActions();
+  actions.cells.clearCells.mockImplementation((range) => {
+    executeWorkbookCommand(session, createClearCellRangeCommand(sheet.id, range));
+  });
+  actions.cells.commitCell.mockImplementation((payload) => {
+    executeWorkbookCommand(
+      session,
+      createSetCellContentCommand(sheet.id, payload.address, parseCellContent(payload.input)),
+    );
+  });
+  actions.cells.resizeDimension.mockImplementation((payload) => {
+    executeWorkbookCommand(
+      session,
+      createResizeSheetDimensionCommand(sheet.id, payload.axis, payload.index, payload.size),
+    );
+  });
+  actions.cells.insertAxis.mockImplementation((payload) => {
+    executeWorkbookCommand(
+      session,
+      createInsertSheetAxisCommand(sheet.id, payload.axis, payload.index, payload.count),
+    );
+  });
+  actions.cells.deleteAxis.mockImplementation((payload) => {
+    executeWorkbookCommand(
+      session,
+      createDeleteSheetAxisCommand(sheet.id, payload.axis, payload.index, payload.count),
+    );
+  });
+  actions.cells.freezeChange.mockImplementation((freezePanes) => {
+    executeWorkbookCommand(session, createSetSheetFreezePanesCommand(sheet.id, freezePanes));
+  });
+  actions.workbook.undo.mockImplementation(() => {
+    undoWorkbookCommand(session);
+  });
+  actions.workbook.redo.mockImplementation(() => {
+    redoWorkbookCommand(session);
+  });
   const wrapper = mount(SheetGrid, {
     attachTo: options?.attachTo,
     global: {
       plugins: [createAppI18n("en-US")],
     },
     props: {
+      actions,
       sheet,
       evaluator: options?.evaluator?.(session, sheet),
       initialRowCount: options?.initialRowCount ?? 100,
@@ -89,15 +127,6 @@ export function mountSheetGrid(options?: SheetGridFixtureOptions) {
       validationInfo: options?.validationInfo,
       errorCells: options?.errorCells,
       editSession: options?.editSession,
-      onClearCells(range: CellRange) {
-        executeWorkbookCommand(session, createClearCellRangeCommand(sheet.id, range));
-      },
-      onCommitCell(payload) {
-        executeWorkbookCommand(
-          session,
-          createSetCellContentCommand(sheet.id, payload.address, parseCellContent(payload.input)),
-        );
-      },
       applyPaste(payload: GridPastePayload): GridPasteResult {
         try {
           executeWorkbookCommand(session, createGridPasteCommand(sheet, payload));
@@ -121,37 +150,10 @@ export function mountSheetGrid(options?: SheetGridFixtureOptions) {
           ),
         );
       },
-      onResizeDimension(payload: { axis: SheetDimensionAxis; index: number; size: number }) {
-        executeWorkbookCommand(
-          session,
-          createResizeSheetDimensionCommand(sheet.id, payload.axis, payload.index, payload.size),
-        );
-      },
-      onInsertAxis(payload: { axis: SheetDimensionAxis; index: number; count: number }) {
-        executeWorkbookCommand(
-          session,
-          createInsertSheetAxisCommand(sheet.id, payload.axis, payload.index, payload.count),
-        );
-      },
-      onDeleteAxis(payload: { axis: SheetDimensionAxis; index: number; count: number }) {
-        executeWorkbookCommand(
-          session,
-          createDeleteSheetAxisCommand(sheet.id, payload.axis, payload.index, payload.count),
-        );
-      },
-      onFreezeChange(freezePanes: { rows: number; columns: number }) {
-        executeWorkbookCommand(session, createSetSheetFreezePanesCommand(sheet.id, freezePanes));
-      },
-      onUndo() {
-        undoWorkbookCommand(session);
-      },
-      onRedo() {
-        redoWorkbookCommand(session);
-      },
     },
   });
 
-  return { session, sheet, wrapper };
+  return { session, sheet, wrapper, actions };
 }
 
 export function getFloatingMenu() {

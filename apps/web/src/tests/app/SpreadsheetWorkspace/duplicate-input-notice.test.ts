@@ -129,7 +129,7 @@ describe("duplicate input rejection notice", () => {
     const session = rejectDuplicate(workspace);
     await nextTick();
 
-    grid(workspace).vm.$emit("dismissInputError");
+    grid(workspace).props("actions").errors.dismissInputError();
     await nextTick();
 
     expect(grid(workspace).props("inputError")).toBeUndefined();

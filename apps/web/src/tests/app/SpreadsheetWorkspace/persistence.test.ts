@@ -161,7 +161,7 @@ describe("workspace persistence integration", () => {
     const store = createStore(snapshotWithValue(42));
     const wrapper = await mountWorkspace(store);
     const grid = wrapper.getComponent(SheetGrid);
-    grid.vm.$emit("editNote", { row: 0, column: 0 });
+    grid.props("actions").notes.edit({ row: 0, column: 0 });
     const selector = ".sheet-cell-note__text-input";
     await vi.waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
     const editor = new DOMWrapper(document.querySelector<HTMLTextAreaElement>(selector)!);

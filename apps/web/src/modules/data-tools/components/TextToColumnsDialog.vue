@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivePanel from "../../../shared/tabs/ActivePanel.vue";
 import { computed, ref, watch } from "vue";
 import DialogFooter from "../../../shared/dialog/DialogFooter.vue";
 import { Button as TButton } from "tdesign-vue-next/es/button";
@@ -465,125 +466,135 @@ function confirm(): void {
                 </TRadioGroup>
               </TTabPanel>
             </TTabs>
-            <template v-if="draft.mode === 'delimiter'">
-              <div
-                class="text-to-columns-dialog__delimiter-group"
-                role="group"
-                :aria-label="t('dataTools.textToColumns.delimiter')"
-              >
-                <div class="text-to-columns-dialog__inline">
-                  <TCheckbox
-                    v-for="item in delimiterOptions"
-                    :key="item.value"
-                    :checked="draft.delimiters.includes(item.value)"
-                    @change="toggleDelimiter(item.value, Boolean($event))"
-                    >{{ item.label }}</TCheckbox
-                  >
+            <ActivePanel :name="draft.mode === 'auto' ? undefined : draft.mode">
+              <template #delimiter>
+                <div
+                  class="text-to-columns-dialog__delimiter-group"
+                  role="group"
+                  :aria-label="t('dataTools.textToColumns.delimiter')"
+                >
+                  <div class="text-to-columns-dialog__inline">
+                    <TCheckbox
+                      v-for="item in delimiterOptions"
+                      :key="item.value"
+                      :checked="draft.delimiters.includes(item.value)"
+                      @change="toggleDelimiter(item.value, Boolean($event))"
+                      >{{ item.label }}</TCheckbox
+                    >
+                  </div>
+                  <div class="text-to-columns-dialog__other">
+                    <TCheckbox
+                      v-model="otherEnabled"
+                      @change="!$event && (draft.otherDelimiter = '')"
+                      >{{ t("dataTools.textToColumns.other") }}</TCheckbox
+                    ><TInput
+                      v-model="draft.otherDelimiter"
+                      :disabled="!otherEnabled"
+                      :aria-label="t('dataTools.textToColumns.other')"
+                    />
+                    <TRadioGroup
+                      v-model="draft.otherDelimiterMode"
+                      :disabled="!otherEnabled"
+                      class="text-to-columns-dialog__inline"
+                    >
+                      <TRadio value="characters">{{
+                        t("dataTools.textToColumns.anyCharacter")
+                      }}</TRadio>
+                      <TRadio value="token">{{ t("dataTools.textToColumns.fullToken") }}</TRadio>
+                    </TRadioGroup>
+                  </div>
+                  <TCheckbox v-model="draft.mergeDelimiters">{{
+                    t("dataTools.textToColumns.mergeDelimiters")
+                  }}</TCheckbox>
                 </div>
-                <div class="text-to-columns-dialog__other">
-                  <TCheckbox
-                    v-model="otherEnabled"
-                    @change="!$event && (draft.otherDelimiter = '')"
-                    >{{ t("dataTools.textToColumns.other") }}</TCheckbox
-                  ><TInput
-                    v-model="draft.otherDelimiter"
-                    :disabled="!otherEnabled"
-                    :aria-label="t('dataTools.textToColumns.other')"
-                  />
+                <TFormItem :label="t('dataTools.textToColumns.qualifier')"
+                  ><TSelect
+                    v-model="draft.textQualifier"
+                    :options="qualifierOptions"
+                    :aria-label="t('dataTools.textToColumns.qualifier')"
+                /></TFormItem>
+              </template>
+              <template #text-type>
+                <div
+                  class="text-to-columns-dialog__setting"
+                  role="group"
+                  :aria-label="t('dataTools.textToColumns.textType')"
+                >
+                  <div class="text-to-columns-dialog__inline">
+                    <TCheckbox
+                      :checked="draft.textTypes?.includes('chinese')"
+                      @change="toggleTextType('chinese', Boolean($event))"
+                      >{{ t("dataTools.textToColumns.chinese") }}</TCheckbox
+                    >
+                    <TCheckbox
+                      :checked="draft.textTypes?.includes('english')"
+                      @change="toggleTextType('english', Boolean($event))"
+                      >{{ t("dataTools.textToColumns.english") }}</TCheckbox
+                    >
+                    <TCheckbox
+                      :checked="draft.textTypes?.includes('number')"
+                      @change="toggleTextType('number', Boolean($event))"
+                      >{{ t("dataTools.textToColumns.number") }}</TCheckbox
+                    >
+                  </div>
+                </div>
+              </template>
+              <template #keyword>
+                <div
+                  class="text-to-columns-dialog__keywords"
+                  role="group"
+                  :aria-label="t('dataTools.textToColumns.keyword')"
+                >
+                  <div
+                    class="text-to-columns-dialog__keyword-inputs"
+                    @keydown="handleKeywordKeydown"
+                  >
+                    <TInput
+                      v-for="(_, index) in draft.keywords"
+                      :key="index"
+                      :value="draft.keywords?.[index]"
+                      :aria-label="`${t('dataTools.textToColumns.keyword')} ${index + 1}`"
+                      @change="setKeyword(index, $event)"
+                    />
+                  </div>
                   <TRadioGroup
-                    v-model="draft.otherDelimiterMode"
-                    :disabled="!otherEnabled"
+                    v-model="draft.keywordPosition"
                     class="text-to-columns-dialog__inline"
+                    ><TRadio value="before">{{ t("dataTools.textToColumns.beforeKeyword") }}</TRadio
+                    ><TRadio value="after">{{
+                      t("dataTools.textToColumns.afterKeyword")
+                    }}</TRadio></TRadioGroup
                   >
-                    <TRadio value="characters">{{
-                      t("dataTools.textToColumns.anyCharacter")
-                    }}</TRadio>
-                    <TRadio value="token">{{ t("dataTools.textToColumns.fullToken") }}</TRadio>
-                  </TRadioGroup>
+                  <TCheckbox v-model="draft.keepKeywords">{{
+                    t("dataTools.textToColumns.keepKeywords")
+                  }}</TCheckbox>
                 </div>
-                <TCheckbox v-model="draft.mergeDelimiters">{{
-                  t("dataTools.textToColumns.mergeDelimiters")
-                }}</TCheckbox>
-              </div>
-              <TFormItem :label="t('dataTools.textToColumns.qualifier')"
-                ><TSelect
-                  v-model="draft.textQualifier"
-                  :options="qualifierOptions"
-                  :aria-label="t('dataTools.textToColumns.qualifier')"
-              /></TFormItem>
-            </template>
-            <div
-              v-else-if="draft.mode === 'text-type'"
-              class="text-to-columns-dialog__setting"
-              role="group"
-              :aria-label="t('dataTools.textToColumns.textType')"
-            >
-              <div class="text-to-columns-dialog__inline">
-                <TCheckbox
-                  :checked="draft.textTypes?.includes('chinese')"
-                  @change="toggleTextType('chinese', Boolean($event))"
-                  >{{ t("dataTools.textToColumns.chinese") }}</TCheckbox
+              </template>
+              <template #fixed-width>
+                <TFormItem
+                  :label="t('dataTools.textToColumns.breakPosition')"
+                  :help="t('dataTools.textToColumns.breakPositionHint')"
+                  :status="widthsValid ? undefined : 'error'"
                 >
-                <TCheckbox
-                  :checked="draft.textTypes?.includes('english')"
-                  @change="toggleTextType('english', Boolean($event))"
-                  >{{ t("dataTools.textToColumns.english") }}</TCheckbox
-                >
-                <TCheckbox
-                  :checked="draft.textTypes?.includes('number')"
-                  @change="toggleTextType('number', Boolean($event))"
-                  >{{ t("dataTools.textToColumns.number") }}</TCheckbox
-                >
-              </div>
-            </div>
-            <div
-              v-else-if="draft.mode === 'keyword'"
-              class="text-to-columns-dialog__keywords"
-              role="group"
-              :aria-label="t('dataTools.textToColumns.keyword')"
-            >
-              <div class="text-to-columns-dialog__keyword-inputs" @keydown="handleKeywordKeydown">
-                <TInput
-                  v-for="(_, index) in draft.keywords"
-                  :key="index"
-                  :value="draft.keywords?.[index]"
-                  :aria-label="`${t('dataTools.textToColumns.keyword')} ${index + 1}`"
-                  @change="setKeyword(index, $event)"
-                />
-              </div>
-              <TRadioGroup v-model="draft.keywordPosition" class="text-to-columns-dialog__inline"
-                ><TRadio value="before">{{ t("dataTools.textToColumns.beforeKeyword") }}</TRadio
-                ><TRadio value="after">{{
-                  t("dataTools.textToColumns.afterKeyword")
-                }}</TRadio></TRadioGroup
-              >
-              <TCheckbox v-model="draft.keepKeywords">{{
-                t("dataTools.textToColumns.keepKeywords")
-              }}</TCheckbox>
-            </div>
-            <TFormItem
-              v-else-if="draft.mode === 'fixed-width'"
-              :label="t('dataTools.textToColumns.breakPosition')"
-              :help="t('dataTools.textToColumns.breakPositionHint')"
-              :status="widthsValid ? undefined : 'error'"
-            >
-              <div class="text-to-columns-dialog__break-position">
-                <div class="text-to-columns-dialog__break-controls">
-                  <TInput
-                    v-model="breakPositionInput"
-                    :aria-label="t('dataTools.textToColumns.breakPosition')"
-                    placeholder="5"
-                    @enter="addBreakPosition"
-                  />
-                  <TButton theme="default" variant="base" @click="addBreakPosition">{{
-                    t("dataTools.textToColumns.createBreak")
-                  }}</TButton>
-                </div>
-                <span v-if="widthsInput">{{
-                  t("dataTools.textToColumns.currentBreaks", { positions: widthsInput })
-                }}</span>
-              </div>
-            </TFormItem>
+                  <div class="text-to-columns-dialog__break-position">
+                    <div class="text-to-columns-dialog__break-controls">
+                      <TInput
+                        v-model="breakPositionInput"
+                        :aria-label="t('dataTools.textToColumns.breakPosition')"
+                        placeholder="5"
+                        @enter="addBreakPosition"
+                      />
+                      <TButton theme="default" variant="base" @click="addBreakPosition">{{
+                        t("dataTools.textToColumns.createBreak")
+                      }}</TButton>
+                    </div>
+                    <span v-if="widthsInput">{{
+                      t("dataTools.textToColumns.currentBreaks", { positions: widthsInput })
+                    }}</span>
+                  </div>
+                </TFormItem>
+              </template>
+            </ActivePanel>
           </template>
           <template v-else>
             <TFormItem :label="t('dataTools.textToColumns.destination')"

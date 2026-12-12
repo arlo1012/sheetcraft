@@ -80,11 +80,11 @@ describe("SpreadsheetWorkspace formula tools insertion", () => {
     });
     expect(getCellComputedValue(sheet, { row: 0, column: 0 })).toBe(5);
 
-    await wrapper.findComponent(SheetGrid).vm.$emit("undo");
+    wrapper.findComponent(SheetGrid).props("actions").workbook.undo();
     await flushPromises();
     expect(getCellContent(sheet, { row: 0, column: 0 })).toBeNull();
 
-    await wrapper.findComponent(SheetGrid).vm.$emit("redo");
+    wrapper.findComponent(SheetGrid).props("actions").workbook.redo();
     await flushPromises();
     await input.trigger("keydown", { key: "s", ctrlKey: true });
     await flushPromises();

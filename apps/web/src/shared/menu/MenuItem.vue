@@ -1,15 +1,28 @@
 <script setup lang="ts">
+import { Check, Minus } from "lucide-vue-next";
+
+const slots = defineSlots<{
+  default?: () => unknown;
+  icon?: () => unknown;
+  shortcut?: () => unknown;
+  trailing?: () => unknown;
+}>();
+
 defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(
   defineProps<{
     danger?: boolean;
     disabled?: boolean;
+    checked?: boolean | "mixed";
+    showStateIcon?: boolean;
     role?: "menuitem" | "menuitemcheckbox" | "menuitemradio";
   }>(),
   {
     danger: false,
     disabled: false,
+    checked: undefined,
+    showStateIcon: true,
     role: "menuitem",
   },
 );
@@ -17,6 +30,10 @@ const props = withDefaults(
 const emit = defineEmits<{
   select: [event: MouseEvent | KeyboardEvent];
 }>();
+
+function hasIcon(): boolean {
+  return Boolean(slots.icon) || (props.showStateIcon && props.checked !== undefined);
+}
 
 function requestSelect(event: MouseEvent | KeyboardEvent): void {
   if (props.disabled) {
@@ -44,13 +61,13 @@ function onKeydown(event: KeyboardEvent): void {
     :class="{
       'sheetcraft-menu-item--danger': danger,
       'sheetcraft-menu-item--disabled': disabled,
-      'sheetcraft-menu-item--with-icon': $slots.icon,
+      'sheetcraft-menu-item--with-icon': hasIcon(),
       'sheetcraft-menu-item--compound': $slots.trailing,
     }"
     role="none"
   >
     <span
-      v-bind="$attrs"
+      v-bind="checked === undefined ? $attrs : { ...$attrs, 'aria-checked': checked }"
       class="sheetcraft-menu-item__command"
       :role="role"
       tabindex="-1"
@@ -58,8 +75,11 @@ function onKeydown(event: KeyboardEvent): void {
       @click="requestSelect"
       @keydown="onKeydown"
     >
-      <span v-if="$slots.icon" class="sheetcraft-menu-item__icon" aria-hidden="true">
-        <slot name="icon" />
+      <span v-if="hasIcon()" class="sheetcraft-menu-item__icon" aria-hidden="true">
+        <slot name="icon">
+          <Minus v-if="showStateIcon && checked === 'mixed'" :size="15" />
+          <Check v-else-if="showStateIcon && checked === true" :size="15" />
+        </slot>
       </span>
       <span class="sheetcraft-menu-item__label"><slot /></span>
     </span>
@@ -69,12 +89,12 @@ function onKeydown(event: KeyboardEvent): void {
   </li>
   <li
     v-else
-    v-bind="$attrs"
+    v-bind="checked === undefined ? $attrs : { ...$attrs, 'aria-checked': checked }"
     class="sheetcraft-menu-item"
     :class="{
       'sheetcraft-menu-item--danger': danger,
       'sheetcraft-menu-item--disabled': disabled,
-      'sheetcraft-menu-item--with-icon': $slots.icon,
+      'sheetcraft-menu-item--with-icon': hasIcon(),
     }"
     :role="role"
     tabindex="-1"
@@ -82,8 +102,11 @@ function onKeydown(event: KeyboardEvent): void {
     @click="requestSelect"
     @keydown="onKeydown"
   >
-    <span v-if="$slots.icon" class="sheetcraft-menu-item__icon" aria-hidden="true">
-      <slot name="icon" />
+    <span v-if="hasIcon()" class="sheetcraft-menu-item__icon" aria-hidden="true">
+      <slot name="icon">
+        <Minus v-if="showStateIcon && checked === 'mixed'" :size="15" />
+        <Check v-else-if="showStateIcon && checked === true" :size="15" />
+      </slot>
     </span>
     <span class="sheetcraft-menu-item__label"><slot /></span>
     <span v-if="$slots.shortcut" class="sheetcraft-menu-item__trailing" aria-hidden="true">

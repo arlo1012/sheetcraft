@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from "vue";
-import { Axis3D, Check, Minus } from "lucide-vue-next";
+import { Axis3D } from "lucide-vue-next";
 import type { SparklineAxisEnd } from "../useSparklineAxisLimit";
 import type { SparklineToolContext } from "../useSparklineTools";
 import { useAppI18n } from "../../../shared/i18n";
@@ -116,22 +116,16 @@ function limit(end: SparklineAxisEnd, type: "individual" | "group" | "custom") {
             <MenuSeparator />
             <MenuItem
               role="menuitemcheckbox"
-              :aria-checked="checked('axis')"
+              :checked="checked('axis')"
               data-sparkline-axis-action="axis"
               @select="toggle('axis')"
-              ><template #icon
-                ><Minus v-if="checked('axis') === 'mixed'" /><Check
-                  v-else-if="checked('axis')" /></template
               >{{ t("sparkline.axis") }}</MenuItem
             >
             <MenuItem
               role="menuitemcheckbox"
-              :aria-checked="checked('rightToLeft')"
+              :checked="checked('rightToLeft')"
               data-sparkline-axis-action="rightToLeft"
               @select="toggle('rightToLeft')"
-              ><template #icon
-                ><Minus v-if="checked('rightToLeft') === 'mixed'" /><Check
-                  v-else-if="checked('rightToLeft')" /></template
               >{{ t("sparkline.rightToLeft") }}</MenuItem
             >
           </SparklineAxisSection>

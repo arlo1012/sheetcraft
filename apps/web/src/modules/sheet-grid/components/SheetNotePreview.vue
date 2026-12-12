@@ -7,6 +7,7 @@ import { DEFAULT_NOTE_BOX } from "../../../shared/cell-notes/note-box";
 import { useFloatingPanel } from "../../../shared/floating/useFloatingPanel";
 import FloatingPanelSurface from "../../../shared/floating/FloatingPanelSurface.vue";
 import SheetCellNote from "./SheetCellNote.vue";
+import type { SheetNoteActions } from "../sheet-note-actions";
 
 const props = defineProps<{
   address: CellAddress;
@@ -16,12 +17,9 @@ const props = defineProps<{
   draft?: { text: string; author: string; box?: CellNoteBox };
   error?: string;
   readOnly: boolean;
+  actions: SheetNoteActions;
 }>();
 const emit = defineEmits<{
-  edit: [address: CellAddress];
-  save: [payload: { text: string; author: string; restoreFocus?: boolean }];
-  cancel: [];
-  updateBox: [payload: { address: CellAddress; box: CellNoteBox }];
   enter: [];
   leave: [];
 }>();
@@ -132,7 +130,10 @@ function onNoteBoxPointerUp(event: PointerEvent): void {
   if (!gesture || event.pointerId !== gesture.pointerId) return;
   const box = boxPreview.value;
   clearNoteBoxGesture();
-  if (box) emit("updateBox", { address: gesture.address, box });
+  if (box) props.actions.updateBox({ address: gesture.address, box });
+}
+function editNote(): void {
+  if (!props.readOnly) props.actions.edit(props.address);
 }
 const noteConnectorStyle = computed(() => {
   const box = displayedBox.value;
@@ -186,9 +187,9 @@ onBeforeUnmount(clearNoteBoxGesture);
           :draft="draft"
           :error="error"
           :read-only="readOnly"
-          @edit="!readOnly && emit('edit', address)"
-          @save="emit('save', $event)"
-          @cancel="emit('cancel')"
+          :edit-note="editNote"
+          :save-note="actions.save"
+          :cancel-note="actions.cancel"
         />
       </FloatingPanelSurface>
       <template v-if="!readOnly && (selected || draft)">

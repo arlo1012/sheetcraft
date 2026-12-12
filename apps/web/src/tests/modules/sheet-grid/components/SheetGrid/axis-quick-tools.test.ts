@@ -17,18 +17,22 @@ function quickTools(wrapper: ReturnType<typeof mountSheetGrid>["wrapper"]) {
 
 describe("SheetGrid axis quick tools", () => {
   test("inserts at a hovered row boundary without selecting that row", async () => {
-    const { wrapper } = mountSheetGrid({ showAxisQuickTools: true });
+    const { actions, wrapper } = mountSheetGrid({ showAxisQuickTools: true });
     await triggerAxisInsert(wrapper, "row", 2);
-    expect(wrapper.emitted("insertAxis")).toEqual([[{ axis: "row", index: 2, count: 1 }]]);
+    expect(actions.cells.insertAxis).toHaveBeenCalledExactlyOnceWith({
+      axis: "row",
+      index: 2,
+      count: 1,
+    });
   });
 
   test("uses selected axis count at either insertion boundary", async () => {
-    const { wrapper } = mountSheetGrid({ showAxisQuickTools: true });
+    const { actions, wrapper } = mountSheetGrid({ showAxisQuickTools: true });
     await triggerAxisHeader(wrapper, "row", 0);
     await triggerAxisHeader(wrapper, "row", 1, "pointerdown", { shiftKey: true });
     await triggerAxisInsert(wrapper, "row", 0);
     await triggerAxisInsert(wrapper, "row", 2);
-    expect(wrapper.emitted("insertAxis")).toEqual([
+    expect(actions.cells.insertAxis.mock.calls).toEqual([
       [{ axis: "row", index: 0, count: 2 }],
       [{ axis: "row", index: 2, count: 2 }],
     ]);

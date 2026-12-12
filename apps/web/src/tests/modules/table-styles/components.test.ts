@@ -36,6 +36,18 @@ const editablePivotStyle: PivotTableStyleDefinition = {
   },
 };
 
+function createMenuActions() {
+  return {
+    applyStyle: vi.fn(),
+    openStyle: vi.fn(),
+    deleteStyle: vi.fn(),
+    openPivotStyle: vi.fn(),
+    deletePivotStyle: vi.fn(),
+    clearStyle: vi.fn(),
+    openSettings: vi.fn(),
+  };
+}
+
 function mountStyleDialog(props: Partial<InstanceType<typeof NewTableStyleDialog>["$props"]> = {}) {
   return mount(NewTableStyleDialog, {
     attachTo: document.body,
@@ -226,9 +238,10 @@ describe("table style gallery", () => {
   });
 
   test("switches between the complete catalog and recolored WPS quick styles", async () => {
+    const actions = createMenuActions();
     const wrapper = mount(TableStylesMenu, {
       attachTo: document.body,
-      props: { selectedStyleId: "table-wps-light-1", selectedAccentColor: "#9bbb59" },
+      props: { actions, selectedStyleId: "table-wps-light-1", selectedAccentColor: "#9bbb59" },
       global: { plugins: [createAppI18n("en-US")] },
     });
     await wrapper.get('[data-ribbon-action="table-styles"]').trigger("click");
@@ -249,15 +262,18 @@ describe("table style gallery", () => {
     expect(menu.findAll(".table-style-gallery__tile")).toHaveLength(32);
     const first = menu.get('[data-table-style-id="table-wps-light-1"]');
     await first.trigger("click");
-    expect(wrapper.emitted("apply")?.[0]).toEqual([createThemedTableStyles("#9bbb59")[0]]);
+    expect(actions.applyStyle).toHaveBeenCalledExactlyOnceWith(
+      createThemedTableStyles("#9bbb59")[0],
+    );
     wrapper.unmount();
     document.body.replaceChildren();
   });
 
   test("keeps the PivotTable gallery scrollable and starts its editor from either action", async () => {
+    const actions = createMenuActions();
     const wrapper = mount(TableStylesMenu, {
       attachTo: document.body,
-      props: { customPivotStyles: [editablePivotStyle] },
+      props: { actions, customPivotStyles: [editablePivotStyle] },
       global: { plugins: [createAppI18n("en-US")] },
     });
     await wrapper.get('[data-ribbon-action="table-styles"]').trigger("click");
@@ -266,15 +282,21 @@ describe("table style gallery", () => {
       "table-styles-menu__galleries",
     );
     await menu.get('[data-table-style-id="pivot-custom-report"]').trigger("click");
-    expect(wrapper.emitted("editPivot")?.[0]).toEqual([editablePivotStyle]);
+    expect(actions.openPivotStyle).toHaveBeenCalledExactlyOnceWith(editablePivotStyle);
+
+    await wrapper.get('[data-ribbon-action="table-styles"]').trigger("click");
+    await menu.get('[data-table-style-id="pivot-custom-report"]').trigger("contextmenu");
+    await menu.get('[data-custom-style-action="edit"]').trigger("click");
+    expect(actions.openPivotStyle.mock.calls).toEqual([[editablePivotStyle], [editablePivotStyle]]);
     wrapper.unmount();
     document.body.replaceChildren();
   });
 
   test("keeps the parent menu open while deleting a custom style from its teleported context menu", async () => {
+    const actions = createMenuActions();
     const wrapper = mount(TableStylesMenu, {
       attachTo: document.body,
-      props: { customStyles: [editableStyle] },
+      props: { actions, customStyles: [editableStyle] },
       global: { plugins: [createAppI18n("en-US")] },
     });
     await wrapper.get('[data-ribbon-action="table-styles"]').trigger("click");
@@ -283,7 +305,7 @@ describe("table style gallery", () => {
     const action = body.get('[data-custom-style-action="delete"]');
     await action.trigger("pointerdown");
     await action.trigger("click");
-    expect(wrapper.emitted("delete")).toEqual([[editableStyle]]);
+    expect(actions.deleteStyle).toHaveBeenCalledExactlyOnceWith(editableStyle);
     wrapper.unmount();
     document.body.replaceChildren();
   });

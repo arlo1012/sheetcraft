@@ -95,6 +95,10 @@ const orderDisabled = computed(
   () =>
     props.disabled || !hasSelection.value || props.rows.some((row) => row.selected && !row.canEdit),
 );
+const showAllVisibilityActions = computed(() => props.allVisibilityHandler || props.shapeDomHooks);
+const allVisibilityDisabled = computed(
+  () => props.disabled || !props.canToggleAllVisibility || !props.allVisibilityHandler,
+);
 
 watch(
   () => [
@@ -440,7 +444,7 @@ const renderedRows = computed(() => {
         /></TButton>
       </div>
       <div
-        v-if="allVisibilityHandler || selectAllHandler || shapeDomHooks"
+        v-if="showAllVisibilityActions || selectAllHandler"
         class="sheet-object-selection-pane__visibility"
         role="group"
         :aria-label="labels.selectionPane"
@@ -453,24 +457,24 @@ const renderedRows = computed(() => {
           @click="paneActions.selectAll"
           >{{ labels.selectAll }}</TButton
         >
-        <TButton
-          v-if="allVisibilityHandler || shapeDomHooks"
-          variant="text"
-          size="small"
-          :disabled="disabled || !canToggleAllVisibility || !allVisibilityHandler"
-          :data-shape-pane-show-all="shapeDomHooks ? '' : undefined"
-          @click="paneActions.allVisibility(false)"
-          >{{ labels.showAll }}</TButton
-        >
-        <TButton
-          v-if="allVisibilityHandler || shapeDomHooks"
-          variant="text"
-          size="small"
-          :disabled="disabled || !canToggleAllVisibility || !allVisibilityHandler"
-          :data-shape-pane-hide-all="shapeDomHooks ? '' : undefined"
-          @click="paneActions.allVisibility(true)"
-          >{{ labels.hideAll }}</TButton
-        >
+        <template v-if="showAllVisibilityActions">
+          <TButton
+            variant="text"
+            size="small"
+            :disabled="allVisibilityDisabled"
+            :data-shape-pane-show-all="shapeDomHooks ? '' : undefined"
+            @click="paneActions.allVisibility(false)"
+            >{{ labels.showAll }}</TButton
+          >
+          <TButton
+            variant="text"
+            size="small"
+            :disabled="allVisibilityDisabled"
+            :data-shape-pane-hide-all="shapeDomHooks ? '' : undefined"
+            @click="paneActions.allVisibility(true)"
+            >{{ labels.hideAll }}</TButton
+          >
+        </template>
       </div>
     </div>
     <p v-if="labels.selectionHint" class="sheet-object-selection-pane__hint">

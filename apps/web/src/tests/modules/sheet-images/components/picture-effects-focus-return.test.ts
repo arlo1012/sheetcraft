@@ -1,3 +1,4 @@
+import { pictureToolbarTestActions } from "./picture-toolbar-test-actions";
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { computed, defineComponent, h, ref, shallowRef } from "vue";
 import { afterEach, expect, test, vi } from "vitest";
@@ -58,6 +59,7 @@ function mountOwner(owned = false) {
     refresh();
     return accepted;
   });
+  const actions = pictureToolbarTestActions();
   const Parent = defineComponent({
     setup() {
       const toolbar = ref<InstanceType<typeof PictureToolbar>>();
@@ -140,6 +142,7 @@ function mountOwner(owned = false) {
                   })
                 : !owned && image.value
                   ? h(PictureToolbar, {
+                      actions,
                       ref: toolbar,
                       key: owner.value?.key,
                       image: image.value,

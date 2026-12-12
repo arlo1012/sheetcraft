@@ -75,7 +75,7 @@ import { moveDrawingShapeTextWarpAdjustment } from "../shape-text-warp-adjustmen
 import ShapeCanvasTextEditor from "./ShapeCanvasTextEditor.vue";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
 import MenuSurface from "../../../shared/menu/MenuSurface.vue";
-import SheetShapeSelectionToolbar from "./SheetShapeSelectionToolbar.vue";
+import FloatingObjectSelectionToolbar from "../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue";
 import ShapeGroupSelection from "./ShapeGroupSelection.vue";
 import { canEditShapeObject } from "@sheetcraft/core/shape-protection";
 import { isDrawingClipboardEligibleRoot } from "../drawing-clipboard-eligibility";
@@ -517,6 +517,15 @@ function chooseDrawing(
   )
     selectRoots([id], owned);
   return true;
+}
+function selectChartDrawingElement(
+  drawing: SheetDrawing,
+  target: ChartFormatTarget,
+  openPane: boolean,
+): void {
+  if (drawing.kind !== "chart" || !chooseDrawing(drawing, {})) return;
+  emit("select");
+  emit("chartElementSelect", drawing, target, openPane);
 }
 function legacyHitSurface(drawing: SheetDrawing): boolean {
   return (
@@ -2241,8 +2250,9 @@ watch(
       :style="{ left: `${port.point.x}px`, top: `${port.point.y}px` }"
       aria-hidden="true"
     />
-    <SheetShapeSelectionToolbar
+    <FloatingObjectSelectionToolbar
       v-if="toolbarAnchor"
+      attr-kind="shape"
       :anchor="toolbarAnchor"
       :selection-key="selectionKey"
       :count="selectedRoots.length"
@@ -2348,14 +2358,9 @@ watch(
           <DrawingContent
             v-else-if="!groupPaintEntry(fragment.drawing)"
             @detailed-paint="acceptDetailedPaint(fragment, $event)"
-            @control-change="emit('controlChange', fragment.drawing.id, $event)"
-            @chart-element-select="
-              (target, openPane) => {
-                if (fragment.drawing.kind === 'chart' && chooseDrawing(fragment.drawing, {})) {
-                  emit('select');
-                  emit('chartElementSelect', fragment.drawing, target, openPane);
-                }
-              }
+            :change-control="(value) => emit('controlChange', fragment.drawing.id, value)"
+            :select-chart-element="
+              (target, openPane) => selectChartDrawingElement(fragment.drawing, target, openPane)
             "
             :drawing="equationPaintView(fragment.drawing)"
             :radio-group="

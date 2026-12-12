@@ -12,54 +12,37 @@ import SheetFreezeMenu from "../../../shared/sheet-view/SheetFreezeMenu.vue";
 import SheetHighlightControl from "../../../shared/sheet-view/SheetHighlightControl.vue";
 import SheetZoomMenu from "../../../shared/sheet-view/SheetZoomMenu.vue";
 
-type SheetViewMode = "normal" | "page-break-preview" | "page-layout";
+import type { SheetViewMode } from "@sheetcraft/sheet-engine/page-layout";
 
-const props = withDefaults(
-  defineProps<{
-    editSessionId?: string;
-    viewMode: SheetViewMode;
-    showFormulaBar: boolean;
-    showHeaders: boolean;
-    showGridLines: boolean;
-    eyeComfortEnabled: boolean;
-    highlightEnabled: boolean;
-    highlightColor: string;
-    fullscreen: boolean;
-    fullscreenAvailable: boolean;
-    zoom: number;
-    freezeDisabled: boolean;
-    activeCell: { row: number; column: number };
-    freezePanes: { rows: number; columns: number };
-    showPageRulers?: boolean;
-    showPageMargins?: boolean;
-    showPageWhiteSpace?: boolean;
-    pageRulerUnit?: "mm" | "cm" | "in";
-  }>(),
-  {
-    showPageRulers: true,
-    showPageMargins: false,
-    showPageWhiteSpace: true,
-    pageRulerUnit: "cm",
-  },
-);
-const emit = defineEmits<{
-  "update:viewMode": [value: SheetViewMode];
-  "update:showFormulaBar": [value: boolean];
-  "update:showHeaders": [value: boolean];
-  "update:showGridLines": [value: boolean];
-  "update:eyeComfortEnabled": [value: boolean];
-  "update:highlightEnabled": [value: boolean];
-  "update:highlightColor": [value: string];
-  "update:zoom": [value: number];
-  "update:showPageRulers": [value: boolean];
-  "update:showPageMargins": [value: boolean];
-  "update:showPageWhiteSpace": [value: boolean];
-  "update:pageRulerUnit": [value: "mm" | "cm" | "in"];
-  toggleFullscreen: [];
-  fitSelection: [];
-  freeze: [mode: "panes" | "rows" | "columns" | "top-row" | "first-column"];
-  unfreeze: [];
+export interface ViewToolbarActions {
+  setViewMode(mode: SheetViewMode): void;
+  toggleFullscreen(): void;
+  fitSelection(): void;
+  freeze(mode: "panes" | "rows" | "columns" | "top-row" | "first-column"): void;
+  unfreeze(): void;
+}
+
+const props = defineProps<{
+  actions: ViewToolbarActions;
+  editSessionId?: string;
+  viewMode: SheetViewMode;
+  fullscreen: boolean;
+  fullscreenAvailable: boolean;
+  freezeDisabled: boolean;
+  activeCell: { row: number; column: number };
+  freezePanes: { rows: number; columns: number };
 }>();
+const showFormulaBar = defineModel<boolean>("showFormulaBar", { required: true });
+const showHeaders = defineModel<boolean>("showHeaders", { required: true });
+const showGridLines = defineModel<boolean>("showGridLines", { required: true });
+const eyeComfortEnabled = defineModel<boolean>("eyeComfortEnabled", { required: true });
+const highlightEnabled = defineModel<boolean>("highlightEnabled", { required: true });
+const highlightColor = defineModel<string>("highlightColor", { required: true });
+const zoom = defineModel<number>("zoom", { required: true });
+const showPageRulers = defineModel<boolean>("showPageRulers", { default: true });
+const showPageMargins = defineModel<boolean>("showPageMargins", { default: false });
+const showPageWhiteSpace = defineModel<boolean>("showPageWhiteSpace", { default: true });
+const pageRulerUnit = defineModel<"mm" | "cm" | "in">("pageRulerUnit", { default: "cm" });
 const { t } = useAppI18n();
 const rulerUnitSelectId = `view-ruler-unit-${useId()}`;
 const pageRulerUnitOptions = computed(() => [
@@ -82,24 +65,15 @@ const pageRulerUnitOptions = computed(() => [
       :aria-label="t('viewTools.display')"
     >
       <div class="view-toolbar__checks">
-        <TCheckbox
-          :model-value="showFormulaBar"
-          data-view-option="formula-bar"
-          @update:model-value="emit('update:showFormulaBar', Boolean($event))"
-          >{{ t("viewTools.formulaBar") }}</TCheckbox
-        >
-        <TCheckbox
-          :model-value="showGridLines"
-          data-view-option="grid-lines"
-          @update:model-value="emit('update:showGridLines', Boolean($event))"
-          >{{ t("statusBar.showGridLines") }}</TCheckbox
-        >
-        <TCheckbox
-          :model-value="showHeaders"
-          data-view-option="headers"
-          @update:model-value="emit('update:showHeaders', Boolean($event))"
-          >{{ t("statusBar.showHeaders") }}</TCheckbox
-        >
+        <TCheckbox v-model="showFormulaBar" data-view-option="formula-bar">{{
+          t("viewTools.formulaBar")
+        }}</TCheckbox>
+        <TCheckbox v-model="showGridLines" data-view-option="grid-lines">{{
+          t("statusBar.showGridLines")
+        }}</TCheckbox>
+        <TCheckbox v-model="showHeaders" data-view-option="headers">{{
+          t("statusBar.showHeaders")
+        }}</TCheckbox>
       </div>
       <RibbonButton
         variant="tall"
@@ -107,7 +81,7 @@ const pageRulerUnitOptions = computed(() => [
         :text="t('statusBar.normalView')"
         :pressed="viewMode === 'normal'"
         data-view-tool="normal-view"
-        @activate="emit('update:viewMode', 'normal')"
+        @activate="actions.setViewMode('normal')"
         ><Table2 aria-hidden="true"
       /></RibbonButton>
       <RibbonButton
@@ -116,7 +90,7 @@ const pageRulerUnitOptions = computed(() => [
         :text="t('viewTools.pageBreakPreview')"
         :pressed="viewMode === 'page-break-preview'"
         data-view-tool="page-break-preview"
-        @activate="emit('update:viewMode', 'page-break-preview')"
+        @activate="actions.setViewMode('page-break-preview')"
         ><SheetPageBreakIcon
       /></RibbonButton>
       <RibbonButton
@@ -125,7 +99,7 @@ const pageRulerUnitOptions = computed(() => [
         :text="t('statusBar.pageLayoutView')"
         :pressed="viewMode === 'page-layout'"
         data-view-tool="page-layout-view"
-        @activate="emit('update:viewMode', 'page-layout')"
+        @activate="actions.setViewMode('page-layout')"
         ><FileText aria-hidden="true"
       /></RibbonButton>
     </section>
@@ -138,24 +112,15 @@ const pageRulerUnitOptions = computed(() => [
       :aria-label="t('pageLayout.rulers')"
     >
       <div class="view-toolbar__checks view-toolbar__checks--page-layout">
-        <TCheckbox
-          :model-value="showPageRulers"
-          data-page-layout-option="rulers"
-          @update:model-value="emit('update:showPageRulers', Boolean($event))"
-          >{{ t("pageLayout.showRulers") }}</TCheckbox
-        >
-        <TCheckbox
-          :model-value="showPageMargins"
-          data-page-layout-option="margins"
-          @update:model-value="emit('update:showPageMargins', Boolean($event))"
-          >{{ t("pageLayout.showMargins") }}</TCheckbox
-        >
-        <TCheckbox
-          :model-value="showPageWhiteSpace"
-          data-page-layout-option="white-space"
-          @update:model-value="emit('update:showPageWhiteSpace', Boolean($event))"
-          >{{ t("pageLayout.showWhiteSpace") }}</TCheckbox
-        >
+        <TCheckbox v-model="showPageRulers" data-page-layout-option="rulers">{{
+          t("pageLayout.showRulers")
+        }}</TCheckbox>
+        <TCheckbox v-model="showPageMargins" data-page-layout-option="margins">{{
+          t("pageLayout.showMargins")
+        }}</TCheckbox>
+        <TCheckbox v-model="showPageWhiteSpace" data-page-layout-option="white-space">{{
+          t("pageLayout.showWhiteSpace")
+        }}</TCheckbox>
         <label :for="rulerUnitSelectId">
           <span class="ui-visually-hidden">{{ t("pageLayout.rulerUnits") }}</span>
           <TSelect
@@ -166,11 +131,10 @@ const pageRulerUnitOptions = computed(() => [
                 'aria-label': t('pageLayout.rulerUnits'),
               },
             }"
-            :model-value="pageRulerUnit"
+            v-model="pageRulerUnit"
             :options="pageRulerUnitOptions"
             data-page-layout-option="ruler-unit"
             size="small"
-            @update:model-value="emit('update:pageRulerUnit', $event as 'mm' | 'cm' | 'in')"
           />
         </label>
       </div>
@@ -188,15 +152,13 @@ const pageRulerUnitOptions = computed(() => [
         :text="t('statusBar.eyeComfortMode')"
         :pressed="eyeComfortEnabled"
         data-view-tool="eye-comfort"
-        @activate="emit('update:eyeComfortEnabled', !eyeComfortEnabled)"
+        @activate="eyeComfortEnabled = !eyeComfortEnabled"
         ><Eye aria-hidden="true"
       /></RibbonButton>
       <SheetHighlightControl
         variant="ribbon"
-        :highlight-enabled="highlightEnabled"
-        :highlight-color="highlightColor"
-        @update:highlight-enabled="emit('update:highlightEnabled', $event)"
-        @update:highlight-color="emit('update:highlightColor', $event)"
+        v-model:highlight-enabled="highlightEnabled"
+        v-model:highlight-color="highlightColor"
       />
       <RibbonButton
         variant="tall"
@@ -205,7 +167,7 @@ const pageRulerUnitOptions = computed(() => [
         :pressed="fullscreen"
         :disabled="!fullscreenAvailable"
         data-view-tool="fullscreen"
-        @activate="emit('toggleFullscreen')"
+        @activate="actions.toggleFullscreen"
         ><Minimize2 v-if="fullscreen" aria-hidden="true" /><Maximize2 v-else aria-hidden="true"
       /></RibbonButton>
     </section>
@@ -221,14 +183,14 @@ const pageRulerUnitOptions = computed(() => [
         :label="t('statusBar.zoomLevel', { value: 100 })"
         :text="t('common.reset')"
         data-view-tool="zoom-100"
-        @activate="emit('update:zoom', 100)"
+        @activate="zoom = 100"
         ><RotateCcw aria-hidden="true"
       /></RibbonButton>
       <SheetZoomMenu
         variant="ribbon"
         :zoom="zoom"
-        @select="emit('update:zoom', $event)"
-        @fit-selection="emit('fitSelection')"
+        @select="zoom = $event"
+        @fit-selection="actions.fitSelection"
       />
     </section>
     <section
@@ -242,8 +204,8 @@ const pageRulerUnitOptions = computed(() => [
         :disabled="freezeDisabled"
         :active-cell="activeCell"
         :freeze="freezePanes"
-        @freeze="emit('freeze', $event)"
-        @unfreeze="emit('unfreeze')"
+        @freeze="actions.freeze"
+        @unfreeze="actions.unfreeze"
       />
     </section>
   </RibbonToolbar>

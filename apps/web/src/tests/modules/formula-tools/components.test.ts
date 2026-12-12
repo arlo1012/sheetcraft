@@ -7,6 +7,18 @@ import {
   loadLocaleMessages,
 } from "../../../shared/i18n";
 
+function createToolbarActions() {
+  return {
+    insertFunction: vi.fn(),
+    aggregate: vi.fn(),
+    openNames: vi.fn(),
+    createNamesFromSelection: vi.fn(),
+    updateCalculationSettings: vi.fn(),
+    recalculate: vi.fn(),
+    focusFormulaBar: vi.fn(),
+  };
+}
+
 beforeAll(async () => {
   await Promise.all([
     loadLocaleMessages("en-US"),
@@ -45,6 +57,7 @@ function mountToolbar() {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
     props: {
+      actions: createToolbarActions(),
       editSessionId: "edit-1",
       recentFunctions: ["IF"],
       nameCreationEnabled: true,
@@ -61,10 +74,10 @@ function mountToolbar() {
 }
 
 describe("FormulaToolbar", () => {
-  test("emits the primary aggregate and a category function without committing the edit session", async () => {
+  test("invokes the primary aggregate and a category function without committing the edit session", async () => {
     const wrapper = mountToolbar();
     await wrapper.get('[role="button"][aria-label="AutoSum"]').trigger("click");
-    expect(wrapper.emitted("aggregate")).toEqual([["SUM"]]);
+    expect(wrapper.props("actions").aggregate).toHaveBeenCalledExactlyOnceWith("SUM");
     await wrapper.get(".formula-category-menu__trigger").trigger("click");
     await vi.waitFor(() =>
       expect(document.querySelector("[data-formula-function]")).not.toBeNull(),
@@ -74,7 +87,7 @@ describe("FormulaToolbar", () => {
     );
     expect(menu).not.toBeNull();
     menu?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(wrapper.emitted("insertFunction")?.[0]?.[0]).toBeTruthy();
+    expect(wrapper.props("actions").insertFunction).toHaveBeenCalledWith(expect.any(String));
   });
 
   test("opens the function browser and inserts the selected function", async () => {
@@ -86,8 +99,8 @@ describe("FormulaToolbar", () => {
       ".formula-function-browser__results button",
     );
     option?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    expect(wrapper.emitted("insertFunction")?.[0]?.[0]).toBeTruthy();
-    expect(wrapper.emitted("interactionEnd")).toHaveLength(1);
+    expect(wrapper.props("actions").insertFunction).toHaveBeenCalledWith(expect.any(String));
+    expect(wrapper.props("actions").focusFormulaBar).toHaveBeenCalledTimes(1);
   });
 
   test("focuses search, supports result keys, and closes on Escape", async () => {
@@ -109,7 +122,7 @@ describe("FormulaToolbar", () => {
     );
     await nextTick();
     expect(document.querySelector(".formula-function-browser")).toBeNull();
-    expect(wrapper.emitted("interactionEnd")).toHaveLength(1);
+    expect(wrapper.props("actions").focusFormulaBar).toHaveBeenCalledTimes(1);
   });
 
   test("creates names from selected label edges and sends actual calculation settings", async () => {
@@ -131,7 +144,10 @@ describe("FormulaToolbar", () => {
     document
       .querySelector<HTMLElement>("[data-formula-name-confirm]")
       ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(wrapper.emitted("createNamesFromSelection")).toEqual([[["top", "left"]]]);
+    expect(wrapper.props("actions").createNamesFromSelection).toHaveBeenCalledExactlyOnceWith([
+      "top",
+      "left",
+    ]);
 
     await wrapper.get('[aria-label="Calculation options"]').trigger("click");
     await vi.waitFor(() =>
@@ -142,7 +158,7 @@ describe("FormulaToolbar", () => {
     )[1];
     manual?.closest("label")?.click();
     await nextTick();
-    expect(wrapper.emitted("updateCalculationSettings")).toEqual([
+    expect(vi.mocked(wrapper.props("actions").updateCalculationSettings).mock.calls).toEqual([
       [{ mode: "manual", iterative: false, maxIterations: 100, maxChange: 0.001 }],
     ]);
   });

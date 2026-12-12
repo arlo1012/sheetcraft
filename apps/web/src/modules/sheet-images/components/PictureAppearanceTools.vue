@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivePanel from "../../../shared/tabs/ActivePanel.vue";
 import type { PictureEffectEdit } from "../picture-effect-edit";
 import { computed, nextTick, ref, useId, watch } from "vue";
 import { Palette, Square, RotateCcw, Pipette, Frame, SlidersHorizontal } from "lucide-vue-next";
@@ -44,6 +45,7 @@ const props = defineProps<{
   disabled: boolean;
   formatDisabled?: boolean;
   effectHandler?: (edit: PictureEffectEdit) => boolean;
+  formatHandler: (target?: "effects") => void;
   appearanceCommitHandler?: (patch: Partial<ImageAppearance>) => boolean;
   pickTransparentColor?: (commit: (patch: Partial<ImageAppearance>) => boolean) => boolean;
   restoreEffectsFocusTarget?: () => HTMLElement | null;
@@ -59,7 +61,6 @@ requireAppearanceSource(props.image);
 const sourceImage = computed(() => requireAppearanceSource(props.image));
 const emit = defineEmits<{
   change: [patch: Partial<ImageAppearance> | undefined];
-  format: [target?: "effects"];
 }>();
 const { t } = useAppI18n();
 const effectsMenu = ref<InstanceType<typeof PictureEffectsMenu>>();
@@ -82,12 +83,15 @@ const correctionsButton = ref<InstanceType<typeof RibbonMenuButton>>();
 const colorButton = ref<InstanceType<typeof RibbonMenuButton>>();
 const borderButton = ref<InstanceType<typeof RibbonMenuButton>>();
 const transparentColorButton = ref<InstanceType<typeof RibbonSplitButton>>();
+const triggerMode = computed(() => {
+  const current = mode.value;
+  return current === "design" || current === "filters" || current === "transparency"
+    ? "more"
+    : current;
+});
 const triggerRef = computed(() => {
-  switch (mode.value) {
+  switch (triggerMode.value) {
     case "more":
-    case "design":
-    case "filters":
-    case "transparency":
       return moreButton.value?.rootElement ?? null;
     case "corrections":
       return correctionsButton.value?.rootElement ?? null;
@@ -109,6 +113,7 @@ const { open, floatingStyles, dismiss, toggleMenu, onTriggerKeydown } = useMenu(
   onOpen: () => menuGeneration++,
   onDismiss: () => menuGeneration++,
 });
+const expandedTrigger = computed(() => (open.value ? triggerMode.value : undefined));
 const appearance = computed(() => sourceImage.value.transform?.appearance ?? {});
 const workbookTheme = useWorkbookTheme();
 const ownLine = computed(() => getPictureOwnDetailedStyle(appearance.value)?.line);
@@ -176,6 +181,21 @@ function beginTransparentColorPick(): void {
   props.pickTransparentColor(commit);
 }
 type AppearanceNumber = "brightness" | "contrast" | "saturation" | "opacity" | "borderWidth";
+const numberFields = computed<readonly AppearanceNumber[]>(() => {
+  switch (mode.value) {
+    case "corrections":
+      return ["brightness", "contrast", "saturation"];
+    case "border":
+      return ["borderWidth"];
+    case "transparency":
+      return ["opacity"];
+    default:
+      return [];
+  }
+});
+function numberLabel(field: AppearanceNumber): string {
+  return t(`picture.${field === "opacity" ? "transparency" : field}`);
+}
 function numberValue(key: AppearanceNumber): number {
   return key === "borderWidth" ? outlineWidth.value : (appearance.value[key] ?? 1);
 }
@@ -264,7 +284,7 @@ const openFormat = computed(() => {
     if (props.disabled || !open.value || image !== props.image || generation !== menuGeneration)
       return;
     dismiss("programmatic", true);
-    emit("format");
+    props.formatHandler();
   };
 });
 function reset(): void {
@@ -288,7 +308,7 @@ function reset(): void {
         :text="t('picture.transparentColor')"
         :disabled="disabled || !pickTransparentColor || !appearanceCommitHandler"
         :menu-disabled="disabled"
-        :expanded="open && mode === 'transparentColor'"
+        :expanded="expandedTrigger === 'transparentColor'"
         :menu-id="menuId"
         @activate="beginTransparentColorPick()"
         @toggle-menu="toggle('transparentColor')"
@@ -300,7 +320,7 @@ function reset(): void {
         :label="t('picture.color')"
         :text="t('picture.color')"
         :disabled="disabled"
-        :expanded="open && mode === 'color'"
+        :expanded="expandedTrigger === 'color'"
         :menu-id="menuId"
         @activate="toggle('color')"
         @keydown="keydown('color', $event)"
@@ -313,7 +333,7 @@ function reset(): void {
         :label="t('picture.adjustments')"
         :text="t('picture.adjustments')"
         :disabled="disabled"
-        :expanded="open && mode === 'corrections'"
+        :expanded="expandedTrigger === 'corrections'"
         :menu-id="menuId"
         @activate="toggle('corrections')"
         @keydown="keydown('corrections', $event)"
@@ -324,7 +344,7 @@ function reset(): void {
         :label="t('picture.style')"
         :text="t('picture.style')"
         :disabled="disabled"
-        :expanded="open && ['more', 'design', 'filters', 'transparency'].includes(mode)"
+        :expanded="expandedTrigger === 'more'"
         :menu-id="menuId"
         @activate="toggle('more')"
         @keydown="keydown('more', $event)"
@@ -339,7 +359,7 @@ function reset(): void {
       :appearance="appearance"
       :disabled="disabled"
       :effect-handler="effectHandler"
-      @format="emit('format', 'effects')"
+      @format="formatHandler('effects')"
     />
     <div class="picture-appearance__stack">
       <RibbonMenuButton
@@ -347,7 +367,7 @@ function reset(): void {
         :label="t('picture.border')"
         :text="t('picture.border')"
         :disabled="disabled"
-        :expanded="open && mode === 'border'"
+        :expanded="expandedTrigger === 'border'"
         :menu-id="menuId"
         @activate="toggle('border')"
         @keydown="keydown('border', $event)"
@@ -372,103 +392,31 @@ function reset(): void {
       >
         <template #body>
           <p
-            v-if="
-              !appearanceCommitHandler && ['corrections', 'border', 'transparency'].includes(mode)
-            "
+            v-if="!appearanceCommitHandler && numberFields.length"
             class="picture-appearance__hint"
             role="status"
           >
             {{ t("picture.numericViewerReadOnly") }}
           </p>
-          <template v-if="mode === 'corrections'">
-            <GallerySection :title="t('picture.adjustments')">
-              <div
-                class="picture-appearance__field"
-                role="group"
-                :aria-label="t('picture.brightness')"
-              >
-                <span>{{ t("picture.brightness") }}</span
-                ><NumericField
-                  :owner-key="numberOwnerKey('brightness')"
-                  :value="{ kind: 'value', value: numberValue('brightness') }"
-                  :spec="numberSpec('brightness')"
-                  :label="t('picture.brightness')"
-                  :disabled="disabled"
-                  :read-only="!appearanceCommitHandler"
-                  :hide-reason="!appearanceCommitHandler"
-                  :reason="
-                    !appearanceCommitHandler ? t('picture.numericViewerReadOnly') : undefined
-                  "
-                  :invalid-message="t('pictureFormat.outOfRange')"
-                  :rejected-message="t('picture.operationFailed')"
-                  :stale-message="t('pictureFormat.staleOwner')"
-                  presentation="column"
-                  :on-commit="numberCallbacks.brightness"
-                />
-              </div>
-              <div
-                class="picture-appearance__field"
-                role="group"
-                :aria-label="t('picture.contrast')"
-              >
-                <span>{{ t("picture.contrast") }}</span
-                ><NumericField
-                  :owner-key="numberOwnerKey('contrast')"
-                  :value="{ kind: 'value', value: numberValue('contrast') }"
-                  :spec="numberSpec('contrast')"
-                  :label="t('picture.contrast')"
-                  :disabled="disabled"
-                  :read-only="!appearanceCommitHandler"
-                  :hide-reason="!appearanceCommitHandler"
-                  :reason="
-                    !appearanceCommitHandler ? t('picture.numericViewerReadOnly') : undefined
-                  "
-                  :invalid-message="t('pictureFormat.outOfRange')"
-                  :rejected-message="t('picture.operationFailed')"
-                  :stale-message="t('pictureFormat.staleOwner')"
-                  presentation="column"
-                  :on-commit="numberCallbacks.contrast"
-                />
-              </div>
-              <div
-                class="picture-appearance__field"
-                role="group"
-                :aria-label="t('picture.saturation')"
-              >
-                <span>{{ t("picture.saturation") }}</span
-                ><NumericField
-                  :owner-key="numberOwnerKey('saturation')"
-                  :value="{ kind: 'value', value: numberValue('saturation') }"
-                  :spec="numberSpec('saturation')"
-                  :label="t('picture.saturation')"
-                  :disabled="disabled"
-                  :read-only="!appearanceCommitHandler"
-                  :hide-reason="!appearanceCommitHandler"
-                  :reason="
-                    !appearanceCommitHandler ? t('picture.numericViewerReadOnly') : undefined
-                  "
-                  :invalid-message="t('pictureFormat.outOfRange')"
-                  :rejected-message="t('picture.operationFailed')"
-                  :stale-message="t('pictureFormat.staleOwner')"
-                  presentation="column"
-                  :on-commit="numberCallbacks.saturation"
-                />
-              </div>
-            </GallerySection>
-          </template>
-          <GallerySection v-else-if="mode === 'border'" :title="t('picture.border')">
-            <ColorPalette :model-value="outlineColor" @select="outlineSelect" />
+          <GallerySection v-if="numberFields.length" :title="label">
+            <ColorPalette
+              v-if="mode === 'border'"
+              :model-value="outlineColor"
+              @select="outlineSelect"
+            />
             <div
+              v-for="field in numberFields"
+              :key="field"
               class="picture-appearance__field"
               role="group"
-              :aria-label="t('picture.borderWidth')"
+              :aria-label="numberLabel(field)"
             >
-              <span>{{ t("picture.borderWidth") }}</span
-              ><NumericField
-                :owner-key="numberOwnerKey('borderWidth')"
-                :value="{ kind: 'value', value: numberValue('borderWidth') }"
-                :spec="numberSpec('borderWidth')"
-                :label="t('picture.borderWidth')"
+              <span>{{ field === "opacity" ? "%" : numberLabel(field) }}</span>
+              <NumericField
+                :owner-key="numberOwnerKey(field)"
+                :value="{ kind: 'value', value: numberValue(field) }"
+                :spec="numberSpec(field)"
+                :label="numberLabel(field)"
                 :disabled="disabled"
                 :read-only="!appearanceCommitHandler"
                 :hide-reason="!appearanceCommitHandler"
@@ -477,14 +425,11 @@ function reset(): void {
                 :rejected-message="t('picture.operationFailed')"
                 :stale-message="t('pictureFormat.staleOwner')"
                 presentation="column"
-                :on-commit="numberCallbacks.borderWidth"
+                :on-commit="numberCallbacks[field]"
               />
             </div>
           </GallerySection>
-          <GallerySection
-            v-else-if="mode === 'transparentColor'"
-            :title="t('picture.transparentColor')"
-          >
+          <GallerySection v-else-if="mode === 'transparentColor'" :title="label">
             <p class="picture-appearance__hint">{{ t("picture.transparentColorHint") }}</p>
             <ColorPalette
               :model-value="appearance.transparentColor ?? '#FFFFFF'"
@@ -492,186 +437,166 @@ function reset(): void {
               @select="change({ transparentColor: $event ?? '#FFFFFF' })"
             />
           </GallerySection>
-          <GallerySection v-else-if="mode === 'transparency'" :title="t('picture.transparency')">
-            <div
-              class="picture-appearance__field"
-              role="group"
-              :aria-label="t('picture.transparency')"
-            >
-              <span>%</span
-              ><NumericField
-                :owner-key="numberOwnerKey('opacity')"
-                :value="{ kind: 'value', value: numberValue('opacity') }"
-                :spec="numberSpec('opacity')"
-                :label="t('picture.transparency')"
-                :disabled="disabled"
-                :read-only="!appearanceCommitHandler"
-                :hide-reason="!appearanceCommitHandler"
-                :reason="!appearanceCommitHandler ? t('picture.numericViewerReadOnly') : undefined"
-                :invalid-message="t('pictureFormat.outOfRange')"
-                :rejected-message="t('picture.operationFailed')"
-                :stale-message="t('pictureFormat.staleOwner')"
-                presentation="column"
-                :on-commit="numberCallbacks.opacity"
-              />
-            </div>
-          </GallerySection>
         </template>
         <template #footer>
-          <template v-if="mode === 'more'">
-            <MenuItem @select="toggle('design')">{{ t("picture.design") }}</MenuItem>
-            <MenuItem @select="toggle('filters')">{{ t("picture.filters") }}</MenuItem>
-            <MenuItem @select="toggle('transparency')">{{ t("picture.transparency") }}</MenuItem>
-          </template>
-          <template v-if="mode === 'design'">
-            <MenuItem
-              @select="
-                preset({
-                  border: { color: '#FFFFFF', width: 6 },
-                  shadow: 'soft',
-                  reflection: undefined,
-                })
-              "
-              >{{ t("picture.designPlain") }}</MenuItem
-            >
-            <MenuItem
-              @select="preset({ border: undefined, shadow: 'soft', reflection: undefined })"
-              >{{ t("picture.designShadow") }}</MenuItem
-            >
-            <MenuItem v-if="isFramed" :disabled="disabled" @select="openFormat">
-              {{ t("picture.reflection") }} · {{ t("pictureFormat.paneTitle") }}
-            </MenuItem>
-            <MenuItem
-              v-else
-              @select="
-                preset({
-                  border: { color: '#D9E2F3', width: 2 },
-                  shadow: undefined,
-                  reflection: true,
-                })
-              "
-              >{{ t("picture.designReflection") }}</MenuItem
-            >
-          </template>
-          <template v-if="mode === 'filters'">
-            <MenuItem
-              @select="
-                preset({
-                  grayscale: undefined,
-                  sepia: undefined,
-                  saturation: undefined,
-                  brightness: undefined,
-                  contrast: undefined,
-                })
-              "
-              >{{ t("picture.originalColor") }}</MenuItem
-            >
-            <MenuItem
-              @select="
-                preset({
-                  grayscale: 1,
-                  sepia: undefined,
-                  saturation: 1,
-                  brightness: 1,
-                  contrast: 1.1,
-                })
-              "
-              >{{ t("picture.grayscale") }}</MenuItem
-            >
-            <MenuItem
-              @select="
-                preset({
-                  grayscale: undefined,
-                  sepia: 0.4,
-                  saturation: 1.15,
-                  brightness: 1.05,
-                  contrast: 1,
-                })
-              "
-              >{{ t("picture.filterWarm") }}</MenuItem
-            >
-            <MenuItem
-              @select="
-                preset({
-                  grayscale: 0.15,
-                  sepia: undefined,
-                  saturation: 0.75,
-                  brightness: 1.1,
-                  contrast: 0.9,
-                })
-              "
-              >{{ t("picture.filterCool") }}</MenuItem
-            >
-            <MenuItem
-              @select="
-                preset({
-                  grayscale: undefined,
-                  sepia: undefined,
-                  saturation: 1.5,
-                  brightness: 1.05,
-                  contrast: 1.2,
-                })
-              "
-              >{{ t("picture.filterVivid") }}</MenuItem
-            >
-            <MenuItem
-              @select="
-                preset({
-                  grayscale: 0.25,
-                  sepia: 0.1,
-                  saturation: 0.7,
-                  brightness: 1.15,
-                  contrast: 0.8,
-                })
-              "
-              >{{ t("picture.filterFade") }}</MenuItem
-            >
-          </template>
-          <template v-if="mode === 'color'">
-            <MenuItem
-              @select="
-                preset({
-                  grayscale: undefined,
-                  sepia: undefined,
-                  saturation: undefined,
-                  brightness: undefined,
-                  contrast: undefined,
-                })
-              "
-              >{{ t("picture.originalColor") }}</MenuItem
-            >
-            <MenuItem @select="preset({ grayscale: 1, sepia: undefined })">{{
-              t("picture.grayscale")
-            }}</MenuItem>
-            <MenuItem @select="preset({ sepia: 1, grayscale: undefined })">{{
-              t("picture.sepia")
-            }}</MenuItem>
-            <MenuItem
-              @select="preset({ saturation: 1.5, grayscale: undefined, sepia: undefined })"
-              >{{ t("picture.vivid") }}</MenuItem
-            >
-          </template>
+          <ActivePanel :name="mode === 'corrections' ? undefined : mode">
+            <template #more>
+              <MenuItem @select="toggle('design')">{{ t("picture.design") }}</MenuItem>
+              <MenuItem @select="toggle('filters')">{{ t("picture.filters") }}</MenuItem>
+              <MenuItem @select="toggle('transparency')">{{ t("picture.transparency") }}</MenuItem>
+            </template>
+            <template #design>
+              <MenuItem
+                @select="
+                  preset({
+                    border: { color: '#FFFFFF', width: 6 },
+                    shadow: 'soft',
+                    reflection: undefined,
+                  })
+                "
+                >{{ t("picture.designPlain") }}</MenuItem
+              >
+              <MenuItem
+                @select="preset({ border: undefined, shadow: 'soft', reflection: undefined })"
+                >{{ t("picture.designShadow") }}</MenuItem
+              >
+              <MenuItem v-if="isFramed" :disabled="disabled" @select="openFormat">
+                {{ t("picture.reflection") }} · {{ t("pictureFormat.paneTitle") }}
+              </MenuItem>
+              <MenuItem
+                v-else
+                @select="
+                  preset({
+                    border: { color: '#D9E2F3', width: 2 },
+                    shadow: undefined,
+                    reflection: true,
+                  })
+                "
+                >{{ t("picture.designReflection") }}</MenuItem
+              >
+            </template>
+            <template #filters>
+              <MenuItem
+                @select="
+                  preset({
+                    grayscale: undefined,
+                    sepia: undefined,
+                    saturation: undefined,
+                    brightness: undefined,
+                    contrast: undefined,
+                  })
+                "
+                >{{ t("picture.originalColor") }}</MenuItem
+              >
+              <MenuItem
+                @select="
+                  preset({
+                    grayscale: 1,
+                    sepia: undefined,
+                    saturation: 1,
+                    brightness: 1,
+                    contrast: 1.1,
+                  })
+                "
+                >{{ t("picture.grayscale") }}</MenuItem
+              >
+              <MenuItem
+                @select="
+                  preset({
+                    grayscale: undefined,
+                    sepia: 0.4,
+                    saturation: 1.15,
+                    brightness: 1.05,
+                    contrast: 1,
+                  })
+                "
+                >{{ t("picture.filterWarm") }}</MenuItem
+              >
+              <MenuItem
+                @select="
+                  preset({
+                    grayscale: 0.15,
+                    sepia: undefined,
+                    saturation: 0.75,
+                    brightness: 1.1,
+                    contrast: 0.9,
+                  })
+                "
+                >{{ t("picture.filterCool") }}</MenuItem
+              >
+              <MenuItem
+                @select="
+                  preset({
+                    grayscale: undefined,
+                    sepia: undefined,
+                    saturation: 1.5,
+                    brightness: 1.05,
+                    contrast: 1.2,
+                  })
+                "
+                >{{ t("picture.filterVivid") }}</MenuItem
+              >
+              <MenuItem
+                @select="
+                  preset({
+                    grayscale: 0.25,
+                    sepia: 0.1,
+                    saturation: 0.7,
+                    brightness: 1.15,
+                    contrast: 0.8,
+                  })
+                "
+                >{{ t("picture.filterFade") }}</MenuItem
+              >
+            </template>
+            <template #color>
+              <MenuItem
+                @select="
+                  preset({
+                    grayscale: undefined,
+                    sepia: undefined,
+                    saturation: undefined,
+                    brightness: undefined,
+                    contrast: undefined,
+                  })
+                "
+                >{{ t("picture.originalColor") }}</MenuItem
+              >
+              <MenuItem @select="preset({ grayscale: 1, sepia: undefined })">{{
+                t("picture.grayscale")
+              }}</MenuItem>
+              <MenuItem @select="preset({ sepia: 1, grayscale: undefined })">{{
+                t("picture.sepia")
+              }}</MenuItem>
+              <MenuItem
+                @select="preset({ saturation: 1.5, grayscale: undefined, sepia: undefined })"
+                >{{ t("picture.vivid") }}</MenuItem
+              >
+            </template>
 
-          <MenuItem v-else-if="mode === 'border'" @select="preset({ border: undefined })">{{
-            t("picture.noBorder")
-          }}</MenuItem>
-          <template v-else-if="mode === 'transparentColor'">
-            <MenuItem
-              :disabled="!pickTransparentColor || !appearanceCommitHandler"
-              @select="beginTransparentColorPick()"
-              >{{ t("picture.pickTransparentColor") }}</MenuItem
+            <template #border
+              ><MenuItem @select="preset({ border: undefined })">{{
+                t("picture.noBorder")
+              }}</MenuItem></template
             >
-            <MenuItem
-              @select="preset({ transparentColor: undefined, transparentTolerance: undefined })"
-              >{{ t("picture.clearTransparentColor") }}</MenuItem
-            >
-          </template>
-          <template v-else-if="mode === 'transparency'">
-            <MenuItem @select="preset({ opacity: 1 })">0%</MenuItem>
-            <MenuItem @select="preset({ opacity: 0.75 })">25%</MenuItem>
-            <MenuItem @select="preset({ opacity: 0.5 })">50%</MenuItem>
-            <MenuItem @select="preset({ opacity: 0.25 })">75%</MenuItem>
-          </template>
+            <template #transparentColor>
+              <MenuItem
+                :disabled="!pickTransparentColor || !appearanceCommitHandler"
+                @select="beginTransparentColorPick()"
+                >{{ t("picture.pickTransparentColor") }}</MenuItem
+              >
+              <MenuItem
+                @select="preset({ transparentColor: undefined, transparentTolerance: undefined })"
+                >{{ t("picture.clearTransparentColor") }}</MenuItem
+              >
+            </template>
+            <template #transparency>
+              <MenuItem @select="preset({ opacity: 1 })">0%</MenuItem>
+              <MenuItem @select="preset({ opacity: 0.75 })">25%</MenuItem>
+              <MenuItem @select="preset({ opacity: 0.5 })">50%</MenuItem>
+              <MenuItem @select="preset({ opacity: 0.25 })">75%</MenuItem>
+            </template>
+          </ActivePanel>
         </template>
       </MenuSurface>
     </Teleport>

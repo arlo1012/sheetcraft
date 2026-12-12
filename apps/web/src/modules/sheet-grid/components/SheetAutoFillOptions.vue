@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown, Table2 } from "lucide-vue-next";
-import type { CellFillMode } from "@sheetcraft/core/cell-autofill";
+import { CELL_FILL_MODES, type CellFillMode } from "@sheetcraft/core/cell-autofill";
 import { computed, ref, useId } from "vue";
 import { useMenu } from "../../../shared/menu/useMenu";
 import { useAppI18n } from "../../../shared/i18n";
@@ -48,16 +48,10 @@ const {
   pointerFocus: "menu",
 });
 
-function isAvailable(mode: CellFillMode): boolean {
-  return props.availableModes.includes(mode);
-}
-
-function isSelected(mode: CellFillMode): boolean {
-  return props.currentMode === mode;
-}
+const modes = computed(() => CELL_FILL_MODES.filter((mode) => props.availableModes.includes(mode)));
 
 function selectMode(mode: CellFillMode): void {
-  if (!isAvailable(mode)) return;
+  if (!props.availableModes.includes(mode)) return;
   dismiss("programmatic", false);
   emit("select", mode);
 }
@@ -101,68 +95,13 @@ function selectMode(mode: CellFillMode): void {
       @click.stop
     >
       <MenuRadioItem
-        v-if="isAvailable('copy')"
-        :checked="isSelected('copy')"
-        data-sheet-auto-fill-mode="copy"
-        @select="selectMode('copy')"
+        v-for="mode in modes"
+        :key="mode"
+        :checked="currentMode === mode"
+        :data-sheet-auto-fill-mode="mode"
+        @select="selectMode(mode)"
       >
-        {{ t("autoFill.copy") }}
-      </MenuRadioItem>
-      <MenuRadioItem
-        v-if="isAvailable('series')"
-        :checked="isSelected('series')"
-        data-sheet-auto-fill-mode="series"
-        @select="selectMode('series')"
-      >
-        {{ t("autoFill.series") }}
-      </MenuRadioItem>
-      <MenuRadioItem
-        v-if="isAvailable('fillFormatsOnly')"
-        :checked="isSelected('fillFormatsOnly')"
-        data-sheet-auto-fill-mode="fillFormatsOnly"
-        @select="selectMode('fillFormatsOnly')"
-      >
-        {{ t("autoFill.fillFormatsOnly") }}
-      </MenuRadioItem>
-      <MenuRadioItem
-        v-if="isAvailable('fillWithoutFormatting')"
-        :checked="isSelected('fillWithoutFormatting')"
-        data-sheet-auto-fill-mode="fillWithoutFormatting"
-        @select="selectMode('fillWithoutFormatting')"
-      >
-        {{ t("autoFill.fillWithoutFormatting") }}
-      </MenuRadioItem>
-      <MenuRadioItem
-        v-if="isAvailable('dateDay')"
-        :checked="isSelected('dateDay')"
-        data-sheet-auto-fill-mode="dateDay"
-        @select="selectMode('dateDay')"
-      >
-        {{ t("autoFill.dateDay") }}
-      </MenuRadioItem>
-      <MenuRadioItem
-        v-if="isAvailable('dateWeekday')"
-        :checked="isSelected('dateWeekday')"
-        data-sheet-auto-fill-mode="dateWeekday"
-        @select="selectMode('dateWeekday')"
-      >
-        {{ t("autoFill.dateWeekday") }}
-      </MenuRadioItem>
-      <MenuRadioItem
-        v-if="isAvailable('dateMonth')"
-        :checked="isSelected('dateMonth')"
-        data-sheet-auto-fill-mode="dateMonth"
-        @select="selectMode('dateMonth')"
-      >
-        {{ t("autoFill.dateMonth") }}
-      </MenuRadioItem>
-      <MenuRadioItem
-        v-if="isAvailable('dateYear')"
-        :checked="isSelected('dateYear')"
-        data-sheet-auto-fill-mode="dateYear"
-        @select="selectMode('dateYear')"
-      >
-        {{ t("autoFill.dateYear") }}
+        {{ t(`autoFill.${mode}`) }}
       </MenuRadioItem>
     </MenuSurface>
   </Teleport>

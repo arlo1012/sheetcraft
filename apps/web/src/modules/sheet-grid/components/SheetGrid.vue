@@ -3,7 +3,6 @@ import type {
   EquationEditSnapshot,
   EquationEditCallbacks,
 } from "../../sheet-drawings/equation/useEquationEditSession";
-import type { PictureContextSourceAction } from "../../sheet-images/picture-context-source-action";
 import { captureCellPictureSourcePresentation } from "../../sheet-images/cell-picture-presentation";
 import { isFramedCellImage } from "@sheetcraft/core/cell-picture-frame";
 import { canEditPictureSelection } from "@sheetcraft/core/picture-protection";
@@ -16,14 +15,12 @@ import {
 const PivotReportFilters = defineAsyncComponent(
   () => import("../../pivot-tables/components/PivotReportFilters.vue"),
 );
-import { isPivotValueCell, type SheetPivotTable } from "@sheetcraft/core/pivot-tables";
+import { isPivotValueCell } from "@sheetcraft/core/pivot-tables";
 const PivotEmptyReports = defineAsyncComponent(
   () => import("../../pivot-tables/components/PivotEmptyReports.vue"),
 );
 import type { SheetDrawing } from "@sheetcraft/core/sheet-drawings";
-import type { SheetChartDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { ChartElementSelection } from "../../charts/chart-format-selection";
-import type { ChartFormatTarget } from "../../charts/chart-format-pane";
 import type { ChartLayoutPreview } from "../../charts/chart-layout-preview";
 import type { TextBoxReferenceResolver } from "../../sheet-drawings/textbox-reference-display";
 import type { ShapeCreationRequest } from "../../sheet-drawings/useShapeCreation";
@@ -32,10 +29,6 @@ import type {
   ShapeTextEditSnapshot,
   ShapeTextEditCallbacks,
 } from "../../sheet-drawings/useShapeTextEditSession";
-import type {
-  SheetGraphicDrawing,
-  SheetFramedGraphicDrawing,
-} from "@sheetcraft/core/sheet-drawings";
 import { canEditCell, canEditRange, canUseSheetPermission } from "@sheetcraft/core/protection";
 import {
   computed,
@@ -48,11 +41,7 @@ import {
   shallowRef,
   watch,
 } from "vue";
-import type {
-  SheetContextAction,
-  SheetContextMenuState,
-  SheetContextRequest,
-} from "../context-menu-contracts";
+import type { SheetContextAction, SheetContextMenuState } from "../context-menu-contracts";
 import { formatCellContentForInput } from "@sheetcraft/core/input";
 import type { ExcelDateSystem } from "@sheetcraft/core/formula";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
@@ -66,7 +55,6 @@ import {
   PAGE_LAYOUT_RULER_SIZE,
   type PageLayoutRulerUnit,
 } from "../../page-layout/page-layout-ruler";
-import type { HeaderFooterEditTarget } from "../../page-layout/header-footer-editor";
 import { columnIndexToLabel, getCellAddressLabel } from "@sheetcraft/core/coordinates";
 import { useAppI18n, type MessageKey } from "../../../shared/i18n";
 import { normalizeSheetZoom } from "../../../shared/sheet-view/zoom";
@@ -87,7 +75,6 @@ import type { FormulaReferenceEditor } from "../../../shared/formula-editing/for
 import type {
   CellEditFinishOptions,
   CellEditSession,
-  CellEditCommit,
 } from "../../../shared/cell-editing/useCellEditSession";
 import type { FormulaReferenceToken } from "../../../shared/formula-editing/formula-reference-tokens";
 import { getWorkbookHistoryShortcut } from "../../../shared/keyboard/workbook-history-shortcuts";
@@ -152,13 +139,13 @@ import { useSheetAutoFill } from "../composables/useSheetAutoFill";
 import type { GridFillFeedback, GridFillRequest, GridFillResult } from "../auto-fill-contracts";
 import { useSheetViewport } from "../composables/useSheetViewport";
 import type { SheetHorizontalScrollState } from "../horizontal-scroll";
-import type { ImageInsertMode } from "../../sheet-images/useSheetImageActions";
 import type { PictureAlignmentReference } from "../../sheet-images/usePictureTools";
 import { resolveOwnedPictureNode } from "../../sheet-images/picture-group-interaction";
 const SheetImagePreview = defineAsyncComponent(
   () => import("../../sheet-images/components/SheetImagePreview.vue"),
 );
 import type SheetNotePreviewType from "./SheetNotePreview.vue";
+import type { SheetGridActions } from "../sheet-grid-actions";
 const SheetNotePreview = defineAsyncComponent(() => import("./SheetNotePreview.vue"));
 import SheetGridPageLayoutOverlay from "./SheetGridPageLayoutOverlay.vue";
 import SheetGridObjectsOverlay from "./SheetGridObjectsOverlay.vue";
@@ -233,6 +220,7 @@ const CLIPBOARD_MESSAGE_KEYS: Record<GridClipboardFeedback, MessageKey> = {
 
 const props = withDefaults(
   defineProps<{
+    actions: SheetGridActions;
     contextMenuState?: SheetContextMenuState;
     sheet: Sheet;
     workbook?: Workbook;
@@ -381,119 +369,31 @@ function resolveChartSheet(sheetId: string): Sheet | undefined {
   return props.workbook?.sheets.get(sheetId);
 }
 const emit = defineEmits<{
-  updateDrawing: [drawing: SheetDrawing];
-  deleteDrawing: [id: string];
-  editDrawing: [drawing: SheetDrawing];
-  editOwnedShape: [
-    root: import("@sheetcraft/core/shape-group").ShapeGroupDrawing,
-    path: import("@sheetcraft/core/shape-group").ShapeGroupPath,
-  ];
-  formatDrawing: [drawing: SheetGraphicDrawing | SheetFramedGraphicDrawing];
-  formatShapeGroup: [
-    root: import("@sheetcraft/core/shape-group").ShapeGroupDrawing,
-    path: import("@sheetcraft/core/shape-group").ShapeGroupPath,
-  ];
   selectedShapeGroupChange: [
     rootId: string | null,
     path: import("@sheetcraft/core/shape-group").ShapeGroupPath | null,
   ];
   selectedDrawingChange: [id: string | null];
-  selectChartElement: [drawing: SheetChartDrawing, target: ChartFormatTarget, openPane: boolean];
   selectedShapeObjectsChange: [
     paths: readonly import("@sheetcraft/core/shape-group").ShapeGroupPath[],
     owner: Sheet,
   ];
-  configurePivot: [id: string];
-  updatePivot: [table: SheetPivotTable];
-  configurePivotFilter: [id: string, index: number];
-  showPivotDetails: [id: string, address: CellAddress];
-  groupPivotField: [id: string];
-  ungroupPivotField: [id: string];
-  changeControl: [id: string, value: unknown];
-  unlockRange: [range: CellRange];
-  contextAction: [request: SheetContextRequest];
   pageSetupChange: [setup: SheetPageSetup];
-  openHeaderFooter: [target: HeaderFooterEditTarget];
   "update:showPageWhiteSpace": [value: boolean];
-  updateFloatingImage: [image: FloatingImage];
   selectedFloatingImageChange: [id: string | null, ids: string[]];
   selectedOwnedPicturePathChange: [path: PictureGroupPath | null, owner: Sheet];
-  formatOwnedPicture: [path: PictureGroupPath, owner: Sheet, paint?: "fill" | "line"];
-  updateFloatingImages: [images: FloatingImage[]];
-  groupFloatingImages: [ids: string[]];
-  deleteFloatingImages: [ids: string[]];
-  deleteFloatingImage: [id: string];
   convertFloatingImageToCell: [id: string];
-  convertCellImageToFloating: [address: CellAddress];
-  editNote: [address: CellAddress];
-  deleteNote: [address: CellAddress];
-  saveNote: [payload: { text: string; author: string; restoreFocus?: boolean }];
-  cancelNote: [];
-  updateNoteBox: [payload: { address: CellAddress; box: CellNoteBox }];
   imageFeedback: [key: MessageKey];
   pictureAlignmentReference: [reference: PictureAlignmentReference];
-  pictureSourceAction: [action: PictureContextSourceAction, path: PictureGroupPath, owner: Sheet];
-  pasteImageFile: [file: File, mode: ImageInsertMode, address?: CellAddress];
-  pasteFloatingImage: [image: FloatingImage, mode: ImageInsertMode, address?: CellAddress];
-  pasteFloatingImages: [images: readonly FloatingImage[], address: CellAddress];
-  commitCell: [payload: CellEditCommit];
-  clearCells: [range: CellRange];
   clipboardFeedback: [feedback: GridClipboardFeedback];
   clipboardCopy: [];
-  resizeDimension: [
-    payload: { axis: SheetDimensionAxis; index: number; indexes?: number[]; size: number },
-  ];
-  insertAxis: [payload: { axis: SheetDimensionAxis; index: number; count: number }];
-  deleteAxis: [payload: { axis: SheetDimensionAxis; index: number; count: number }];
-  freezeChange: [freezePanes: { rows: number; columns: number }];
-  formatPainterTarget: [range: CellRange];
-  cancelFormatPainter: [];
-  flashFill: [];
-  undo: [];
-  redo: [];
   fillSelectionRange: [payload: { range: CellRange; input: string; asText?: boolean }];
-  moveSelectionRange: [payload: { source: CellRange; target: CellRange; copy: boolean }];
-  autoSum: [];
-  toggleStyle: [style: "bold" | "italic" | "underline" | "strikethrough"];
-  toggleFilter: [];
   pasteValues: [];
-  recalculate: [];
-  insertSheet: [];
-  switchSheet: [direction: -1 | 1];
-  repeatLastAction: [];
   viewStateChange: [viewState: SheetGridViewState];
   selectionDraggingChange: [dragging: boolean];
   fillFeedback: [feedback: GridFillFeedback];
   endFill: [];
   horizontalScrollChange: [state: SheetHorizontalScrollState];
-  filterColumnRequest: [
-    payload: {
-      column: number;
-      range: CellRange;
-      tableId?: string;
-      anchor: DOMRect;
-    },
-  ];
-  tableExpandRequest: [payload: { tableId: string; range: CellRange; next: CellAddress }];
-  validationChoose: [
-    payload: {
-      address: CellAddress;
-      value: string | number | boolean;
-    },
-  ];
-  outlineToggle: [payload: { id: string; collapsed: boolean }];
-  outlineLevel: [payload: { axis: SheetDimensionAxis; level: number }];
-  convertCellToNumber: [];
-  convertSelectionToNumber: [];
-  correctSheetErrors: [];
-  ignoreSelectedCellErrors: [];
-  dismissInputError: [];
-  ignoreAllCellErrors: [];
-  editErrorInFormulaBar: [];
-  errorCheckOptions: [];
-  openHyperlink: [address: CellAddress];
-  editHyperlink: [];
-  removeHyperlink: [address: CellAddress];
   "update:zoom": [zoom: number];
 }>();
 
@@ -727,7 +627,7 @@ const {
 } = useDimensionResize({
   getScale: () => scale.value,
   onBeforeStart: () => stopDragSelection(),
-  onCommit: (payload) => emit("resizeDimension", payload),
+  onCommit: props.actions.cells.resizeDimension,
 });
 const {
   baseGeometry,
@@ -831,7 +731,7 @@ const { start: startDragSelection, stop: stopDragSelection } = useDragSelection(
   },
   onComplete: () => {
     if (props.formatPainterActive && !props.readOnly) {
-      emit("formatPainterTarget", getSelectionRange(selection.value));
+      props.actions.cells.formatPainterTarget(getSelectionRange(selection.value));
       return;
     }
     focusEditor();
@@ -981,7 +881,7 @@ const {
         input: payload.input,
         asText: editSession.state.asText,
       });
-    else emit("commitCell", payload);
+    else props.actions.cells.commitCell(payload);
   },
   onSelectionChange: (nextSelection) => setSelection(nextSelection),
 });
@@ -1650,7 +1550,8 @@ const {
         transfer.floatingImages,
         transfer.localToken,
       );
-    else if (transfer.imageFile) emit("pasteImageFile", transfer.imageFile, mode, address);
+    else if (transfer.imageFile)
+      props.actions.pictures.pasteImageFile(transfer.imageFile, mode, address);
   },
   onReadUnavailable: (targetSelection) =>
     ownedClipboard.paste(targetSelection.active) ||
@@ -1692,7 +1593,7 @@ const floatingClipboard = useFloatingImageClipboard({
     if (members.length !== selectedImageIds.value.length) return null;
     return captureFloatingImageGroup(members, layout.value);
   },
-  onPasteMany: (images, address) => emit("pasteFloatingImages", images, address),
+  onPasteMany: props.actions.pictures.pasteFloatingImages,
   onMoveMany: (images) => props.applyFloatingImageMove?.(images) === true,
   getSheet: () => props.sheet,
   getRevision: () => props.workbookRevision ?? 0,
@@ -1703,7 +1604,7 @@ const floatingClipboard = useFloatingImageClipboard({
     ownedClipboard.clear();
   },
   onFeedback: (key) => emit("imageFeedback", key),
-  onPaste: (image, mode, address) => emit("pasteFloatingImage", image, mode, address),
+  onPaste: props.actions.pictures.pasteFloatingImage,
   onMove: (image) => props.applyFloatingImageMove?.([image]) === true,
 });
 const ownedClipboard = useOwnedPictureClipboard({
@@ -1845,14 +1746,11 @@ const {
   applyOwnedPictureDelete: () => props.applyOwnedPictureDelete,
   applyPictureUngroup: () => props.applyPictureUngroup,
   applyPictureToCell: () => props.applyPictureToCell,
-  onDeleteFloatingImages: (ids) => emit("deleteFloatingImages", ids),
-  onDeleteFloatingImage: (id) => emit("deleteFloatingImage", id),
+  onDeleteFloatingImages: props.actions.pictures.deleteFloatingImages,
+  onDeleteFloatingImage: props.actions.pictures.deleteFloatingImage,
   onConvertFloatingImageToCell: (id) => emit("convertFloatingImageToCell", id),
-  onFormatOwnedPicture: (path, sheet, paint) => {
-    if (paint) emit("formatOwnedPicture", path, sheet, paint);
-    else emit("formatOwnedPicture", path, sheet);
-  },
-  onPictureSourceAction: (action, path, sheet) => emit("pictureSourceAction", action, path, sheet),
+  onFormatOwnedPicture: props.actions.pictures.formatOwnedPicture,
+  onPictureSourceAction: props.actions.pictures.pictureSourceAction,
   onImageFeedback: (key) => emit("imageFeedback", key),
 });
 
@@ -1888,8 +1786,7 @@ const {
   finishEdit: (destination, restoreFocus) => finishEdit(destination, restoreFocus),
   onEditorInput,
   focusEditor,
-  onPasteImageFile: (file, mode, address) =>
-    address ? emit("pasteImageFile", file, mode, address) : emit("pasteImageFile", file, mode),
+  onPasteImageFile: props.actions.pictures.pasteImageFile,
   onImageFeedback: (key) => emit("imageFeedback", key),
   onClipboardFeedback: (message) => emit("clipboardFeedback", message),
 });
@@ -2002,7 +1899,7 @@ const {
   stopDimensionResize,
   clearPendingClipboard,
   handleHistoryShortcut: (event) => handleHistoryShortcut(event),
-  onCancelFormatPainter: () => emit("cancelFormatPainter"),
+  onCancelFormatPainter: props.actions.cells.cancelFormatPainter,
 });
 
 const {
@@ -2061,20 +1958,20 @@ const {
   pasteValuesSelection,
   pasteFormatsSelection,
   openImagePreview,
-  onInsertAxis: (payload) => emit("insertAxis", payload),
-  onDeleteAxis: (payload) => emit("deleteAxis", payload),
-  onResizeDimension: (payload) => emit("resizeDimension", payload),
-  onClearCells: (range) => emit("clearCells", range),
-  onContextAction: (request) => emit("contextAction", request),
-  onConvertCellImageToFloating: (address) => emit("convertCellImageToFloating", address),
-  onOpenHyperlink: (address) => emit("openHyperlink", address),
-  onEditHyperlink: () => emit("editHyperlink"),
-  onRemoveHyperlink: (address) => emit("removeHyperlink", address),
-  onEditNote: (address) => emit("editNote", address),
-  onDeleteNote: (address) => emit("deleteNote", address),
-  onGroupPivotField: (tableId) => emit("groupPivotField", tableId),
-  onUngroupPivotField: (tableId) => emit("ungroupPivotField", tableId),
-  onShowPivotDetails: (tableId, address) => emit("showPivotDetails", tableId, address),
+  onInsertAxis: props.actions.cells.insertAxis,
+  onDeleteAxis: props.actions.cells.deleteAxis,
+  onResizeDimension: props.actions.cells.resizeDimension,
+  onClearCells: props.actions.cells.clearCells,
+  onContextAction: props.actions.cells.contextAction,
+  onConvertCellImageToFloating: props.actions.pictures.convertCellImageToFloating,
+  onOpenHyperlink: props.actions.links.openHyperlink,
+  onEditHyperlink: props.actions.links.editHyperlink,
+  onRemoveHyperlink: props.actions.links.removeHyperlink,
+  onEditNote: props.actions.notes.edit,
+  onDeleteNote: props.actions.notes.remove,
+  onGroupPivotField: props.actions.pivots.groupPivotField,
+  onUngroupPivotField: props.actions.pivots.ungroupPivotField,
+  onShowPivotDetails: props.actions.pivots.showPivotDetails,
 });
 
 function onCornerClick(): void {
@@ -2132,7 +2029,7 @@ function onAutoFitAxis(axis: SheetDimensionAxis, index: number): void {
   const fitted =
     axis === "column" ? getAutoFitColumnWidths(fitInput) : getAutoFitRowHeights(fitInput);
   for (const [targetIndex, size] of fitted) {
-    emit("resizeDimension", { axis, index: targetIndex, size });
+    props.actions.cells.resizeDimension({ axis, index: targetIndex, size });
   }
 }
 
@@ -2159,7 +2056,7 @@ const selectionBorderDrag = useSelectionBorderDrag({
   },
   onCommit: (payload) => {
     clearPendingClipboard();
-    emit("moveSelectionRange", payload);
+    props.actions.cells.moveSelectionRange(payload);
     setSelection(
       {
         active: { ...payload.target.start },
@@ -2280,7 +2177,7 @@ const {
   onCellDoubleClick,
   openCellContextMenu: (address, event) => openCellContextMenu(address, event),
   onEditorKeydown: (event) => onEditorKeydown(event),
-  onOpenHyperlink: (address) => emit("openHyperlink", address),
+  onOpenHyperlink: props.actions.links.openHyperlink,
   isNotePreviewDisabled: () => Boolean(props.notePreviewDisabled),
   getShowActiveNote: () => Boolean(props.showActiveNote),
   getShowAllNotes: () => Boolean(props.showAllNotes),
@@ -2315,11 +2212,11 @@ function onCellDoubleClick(address: CellAddress, event: MouseEvent): void {
   const pivot = props.sheet.pivotTables?.find((table) => isPivotValueCell(table, address));
   if (pivot) {
     event.preventDefault();
-    emit("showPivotDetails", pivot.id, address);
+    props.actions.pivots.showPivotDetails(pivot.id, address);
     return;
   }
   if (props.readOnly && (!props.sheet.properties.protected || !canEditCell(props.sheet, address))) {
-    emit("unlockRange", { start: address, end: address });
+    props.actions.cells.unlockRange({ start: address, end: address });
     return;
   }
   if (isComposing.value) {
@@ -2379,8 +2276,8 @@ function handleHistoryShortcut(event: KeyboardEvent): boolean {
     generation = props.pictureOwnerGeneration;
   event.preventDefault();
   clearPendingClipboard();
-  if (action === "undo") emit("undo");
-  else emit("redo");
+  if (action === "undo") props.actions.workbook.undo();
+  else props.actions.workbook.redo();
   if (focusedPicture) {
     const roots = owner.floatingImages;
     restoreFocusAfterRemount(
@@ -2463,7 +2360,7 @@ function requestTableExpansion(commitEdit: boolean, finishOptions: CellEditFinis
     end: { ...table.range.end, row: table.range.end.row + 1 },
   };
   const next = { row: lastDataRow + 1, column: table.range.start.column };
-  emit("tableExpandRequest", { tableId: table.id, range, next });
+  props.actions.data.tableExpandRequest({ tableId: table.id, range, next });
   const expanded = (props.sheet.tables ?? []).some(
     (entry) => entry.id === table.id && entry.range.end.row >= range.end.row,
   );
@@ -2532,18 +2429,18 @@ const onEditorKeydown = createSheetGridEditorKeydownHandler({
   selectAxis,
   fillSelection,
   clearPendingClipboard,
-  onOpenHyperlink: (address) => emit("openHyperlink", address),
+  onOpenHyperlink: props.actions.links.openHyperlink,
   onChooseFromColumn: (range) =>
-    emit("contextAction", { action: { type: "chooseFromColumn" }, range }),
+    props.actions.cells.contextAction({ action: { type: "chooseFromColumn" }, range }),
   hasValidationDropdown: () => Boolean(props.validationInfo?.values.length),
   openValidationDropdown: () => dataControlsRef.value?.openValidationDropdown() ?? false,
   openFilterDropdownAtActiveCell: () =>
     dataControlsRef.value?.openFilterDropdownAtActiveCell() ?? false,
-  onFormatPainterTarget: (range) => emit("formatPainterTarget", range),
-  onUnlockRange: (range) => emit("unlockRange", range),
-  onFlashFill: () => emit("flashFill"),
-  onClearCells: (range) => emit("clearCells", range),
-  onEditNote: (address) => emit("editNote", address),
+  onFormatPainterTarget: props.actions.cells.formatPainterTarget,
+  onUnlockRange: props.actions.cells.unlockRange,
+  onFlashFill: props.actions.data.flashFill,
+  onClearCells: props.actions.cells.clearCells,
+  onEditNote: props.actions.notes.edit,
   onFillSelectionRange: () => {
     finishEdit(selection.value, true, {
       fillSelection: !isSingleLogicalCellSelection(selection.value, props.sheet.mergedCells),
@@ -2552,23 +2449,23 @@ const onEditorKeydown = createSheetGridEditorKeydownHandler({
   onInsertDateTime: (kind) => {
     const text = formatShortcutDateTime(kind);
     clearPendingClipboard();
-    emit("commitCell", {
+    props.actions.cells.commitCell({
       sheetId: props.sheet.id,
       address: { ...activeCell.value },
       input: text,
     });
   },
-  onAutoSum: () => emit("autoSum"),
-  onToggleStyle: (style) => emit("toggleStyle", style),
-  onToggleFilter: () => emit("toggleFilter"),
+  onAutoSum: props.actions.data.autoSum,
+  onToggleStyle: props.actions.cells.toggleStyle,
+  onToggleFilter: props.actions.data.toggleFilter,
   onPasteValues: () => {
     void pasteValuesSelection();
     emit("pasteValues");
   },
-  onRecalculate: () => emit("recalculate"),
-  onInsertSheet: () => emit("insertSheet"),
-  onSwitchSheet: (direction) => emit("switchSheet", direction),
-  onRepeatLastAction: () => emit("repeatLastAction"),
+  onRecalculate: props.actions.data.recalculate,
+  onInsertSheet: props.actions.workbook.insertSheet,
+  onSwitchSheet: props.actions.workbook.switchSheet,
+  onRepeatLastAction: props.actions.workbook.repeatLastAction,
 });
 
 function restoreViewState(viewState?: SheetGridViewState): void {
@@ -2785,6 +2682,45 @@ defineExpose({
   scrollHorizontally,
   fitSelectionToViewport,
 });
+const drawingActions = {
+  ...props.actions.drawings,
+  clipboardCopy: () => emit("clipboardCopy"),
+  selectedDrawingIdChange: (id: string | null) => {
+    selectedShapeDrawingId.value = id;
+  },
+  backgroundPointer: onSurfacePointerDown,
+  selectedShapeGroupChange: (id, path) => emit("selectedShapeGroupChange", id, path),
+  selectedShapeObjectsChange: (paths, owner) => emit("selectedShapeObjectsChange", paths, owner),
+} satisfies InstanceType<typeof SheetGridObjectsOverlay>["$props"]["drawingActions"];
+
+const pictureActions = {
+  pictureAlignmentReference: (reference) => emit("pictureAlignmentReference", reference),
+  paintStateChange: acceptPicturePaintState,
+  selectFloatingImage,
+  selectOwnedPicturePath,
+  updateFloatingImages: props.actions.pictures.updateFloatingImages,
+  updateFloatingImage: props.actions.pictures.updateFloatingImage,
+  groupFloatingImages: props.actions.pictures.groupFloatingImages,
+  imageFeedback: (key) => emit("imageFeedback", key),
+  deleteFloatingImage: deleteSelectedFloatingImage,
+  convertFloatingImageToCell: convertSelectedFloatingImageToCell,
+  previewFloatingImage: openFloatingImagePreview,
+  copyFloatingImage: requestFloatingImageCopy,
+  pasteFloatingImage: requestFloatingImagePaste,
+  sourceAction: requestPictureSourceAction,
+  ungroupOwnedPicture,
+  formatOwnedPicture,
+  deleteOwnedPicture,
+  copyOwnedPicture: requestOwnedPictureCopy,
+  pasteOwnedPicture: requestOwnedPicturePaste,
+} satisfies InstanceType<typeof SheetGridObjectsOverlay>["$props"]["pictureActions"];
+
+const pageLayoutActions = {
+  openHeaderFooter: props.actions.workbook.openHeaderFooter,
+  startMarginDrag: pageMarginDrag.start,
+  adjustMargin: adjustPageMargin,
+  toggleWhiteSpace: () => emit("update:showPageWhiteSpace", !props.showPageWhiteSpace),
+} satisfies InstanceType<typeof SheetGridPageLayoutOverlay>["$props"]["actions"];
 </script>
 
 <template>
@@ -2824,7 +2760,7 @@ defineExpose({
       :header-size="headerSize"
       :root-element="rootRef"
       :disabled="Boolean(axisMoveDrag) || !quickToolsAvailable"
-      @freeze-change="emit('freezeChange', $event)"
+      @freeze-change="actions.cells.freezeChange"
       @drag-change="freezeDragging = $event"
       @preview-change="freezePreview = $event"
       @visual-state-change="freezeHandleState = $event"
@@ -2903,7 +2839,7 @@ defineExpose({
       </template>
     </SheetSurface>
     <SheetGridPageLayoutOverlay
-      :view-mode="viewMode"
+      v-if="viewMode === 'page-layout' && pageView"
       :page-view="pageView"
       :render-frame="renderFrame"
       :page-setup="pageSetup"
@@ -2920,46 +2856,44 @@ defineExpose({
       :drag-point="pageMarginDrag.pointerPosition.value"
       :page-ui-scale="pageUiScale"
       :rulers-label="t('pageLayout.rulers')"
-      @open-header-footer="emit('openHeaderFooter', $event)"
-      @margin-start="pageMarginDrag.start($event)"
-      @margin-adjust="adjustPageMargin"
-      @toggle-white-space="emit('update:showPageWhiteSpace', !showPageWhiteSpace)"
+      :actions="pageLayoutActions"
     />
-    <PivotReportFilters
-      v-if="workbook && (sheet.pivotTables?.length ?? 0) > 0"
-      :tables="sheet.pivotTables ?? []"
-      :workbook="workbook"
-      :revision="workbookRevision ?? 0"
-      :layout="layout"
-      :body="renderFrame.body"
-      :disabled="
-        readOnly && (!sheet.properties.protected || !canUseSheetPermission(sheet, 'pivotTables'))
-      "
-      @update="emit('updatePivot', $event)"
-      @settings="
-        (id, index) => {
-          const table = sheet.pivotTables?.find((table) => table.id === id);
-          if (table) navigateToCell(table.anchor);
-          emit('configurePivotFilter', id, index);
-        }
-      "
-    />
-    <PivotEmptyReports
-      v-if="(sheet.pivotTables?.length ?? 0) > 0"
-      :tables="sheet.pivotTables ?? []"
-      :layout="layout"
-      :body="renderFrame.body"
-      :active-address="activeCell"
-      @select="
-        (id) => {
-          const table = sheet.pivotTables?.find((table) => table.id === id);
-          if (table) {
-            navigateToCell(table.anchor);
-            emit('configurePivot', id);
+    <template v-if="sheet.pivotTables?.length">
+      <PivotReportFilters
+        v-if="workbook"
+        :tables="sheet.pivotTables"
+        :workbook="workbook"
+        :revision="workbookRevision ?? 0"
+        :layout="layout"
+        :body="renderFrame.body"
+        :disabled="
+          readOnly && (!sheet.properties.protected || !canUseSheetPermission(sheet, 'pivotTables'))
+        "
+        @update="actions.pivots.updatePivot"
+        @settings="
+          (id, index) => {
+            const table = sheet.pivotTables?.find((table) => table.id === id);
+            if (table) navigateToCell(table.anchor);
+            actions.pivots.configurePivotFilter(id, index);
           }
-        }
-      "
-    />
+        "
+      />
+      <PivotEmptyReports
+        :tables="sheet.pivotTables"
+        :layout="layout"
+        :body="renderFrame.body"
+        :active-address="activeCell"
+        @select="
+          (id) => {
+            const table = sheet.pivotTables?.find((table) => table.id === id);
+            if (table) {
+              navigateToCell(table.anchor);
+              actions.pivots.configurePivot(id);
+            }
+          }
+        "
+      />
+    </template>
     <SheetCellNotice
       v-if="inputError"
       tone="warning"
@@ -2969,7 +2903,7 @@ defineExpose({
       :title="inputError.title"
       :message="inputError.message"
       :close-label="t('dataTools.duplicates.closeRejection')"
-      @close="emit('dismissInputError')"
+      @close="actions.errors.dismissInputError"
     />
     <SheetCellErrorMenu
       :frame="renderFrame"
@@ -2981,13 +2915,13 @@ defineExpose({
         !!errorCells?.has(`${activeCell.row}:${activeCell.column}`)
       "
       :read-only="readOnly"
-      @convert-number="emit('convertCellToNumber')"
-      @convert-number-batch="emit('convertSelectionToNumber')"
-      @correct-sheet="emit('correctSheetErrors')"
-      @ignore="emit('ignoreSelectedCellErrors')"
-      @ignore-all="emit('ignoreAllCellErrors')"
-      @edit-formula-bar="emit('editErrorInFormulaBar')"
-      @options="emit('errorCheckOptions')"
+      @convert-number="actions.errors.convertCellToNumber"
+      @convert-number-batch="actions.errors.convertSelectionToNumber"
+      @correct-sheet="actions.errors.correctSheetErrors"
+      @ignore="actions.errors.ignoreSelectedCellErrors"
+      @ignore-all="actions.errors.ignoreAllCellErrors"
+      @edit-formula-bar="actions.errors.editErrorInFormulaBar"
+      @options="actions.errors.errorCheckOptions"
     />
     <SheetDataControls
       ref="dataControlsRef"
@@ -3005,10 +2939,10 @@ defineExpose({
       :read-only="readOnly"
       :content-read-only="cellReadOnly"
       :filter-read-only="filterReadOnly"
-      @filter-column-request="emit('filterColumnRequest', $event)"
-      @validation-choose="emit('validationChoose', $event)"
-      @outline-toggle="emit('outlineToggle', $event)"
-      @outline-level="emit('outlineLevel', $event)"
+      @filter-column-request="actions.data.filterColumnRequest"
+      @validation-choose="actions.data.validationChoose"
+      @outline-toggle="actions.data.outlineToggle"
+      @outline-level="actions.data.outlineLevel"
     />
     <button
       v-if="
@@ -3123,42 +3057,8 @@ defineExpose({
       :open-crop-context-menu="openCropContextMenu"
       :start-picture-shape-adjustment="startPictureShapeAdjustment"
       :nudge-picture-shape-adjustment="nudgePictureShapeAdjustment"
-      @clipboard-copy="emit('clipboardCopy')"
-      @selected-drawing-id-change="selectedShapeDrawingId = $event"
-      @format-drawing="emit('formatDrawing', $event)"
-      @background-pointer="onSurfacePointerDown"
-      @change-control="(id, value) => emit('changeControl', id, value)"
-      @select-chart-element="
-        (drawing, target, openPane) => emit('selectChartElement', drawing, target, openPane)
-      "
-      @update-drawing="emit('updateDrawing', $event)"
-      @delete-drawing="emit('deleteDrawing', $event)"
-      @edit-drawing="emit('editDrawing', $event)"
-      @edit-owned-shape="(root, path) => emit('editOwnedShape', root, path)"
-      @format-shape-group="(root, path) => emit('formatShapeGroup', root, path)"
-      @selected-shape-group-change="(id, path) => emit('selectedShapeGroupChange', id, path)"
-      @selected-shape-objects-change="
-        (paths, owner) => emit('selectedShapeObjectsChange', paths, owner)
-      "
-      @picture-alignment-reference="emit('pictureAlignmentReference', $event)"
-      @paint-state-change="acceptPicturePaintState"
-      @select-floating-image="selectFloatingImage"
-      @select-owned-picture-path="selectOwnedPicturePath"
-      @update-floating-images="emit('updateFloatingImages', $event)"
-      @update-floating-image="emit('updateFloatingImage', $event)"
-      @group-floating-images="emit('groupFloatingImages', $event)"
-      @image-feedback="emit('imageFeedback', $event)"
-      @delete-floating-image="deleteSelectedFloatingImage"
-      @convert-floating-image-to-cell="convertSelectedFloatingImageToCell"
-      @preview-floating-image="openFloatingImagePreview"
-      @copy-floating-image="requestFloatingImageCopy"
-      @paste-floating-image="requestFloatingImagePaste"
-      @source-action="requestPictureSourceAction"
-      @ungroup-owned-picture="ungroupOwnedPicture"
-      @format-owned-picture="formatOwnedPicture"
-      @delete-owned-picture="deleteOwnedPicture"
-      @copy-owned-picture="requestOwnedPictureCopy"
-      @paste-owned-picture="requestOwnedPicturePaste"
+      :drawing-actions="drawingActions"
+      :picture-actions="pictureActions"
     />
     <div
       v-if="resizeTooltip"
@@ -3180,11 +3080,7 @@ defineExpose({
         cutDisabledReason ? t(CLIPBOARD_MESSAGE_KEYS[cutDisabledReason]) : undefined
       "
       @action="requestContextAction"
-      @cut="requestAxisClipboard('cut')"
-      @copy="requestAxisClipboard('copy')"
-      @paste="requestAxisClipboard('paste')"
-      @paste-values="requestAxisClipboard('paste-values')"
-      @paste-formats="requestAxisClipboard('paste-formats')"
+      :clipboard="requestAxisClipboard"
       :selection-count="axisContextMenu.count"
       :max-before-count="getAxisMaximum(axisContextMenu.axis) - axisContextMenu.index"
       :max-after-count="
@@ -3259,11 +3155,7 @@ defineExpose({
       :cut-disabled-reason="
         cutDisabledReason ? t(CLIPBOARD_MESSAGE_KEYS[cutDisabledReason]) : undefined
       "
-      @cut="requestCellClipboard('cut')"
-      @copy="requestCellClipboard('copy')"
-      @paste="requestCellClipboard('paste')"
-      @paste-values="requestCellClipboard('paste-values')"
-      @paste-formats="requestCellClipboard('paste-formats')"
+      :clipboard="requestCellClipboard"
       @convert-image-to-floating="requestCellImageAction('float')"
       @preview-image="requestCellImageAction('preview')"
       @edit-note="requestCellNote('edit')"
@@ -3295,10 +3187,7 @@ defineExpose({
       :read-only="objectsReadOnly"
       @enter="cancelNotePreviewLeave"
       @leave="scheduleNotePreviewLeave"
-      @edit="emit('editNote', $event)"
-      @save="emit('saveNote', $event)"
-      @cancel="emit('cancelNote')"
-      @update-box="emit('updateNoteBox', $event)"
+      :actions="actions.notes"
     />
   </section>
 </template>

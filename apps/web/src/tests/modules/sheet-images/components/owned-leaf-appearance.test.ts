@@ -127,7 +127,7 @@ test.each(["image", "owner", "handler"])(
     const f = fixture();
     const first = f.wrapper.props("formatHandler");
     const tools = f.wrapper.getComponent(PictureAppearanceTools);
-    const old = tools.vm.$.vnode.props!.onFormat as () => void;
+    const old = tools.props("formatHandler");
     const newer = vi.fn();
     if (change === "image")
       await f.wrapper.setProps({ image: { ...f.image, assetId: "replacement" } });
@@ -136,7 +136,7 @@ test.each(["image", "owner", "handler"])(
     old();
     expect(first).not.toHaveBeenCalled();
     expect(newer).not.toHaveBeenCalled();
-    f.wrapper.getComponent(PictureAppearanceTools).vm.$emit("format");
+    f.wrapper.getComponent(PictureAppearanceTools).props("formatHandler")();
     expect(change === "handler" ? newer : first).toHaveBeenCalledOnce();
     expect(f.appearance).not.toHaveBeenCalled();
   },

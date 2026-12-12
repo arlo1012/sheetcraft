@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { Check } from "lucide-vue-next";
 import { Radio as TRadio } from "tdesign-vue-next/es/radio";
 import MenuItem from "./MenuItem.vue";
 
 defineOptions({ inheritAttrs: false });
-defineProps<{ checked: boolean; disabled?: boolean; indicator?: "radio" | "check" | "none" }>();
+withDefaults(
+  defineProps<{ checked: boolean; disabled?: boolean; indicator?: "radio" | "check" | "none" }>(),
+  { indicator: "radio" },
+);
 const emit = defineEmits<{ select: [event: MouseEvent | KeyboardEvent] }>();
 defineSlots<{ default(): unknown; shortcut?(): unknown; icon?(): unknown }>();
 </script>
@@ -14,15 +16,15 @@ defineSlots<{ default(): unknown; shortcut?(): unknown; icon?(): unknown }>();
     v-bind="$attrs"
     role="menuitemradio"
     :class="{ 'sheetcraft-menu-radio-text-selected': indicator === 'none' && checked }"
-    :aria-checked="checked"
+    :checked="checked"
+    :show-state-icon="indicator === 'check'"
     :disabled="disabled"
     @select="emit('select', $event)"
   >
-    <template v-if="$slots.icon || indicator !== 'none'" #icon>
+    <template v-if="$slots.icon || indicator === 'radio'" #icon>
       <slot name="icon">
         <!-- The menu row owns focus and activation; the radio supplies its visual state. -->
-        <Check v-if="indicator === 'check' && checked" />
-        <span v-else-if="indicator !== 'check'" class="sheetcraft-menu-radio" inert>
+        <span v-if="indicator === 'radio'" class="sheetcraft-menu-radio" inert>
           <TRadio
             class="sheetcraft-menu-radio__control"
             :checked="checked"

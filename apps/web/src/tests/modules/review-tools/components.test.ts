@@ -1,8 +1,28 @@
 import { mount } from "@vue/test-utils";
-import { afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { nextTick } from "vue";
 import ReviewToolbar from "../../../modules/review-tools/components/ReviewToolbar.vue";
 import { createAppI18n, loadLocaleMessages } from "../../../shared/i18n";
+
+function createToolbarActions() {
+  return {
+    spelling: vi.fn(),
+    convertText: vi.fn(),
+    encryptDocument: vi.fn(),
+    editNote: vi.fn(),
+    deleteNotes: vi.fn(),
+    previousNote: vi.fn(),
+    nextNote: vi.fn(),
+    toggleNote: vi.fn(),
+    showAllNotes: vi.fn(),
+    hideAllNotes: vi.fn(),
+    resetNoteBox: vi.fn(),
+    toggleProtection: vi.fn(),
+    toggleCellsLock: vi.fn(),
+    editableRanges: vi.fn(),
+    toggleWorkbookProtection: vi.fn(),
+  };
+}
 
 beforeAll(async () => {
   await loadLocaleMessages("en-US");
@@ -14,12 +34,21 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 function mountToolbar(readOnly = false) {
-  wrapper = mount(ReviewToolbar, {
+  const toolbar = mount(ReviewToolbar, {
     attachTo: document.body,
-    props: { busy: false, readOnly, hasNote: true, hasNotes: true, showActiveNote: true },
+    props: {
+      actions: createToolbarActions(),
+      proofread: vi.fn(),
+      busy: false,
+      readOnly,
+      hasNote: true,
+      hasNotes: true,
+      showActiveNote: true,
+    },
     global: { plugins: [createAppI18n("en-US")] },
   });
-  return wrapper;
+  wrapper = toolbar;
+  return toolbar;
 }
 async function choose(action: string) {
   const item = document.body.querySelector<HTMLElement>(`[data-review-action="${action}"]`)!;
@@ -38,13 +67,13 @@ describe("review note menus", () => {
       document.body.querySelector('[data-review-action="toggle-note"]')?.textContent,
     ).toContain("Hide Note");
     await choose("toggle-note");
-    expect(toolbar.emitted("toggleNote")).toEqual([[]]);
+    expect(toolbar.props("actions").toggleNote).toHaveBeenCalledExactlyOnceWith();
     await choose("note-visibility");
     await choose("show-all-notes");
-    expect(toolbar.emitted("showAllNotes")).toEqual([[]]);
+    expect(toolbar.props("actions").showAllNotes).toHaveBeenCalledExactlyOnceWith();
     await choose("note-visibility");
     await choose("hide-all-notes");
-    expect(toolbar.emitted("hideAllNotes")).toEqual([[]]);
+    expect(toolbar.props("actions").hideAllNotes).toHaveBeenCalledExactlyOnceWith();
     await toolbar.setProps({ hasNote: false });
     await choose("note-visibility");
     expect(
@@ -59,7 +88,11 @@ describe("review note menus", () => {
       await choose("reset-note");
       await choose(action);
     }
-    expect(toolbar.emitted("resetNoteBox")).toEqual([["position"], ["size"], ["all"]]);
+    expect(vi.mocked(toolbar.props("actions").resetNoteBox).mock.calls).toEqual([
+      ["position"],
+      ["size"],
+      ["all"],
+    ]);
     await toolbar.setProps({ hasNote: false });
     expect(toolbar.get('[data-review-action="reset-note"]').attributes("aria-disabled")).toBe(
       "true",
@@ -70,7 +103,10 @@ describe("review note menus", () => {
 test("conversion split buttons default to sheet and expose workbook conversion", async () => {
   const toolbar = mountToolbar();
   await toolbar.get('[role="button"][aria-label="Simplified to Traditional"]').trigger("click");
-  expect(toolbar.emitted("convertText")).toEqual([["to-traditional", "sheet"]]);
+  expect(toolbar.props("actions").convertText).toHaveBeenCalledExactlyOnceWith(
+    "to-traditional",
+    "sheet",
+  );
   await toolbar
     .get('[role="button"][aria-label="Traditional to Simplified · Conversion scope"]')
     .trigger("click");
@@ -78,8 +114,11 @@ test("conversion split buttons default to sheet and expose workbook conversion",
   expect(items.map((item) => item.textContent?.trim())).toEqual(["Current sheet", "Workbook"]);
   items[1]!.click();
   await nextTick();
-  expect(toolbar.emitted("convertText")?.at(-1)).toEqual(["to-simplified", "workbook"]);
+  expect(toolbar.props("actions").convertText).toHaveBeenLastCalledWith(
+    "to-simplified",
+    "workbook",
+  );
   expect(document.body.querySelector('[role="menu"]')).toBeNull();
   await toolbar.get('[role="button"][aria-label="Traditional to Simplified"]').trigger("click");
-  expect(toolbar.emitted("convertText")?.at(-1)).toEqual(["to-simplified", "sheet"]);
+  expect(toolbar.props("actions").convertText).toHaveBeenLastCalledWith("to-simplified", "sheet");
 });

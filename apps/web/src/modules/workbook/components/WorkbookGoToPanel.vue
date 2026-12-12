@@ -8,7 +8,10 @@ import { useAppI18n } from "../../../shared/i18n";
 
 type ValueType = "number" | "text" | "logical" | "error";
 type GoToKind = SheetGoToOptions["kind"];
-const emit = defineEmits<{ goTo: [options: SheetGoToOptions]; close: [] }>();
+const props = defineProps<{
+  locate(options: SheetGoToOptions): void;
+  close(): void;
+}>();
 const { t } = useAppI18n();
 const kind = ref<GoToKind>("data");
 const constants = ref(true);
@@ -25,7 +28,7 @@ function toggleValueType(value: ValueType, checked: boolean): void {
     : valueTypes.value.filter((item) => item !== value);
 }
 function goTo(): void {
-  emit("goTo", {
+  props.locate({
     kind: kind.value,
     constants: constants.value,
     formulas: formulas.value,
@@ -91,7 +94,7 @@ defineExpose({ focus });
     </TRadioGroup>
     <div class="workbook-go-to-panel__actions">
       <Button ref="trigger" theme="primary" @click="goTo">{{ t("navigation.goToAction") }}</Button>
-      <Button variant="outline" @click="emit('close')">{{ t("navigation.findClose") }}</Button>
+      <Button variant="outline" @click="close">{{ t("navigation.findClose") }}</Button>
     </div>
   </section>
 </template>

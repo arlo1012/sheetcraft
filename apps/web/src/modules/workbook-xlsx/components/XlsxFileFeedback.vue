@@ -151,15 +151,17 @@ function close(): void {
             }}</span>
           </div>
           <p>{{ t("xlsx.report.count", { count: issue.count }) }}</p>
-          <ul v-if="issue.locations.length" class="xlsx-file-feedback__locations">
-            <li v-for="(location, locationIndex) in issue.locations" :key="locationIndex">
-              {{ location }}
-            </li>
-          </ul>
+          <template v-if="issue.locations.length">
+            <ul class="xlsx-file-feedback__locations">
+              <li v-for="(location, locationIndex) in issue.locations" :key="locationIndex">
+                {{ location }}
+              </li>
+            </ul>
+            <p v-if="issue.count > issue.locations.length">
+              {{ t("xlsx.report.moreLocations", { count: issue.count - issue.locations.length }) }}
+            </p>
+          </template>
           <p v-else>{{ t("xlsx.report.locationUnknown") }}</p>
-          <p v-if="issue.locations.length && issue.count > issue.locations.length">
-            {{ t("xlsx.report.moreLocations", { count: issue.count - issue.locations.length }) }}
-          </p>
         </li>
       </ul>
     </section>

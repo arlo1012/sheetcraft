@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivePanel from "../../../shared/tabs/ActivePanel.vue";
 import { computed } from "vue";
 import { Checkbox } from "tdesign-vue-next/es/checkbox";
 import { Radio } from "tdesign-vue-next/es/radio";
@@ -66,6 +67,18 @@ const disabled = computed(() => {
     : control.value.type === "button" || !canEditShapeObject(props.sheet, props.drawing);
 });
 const number = computed(() => (typeof value.value === "number" ? value.value : control.value.min));
+const rangeAttrs = computed(() => ({
+  min: control.value.min,
+  max: control.value.max,
+  step: control.value.step,
+  disabled: disabled.value,
+  "aria-label": control.value.label,
+}));
+
+function change(value: unknown): void {
+  emit("change", value);
+}
+
 function scrollByKey(event: KeyboardEvent) {
   const { min, max, step } = control.value;
   const current = number.value;
@@ -83,7 +96,7 @@ function scrollByKey(event: KeyboardEvent) {
   if (disabled.value || target === undefined) return;
   event.preventDefault();
   event.stopPropagation();
-  emit("change", Math.min(max, Math.max(min, target)));
+  change(Math.min(max, Math.max(min, target)));
 }
 </script>
 <template>
@@ -109,72 +122,67 @@ function scrollByKey(event: KeyboardEvent) {
         @dblclick.stop
         @keydown.stop
       >
-        <Checkbox
-          v-if="control.type === 'checkbox'"
-          :checked="value === true"
-          :disabled="disabled"
-          @change="emit('change', $event)"
-          >{{ control.label }}</Checkbox
-        >
-        <Radio
-          v-else-if="control.type === 'radio'"
-          :checked="radioChecked"
-          :disabled="disabled"
-          @change="emit('change', control.optionValue)"
-          >{{ control.label }}</Radio
-        >
-        <Select
-          v-else-if="control.type === 'combo'"
-          :value="typeof value === 'number' ? value : undefined"
-          :options="options"
-          :disabled="disabled"
-          :placeholder="control.label"
-          @change="emit('change', $event)"
-        />
-        <select
-          v-else-if="control.type === 'list'"
-          :id="`form-control-list-${drawing.id}`"
-          :name="`form-control-list-${drawing.id}`"
-          :value="value"
-          :disabled="disabled"
-          :aria-label="control.label"
-          :size="Math.max(2, Math.min(6, options.length))"
-          @change="emit('change', Number(($event.target as HTMLSelectElement).value))"
-        >
-          <option v-for="option in options" :key="option.value" :value="option.value">
-            {{ option.label }}
-          </option>
-        </select>
-        <InputNumber
-          v-else-if="control.type === 'spinner'"
-          theme="column"
-          class="sheetcraft-input-number--persistent-controls"
-          :model-value="number"
-          :min="control.min"
-          :max="control.max"
-          :step="control.step"
-          :disabled="disabled"
-          :aria-label="control.label"
-          @change="emit('change', $event)"
-        />
-        <Slider
-          v-else-if="control.type === 'scrollbar'"
-          :value="number"
-          :min="control.min"
-          :max="control.max"
-          :step="control.step"
-          :disabled="disabled"
-          :aria-label="control.label"
-          @keydown.capture="scrollByKey"
-          @change-end="emit('change', $event)"
-        />
-        <Button
-          v-else-if="control.type === 'button'"
-          size="small"
-          :disabled="disabled"
-          @click="emit('change', control.resetValue)"
-          >{{ control.label }}</Button
-        >
+        <ActivePanel :name="control.type">
+          <template #checkbox>
+            <Checkbox :checked="value === true" :disabled="disabled" @change="change">{{
+              control.label
+            }}</Checkbox>
+          </template>
+          <template #radio>
+            <Radio
+              :checked="radioChecked"
+              :disabled="disabled"
+              @change="change(control.optionValue)"
+              >{{ control.label }}</Radio
+            >
+          </template>
+          <template #combo>
+            <Select
+              :value="typeof value === 'number' ? value : undefined"
+              :options="options"
+              :disabled="disabled"
+              :placeholder="control.label"
+              @change="change"
+            />
+          </template>
+          <template #list>
+            <select
+              :id="`form-control-list-${drawing.id}`"
+              :name="`form-control-list-${drawing.id}`"
+              :value="value"
+              :disabled="disabled"
+              :aria-label="control.label"
+              :size="Math.max(2, Math.min(6, options.length))"
+              @change="change(Number(($event.target as HTMLSelectElement).value))"
+            >
+              <option v-for="option in options" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+          </template>
+          <template #spinner>
+            <InputNumber
+              theme="column"
+              class="sheetcraft-input-number--persistent-controls"
+              :model-value="number"
+              v-bind="rangeAttrs"
+              @change="change"
+            />
+          </template>
+          <template #scrollbar>
+            <Slider
+              :value="number"
+              v-bind="rangeAttrs"
+              @keydown.capture="scrollByKey"
+              @change-end="change"
+            />
+          </template>
+          <template #button>
+            <Button size="small" :disabled="disabled" @click="change(control.resetValue)">{{
+              control.label
+            }}</Button>
+          </template>
+        </ActivePanel>
       </div></template
     >
   </div>

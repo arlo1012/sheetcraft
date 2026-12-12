@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from "vue";
+import DrawingInsertTool from "./DrawingInsertTool.vue";
 import EquationInsertMenu from "../../sheet-drawings/equation/EquationInsertMenu.vue";
 import type { EquationPresetId } from "../../sheet-drawings/equation/equation-catalog";
 import ScreenCaptureMenu from "./ScreenCaptureMenu.vue";
@@ -9,8 +11,9 @@ import type { FlowchartStart } from "../../flowcharts/flowchart-templates";
 import SymbolInsertMenu from "./SymbolInsertMenu.vue";
 import type { SymbolInsertion } from "../symbols/symbol-preferences";
 import PivotInsertTools from "../../pivot-tables/components/PivotInsertTools.vue";
-import ChartInsertTools from "../../charts/components/ChartInsertTools.vue";
-import type { ChartInsertIntent } from "../../charts/chart-design-intents";
+import ChartInsertTools, {
+  type ChartInsertActions,
+} from "../../charts/components/ChartInsertTools.vue";
 import type { SheetIconId } from "@sheetcraft/core/sheet-icons";
 import type { SheetGraphicDrawing } from "@sheetcraft/core/sheet-drawings";
 import IconInsertMenu from "../../sheet-drawings/components/IconInsertMenu.vue";
@@ -44,7 +47,32 @@ import ImageInsertMenu from "../../../shared/images/ImageInsertMenu.vue";
 import SparklineInsertMenu from "../../sparklines/components/SparklineInsertMenu.vue";
 import type { CellSparkline } from "@sheetcraft/core/sparklines";
 
-defineProps<{
+export interface InsertToolbarActions extends ChartInsertActions {
+  insertPivot(chart: boolean): void;
+  refreshPivot(): void;
+  editPivot(): void;
+  removePivot(): void;
+  insertMindMap(start: MindMapStart): void;
+  insertFlowchart(start: FlowchartStart): void;
+  insertAttachment(display: "icon" | "document"): void;
+  insertCamera(): void;
+  insertControl(type: FormControlType): void;
+  insertSymbol(): void;
+  insertSparkline(type: CellSparkline["type"]): void;
+  recordScreen(): void;
+  captureScreen(shape: CaptureShape, tools: boolean, excludeSelf: boolean): void;
+  insertDrawing(kind: SheetGraphicDrawing["kind"]): void;
+  insertImage(mode: "cell" | "floating"): void;
+  insertHyperlink(): void;
+  insertHeaderFooter(): void;
+  insertTable(): void;
+  insertSlicer(): void;
+  manageTable(): void;
+}
+
+const props = defineProps<{
+  actions: InsertToolbarActions;
+
   disabled: boolean;
   dashboardDisabled?: boolean;
   pivotDisabled: boolean;
@@ -59,7 +87,7 @@ defineProps<{
   slicerDisabled?: boolean;
   hasTable: boolean;
   editSessionId?: string;
-  insertSymbolTextHandler?: (payload: SymbolInsertion) => boolean;
+  insertSymbolTextHandler: (payload: SymbolInsertion) => boolean;
   insertShapeHandler?: (choice: ShapeGalleryChoice, continuous: boolean) => boolean;
   themeColors?: readonly string[];
   shapeOwnerId?: string | number;
@@ -68,34 +96,12 @@ defineProps<{
   insertIconHandler?: (id: SheetIconId) => boolean;
 }>();
 
-const emit = defineEmits<{
-  insertPivot: [chart: boolean];
-  refreshPivot: [];
-  editPivot: [];
-  removePivot: [];
-  insertDashboard: [];
-  insertChart: [intent: ChartInsertIntent];
-  insertMindMap: [start: MindMapStart];
-  insertFlowchart: [start: FlowchartStart];
-  insertAttachment: [display: "icon" | "document"];
-  insertCamera: [];
-  insertControl: [type: FormControlType];
-  insertSymbol: [];
-  insertSymbolText: [payload: SymbolInsertion];
-  insertSparkline: [type: CellSparkline["type"]];
-  clearSparklines: [];
-  recordScreen: [];
-  captureScreen: [shape: CaptureShape, tools: boolean, excludeSelf: boolean];
-  insertDrawing: [kind: SheetGraphicDrawing["kind"]];
-  insertImage: [mode: "cell" | "floating"];
-  insertHyperlink: [];
-  insertHeaderFooter: [];
-  insertTable: [];
-  insertSlicer: [];
-  manageTable: [];
-}>();
-
 const { t, locale } = useAppI18n();
+const drawingTool = computed(() => ({
+  disabled: props.imageDisabled,
+  ownerId: props.shapeOwnerId,
+  insert: props.actions.insertDrawing,
+}));
 </script>
 
 <template>
@@ -105,10 +111,10 @@ const { t, locale } = useAppI18n();
       :chart-disabled="pivotChartDisabled ?? pivotDisabled"
       :manage-disabled="pivotManageDisabled"
       :has-pivot="hasPivot"
-      @insert="emit('insertPivot', $event)"
-      @refresh="emit('refreshPivot')"
-      @edit="emit('editPivot')"
-      @remove="emit('removePivot')"
+      @insert="actions.insertPivot"
+      @refresh="actions.refreshPivot"
+      @edit="actions.editPivot"
+      @remove="actions.removePivot"
     />
     <section
       class="insert-toolbar__group"
@@ -122,7 +128,7 @@ const { t, locale } = useAppI18n();
         :text="hasTable ? t('tables.settings') : t('tables.create')"
         :disabled="disabled || hasPivot"
         data-insert-tool="table"
-        @activate="hasTable ? emit('manageTable') : emit('insertTable')"
+        @activate="hasTable ? actions.manageTable() : actions.insertTable()"
         ><Table2
       /></RibbonButton>
       <RibbonButton
@@ -132,7 +138,7 @@ const { t, locale } = useAppI18n();
         :title="slicerDisabled ? t('tables.slicerUnavailable') : t('tables.insertSlicer')"
         :disabled="slicerDisabled ?? true"
         data-insert-tool="slicer"
-        @activate="emit('insertSlicer')"
+        @activate="actions.insertSlicer"
         ><ListFilter
       /></RibbonButton>
     </section>
@@ -142,49 +148,24 @@ const { t, locale } = useAppI18n();
       role="group"
       data-ribbon-group="insert-illustrations"
     >
-      <ImageInsertMenu :disabled="imageDisabled" @insert-image="emit('insertImage', $event)" />
-      <ShapeInsertMenu
-        v-if="insertShapeHandler"
-        :disabled="imageDisabled"
-        :owner-id="shapeOwnerId"
-        :edit-session-id="editSessionId"
-        :handler="insertShapeHandler"
-      />
-      <RibbonButton
-        v-else
-        variant="tall"
-        :label="t('drawing.shape')"
-        :text="t('drawing.shape')"
-        :disabled="imageDisabled"
-        data-insert-tool="shape"
-        @activate="emit('insertDrawing', 'shape')"
-        ><Shapes
-      /></RibbonButton>
+      <ImageInsertMenu :disabled="imageDisabled" @insert-image="actions.insertImage" />
+      <DrawingInsertTool kind="shape" v-bind="drawingTool" :handler="insertShapeHandler">
+        <template #menu="menu"
+          ><ShapeInsertMenu v-bind="menu" :edit-session-id="editSessionId"
+        /></template>
+        <template #icon><Shapes /></template>
+      </DrawingInsertTool>
       <div class="insert-toolbar__stack">
-        <IconInsertMenu
-          v-if="insertIconHandler"
-          compact
-          full-width
-          :disabled="imageDisabled"
-          :owner-id="shapeOwnerId"
-          :handler="insertIconHandler"
-        />
-        <RibbonButton
-          v-else
-          full-width
-          :label="t('drawing.icon')"
-          :text="t('drawing.icon')"
-          :disabled="imageDisabled"
-          data-insert-tool="icon"
-          @activate="emit('insertDrawing', 'icon')"
-          ><Star
-        /></RibbonButton>
+        <DrawingInsertTool kind="icon" v-bind="drawingTool" :handler="insertIconHandler">
+          <template #menu="menu"><IconInsertMenu v-bind="menu" compact full-width /></template>
+          <template #icon><Star /></template>
+        </DrawingInsertTool>
         <ScreenCaptureMenu
           compact
           full-width
           :disabled="imageDisabled"
-          @record="emit('recordScreen')"
-          @capture="(shape, tools, excludeSelf) => emit('captureScreen', shape, tools, excludeSelf)"
+          @record="actions.recordScreen"
+          @capture="actions.captureScreen"
         />
       </div>
       <div class="insert-toolbar__stack">
@@ -195,8 +176,8 @@ const { t, locale } = useAppI18n();
           :title="t('flowchart.title')"
           :workbook-label="t('flowchart.workbookMenu')"
           :local-label="t('flowchart.localMenu')"
-          @workbook="emit('insertFlowchart', 'gallery')"
-          @local="emit('insertFlowchart', 'local')"
+          @workbook="actions.insertFlowchart('gallery')"
+          @local="actions.insertFlowchart('local')"
           ><Workflow
         /></DiagramInsertMenu>
         <DiagramInsertMenu
@@ -206,8 +187,8 @@ const { t, locale } = useAppI18n();
           :title="t('mindMap.title')"
           :workbook-label="t('mindMap.workbook')"
           :local-label="t('mindMap.local')"
-          @workbook="emit('insertMindMap', 'workbook')"
-          @local="emit('insertMindMap', 'local')"
+          @workbook="actions.insertMindMap('workbook')"
+          @local="actions.insertMindMap('local')"
           ><Network
         /></DiagramInsertMenu>
       </div>
@@ -216,8 +197,7 @@ const { t, locale } = useAppI18n();
       :theme-colors="themeColors"
       :disabled="imageDisabled"
       :dashboard-disabled="dashboardDisabled"
-      @dashboard="emit('insertDashboard')"
-      @insert="emit('insertChart', $event)"
+      :actions="actions"
     />
     <section
       class="insert-toolbar__group"
@@ -225,10 +205,7 @@ const { t, locale } = useAppI18n();
       :aria-label="t('sparkline.title')"
       data-ribbon-group="insert-sparklines"
     >
-      <SparklineInsertMenu
-        :disabled="sparklineDisabled"
-        @insert="emit('insertSparkline', $event)"
-      />
+      <SparklineInsertMenu :disabled="sparklineDisabled" @insert="actions.insertSparkline" />
     </section>
     <section
       class="insert-toolbar__group"
@@ -242,7 +219,7 @@ const { t, locale } = useAppI18n();
         :text="t('hyperlinks.insert')"
         :disabled="hyperlinkDisabled"
         data-insert-tool="hyperlink"
-        @activate="emit('insertHyperlink')"
+        @activate="actions.insertHyperlink"
         ><Link2
       /></RibbonButton>
       <div class="insert-toolbar__stack">
@@ -252,7 +229,7 @@ const { t, locale } = useAppI18n();
           :text="t('attachment.document')"
           :disabled="imageDisabled && hyperlinkDisabled"
           data-insert-tool="document"
-          @activate="emit('insertAttachment', 'document')"
+          @activate="actions.insertAttachment('document')"
           ><FileText
         /></RibbonButton>
         <RibbonButton
@@ -261,7 +238,7 @@ const { t, locale } = useAppI18n();
           :text="t('attachment.title')"
           :disabled="imageDisabled"
           data-insert-tool="attachment"
-          @activate="emit('insertAttachment', 'icon')"
+          @activate="actions.insertAttachment('icon')"
           ><Paperclip
         /></RibbonButton>
       </div>
@@ -271,7 +248,7 @@ const { t, locale } = useAppI18n();
           full-width
           :disabled="imageDisabled"
           :owner-id="shapeOwnerId"
-          @insert="emit('insertControl', $event)"
+          @insert="actions.insertControl"
         />
         <RibbonButton
           full-width
@@ -279,7 +256,7 @@ const { t, locale } = useAppI18n();
           :text="t('camera.title')"
           :disabled="imageDisabled"
           data-insert-tool="camera"
-          @activate="emit('insertCamera')"
+          @activate="actions.insertCamera"
           ><Camera
         /></RibbonButton>
       </div>
@@ -290,50 +267,26 @@ const { t, locale } = useAppI18n();
       role="group"
       data-ribbon-group="insert-text"
     >
-      <TextBoxInsertMenu
-        v-if="insertShapeHandler"
-        :disabled="imageDisabled"
-        :owner-id="shapeOwnerId"
-        :edit-session-id="editSessionId"
-        :handler="insertShapeHandler"
-      />
-      <RibbonButton
-        v-else
-        variant="tall"
-        :label="t('drawing.textBox')"
-        :text="t('drawing.textBox')"
-        :disabled="imageDisabled"
-        data-insert-tool="text-box"
-        @activate="emit('insertDrawing', 'textBox')"
-        ><Type
-      /></RibbonButton>
+      <DrawingInsertTool kind="textBox" v-bind="drawingTool" :handler="insertShapeHandler">
+        <template #menu="menu"
+          ><TextBoxInsertMenu v-bind="menu" :edit-session-id="editSessionId"
+        /></template>
+        <template #icon><Type /></template>
+      </DrawingInsertTool>
       <div class="insert-toolbar__stack">
-        <WordArtInsertMenu
-          v-if="insertWordArtHandler"
-          compact
-          full-width
-          :disabled="imageDisabled"
-          :owner-id="shapeOwnerId"
-          :edit-session-id="editSessionId"
-          :handler="insertWordArtHandler"
-        />
-        <RibbonButton
-          v-else
-          full-width
-          :label="t('drawing.wordArt')"
-          :text="t('drawing.wordArt')"
-          :disabled="imageDisabled"
-          data-insert-tool="wordArt"
-          @activate="emit('insertDrawing', 'wordArt')"
-          ><ALargeSmall
-        /></RibbonButton>
+        <DrawingInsertTool kind="wordArt" v-bind="drawingTool" :handler="insertWordArtHandler">
+          <template #menu="menu"
+            ><WordArtInsertMenu v-bind="menu" compact full-width :edit-session-id="editSessionId"
+          /></template>
+          <template #icon><ALargeSmall /></template>
+        </DrawingInsertTool>
         <RibbonButton
           full-width
           :label="t('pageLayout.headerFooterTools')"
           :text="t('pageLayout.headerFooterTools')"
           :disabled="headerFooterDisabled ?? disabled"
           data-insert-tool="header-footer"
-          @activate="emit('insertHeaderFooter')"
+          @activate="actions.insertHeaderFooter"
           ><PanelTop
         /></RibbonButton>
       </div>
@@ -345,34 +298,24 @@ const { t, locale } = useAppI18n();
       data-ribbon-group="insert-symbols"
     >
       <div class="insert-toolbar__stack">
-        <EquationInsertMenu
-          v-if="insertEquationHandler"
-          compact
-          full-width
-          :handler="insertEquationHandler"
-          :disabled="imageDisabled"
-          :owner-id="shapeOwnerId"
-          :edit-session-id="editSessionId"
-          :locale="locale === 'zh-CN' ? 'zh-CN' : 'en-US'"
-        />
-        <RibbonButton
-          v-else
-          full-width
-          :label="t('drawing.equation')"
-          :text="t('drawing.equation')"
-          :disabled="imageDisabled"
-          data-insert-tool="equation"
-          @activate="emit('insertDrawing', 'equation')"
-          ><Sigma
-        /></RibbonButton>
+        <DrawingInsertTool kind="equation" v-bind="drawingTool" :handler="insertEquationHandler">
+          <template #menu="menu"
+            ><EquationInsertMenu
+              v-bind="menu"
+              compact
+              full-width
+              :edit-session-id="editSessionId"
+              :locale="locale === 'zh-CN' ? 'zh-CN' : 'en-US'"
+          /></template>
+          <template #icon><Sigma /></template>
+        </DrawingInsertTool>
         <SymbolInsertMenu
           compact
           full-width
           :disabled="symbolDisabled"
           :edit-session-id="editSessionId"
           :insert-text="insertSymbolTextHandler"
-          @more="emit('insertSymbol')"
-          @insert="emit('insertSymbolText', $event)"
+          @more="actions.insertSymbol"
         />
       </div>
     </section>

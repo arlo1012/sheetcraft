@@ -77,7 +77,7 @@ async function openWholeValidation(
   await vi.waitFor(() => expect(wrapper.findComponent(DataToolbar).exists()).toBe(true), {
     timeout: 10000,
   });
-  wrapper.getComponent(DataToolbar).vm.$emit("openValidation");
+  await wrapper.getComponent(DataToolbar).get('[data-data-action="validation"]').trigger("click");
   await vi.waitFor(() => expect(wrapper.findComponent(DataValidationDialog).exists()).toBe(true), {
     timeout: 10000,
   });
@@ -145,7 +145,10 @@ test("cancels a validation bound pick and returns from another sheet before conf
   await vi.waitFor(() => expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(true), {
     timeout: 10000,
   });
-  wrapper.getComponent(WorkbookStatusBar).vm.$emit("select", "details");
+  await wrapper
+    .getComponent(WorkbookStatusBar)
+    .get('[role="tab"][title="Details (double-click to rename)"]')
+    .trigger("click");
   await flushPromises();
   await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mousedown", { button: 0, buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 0, column: 1 }, "mouseup", { button: 0 });

@@ -20,7 +20,25 @@ import { useAppI18n } from "../../../shared/i18n";
 import { vNativeControl } from "../../../shared/tdesign/native-control";
 import RibbonToolbar from "../../../shared/ribbon/RibbonToolbar.vue";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
+export interface PivotAnalysisToolbarActions {
+  rename(name: string): void;
+  settings(): void;
+  refresh(): void;
+  source(): void;
+  clear(): void;
+  move(): void;
+  remove(): void;
+  chart(): void;
+  insertSlicer(): void;
+  fields(): void;
+  convert(): void;
+  group(): void;
+  ungroup(): void;
+}
+
 const props = defineProps<{
+  actions: PivotAnalysisToolbarActions;
+
   table: SheetPivotTable;
   disabled: boolean;
   fieldsVisible: boolean;
@@ -29,26 +47,12 @@ const props = defineProps<{
   ungroupEnabled?: boolean;
   slicerDisabled?: boolean;
 }>();
-const emit = defineEmits<{
-  rename: [name: string];
-  settings: [];
-  refresh: [];
-  source: [];
-  clear: [];
-  move: [];
-  remove: [];
-  chart: [];
-  insertSlicer: [];
-  fields: [];
-  convert: [];
-  group: [];
-  ungroup: [];
-}>();
+
 const { t } = useAppI18n();
 const nameInputId = `pivot-analysis-name-${useId()}`;
 function rename(value: string): void {
   const name = value.trim();
-  if (name && name !== props.table.name && !props.disabled) emit("rename", name);
+  if (name && name !== props.table.name && !props.disabled) props.actions.rename(name);
 }
 </script>
 <template>
@@ -85,7 +89,7 @@ function rename(value: string): void {
         :label="t('pivot.fieldSettings')"
         :text="t('pivot.fieldSettings')"
         :disabled="disabled || !activeField"
-        @activate="emit('settings')"
+        @activate="actions.settings"
         ><Settings2
       /></RibbonButton>
     </section>
@@ -95,7 +99,7 @@ function rename(value: string): void {
         :label="t('pivot.group')"
         :text="t('pivot.group')"
         :disabled="disabled || !groupEnabled"
-        @activate="emit('group')"
+        @activate="actions.group"
         ><ListTree
       /></RibbonButton>
       <RibbonButton
@@ -103,7 +107,7 @@ function rename(value: string): void {
         :label="t('pivot.ungroup')"
         :text="t('pivot.ungroup')"
         :disabled="disabled || !ungroupEnabled"
-        @activate="emit('ungroup')"
+        @activate="actions.ungroup"
         ><ListX
       /></RibbonButton>
     </section>
@@ -113,7 +117,7 @@ function rename(value: string): void {
         :label="t('pivot.refresh')"
         :text="t('pivot.refresh')"
         :disabled="disabled"
-        @activate="emit('refresh')"
+        @activate="actions.refresh"
         ><RefreshCw
       /></RibbonButton>
       <RibbonButton
@@ -121,7 +125,7 @@ function rename(value: string): void {
         :label="t('pivot.changeSource')"
         :text="t('pivot.changeSource')"
         :disabled="disabled"
-        @activate="emit('source')"
+        @activate="actions.source"
         ><Database
       /></RibbonButton>
     </section>
@@ -131,7 +135,7 @@ function rename(value: string): void {
         :label="t('pivot.clearFields')"
         :text="t('pivot.clearFields')"
         :disabled="disabled"
-        @activate="emit('clear')"
+        @activate="actions.clear"
         ><Eraser
       /></RibbonButton>
       <div class="pivot-analysis__stack">
@@ -139,14 +143,14 @@ function rename(value: string): void {
           :label="t('pivot.move')"
           :text="t('pivot.move')"
           :disabled="disabled"
-          @activate="emit('move')"
+          @activate="actions.move"
           ><Move
         /></RibbonButton>
         <RibbonButton
           :label="t('pivot.delete')"
           :text="t('pivot.delete')"
           :disabled="disabled"
-          @activate="emit('remove')"
+          @activate="actions.remove"
           ><Trash2
         /></RibbonButton>
       </div>
@@ -155,7 +159,7 @@ function rename(value: string): void {
         :label="t('pivot.convert')"
         :text="t('pivot.convert')"
         :disabled="disabled"
-        @activate="emit('convert')"
+        @activate="actions.convert"
         ><Table2
       /></RibbonButton>
     </section>
@@ -166,7 +170,7 @@ function rename(value: string): void {
         :text="t('tables.insertSlicer')"
         :disabled="disabled || slicerDisabled"
         data-pivot-action="insert-slicer"
-        @activate="emit('insertSlicer')"
+        @activate="actions.insertSlicer"
         ><ListFilter
       /></RibbonButton>
       <RibbonButton
@@ -174,7 +178,7 @@ function rename(value: string): void {
         :label="t('pivot.chart')"
         :text="t('pivot.chart')"
         :disabled="disabled"
-        @activate="emit('chart')"
+        @activate="actions.chart"
         ><ChartColumnIncreasing
       /></RibbonButton>
       <RibbonButton
@@ -182,7 +186,7 @@ function rename(value: string): void {
         :label="t('pivot.fieldList')"
         :text="t('pivot.fieldList')"
         :pressed="fieldsVisible"
-        @activate="emit('fields')"
+        @activate="actions.fields"
         ><PanelRight
       /></RibbonButton>
     </section>

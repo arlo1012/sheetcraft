@@ -1,15 +1,23 @@
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, test } from "vitest";
-import SheetPictureSelectionToolbar from "../../../../modules/sheet-images/components/SheetPictureSelectionToolbar.vue";
+import FloatingObjectSelectionToolbar from "../../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue";
 import { createAppI18n } from "../../../../shared/i18n";
 const mounted: VueWrapper[] = [];
 afterEach(() => {
   for (const wrapper of mounted.splice(0)) wrapper.unmount();
 });
 function fixture(count = 2) {
-  const wrapper = mount(SheetPictureSelectionToolbar, {
+  const wrapper = mount(FloatingObjectSelectionToolbar, {
     attachTo: document.body,
-    props: { anchor: document.body, count, disabled: false, selectionKey: "owner:selection" },
+    props: {
+      attrKind: "picture",
+      label: "图片快捷操作",
+      anchor: document.body,
+      count,
+      disabled: false,
+      canGroup: true,
+      selectionKey: "owner:selection",
+    },
     global: { plugins: [createAppI18n("zh-CN")] },
   });
   mounted.push(wrapper);

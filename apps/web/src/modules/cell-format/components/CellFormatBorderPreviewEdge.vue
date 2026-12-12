@@ -11,9 +11,9 @@ const props = defineProps<{
   label: string;
   disabled?: boolean;
 }>();
-const emit = defineEmits<{ toggle: [] }>();
+const emit = defineEmits<{ toggle: [side: keyof SelectionBorderState] }>();
 function toggle(): void {
-  if (!props.disabled) emit("toggle");
+  if (!props.disabled) emit("toggle", props.side);
 }
 
 const coordinates: Record<keyof SelectionBorderState, [number, number, number, number]> = {

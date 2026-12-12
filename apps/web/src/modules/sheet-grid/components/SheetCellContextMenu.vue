@@ -46,7 +46,11 @@ import { useSubmenu } from "../../../shared/menu/useSubmenu";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
 import MenuSeparator from "../../../shared/menu/MenuSeparator.vue";
 import MenuSurface from "../../../shared/menu/MenuSurface.vue";
-import type { SheetContextAction, SheetContextMenuState } from "../context-menu-contracts";
+import type {
+  SheetClipboardHandler,
+  SheetContextAction,
+  SheetContextMenuState,
+} from "../context-menu-contracts";
 import ContextClipboardActions from "./ContextClipboardActions.vue";
 import SheetContextFormatToolbar from "./SheetContextFormatToolbar.vue";
 import AxisInsertMenuItem from "./AxisInsertMenuItem.vue";
@@ -55,6 +59,7 @@ type Submenu = "insert" | "delete" | "clear" | "sort" | null;
 const props = withDefaults(
   defineProps<{
     anchor: FloatingReference;
+    clipboard: SheetClipboardHandler;
     pasteSpecialDisabled?: boolean;
     pasteFormatsDisabled?: boolean;
     cutDisabledReason?: string;
@@ -81,11 +86,6 @@ const props = withDefaults(
   },
 );
 const emit = defineEmits<{
-  cut: [];
-  copy: [];
-  paste: [];
-  pasteValues: [];
-  pasteFormats: [];
   convertImageToFloating: [];
   showPivotDetails: [];
   groupPivotField: [];
@@ -181,14 +181,15 @@ function canOpenSubmenu(name: Exclude<Submenu, null>): boolean {
 function openSubmenu(name: Exclude<Submenu, null>): void {
   if (canOpenSubmenu(name)) revealSubmenu(name);
 }
-function onMenuKeydown(event: KeyboardEvent): void {
+function onMenuKeydown(event: KeyboardEvent): void | Promise<void> {
   if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
     const key = event.key.toLowerCase();
     if (key === "x" || key === "c" || key === "v") {
       event.preventDefault();
-      if (key === "x" && !props.readOnly && !props.cutDisabledReason) emit("cut");
-      if (key === "c") emit("copy");
-      if (key === "v" && !(props.contentReadOnly ?? props.readOnly)) emit("paste");
+      if (key === "x" && !props.readOnly && !props.cutDisabledReason) return props.clipboard("cut");
+      if (key === "c") return props.clipboard("copy");
+      if (key === "v" && !(props.contentReadOnly ?? props.readOnly))
+        return props.clipboard("paste");
       return;
     }
   }
@@ -246,16 +247,12 @@ function onSubmenuKeydown(event: KeyboardEvent): void {
         <MenuSeparator v-if="showPivotDetails || groupPivotField || ungroupPivotField" />
         <li role="none">
           <ContextClipboardActions
+            :execute="clipboard"
             :content-read-only="contentReadOnly"
             :read-only="readOnly"
             :cut-disabled-reason="cutDisabledReason"
             :paste-special-disabled="pasteSpecialDisabled"
             :paste-formats-disabled="pasteFormatsDisabled"
-            @cut="emit('cut')"
-            @copy="emit('copy')"
-            @paste="emit('paste')"
-            @paste-values="emit('pasteValues')"
-            @paste-formats="emit('pasteFormats')"
           />
         </li>
         <MenuSeparator />

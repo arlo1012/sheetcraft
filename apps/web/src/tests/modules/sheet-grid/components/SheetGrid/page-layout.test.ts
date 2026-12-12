@@ -150,7 +150,7 @@ describe("SheetGrid page-layout interaction", () => {
       await grid.wrapper
         .get('button[data-page-section="header"][data-page-part="center"]')
         .trigger("click");
-      expect(grid.wrapper.emitted("openHeaderFooter")).toEqual([
+      expect(grid.actions.workbook.openHeaderFooter.mock.calls).toEqual([
         [{ section: "header", part: "center", variant: "odd" }],
       ]);
       expect(grid.wrapper.find("[data-page-header-footer] textarea").exists()).toBe(false);

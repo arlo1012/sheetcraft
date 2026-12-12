@@ -2,10 +2,17 @@
 import { computed, onBeforeUnmount, ref, useId } from "vue";
 import { useAppI18n } from "../../../shared/i18n";
 import type { SelectionSummary } from "@sheetcraft/core/selection-summary";
-import type { Sheet, SheetProperties } from "@sheetcraft/core/workbook";
+import type { Sheet } from "@sheetcraft/core/workbook";
 import { useStatusBarSettings } from "../composables/useStatusBarSettings";
 import { useSheetTabsWidth } from "../composables/useSheetTabsWidth";
 import { formatStatusBarNumber } from "../status-bar-number-format";
+import type {
+  SheetTabActions,
+  WorkbookViewActions,
+  WorkbookViewMode,
+} from "../workbook-status-bar-actions";
+import SheetHighlightControl from "../../../shared/sheet-view/SheetHighlightControl.vue";
+import WorkbookDisplaySettings from "./WorkbookDisplaySettings.vue";
 import WorkbookStatusBarSettings from "./WorkbookStatusBarSettings.vue";
 import WorkbookSheetTabs from "./WorkbookSheetTabs.vue";
 import WorkbookViewControls from "./WorkbookViewControls.vue";
@@ -13,56 +20,33 @@ import WorkbookViewControls from "./WorkbookViewControls.vue";
 const props = withDefaults(
   defineProps<{
     sheets: readonly Sheet[];
+    sheetActions: SheetTabActions;
+    viewActions: WorkbookViewActions;
     sheetTabsDisabled?: boolean;
     structureProtected?: boolean;
     activeSheetId: string;
     editSessionId?: string;
     selectionSummary: SelectionSummary;
     zoom?: number;
-    viewMode?: "normal" | "page-break-preview" | "page-layout";
-    showHeaders?: boolean;
-    showGridLines?: boolean;
-    showAxisQuickTools?: boolean;
+    viewMode?: WorkbookViewMode;
     eyeComfortEnabled?: boolean;
-    highlightEnabled?: boolean;
-    highlightColor?: string;
     fullscreen?: boolean;
     fullscreenAvailable?: boolean;
   }>(),
   {
     zoom: 100,
     viewMode: "normal",
-    showHeaders: true,
-    showGridLines: true,
-    showAxisQuickTools: false,
     eyeComfortEnabled: false,
-    highlightEnabled: false,
-    highlightColor: "#22a06b",
     fullscreen: false,
     fullscreenAvailable: false,
   },
 );
 
-const emit = defineEmits<{
-  select: [sheetId: string];
-  add: [];
-  duplicate: [sheetId: string];
-  rename: [payload: { sheetId: string; name: string }];
-  move: [payload: { sheetId: string; toIndex: number }];
-  delete: [sheetId: string];
-  updateProperties: [payload: { sheetId: string; patch: Partial<SheetProperties> }];
-  restore: [sheetId: string];
-  "update:zoom": [value: number];
-  "update:viewMode": [value: "normal" | "page-break-preview" | "page-layout"];
-  "update:showHeaders": [value: boolean];
-  "update:showGridLines": [value: boolean];
-  "update:showAxisQuickTools": [value: boolean];
-  "update:eyeComfortEnabled": [value: boolean];
-  "update:highlightEnabled": [value: boolean];
-  "update:highlightColor": [value: string];
-  toggleFullscreen: [];
-  fitSelection: [];
-}>();
+const showHeaders = defineModel<boolean>("showHeaders", { default: true });
+const showGridLines = defineModel<boolean>("showGridLines", { default: true });
+const showAxisQuickTools = defineModel<boolean>("showAxisQuickTools", { default: false });
+const highlightEnabled = defineModel<boolean>("highlightEnabled", { default: false });
+const highlightColor = defineModel<string>("highlightColor", { default: "#22a06b" });
 
 const { locale, t } = useAppI18n();
 const settings = useStatusBarSettings();
@@ -80,19 +64,6 @@ const {
   onPointerCancel,
   onKeydown,
 } = useSheetTabsWidth(topRowRef, sheetsContentWidth);
-const shouldShowSummary = computed(
-  () =>
-    props.selectionSummary.selectedCellCount > 1 &&
-    props.selectionSummary.count > 0 &&
-    (settings.value.count ||
-      settings.value.numericCount ||
-      (props.selectionSummary.numericCount > 0 &&
-        (settings.value.average ||
-          settings.value.minimum ||
-          settings.value.maximum ||
-          settings.value.sum))),
-);
-
 function formatNumber(value: number): string {
   return formatStatusBarNumber(value, locale.value, settings.value.numberFormat);
 }
@@ -102,46 +73,49 @@ let copyResetTimer: ReturnType<typeof setTimeout> | undefined;
 
 const visibleStats = computed(() => {
   const items: Array<{ key: string; label: string; value: string }> = [];
+  const summary = props.selectionSummary;
+  if (summary.selectedCellCount <= 1 || summary.count <= 0) return items;
+  const hasNumericCells = summary.numericCount > 0;
   if (settings.value.count) {
     items.push({
       key: "count",
       label: t("statusBar.count"),
-      value: formatNumber(props.selectionSummary.count),
+      value: formatNumber(summary.count),
     });
   }
-  if (settings.value.average && props.selectionSummary.numericCount > 0) {
+  if (settings.value.average && hasNumericCells) {
     items.push({
       key: "average",
       label: t("statusBar.average"),
-      value: formatNumber(props.selectionSummary.average),
+      value: formatNumber(summary.average),
     });
   }
   if (settings.value.numericCount) {
     items.push({
       key: "numericCount",
       label: t("statusBar.numericCount"),
-      value: formatNumber(props.selectionSummary.numericCount),
+      value: formatNumber(summary.numericCount),
     });
   }
-  if (settings.value.minimum && props.selectionSummary.numericCount > 0) {
+  if (settings.value.minimum && hasNumericCells) {
     items.push({
       key: "minimum",
       label: t("statusBar.minimum"),
-      value: formatNumber(props.selectionSummary.minimum),
+      value: formatNumber(summary.minimum),
     });
   }
-  if (settings.value.maximum && props.selectionSummary.numericCount > 0) {
+  if (settings.value.maximum && hasNumericCells) {
     items.push({
       key: "maximum",
       label: t("statusBar.maximum"),
-      value: formatNumber(props.selectionSummary.maximum),
+      value: formatNumber(summary.maximum),
     });
   }
-  if (settings.value.sum && props.selectionSummary.numericCount > 0) {
+  if (settings.value.sum && hasNumericCells) {
     items.push({
       key: "sum",
       label: t("statusBar.sum"),
-      value: formatNumber(props.selectionSummary.sum),
+      value: formatNumber(summary.sum),
     });
   }
   return items;
@@ -186,14 +160,7 @@ onBeforeUnmount(() => {
           :structure-protected="structureProtected"
           :active-sheet-id="activeSheetId"
           @content-width="sheetsContentWidth = $event"
-          @select="emit('select', $event)"
-          @add="emit('add')"
-          @duplicate="emit('duplicate', $event)"
-          @rename="emit('rename', $event)"
-          @move="emit('move', $event)"
-          @delete="emit('delete', $event)"
-          @update-properties="emit('updateProperties', $event)"
-          @restore="emit('restore', $event)"
+          :actions="sheetActions"
         />
       </div>
       <div
@@ -224,7 +191,7 @@ onBeforeUnmount(() => {
       <WorkbookStatusBarSettings v-model="settings" />
       <div class="workbook-status-bar__metrics">
         <dl
-          v-if="shouldShowSummary"
+          v-if="visibleStats.length"
           class="workbook-status-bar__summary"
           :aria-label="t('statusBar.selectionSummary')"
           data-selection-summary
@@ -251,25 +218,25 @@ onBeforeUnmount(() => {
           class="workbook-status-bar__view-controls"
           :zoom="zoom"
           :view-mode="viewMode"
-          :show-headers="showHeaders"
-          :show-grid-lines="showGridLines"
-          :show-axis-quick-tools="showAxisQuickTools"
           :eye-comfort-enabled="eyeComfortEnabled"
-          @update:show-headers="emit('update:showHeaders', $event)"
-          @update:show-grid-lines="emit('update:showGridLines', $event)"
-          @update:show-axis-quick-tools="emit('update:showAxisQuickTools', $event)"
-          @update:eye-comfort-enabled="emit('update:eyeComfortEnabled', $event)"
-          :highlight-enabled="highlightEnabled"
-          :highlight-color="highlightColor"
           :fullscreen="fullscreen"
           :fullscreen-available="fullscreenAvailable"
-          @update:zoom="emit('update:zoom', $event)"
-          @update:view-mode="emit('update:viewMode', $event)"
-          @fit-selection="emit('fitSelection')"
-          @update:highlight-enabled="emit('update:highlightEnabled', $event)"
-          @update:highlight-color="emit('update:highlightColor', $event)"
-          @toggle-fullscreen="emit('toggleFullscreen')"
-        />
+          :actions="viewActions"
+        >
+          <template #display-settings>
+            <WorkbookDisplaySettings
+              v-model:show-headers="showHeaders"
+              v-model:show-grid-lines="showGridLines"
+              v-model:show-axis-quick-tools="showAxisQuickTools"
+            />
+          </template>
+          <template #highlight>
+            <SheetHighlightControl
+              v-model:highlight-enabled="highlightEnabled"
+              v-model:highlight-color="highlightColor"
+            />
+          </template>
+        </WorkbookViewControls>
       </div>
     </div>
   </footer>

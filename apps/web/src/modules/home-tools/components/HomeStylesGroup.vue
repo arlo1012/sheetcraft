@@ -43,6 +43,7 @@ const { t } = useAppI18n();
     <div class="home-styles-group__styles">
       <div class="home-styles-group__row" data-ribbon-row="1">
         <TableStylesMenu
+          :actions="tables"
           :disabled="disabled"
           :edit-session-id="editSessionId"
           :custom-styles="tableStyles"
@@ -51,15 +52,6 @@ const { t } = useAppI18n();
           :selected-accent-color="selectedTableStyleColor"
           :theme-accent-color="theme?.accentColors[0]"
           :has-table="hasTable"
-          @apply="tables.applyStyle"
-          @create="tables.openStyle()"
-          @edit="tables.openStyle"
-          @delete="tables.deleteStyle"
-          @create-pivot="tables.openPivotStyle()"
-          @edit-pivot="tables.openPivotStyle"
-          @delete-pivot="tables.deletePivotStyle"
-          @clear="tables.clearStyle"
-          @manage="tables.openSettings"
         />
       </div>
       <div class="home-styles-group__row" data-ribbon-row="2">

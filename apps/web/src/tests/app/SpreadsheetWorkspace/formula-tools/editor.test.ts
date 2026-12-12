@@ -56,7 +56,7 @@ describe("SpreadsheetWorkspace formula editor", () => {
       formula: { source: "=SUM(B1:C1)" },
     });
 
-    grid.vm.$emit("undo");
+    grid.props("actions").workbook.undo();
     await flushPromises();
     expect(getCellContent(grid.props("sheet"), { row: 0, column: 0 })).toBeNull();
   });

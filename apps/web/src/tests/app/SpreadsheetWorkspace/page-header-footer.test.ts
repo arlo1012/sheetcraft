@@ -31,7 +31,9 @@ describe("workspace header/footer dialog", () => {
       await flushPromises();
       const grid = wrapper.getComponent(SheetGrid);
       const revision = grid.props("workbookRevision");
-      grid.vm.$emit("openHeaderFooter", { section: "footer", part: "right", variant: "odd" });
+      grid
+        .props("actions")
+        .workbook.openHeaderFooter({ section: "footer", part: "right", variant: "odd" });
       await vi.waitFor(() => expect(wrapper.findComponent(PageSetupDialog).exists()).toBe(true), {
         timeout: 10000,
       });
@@ -56,7 +58,9 @@ describe("workspace header/footer dialog", () => {
       expect(grid.props("workbookRevision")).toBe(revision);
       expect((grid.props("sheet") as Sheet).pageSetup?.footer.right ?? "").toBe("");
 
-      grid.vm.$emit("openHeaderFooter", { section: "footer", part: "right", variant: "odd" });
+      grid
+        .props("actions")
+        .workbook.openHeaderFooter({ section: "footer", part: "right", variant: "odd" });
       await flushPromises();
       dialog = wrapper.getComponent(PageSetupDialog);
       await dialog.get('[data-page-setup="custom-footer"]').trigger("click");
@@ -76,12 +80,18 @@ describe("workspace header/footer dialog", () => {
       expect((grid.props("sheet") as Sheet).pageSetup?.footer.left).toContain("Saved &P");
       expect(grid.props("workbookRevision")).toBe(Number(revision) + 1);
 
-      wrapper.getComponent(WorkbookStatusBar).vm.$emit("update:viewMode", "page-layout");
+      await wrapper
+        .getComponent(WorkbookStatusBar)
+        .get('[data-view-control="page-layout-view"]')
+        .trigger("click");
+      expect(grid.props("viewMode")).toBe("page-layout");
       grid.vm.$emit("update:showPageWhiteSpace", false);
       await flushPromises();
       expect(grid.props("showPageWhiteSpace")).toBe(false);
       expect(grid.find("[data-page-header-footer]").exists()).toBe(false);
-      grid.vm.$emit("openHeaderFooter", { section: "footer", part: "right", variant: "odd" });
+      grid
+        .props("actions")
+        .workbook.openHeaderFooter({ section: "footer", part: "right", variant: "odd" });
       await flushPromises();
       dialog = wrapper.getComponent(PageSetupDialog);
       await dialog.get('[data-page-setup="custom-footer"]').trigger("click");

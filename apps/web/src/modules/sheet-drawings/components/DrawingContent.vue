@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent } from "vue";
 import type { Sheet, SheetEvaluator } from "@sheetcraft/core/workbook";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import type {
+  DrawingShape,
   SheetGraphicDrawing,
   SheetLegacyDrawing as SheetDrawing,
 } from "@sheetcraft/core/sheet-drawings";
@@ -37,6 +38,8 @@ const props = defineProps<{
   paintChart?: SheetChart;
   chartEditing?: boolean;
   chartSelectedElement?: ChartFormatTarget;
+  selectChartElement?: (target: ChartFormatTarget, openPane: boolean) => void;
+  changeControl?: (value: unknown) => void;
   /** Disposable glyph projection; drawing remains the actual editable carrier. */
   paintDrawing?: SheetGraphicDrawing;
   textReferenceUnavailable?: boolean;
@@ -56,9 +59,7 @@ const props = defineProps<{
   hideText?: boolean;
 }>();
 const emit = defineEmits<{
-  controlChange: [value: unknown];
   detailedPaint: [presentation: ShapeDetailedPresentation | undefined];
-  chartElementSelect: [target: ChartFormatTarget, openPane: boolean];
 }>();
 const { t } = useAppI18n();
 const paintSource = computed(() => props.paintDrawing ?? props.drawing);
@@ -77,6 +78,41 @@ const projectedLegacyTextBox = computed<SheetGraphicDrawing | undefined>(() => {
     ? drawing
     : undefined;
 });
+function standardShapeDrawing(drawing: SheetDrawing): SheetGraphicDrawing | undefined {
+  if (drawing.kind === "textBox") return drawing.shapeText ? drawing : undefined;
+  if (
+    drawing.kind === "shape" &&
+    (props.connectorRoute ||
+      drawing.shapeConnector ||
+      drawing.shapeGeometry ||
+      drawing.shapePath ||
+      drawing.shapeStyle ||
+      drawing.shapeText)
+  ) {
+    return drawing;
+  }
+}
+const standardPaintSource = computed(() => standardShapeDrawing(paintSource.value));
+const showLegacyText = computed(
+  () =>
+    !referenceUnavailable.value &&
+    !projectedLegacyTextBox.value &&
+    !props.hideText &&
+    !standardShapeDrawing(props.drawing),
+);
+const legacyPaths: Partial<Record<DrawingShape, string>> = {
+  triangle: "M50 2 L98 98 H2 Z",
+  diamond: "M50 2 L98 50 L50 98 L2 50 Z",
+  arrow: "M2 32 H60 V2 L98 50 L60 98 V68 H2 Z",
+  line: "M2 98 L98 2",
+  star: "M50 2 L62 35 L98 37 L70 60 L80 96 L50 75 L20 96 L30 60 L2 37 L38 35 Z",
+  heart: "M50 94 C-30 40 8 -20 50 20 C92 -20 130 40 50 94 Z",
+};
+
+function publishDetailedPaint(presentation: ShapeDetailedPresentation | undefined): void {
+  emit("detailedPaint", presentation);
+}
+
 const textStyle = computed(() => ({
   color: paintSource.value.color,
   fontSize: `${paintSource.value.fontSize}px`,
@@ -117,20 +153,11 @@ const legacyBodyTransform = computed(() =>
       :theme="theme"
       :density="density"
       :hide-text="hideText"
-      @paint="emit('detailedPaint', $event)"
+      @paint="publishDetailedPaint"
     />
     <StandardShapeContent
-      v-else-if="
-        (paintSource.kind === 'shape' &&
-          (connectorRoute ||
-            paintSource.shapeConnector ||
-            paintSource.shapeGeometry ||
-            paintSource.shapePath ||
-            paintSource.shapeStyle ||
-            paintSource.shapeText)) ||
-        (paintSource.kind === 'textBox' && paintSource.shapeText)
-      "
-      :drawing="paintSource"
+      v-else-if="standardPaintSource"
+      :drawing="standardPaintSource"
       :connector-route="connectorRoute"
       :theme="theme"
       :asset-urls="imageAssetUrls"
@@ -138,7 +165,7 @@ const legacyBodyTransform = computed(() =>
       :missing-asset-ids="missingImageAssetIds"
       :density="density"
       :hide-text="hideText"
-      @paint="emit('detailedPaint', $event)"
+      @paint="publishDetailedPaint"
     />
     <IconGlyph
       v-else-if="paintSource.kind === 'icon' && paintSource.iconId"
@@ -179,34 +206,9 @@ const legacyBodyTransform = computed(() =>
           vector-effect="non-scaling-stroke"
         />
         <path
-          v-else-if="paintSource.shape === 'triangle'"
-          d="M50 2 L98 98 H2 Z"
-          vector-effect="non-scaling-stroke"
-        />
-        <path
-          v-else-if="paintSource.shape === 'diamond'"
-          d="M50 2 L98 50 L50 98 L2 50 Z"
-          vector-effect="non-scaling-stroke"
-        />
-        <path
-          v-else-if="paintSource.shape === 'arrow'"
-          d="M2 32 H60 V2 L98 50 L60 98 V68 H2 Z"
-          vector-effect="non-scaling-stroke"
-        />
-        <path
-          v-else-if="paintSource.shape === 'line'"
-          d="M2 98 L98 2"
-          fill="none"
-          vector-effect="non-scaling-stroke"
-        />
-        <path
-          v-else-if="paintSource.shape === 'star'"
-          d="M50 2 L62 35 L98 37 L70 60 L80 96 L50 75 L20 96 L30 60 L2 37 L38 35 Z"
-          vector-effect="non-scaling-stroke"
-        />
-        <path
-          v-else-if="paintSource.shape === 'heart'"
-          d="M50 94 C-30 40 8 -20 50 20 C92 -20 130 40 50 94 Z"
+          v-else-if="legacyPaths[paintSource.shape]"
+          :d="legacyPaths[paintSource.shape]"
+          :fill="paintSource.shape === 'line' ? 'none' : undefined"
           vector-effect="non-scaling-stroke"
         />
       </g>
@@ -222,7 +224,7 @@ const legacyBodyTransform = computed(() =>
       :evaluator="evaluator"
       :resolve-sheet="resolveSheet"
       :revision="revision ?? 0"
-      @select-element="(target, openPane) => emit('chartElementSelect', target, openPane)"
+      @select-element="selectChartElement"
     />
     <TableSlicerContent
       v-else-if="drawing.kind === 'slicer' && sheet"
@@ -238,7 +240,7 @@ const legacyBodyTransform = computed(() =>
       :resolve-sheet="resolveSheet"
       :evaluator="evaluator"
       :revision="revision ?? 0"
-      @change="emit('controlChange', $event)"
+      @change="changeControl"
     />
     <AttachmentContent v-else-if="drawing.kind === 'attachment'" :drawing="drawing" />
     <CameraContent
@@ -260,21 +262,7 @@ const legacyBodyTransform = computed(() =>
     />
     <div
       v-else
-      v-show="
-        !referenceUnavailable &&
-        !projectedLegacyTextBox &&
-        !hideText &&
-        !(
-          (drawing.kind === 'shape' &&
-            (connectorRoute ||
-              drawing.shapeConnector ||
-              drawing.shapeGeometry ||
-              drawing.shapePath ||
-              drawing.shapeStyle ||
-              drawing.shapeText)) ||
-          (drawing.kind === 'textBox' && drawing.shapeText)
-        )
-      "
+      v-show="showLegacyText"
       class="drawing-content__text"
       :class="{ 'is-word-art': drawing.kind === 'wordArt' }"
       :style="[

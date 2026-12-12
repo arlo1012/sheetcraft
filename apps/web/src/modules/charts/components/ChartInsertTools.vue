@@ -38,12 +38,16 @@ import { useMenu } from "../../../shared/menu/useMenu";
 import { useAppI18n } from "../../../shared/i18n";
 const DynamicChartGallery = defineAsyncComponent(() => import("./DynamicChartGallery.vue"));
 const galleryOpen = ref(false);
+export interface ChartInsertActions {
+  insertChart(intent: ChartInsertIntent): void;
+  insertDashboard(): void;
+}
 const props = defineProps<{
+  actions: ChartInsertActions;
   disabled: boolean;
   dashboardDisabled?: boolean;
   themeColors?: readonly string[];
 }>();
-const emit = defineEmits<{ insert: [intent: ChartInsertIntent]; dashboard: [] }>();
 const { t } = useAppI18n();
 const triggerComponent = ref<InstanceType<typeof RibbonMenuButton>>();
 const menuSurfaceRef = ref<InstanceType<typeof MenuSurface> | null>(null);
@@ -82,7 +86,7 @@ const commonMenu = useMenu({
           intent.kind !== "variant"
         )
           return false;
-        emit("insert", { type, variant: intent.variant });
+        props.actions.insertChart({ type, variant: intent.variant });
         commonMenu.dismiss("programmatic", true);
         return true;
       },
@@ -114,7 +118,7 @@ const { open, floatingStyles, dismiss, toggleMenu, onTriggerKeydown } = useMenu(
 });
 function insert(type: ChartType) {
   if (props.disabled) return;
-  emit("insert", type);
+  props.actions.insertChart(type);
   dismiss("programmatic", true);
 }
 function openGallery() {
@@ -131,7 +135,7 @@ function openGallery() {
       :label="t('dashboard.title')"
       :text="t('dashboard.title')"
       :disabled="dashboardDisabled ?? disabled"
-      @activate="emit('dashboard')"
+      @activate="actions.insertDashboard"
       ><LayoutDashboard
     /></RibbonButton>
     <div class="chart-insert-tools__columns">
@@ -145,7 +149,7 @@ function openGallery() {
         :menu-disabled="disabled"
         :expanded="commonMenu.open.value && commonType === 'column'"
         :menu-id="commonMenuId"
-        @activate="emit('insert', 'column')"
+        @activate="actions.insertChart('column')"
         @toggle-menu="toggleCommon('column')"
         @menu-keydown="commonKeydown('column', $event)"
         ><ChartColumn
@@ -160,7 +164,7 @@ function openGallery() {
         :menu-disabled="disabled"
         :expanded="commonMenu.open.value && commonType === 'line'"
         :menu-id="commonMenuId"
-        @activate="emit('insert', 'line')"
+        @activate="actions.insertChart('line')"
         @toggle-menu="toggleCommon('line')"
         @menu-keydown="commonKeydown('line', $event)"
         ><ChartLine
@@ -175,7 +179,7 @@ function openGallery() {
         :menu-disabled="disabled"
         :expanded="commonMenu.open.value && commonType === 'bar'"
         :menu-id="commonMenuId"
-        @activate="emit('insert', 'bar')"
+        @activate="actions.insertChart('bar')"
         @toggle-menu="toggleCommon('bar')"
         @menu-keydown="commonKeydown('bar', $event)"
         ><ChartBar
@@ -190,7 +194,7 @@ function openGallery() {
         :menu-disabled="disabled"
         :expanded="commonMenu.open.value && commonType === 'area'"
         :menu-id="commonMenuId"
-        @activate="emit('insert', 'area')"
+        @activate="actions.insertChart('area')"
         @toggle-menu="toggleCommon('area')"
         @menu-keydown="commonKeydown('area', $event)"
         ><ChartArea
@@ -199,14 +203,14 @@ function openGallery() {
         full-width
         :disabled="disabled"
         :theme-colors="themeColors"
-        @insert="emit('insert', $event)"
+        @insert="actions.insertChart"
         @more="openGallery"
       />
       <ScatterInsertMenu
         full-width
         :disabled="disabled"
         :theme-colors="themeColors"
-        @insert="emit('insert', $event)"
+        @insert="actions.insertChart"
         @more="openGallery"
       />
     </div>
@@ -238,7 +242,7 @@ function openGallery() {
       @close="galleryOpen = false"
       @choose="
         galleryOpen = false;
-        emit('insert', $event);
+        actions.insertChart($event);
       "
     />
     <Teleport to="body">

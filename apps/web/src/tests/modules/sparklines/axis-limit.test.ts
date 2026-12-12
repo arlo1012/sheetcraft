@@ -197,7 +197,7 @@ describe("sparkline custom axis limit dialog", () => {
     expect(f.actions.dialog.value).toBeUndefined();
     expect(f.actions.failed.value).toBe(false);
     f.actions.open("maxAxis");
-    expect(f.actions.dialog.value?.key).not.toBe(old.key);
+    expect(f.actions.dialog.value?.dialogId).not.toBe(old.dialogId);
     expect(f.actions.dialog.value?.initial).toEqual({ end: "maxAxis", value: 45 });
     expect(apply).toHaveBeenCalledTimes(1);
   });

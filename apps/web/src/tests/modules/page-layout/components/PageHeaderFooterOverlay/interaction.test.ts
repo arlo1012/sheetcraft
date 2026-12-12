@@ -61,6 +61,19 @@ describe("PageHeaderFooterOverlay", () => {
         .get('[data-paper-number="2"]')
         .get('[data-page-section="header"][data-page-part="center"]');
       expect(even.text()).toBe("Even");
+
+      const footers = wrapper.findAll('[data-page-section-row="footer"]');
+      expect(footers).toHaveLength(2);
+      const secondFooter = footers[1]!;
+      expect(secondFooter.attributes("data-paper-number")).toBeUndefined();
+      expect(
+        secondFooter.findAll("[data-page-part]").map((field) => field.attributes("data-page-part")),
+      ).toEqual(["left", "center", "right"]);
+      expect(secondFooter.get('[data-page-part="center"]').text()).toBe("Add footer");
+      await secondFooter.get('[data-page-part="right"]').trigger("click");
+      expect(wrapper.emitted("open")?.at(-1)).toEqual([
+        { section: "footer", part: "right", variant: "even" },
+      ]);
     } finally {
       wrapper.unmount();
       document.body.replaceChildren();

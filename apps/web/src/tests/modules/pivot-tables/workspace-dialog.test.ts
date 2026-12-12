@@ -138,14 +138,14 @@ describe("pivot dialog workspace integration", () => {
       },
     );
     const toolbar = wrapper.getComponent(PivotAnalysisToolbar);
-    toolbar.vm.$emit("source");
+    toolbar.props("actions").source();
     await nextTick();
     const old = wrapper.getComponent(PivotTableDialog);
     const oldConfirm = listener<(draft: PivotDraft) => void>(old, "onConfirm");
     const oldClose = listener<() => void>(old, "onClose");
     await old.getComponent(RangeReferenceInput).get("input").setValue("Sheet1!A1:B8");
     old.getComponent(Dialog).vm.$emit("close");
-    toolbar.vm.$emit("move");
+    toolbar.props("actions").move();
     await nextTick();
     const current = wrapper.getComponent(PivotTableDialog);
     expect(current.vm.$.uid).not.toBe(old.vm.$.uid);

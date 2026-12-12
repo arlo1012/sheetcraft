@@ -87,7 +87,7 @@ import type PictureToolbarType from "../modules/sheet-images/components/PictureT
 const PictureToolbar = defineAsyncComponent(
   () => import("../modules/sheet-images/components/PictureToolbar.vue"),
 );
-import type { Sheet, FloatingImage } from "@sheetcraft/core/workbook";
+import type { Sheet } from "@sheetcraft/core/workbook";
 const PictureGroupRibbon = defineAsyncComponent(
   () => import("../modules/sheet-images/components/PictureGroupRibbon.vue"),
 );
@@ -160,6 +160,11 @@ import {
 import { useImageAssetUrls } from "../shared/image-assets/useImageAssetUrls";
 import { useSheetImageActions } from "../modules/sheet-images/useSheetImageActions";
 import { SUPPORTED_IMAGE_FILE_ACCEPT } from "../shared/image-assets/supportedImageTypes";
+import type { InsertToolbarActions } from "../modules/insert-tools/components/InsertToolbar.vue";
+import type { ReviewToolbarActions } from "../modules/review-tools/components/ReviewToolbar.vue";
+import type { PageToolbarActions } from "../modules/page-layout/components/PageToolbar.vue";
+import type { ViewToolbarActions } from "../modules/view-tools/components/ViewToolbar.vue";
+import type { PivotAnalysisToolbarActions } from "../modules/pivot-tables/components/PivotAnalysisToolbar.vue";
 import SpreadsheetRibbon from "./SpreadsheetRibbon.vue";
 import HomeFormatToolbar from "../modules/home-tools/components/HomeFormatToolbar.vue";
 import { provideHomeToolActions } from "../modules/home-tools/home-tool-actions";
@@ -190,6 +195,7 @@ import { browserCellTextMeasurer } from "../shared/cell-text/text-metrics";
 import { useAppI18n, type MessageKey } from "../shared/i18n";
 import RowColumnOperationsMenu from "../modules/sheet-grid/components/RowColumnOperationsMenu.vue";
 import WorksheetOperationsMenu from "../modules/workbook/components/WorksheetOperationsMenu.vue";
+import type { SheetGridActions } from "../modules/sheet-grid/sheet-grid-actions";
 import SheetGrid from "../modules/sheet-grid/components/SheetGrid.vue";
 import SheetHorizontalScrollbar from "../modules/sheet-grid/components/SheetHorizontalScrollbar.vue";
 import type { SheetHorizontalScrollState } from "../modules/sheet-grid/horizontal-scroll";
@@ -198,6 +204,10 @@ import type { WorkbookFindMode } from "../modules/workbook/workbook-find-types";
 import { resolveRangeReference } from "../shared/range-reference/formatRangeReference";
 import type WorkbookFindDialogType from "../modules/workbook/components/WorkbookFindDialog.vue";
 import WorkbookStatusBar from "../modules/workbook/components/WorkbookStatusBar.vue";
+import type {
+  SheetTabActions,
+  WorkbookViewActions,
+} from "../modules/workbook/workbook-status-bar-actions";
 import { useSpreadsheetWorkspaceController } from "./composables/useSpreadsheetWorkspaceController";
 import WorkbookFileActions from "../modules/workbook-persistence/components/WorkbookFileActions.vue";
 import WorkbookFileFeedback from "../modules/workbook-persistence/components/WorkbookFileFeedback.vue";
@@ -849,10 +859,14 @@ const workbookTheme = computed(() => {
 });
 provide(workbookThemeKey, workbookTheme);
 const themeDialogVisible = ref(false);
-const pageThemeController = usePageThemeController({
-  isBusy: () =>
+function isPageThemeDisabled(): boolean {
+  return (
     isWorkspaceBusy() ||
-    [...session.workbook.sheets.values()].some((sheet) => sheet.properties.protected),
+    [...session.workbook.sheets.values()].some((sheet) => sheet.properties.protected)
+  );
+}
+const pageThemeController = usePageThemeController({
+  isBusy: isPageThemeDisabled,
   finishEditing: () => cellEditSession.finish(),
   execute: executeCommand,
   focus: focusCellEditor,
@@ -1921,6 +1935,141 @@ function changeSheetProperties(payload: {
   updateSheetProperties(payload);
 }
 
+const pictureToolbarActions = {
+  insertImage: imageActions.requestInsert,
+  openFormat: (target) => openOwnedPictureFormat(undefined, activeSheet.value, undefined, target),
+  rotate: (turns) => sheetGridRef.value?.rotateImage(turns),
+  flip: (axis) => sheetGridRef.value?.flipImage(axis),
+  group: () => performPictureGroup(),
+  ungroup: () => performPictureGroup(true),
+  align: (action, reference) =>
+    sheetGridRef.value?.arrangePictures(selectedPictureIds.value, action, reference),
+  setAlignmentReference: (reference) => {
+    pictureAlignmentReference.value = reference;
+  },
+  layer: pictureTools.layer,
+  toggleSelectionPane: () => {
+    pictureTools.paneVisible.value = !pictureTools.paneVisible.value;
+  },
+  compress: pictureDialogs.openCompression,
+  batchSize: pictureDialogs.openBatchSize,
+  exportPictures: pictureAssetTools.exportPictures,
+  setPreviewOnDoubleClick: (value) => {
+    picturePreviewOnDoubleClick.value = value;
+  },
+  printPictures: pictureAssetTools.printPictures,
+} satisfies InstanceType<typeof PictureToolbarType>["$props"]["actions"];
+
+const insertToolbarActions: InsertToolbarActions = {
+  insertPivot,
+  editPivot: () => openPivotFields(),
+  refreshPivot: pivotActions.refresh,
+  removePivot: pivotActions.remove,
+  insertControl: controlActions.insert,
+  insertMindMap: mindMaps.open,
+  insertFlowchart: flowcharts.open,
+  insertAttachment: attachmentActions.requestInsert,
+  insertDrawing: drawingActions.insert,
+  insertCamera: () => cameraActions.open(),
+  insertDashboard: dashboards.openCreate,
+  insertChart: chartActions.insert,
+  insertSparkline: sparklineActions.open,
+  insertSymbol: openSymbolDialog,
+  recordScreen: openRecorder,
+  captureScreen: insertScreenCapture,
+  insertImage: imageActions.requestInsert,
+  insertHyperlink: hyperlinkActions.edit,
+  insertHeaderFooter: () => openHeaderFooter({ section: "header", part: "center", variant: "odd" }),
+  insertTable: tableActions.requestCreate,
+  insertSlicer: tableSlicers.open,
+  manageTable: tableActions.openSettings,
+};
+
+const reviewToolbarActions: ReviewToolbarActions = {
+  encryptDocument: openDocumentEncryption,
+  spelling: () => textReview.open("spelling"),
+  convertText: (mode, scope) => textReview.open(mode, scope),
+  editNote: () => reviewActions.edit(),
+  deleteNotes: () => reviewActions.remove(),
+  previousNote: () => reviewActions.step(-1),
+  nextNote: () => reviewActions.step(1),
+  toggleNote: reviewActions.toggleNote,
+  showAllNotes: () => reviewActions.setAllNotesVisible(true),
+  hideAllNotes: () => reviewActions.setAllNotesVisible(false),
+  resetNoteBox: reviewActions.resetBox,
+  toggleProtection: () => protectionActions.open("sheet"),
+  toggleCellsLock: protectionActions.toggleCells,
+  editableRanges: () => protectionActions.open("ranges"),
+  toggleWorkbookProtection: () => protectionActions.open("workbook"),
+};
+
+const pageToolbarActions: PageToolbarActions = {
+  setViewMode,
+  change: changePageSetup,
+  openSetup: openPageSetup,
+  setPrintArea: setPrintAreaFromSelection,
+  pageBreak: changePageBreak,
+  printPreview: openPrintPreview,
+};
+
+const sheetTabActions: SheetTabActions = {
+  select: onSelectSheet,
+  add: () => {
+    if (cellEditSession.finish()) addSheet();
+  },
+  duplicate: (sheetId) => {
+    if (cellEditSession.finish()) duplicateSheet(sheetId);
+  },
+  rename: renameSheet,
+  delete: (sheetId) => {
+    if (cellEditSession.finish()) deleteSheet(sheetId);
+  },
+  move: moveSheet,
+  updateProperties: changeSheetProperties,
+  restore: (sheetId) => {
+    if (cellEditSession.finish()) restoreSheet(sheetId);
+  },
+};
+const workbookViewActions: WorkbookViewActions = {
+  setViewMode,
+  setZoom: (value) => {
+    zoom.value = value;
+  },
+  setEyeComfort: (enabled) => {
+    eyeComfortEnabled.value = enabled;
+  },
+  toggleFullscreen,
+  fitSelection: fitSelectionToViewport,
+};
+
+const viewToolbarActions: ViewToolbarActions = {
+  setViewMode,
+  freeze,
+  unfreeze,
+  toggleFullscreen,
+  fitSelection: fitSelectionToViewport,
+};
+
+const pivotAnalysisActions: PivotAnalysisToolbarActions = {
+  group: () => pivotGrouping.open(),
+  ungroup: () => pivotGrouping.ungroup(),
+  rename: (name) => {
+    if (activePivot.value) pivotActions.update({ ...activePivot.value, name });
+  },
+  settings: openPivotFieldSettings,
+  refresh: pivotActions.refresh,
+  source: pivotActions.source,
+  clear: pivotActions.clear,
+  move: pivotActions.move,
+  remove: () => pivotActions.remove(true),
+  convert: () => pivotActions.remove(false),
+  chart: pivotActions.chart,
+  insertSlicer: () => tableSlicers.openForPivot(activePivot.value),
+  fields: () => {
+    pivotFieldsVisible.value = !pivotFieldsVisible.value;
+  },
+};
+
 provideHomeToolActions({
   history: { undo, redo },
   format: {
@@ -1979,9 +2128,29 @@ function setShowFormulaBar(visible: boolean): void {
   if (transferDraft) void nextTick(focusCellEditor);
 }
 
-const gridAndStatusBarBlocked = computed(
+const workspaceBusy = computed(isWorkspaceBusy);
+const workspaceOrImageBusy = computed(() => workspaceBusy.value || imageBusy.value);
+const sheetToolsDisabled = computed(
+  () => workspaceBusy.value || activeSheet.value.properties.protected,
+);
+
+const axisToolsDisabled = computed(() => {
+  const { properties, protection } = activeSheet.value;
+  return (
+    workspaceBusy.value ||
+    (properties.protected &&
+      !protection?.formatRows &&
+      !protection?.formatColumns &&
+      !protection?.insertRows &&
+      !protection?.insertColumns &&
+      !protection?.deleteRows &&
+      !protection?.deleteColumns)
+  );
+});
+
+const sheetEditingBlocked = computed(
   () =>
-    isWorkspaceBusy() ||
+    workspaceBusy.value ||
     !!cellFormatSelection.value ||
     !!hyperlinkDraft.value ||
     (!!editingCamera.value && !pickingCameraRange.value) ||
@@ -1991,8 +2160,6 @@ const gridAndStatusBarBlocked = computed(
     !!pictureAnnotation.value ||
     !!viewingAttachment.value ||
     !!mindMapEditor.value ||
-    !!creatingDashboard.value ||
-    (!!editingDashboard.value && !pickingDashboardRange.value) ||
     !!flowchartEditor.value ||
     !!insertingAttachment.value ||
     !!editingDrawing.value ||
@@ -2000,8 +2167,27 @@ const gridAndStatusBarBlocked = computed(
     symbolVisible.value ||
     ((!!editingChart.value || !!chartSourceDialog.value) && !pickingChartRange.value) ||
     ((!!sparklineDraft.value || !!sparklineDates.dialog.value) && !pickingSparklineRange.value) ||
-    cellStylesModalOpen.value ||
+    cellStylesModalOpen.value,
+);
+
+const gridAndStatusBarBlocked = computed(
+  () =>
+    sheetEditingBlocked.value ||
+    !!creatingDashboard.value ||
+    (!!editingDashboard.value && !pickingDashboardRange.value) ||
     (tableModalOpen.value && !pickingTableRange.value),
+);
+const formulaBarInert = computed(
+  () =>
+    sheetEditingBlocked.value ||
+    !!findFormatDraft.value ||
+    pickingReferenceRange.value ||
+    !!textBoxReferenceDialog.value ||
+    tableModalOpen.value ||
+    dataToolsModalOpen.value ||
+    formulaEditorVisible.value ||
+    formulaInsertVisible.value ||
+    !!modalValidationFeedback.value,
 );
 
 const gridInert = computed(
@@ -2148,6 +2334,98 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
     redo,
     t,
   });
+
+const gridActions: SheetGridActions = {
+  drawings: {
+    updateDrawing: drawingActions.update,
+    deleteDrawing: drawingActions.remove,
+    editDrawing: editSheetDrawing,
+    editOwnedShape: editOwnedDrawing,
+    formatDrawing: openShapeFormat,
+    formatShapeGroup: openShapeGroupFormat,
+    selectChartElement: selectChartFormatElement,
+    changeControl: controlActions.change,
+  },
+  pictures: {
+    formatOwnedPicture: openOwnedPictureFormat,
+    updateFloatingImage: setFloatingImage,
+    updateFloatingImages: pictureTools.updateMany,
+    groupFloatingImages: (ids) => performPictureGroup(false, ids),
+    deleteFloatingImages: pictureTools.remove,
+    deleteFloatingImage,
+    convertCellImageToFloating: imageActions.convertCellImageToFloating,
+    pictureSourceAction: performPictureContextSourceAction,
+    pasteImageFile: imageActions.pasteImageFile,
+    pasteFloatingImage: imageActions.pasteFloatingImage,
+    pasteFloatingImages: imageActions.pasteFloatingImages,
+  },
+  pivots: {
+    configurePivot: openPivotFields,
+    updatePivot: pivotActions.update,
+    configurePivotFilter: (id, index) => {
+      openPivotFields(id);
+      void nextTick(() => pivotFieldsPaneRef.value?.openFieldSettings({ area: "filters", index }));
+    },
+    showPivotDetails: (id, address) => pivotActions.showDetails(id, address),
+    groupPivotField: pivotGrouping.open,
+    ungroupPivotField: pivotGrouping.ungroup,
+  },
+  notes: {
+    edit: reviewActions.edit,
+    save: reviewActions.save,
+    cancel: () => reviewActions.close(false),
+    updateBox: reviewActions.updateBox,
+    remove: reviewActions.remove,
+  },
+  errors: {
+    convertCellToNumber: () => convertCellErrorValues("cell"),
+    convertSelectionToNumber: () => convertCellErrorValues("selection"),
+    correctSheetErrors: () => convertCellErrorValues("sheet"),
+    ignoreSelectedCellErrors: ignoreSelectedDuplicateErrors,
+    dismissInputError: retryValidationInput,
+    ignoreAllCellErrors: ignoreAllDuplicateErrors,
+    editErrorInFormulaBar,
+    errorCheckOptions: openDuplicateErrorOptions,
+  },
+  cells: {
+    commitCell,
+    clearCells,
+    resizeDimension,
+    insertAxis,
+    deleteAxis,
+    freezeChange: setFreezePanes,
+    formatPainterTarget: applyFormatPainterTarget,
+    cancelFormatPainter,
+    moveSelectionRange,
+    toggleStyle: toggleSelectionStyle,
+    unlockRange: protectionActions.requestRangeUnlock,
+    contextAction: contextActions.request,
+  },
+  data: {
+    flashFill: dataTools.flashFill,
+    autoSum: () => formulaTools.aggregate("SUM"),
+    toggleFilter: dataTools.toggleFilter,
+    recalculate: formulaTools.recalculate,
+    filterColumnRequest: dataTools.openColumnFilter,
+    tableExpandRequest: tableActions.expandTable,
+    validationChoose: chooseValidationValue,
+    outlineToggle: toggleOutline,
+    outlineLevel: showOutlineLevel,
+  },
+  links: {
+    openHyperlink: hyperlinkActions.open,
+    editHyperlink: hyperlinkActions.edit,
+    removeHyperlink: hyperlinkActions.removeFromMenu,
+  },
+  workbook: {
+    openHeaderFooter,
+    insertSheet: addSheet,
+    switchSheet: switchVisibleSheet,
+    repeatLastAction,
+    undo,
+    redo,
+  },
+};
 </script>
 
 <template>
@@ -2158,7 +2436,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       'is-dashboard': !!activeSheet.dashboard,
     }"
     :aria-label="t('workspace.editor')"
-    :aria-busy="loading || fileBusy || imageBusy || xlsxBusy"
+    :aria-busy="workspaceOrImageBusy"
     @keydown.capture="onWorkspaceKeydown"
     @copy.capture="onWorkspaceNativeTextCopy"
     @cut.capture="onWorkspaceNativeTextCopy"
@@ -2206,7 +2484,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
         <HomeFormatToolbar
           :open-data-tools="openDataTools"
           :has-table="!!activeTable"
-          :print-disabled="isWorkspaceBusy()"
+          :print-disabled="workspaceBusy"
           :hyperlink-disabled="hyperlinkInsertDisabled"
           :image-disabled="objectEditDisabled"
           :theme="session.workbook.theme"
@@ -2230,18 +2508,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
               :sheet="activeSheet"
               :range="activeSelectionRange"
               :edit-session-id="cellEditSession.id"
-              :disabled="
-                loading ||
-                fileBusy ||
-                xlsxBusy ||
-                (activeSheet.properties.protected &&
-                  !activeSheet.protection?.formatRows &&
-                  !activeSheet.protection?.formatColumns &&
-                  !activeSheet.protection?.insertRows &&
-                  !activeSheet.protection?.insertColumns &&
-                  !activeSheet.protection?.deleteRows &&
-                  !activeSheet.protection?.deleteColumns)
-              "
+              :disabled="axisToolsDisabled"
               @resize="axisTools.resize"
               @auto-fit="axisTools.autoFit"
               @standard-width="axisTools.standardWidth"
@@ -2256,7 +2523,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
             <WorksheetOperationsMenu
               :sheets="sheets"
               :active-sheet-id="activeSheet.id"
-              :disabled="loading || fileBusy || xlsxBusy || structureProtected"
+              :disabled="workspaceBusy || structureProtected"
               @add="cellEditSession.finish() && addSheet()"
               @duplicate="cellEditSession.finish() && duplicateSheet($event)"
               @rename="cellEditSession.finish() && renameSheet($event)"
@@ -2270,22 +2537,17 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       </template>
       <template #formulas-tools>
         <FormulaToolbar
+          :actions="formulaTools"
           :disabled="formulaToolsDisabled"
           :edit-session-id="cellEditSession.id"
           :recent-functions="recentFunctions"
           :name-creation-enabled="!formulaToolsDisabled"
           :calculation-settings="calculationSettings"
-          @insert-function="formulaTools.insertFunction"
-          @aggregate="formulaTools.aggregate"
-          @open-names="formulaTools.openNames"
-          @create-names-from-selection="formulaTools.createNamesFromSelection"
-          @update-calculation-settings="formulaTools.updateCalculationSettings"
-          @recalculate="formulaTools.recalculate"
-          @interaction-end="formulaTools.focusFormulaBar"
         />
       </template>
       <template #pivot-analysis-tools>
         <PivotAnalysisToolbar
+          :actions="pivotAnalysisActions"
           v-if="activePivot"
           :table="activePivot"
           :disabled="pivotDisabled"
@@ -2294,19 +2556,6 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           :group-enabled="pivotGroupField !== undefined"
           :ungroup-enabled="activePivot.groups?.some((group) => group.field === pivotGroupField)"
           :slicer-disabled="!canUseSheetPermission(activeSheet, 'editObjects')"
-          @group="pivotGrouping.open()"
-          @ungroup="pivotGrouping.ungroup()"
-          @rename="pivotActions.update({ ...activePivot, name: $event })"
-          @settings="openPivotFieldSettings"
-          @refresh="pivotActions.refresh"
-          @source="pivotActions.source"
-          @clear="pivotActions.clear"
-          @move="pivotActions.move"
-          @remove="pivotActions.remove(true)"
-          @convert="pivotActions.remove(false)"
-          @chart="pivotActions.chart"
-          @insert-slicer="tableSlicers.openForPivot(activePivot)"
-          @fields="pivotFieldsVisible = !pivotFieldsVisible"
         />
       </template>
       <template #pivot-design-tools>
@@ -2336,7 +2585,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           :owner-id="equationEdit.snapshot.value.ownerId"
           :session-id="equationEdit.snapshot.value.sessionId"
           :locale="locale === 'zh-CN' ? 'zh-CN' : 'en-US'"
-          :disabled="loading || fileBusy || xlsxBusy || equationEdit.snapshot.value.composing"
+          :disabled="workspaceBusy || equationEdit.snapshot.value.composing"
           :restore-structured-available="!!equationEdit.snapshot.value.draft"
           :normal-text-active="equationEdit.snapshot.value.normalText"
           :source-mode="equationEdit.snapshot.value.mode"
@@ -2421,12 +2670,12 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       <template #image-tools>
         <PictureToolbar
           ref="pictureToolbarRef"
+          :actions="pictureToolbarActions"
           :restore-effects-focus-target="pictureEffectsFocusReturn"
           :can-restore="pictureOriginalResetOwner.available"
           :restore-handler="pictureOriginalResetOwner.apply"
           :restore-unavailable-reason="pictureOriginalResetOwner.reason"
           :alignment-reference="pictureAlignmentReference"
-          @reference="pictureAlignmentReference = $event"
           v-if="selectedPicture && !isPictureGroup(selectedPicture)"
           :key="pictureToolbarOwner?.key"
           :image="selectedPicture"
@@ -2443,12 +2692,9 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           :selection-count="selectedPictureIds.length"
           :group-create-disabled="!canUseSheetPermission(activeSheet, 'editObjects')"
           :preview-on-double-click="picturePreviewOnDoubleClick"
-          @view-settings="picturePreviewOnDoubleClick = $event"
-          :busy="loading || fileBusy || xlsxBusy || imageBusy"
+          :busy="workspaceOrImageBusy"
           :disabled="
-            loading ||
-            fileBusy ||
-            xlsxBusy ||
+            workspaceBusy ||
             imageBusy ||
             attachmentBusy ||
             captureBusy ||
@@ -2473,27 +2719,11 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           :annotate-handler="pictureSourceRibbonOwner?.annotate"
           :can-crop="pictureSourceRibbonOwner?.canCrop"
           :crop-handler="pictureSourceRibbonOwner?.crop"
-          @insert-image="imageActions.requestInsert"
           @crop="sheetGridRef?.cropImage()"
-          @format="openOwnedPictureFormat(undefined, activeSheet, undefined, $event)"
-          @rotate="sheetGridRef?.rotateImage($event)"
-          @flip="sheetGridRef?.flipImage($event)"
           @restore="sheetGridRef?.restoreImage()"
           @replace="imageActions.requestReplace(selectedPicture.id)"
           @annotate="pictureDialogs.openAnnotation"
-          @compress="pictureDialogs.openCompression"
-          @batch-size="pictureDialogs.openBatchSize"
-          @export="pictureAssetTools.exportPictures"
           @preview="sheetGridRef?.previewSelectedPicture()"
-          @print="pictureAssetTools.printPictures"
-          @group="performPictureGroup()"
-          @ungroup="performPictureGroup(true)"
-          @layer="pictureTools.layer"
-          @align="
-            (action, reference) =>
-              sheetGridRef?.arrangePictures(selectedPictureIds, action, reference)
-          "
-          @selection-pane="pictureTools.paneVisible.value = !pictureTools.paneVisible.value"
           @convert-to-cell="pictureCellConversion.request(selectedPicture.id)"
         />
         <PictureOwnedLeafRibbon
@@ -2506,7 +2736,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           :key="pictureSourceRibbonOwner.displayKey"
           :display-owner-key="pictureSourceRibbonOwner.displayKey"
           :image="selectedOwnedPictureLeaf.node"
-          :busy="loading || fileBusy || xlsxBusy || imageBusy"
+          :busy="workspaceOrImageBusy"
           :owner-key="pictureSourceRibbonOwner.key"
           :appearance-handler="pictureSourceRibbonOwner.appearance"
           :pick-transparent-color="
@@ -2530,11 +2760,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           @batch-size="pictureDialogs.openBatchSize"
           @export="pictureAssetTools.exportPictures"
           :disabled="
-            loading ||
-            fileBusy ||
-            xlsxBusy ||
-            imageBusy ||
-            !canEditPictureSelection(activeSheet, selectedPictureIds)
+            workspaceBusy || imageBusy || !canEditPictureSelection(activeSheet, selectedPictureIds)
           "
         />
         <PictureGroupRibbon
@@ -2561,11 +2787,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           @compress="pictureDialogs.openCompression"
           @batch-size="pictureDialogs.openBatchSize"
           :disabled="
-            loading ||
-            fileBusy ||
-            xlsxBusy ||
-            imageBusy ||
-            !canEditPictureSelection(activeSheet, selectedPictureIds)
+            workspaceBusy || imageBusy || !canEditPictureSelection(activeSheet, selectedPictureIds)
           "
           :resize-handler="pictureToolbarOwner?.resize"
           :aspect-ratio-handler="pictureToolbarOwner?.aspectRatio"
@@ -2587,7 +2809,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           v-if="chartObjectContext"
           :key="chartObjectContext.drawing.id"
           :chart="chartObjectContext.drawing.chart"
-          :disabled="loading || fileBusy || xlsxBusy || chartObjectContext.disabled"
+          :disabled="workspaceBusy || chartObjectContext.disabled"
           :apply="chartObjectContext.apply"
           :apply-design="chartObjectContext.applyDesign"
           :apply-layout="chartObjectContext.applyLayout"
@@ -2626,104 +2848,54 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       </template>
       <template #insert-tools>
         <InsertToolbar
+          :actions="insertToolbarActions"
           :theme-colors="session.workbook.theme.accentColors"
-          :pivot-disabled="loading || fileBusy || xlsxBusy"
+          :pivot-disabled="workspaceBusy"
           :pivot-chart-disabled="
-            loading ||
-            fileBusy ||
-            xlsxBusy ||
-            (!!activePivot && !canUseSheetPermission(activeSheet, 'editObjects'))
+            workspaceBusy || (!!activePivot && !canUseSheetPermission(activeSheet, 'editObjects'))
           "
           :pivot-manage-disabled="
-            loading || fileBusy || xlsxBusy || !canUseSheetPermission(activeSheet, 'pivotTables')
+            workspaceBusy || !canUseSheetPermission(activeSheet, 'pivotTables')
           "
           :has-pivot="!!activePivot"
-          @insert-pivot="insertPivot"
-          @edit-pivot="openPivotFields()"
-          @refresh-pivot="pivotActions.refresh"
-          @remove-pivot="pivotActions.remove"
-          @insert-control="controlActions.insert($event)"
-          @insert-mind-map="mindMaps.open($event)"
-          @insert-flowchart="flowcharts.open($event)"
-          @insert-attachment="attachmentActions.requestInsert"
-          @insert-drawing="drawingActions.insert"
           :insert-icon-handler="drawingActions.insertIcon"
           :insert-shape-handler="shapeInsertHandler"
           :insert-word-art-handler="wordArtInsertHandler"
           :insert-equation-handler="equationInsertHandler"
           :shape-owner-id="`${workbookGeneration}:${activeSheet.id}:${workbookRevision}`"
-          @insert-camera="cameraActions.open()"
-          :dashboard-disabled="
-            loading || fileBusy || xlsxBusy || !!session.workbook.structureProtected
-          "
-          @insert-dashboard="dashboards.openCreate"
-          @insert-chart="chartActions.insert"
-          :sparkline-disabled="
-            loading || fileBusy || xlsxBusy || !canUseSheetPermission(activeSheet, 'formatCells')
-          "
-          @insert-sparkline="sparklineActions.open"
-          @clear-sparklines="sparklineActions.remove"
-          :symbol-disabled="
-            loading || fileBusy || xlsxBusy || !canEditCell(activeSheet, activeAddress)
-          "
-          @insert-symbol="openSymbolDialog"
+          :dashboard-disabled="workspaceBusy || !!session.workbook.structureProtected"
+          :sparkline-disabled="workspaceBusy || !canUseSheetPermission(activeSheet, 'formatCells')"
+          :symbol-disabled="workspaceBusy || !canEditCell(activeSheet, activeAddress)"
           :insert-symbol-text-handler="quickSymbolInsert"
-          @record-screen="openRecorder"
-          @capture-screen="insertScreenCapture"
-          :disabled="loading || fileBusy || xlsxBusy || activeSheet.properties.protected"
+          :disabled="sheetToolsDisabled"
           :image-disabled="objectEditDisabled || imageBusy || attachmentBusy"
           :hyperlink-disabled="hyperlinkInsertDisabled"
-          :header-footer-disabled="
-            loading || fileBusy || xlsxBusy || activeSheet.properties.protected
-          "
+          :header-footer-disabled="sheetToolsDisabled"
           :slicer-disabled="
-            loading ||
-            fileBusy ||
-            xlsxBusy ||
+            workspaceBusy ||
             !canUseSheetPermission(activeSheet, 'editObjects') ||
             tableSlicers.availableTargets.value.length === 0
           "
           :has-table="!!activeTable"
           :edit-session-id="cellEditSession.id"
-          @insert-image="imageActions.requestInsert"
-          @insert-hyperlink="hyperlinkActions.edit"
-          @insert-header-footer="
-            openHeaderFooter({ section: 'header', part: 'center', variant: 'odd' })
-          "
-          @insert-table="tableActions.requestCreate"
-          @insert-slicer="tableSlicers.open"
-          @manage-table="tableActions.openSettings"
         />
       </template>
       <template #table-tools>
         <TableToolsToolbar
+          :actions="tableActions"
+          :insert-slicer="tableSlicers.open"
+          :remove-duplicates="dataTools.openTableRemoveDuplicates"
           v-if="activeTable"
           :table="activeTable"
           :custom-styles="customTableStyles"
           :custom-pivot-styles="customPivotTableStyles"
-          :disabled="loading || fileBusy || xlsxBusy || activeSheet.properties.protected"
+          :disabled="sheetToolsDisabled"
           :edit-session-id="cellEditSession.id"
-          @rename="tableActions.renameTable"
-          @change-options="tableActions.updateTable"
-          @resize="tableActions.openResize"
-          @insert-slicer="tableSlicers.open"
-          @calculated-column="tableActions.openCalculatedColumn"
-          @remove-duplicates="dataTools.openTableRemoveDuplicates(activeTable.id)"
-          @convert="tableActions.convertToRange"
-          @apply-style="tableActions.applyStyle"
-          @create-style="tableActions.openStyle()"
-          @edit-style="tableActions.openStyle($event)"
-          @delete-style="tableActions.deleteStyle"
-          @create-pivot-style="tableActions.openPivotStyle()"
-          @edit-pivot-style="tableActions.openPivotStyle($event)"
-          @delete-pivot-style="tableActions.deletePivotStyle"
-          @clear-style="tableActions.clearStyle"
-          @settings="tableActions.openSettings"
         />
       </template>
       <template #proofreading-tools="{ close }">
         <ProofreadingToolbar
-          :busy="loading || fileBusy || xlsxBusy"
+          :busy="workspaceBusy"
           @open="wordProofreading.open"
           @close="
             wordProofreading.panel.value = undefined;
@@ -2733,8 +2905,10 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       </template>
       <template #review-tools="{ openProofreading }">
         <ReviewToolbar
+          :actions="reviewToolbarActions"
+          :proofread="openProofreading"
           :objects-read-only="!canUseSheetPermission(activeSheet, 'editObjects')"
-          :busy="loading || fileBusy || xlsxBusy"
+          :busy="workspaceBusy"
           :read-only="activeSheet.properties.protected"
           :can-lock-cells="canLockCells"
           :locked-state="lockedState"
@@ -2744,53 +2918,27 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           :has-notes="reviewNotes.length > 0"
           :show-active-note="showActiveNote"
           :edit-session-id="cellEditSession.id"
-          @encrypt-document="openDocumentEncryption"
-          @proofread="openProofreading"
-          @spelling="textReview.open('spelling')"
-          @convert-text="(mode, scope) => textReview.open(mode, scope)"
-          @edit-note="reviewActions.edit()"
-          @delete-notes="reviewActions.remove()"
-          @previous-note="reviewActions.step(-1)"
-          @next-note="reviewActions.step(1)"
-          @toggle-note="reviewActions.toggleNote"
-          @show-all-notes="reviewActions.setAllNotesVisible(true)"
-          @hide-all-notes="reviewActions.setAllNotesVisible(false)"
-          @reset-note-box="reviewActions.resetBox"
-          @toggle-protection="protectionActions.open('sheet')"
-          @toggle-cells-lock="protectionActions.toggleCells"
-          @editable-ranges="protectionActions.open('ranges')"
-          @toggle-workbook-protection="protectionActions.open('workbook')"
         />
       </template>
       <template #page-tools>
         <PageToolbar
+          :actions="pageToolbarActions"
           :setup="activePageSetup"
           :last-custom-margins="lastCustomMargins"
-          :disabled="loading || fileBusy || xlsxBusy || activeSheet.properties.protected"
-          :busy="loading || fileBusy || xlsxBusy"
+          :disabled="sheetToolsDisabled"
+          :busy="workspaceBusy"
           :active-cell="activeAddress"
           :selection-mode="activeSelectionMode"
           :view-mode="activeViewMode"
           v-model:show-page-breaks="showPageBreaks"
           :edit-session-id="cellEditSession.id"
-          @change="changePageSetup"
-          @open-setup="openPageSetup"
-          @set-print-area="setPrintAreaFromSelection"
-          @page-break="changePageBreak"
-          @print-preview="openPrintPreview"
-          @update:view-mode="setViewMode"
         >
           <template #appearance>
             <PageThemeMenu
               :theme="workbookTheme"
               :context-key="String(workbookGeneration)"
               @update:dialog-visible="themeDialogVisible = $event"
-              :disabled="
-                loading ||
-                fileBusy ||
-                xlsxBusy ||
-                [...session.workbook.sheets.values()].some((sheet) => sheet.properties.protected)
-              "
+              :disabled="isPageThemeDisabled()"
               @apply="pageThemeController.apply"
             />
             <PageBackgroundMenu
@@ -2800,7 +2948,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
               :context-key="`${workbookGeneration}:${activeSheet.id}`"
               @update:conflict-visible="backgroundConflictVisible = $event"
               :has-background="!!pageDecoration.backgroundAssetId"
-              :disabled="loading || fileBusy || xlsxBusy || activeSheet.properties.protected"
+              :disabled="sheetToolsDisabled"
               :busy="decorationBusy"
               @select-file="decorations.setBackgroundFile"
               @remove="decorations.removeBackground"
@@ -2809,13 +2957,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
               :watermark="pageDecoration.watermark"
               :presets="session.workbook.watermarkPresets"
               :image-asset-urls="imageAssetUrls"
-              :disabled="
-                loading ||
-                fileBusy ||
-                xlsxBusy ||
-                decorationBusy ||
-                activeSheet.properties.protected
-              "
+              :disabled="sheetToolsDisabled || decorationBusy"
               @apply="applyWatermark"
               @custom="openWatermark"
               @edit-document="openWatermark(undefined, pageDecoration.watermark)"
@@ -2835,25 +2977,17 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
               :selected-style-id="activeTable?.style.id"
               :selected-accent-color="activeTable?.style.accentColor"
               :has-table="!!activeTable"
-              :disabled="loading || fileBusy || xlsxBusy || activeSheet.properties.protected"
+              :disabled="sheetToolsDisabled"
               :edit-session-id="cellEditSession.id"
-              @apply="tableActions.applyStyle"
-              @create="tableActions.openStyle()"
-              @edit="tableActions.openStyle($event)"
-              @delete="tableActions.deleteStyle"
-              @create-pivot="tableActions.openPivotStyle()"
-              @edit-pivot="tableActions.openPivotStyle($event)"
-              @delete-pivot="tableActions.deletePivotStyle"
-              @clear="tableActions.clearStyle"
-              @manage="tableActions.openSettings"
+              :actions="tableActions"
             />
           </template>
         </PageToolbar>
       </template>
       <template #view-tools>
         <ViewToolbar
+          :actions="viewToolbarActions"
           :view-mode="activeViewMode"
-          @update:view-mode="setViewMode"
           v-model:show-page-rulers="showPageRulers"
           v-model:show-page-margins="showPageMargins"
           :show-page-white-space="showPageWhiteSpace"
@@ -2870,8 +3004,6 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           v-model:zoom="zoom"
           :fullscreen="fullscreen"
           :fullscreen-available="fullscreenAvailable"
-          @toggle-fullscreen="toggleFullscreen"
-          @fit-selection="fitSelectionToViewport"
           :freeze-disabled="
             activeViewMode !== 'normal' ||
             activeSheet.properties.protected ||
@@ -2879,61 +3011,25 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           "
           :active-cell="activeAddress"
           :freeze-panes="activeSheet.freezePanes"
-          @freeze="freeze"
-          @unfreeze="unfreeze"
         />
       </template>
       <template #data-tools>
         <DataToolbar
-          :sort-disabled="
-            loading || fileBusy || xlsxBusy || !canUseSheetPermission(activeSheet, 'sort')
-          "
+          :actions="dataTools"
+          :error-check-options="openDuplicateErrorOptions"
+          :fill="fillFromDataToolbar"
+          :sort-disabled="workspaceBusy || !canUseSheetPermission(activeSheet, 'sort')"
           :filter-criteria-disabled="
-            loading || fileBusy || xlsxBusy || !canUseSheetPermission(activeSheet, 'autoFilter')
+            workspaceBusy || !canUseSheetPermission(activeSheet, 'autoFilter')
           "
           :disabled="dataToolsDisabled"
-          :comparison-disabled="loading || fileBusy || xlsxBusy || imageBusy"
+          :comparison-disabled="workspaceOrImageBusy"
           :capabilities="dataToolCapabilities"
           :fill-disabled="formatPainterActive"
           :can-fill-rows="canFillRows"
           :can-fill-columns="canFillColumns"
           :filter-active="dataFilterActive"
           :edit-session-id="cellEditSession.id"
-          @sort="dataTools.sort"
-          @open-sort="dataTools.openSort"
-          @open-goal-seek="dataTools.openGoalSeek"
-          @open-planning="dataTools.openPlanning"
-          @open-data-table="dataTools.openDataTable"
-          @open-proofreading="dataTools.openDataProofreading"
-          @toggle-filter="dataTools.toggleFilter"
-          @advanced-filter="dataTools.openAdvancedFilter"
-          @clear-filter="dataTools.clearFilter"
-          @reapply-filter="dataTools.reapplyFilter"
-          @open-text-to-columns="dataTools.openTextToColumns"
-          @open-remove-duplicates="dataTools.openRemoveDuplicates"
-          @open-duplicate-values="dataTools.openDuplicateValues"
-          @open-consolidate="dataTools.openConsolidate"
-          @open-lookup-fill="dataTools.openLookupFill"
-          @open-comparison="dataTools.openComparison"
-          @error-check-options="openDuplicateErrorOptions"
-          @clear-duplicate-highlights="dataTools.clearDuplicateHighlights"
-          @clear-duplicate-rejections="dataTools.clearDuplicateRejections"
-          @open-validation="dataTools.openValidation"
-          @open-dropdown-list="dataTools.openDropdownList"
-          @fill="fillFromDataToolbar"
-          @open-fill-series="dataTools.openFillSeries"
-          @open-fill-number-sequence="dataTools.openFillNumberSequence"
-          @open-fill-rank="dataTools.openFillRank"
-          @flash-fill="dataTools.flashFill"
-          @open-fill-current-date="dataTools.fillCurrentDate"
-          @open-fill-blanks="dataTools.openFillBlanks"
-          @open-fill-text="dataTools.openFillText"
-          @group="dataTools.group"
-          @ungroup="dataTools.ungroup"
-          @clear-outline="dataTools.clearOutline"
-          @expand="dataTools.setGroupsCollapsed(false)"
-          @collapse="dataTools.setGroupsCollapsed(true)"
-          @open-subtotal="dataTools.openSubtotal"
         />
       </template>
       <template #file-actions>
@@ -2947,7 +3043,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
             saveError !== 'unsupported-picture-frame' &&
             saveError !== 'unsupported-shape-frame'
           "
-          :disabled="loading || fileBusy || xlsxBusy || !!xlsxConfirmation"
+          :disabled="workspaceBusy || !!xlsxConfirmation"
           @save="fileActions.save"
           @import-json="fileActions.importJson"
           @export-json="fileActions.exportJson"
@@ -2969,7 +3065,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
     </SpreadsheetRibbon>
 
     <WorkspaceDataDialogsHost
-      :busy="loading || fileBusy || xlsxBusy || imageBusy"
+      :busy="workspaceOrImageBusy"
       :locale="locale"
       :date-system="session.workbook.dateSystem"
       :active-sheet="activeSheet"
@@ -3135,7 +3231,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       :workbook="session.workbook"
       :revision="workbookRevision"
       :evaluator="activeSheetEvaluator"
-      :disabled="loading || fileBusy || xlsxBusy || activeSheet.properties.protected"
+      :disabled="sheetToolsDisabled"
       :can-undo="session.history.undoStack.length > 0"
       :can-redo="session.history.redoStack.length > 0"
       :update="dashboards.update"
@@ -3145,333 +3241,232 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       @redo="redo"
       @xlsx="xlsxActions.exportXlsx()"
     />
-    <WorkbookFormulaBar
-      v-if="!activeSheet.dashboard"
-      @clipboard-copy="clearCompetingShapeClipboard"
-      v-show="showFormulaBar"
-      :read-only="formulaReadOnly"
-      :key="workbookGeneration"
-      ref="formulaBarRef"
-      :inert="
-        loading ||
-        fileBusy ||
-        xlsxBusy ||
-        !!cellFormatSelection ||
-        !!findFormatDraft ||
-        pickingReferenceRange ||
-        !!hyperlinkDraft ||
-        (!!editingCamera && !pickingCameraRange) ||
-        (!!editingControl && !pickingControlRange) ||
-        (!!editingPivot && !pickingPivotRange) ||
-        pivotFieldSettingsOpen ||
-        !!pictureAnnotation ||
-        !!viewingAttachment ||
-        !!mindMapEditor ||
-        !!flowchartEditor ||
-        !!insertingAttachment ||
-        !!editingDrawing ||
-        !!textBoxReferenceDialog ||
-        !!shapeClipboardTransferConfirmation ||
-        symbolVisible ||
-        ((!!editingChart || !!chartSourceDialog) && !pickingChartRange) ||
-        ((!!sparklineDraft || !!sparklineDates.dialog.value) && !pickingSparklineRange) ||
-        cellStylesModalOpen ||
-        tableModalOpen ||
-        dataToolsModalOpen ||
-        formulaEditorVisible ||
-        formulaInsertVisible ||
-        !!modalValidationFeedback
-      "
-      :address="activeAddress"
-      :sheet-id="activeSheet.id"
-      :sheet-name="activeSheet.name"
-      :edit-target-sheet-name="editTargetSheet.name"
-      :address-label="activeAddressLabel"
-      :input-value="activeCellInput"
-      :content="getCellContent(activeSheet, activeAddress)"
-      :as-text="isTextCellNumberFormat(getCellStyle(activeSheet, activeAddress)?.numberFormat)"
-      :edit-session="cellEditSession"
-      :handle-reference-keydown="handleFormulaReferenceKeydown"
-      :search-open="findDialogVisible"
-      :previewing="formulaPreviewing"
-      :preview-value="formulaPreviewValue"
-      :formula-editor-disabled="formulaEditorDisabled"
-      @navigate="navigateToAddress"
-      @commit-cell="commitCell"
-      @traverse="onTraverseFromFormulaBar"
-      @cancel-edit="onCancelFormulaEdit"
-      @open-search="openFind('find')"
-      @update-previewing="formulaPreviewing = $event"
-      @open-formula-editor="formulaEditor.open"
-      @open-insert-function="formulaInsertVisible = true"
-    />
-    <div
-      v-if="!activeSheet.dashboard"
-      class="spreadsheet-workspace__grid"
-      :class="{ 'is-eye-comfort': eyeComfortEnabled }"
-      :inert="gridInert"
-    >
-      <div class="spreadsheet-workspace__sheet">
-        <SheetGrid
-          :picture-source-busy="imageBusy || loading || fileBusy || xlsxBusy"
-          :restore-picture-original="pictureOriginalResetOwner.apply"
-          :can-restore-picture-original="pictureOriginalResetOwner.available"
-          :picture-alignment-reference="pictureAlignmentReference"
-          @picture-alignment-reference="pictureAlignmentReference = $event"
-          @unlock-range="protectionActions.requestRangeUnlock"
-          :note-draft="noteDraft"
-          :note-error="noteError"
-          :show-active-note="showActiveNote"
-          :show-all-notes="showAllNotes"
-          :hidden-note-keys="hiddenNoteKeys"
-          :note-preview-disabled="gridInert"
-          :theme="workbookTheme"
-          :show-page-breaks="showPageBreaks"
-          :view-mode="activeViewMode"
-          :page-setup="activePageSetup"
-          @page-setup-change="applyPageSetup"
-          :show-page-rulers="showPageRulers"
-          :show-page-margins="showPageMargins"
-          :show-page-white-space="showPageWhiteSpace"
-          @update:show-page-white-space="setPageWhiteSpace"
-          :page-ruler-unit="pageRulerUnit"
-          file-name="workbook.xlsx"
-          @open-header-footer="openHeaderFooter"
-          v-model:zoom="zoom"
-          :show-headers="showHeaders"
-          :show-grid-lines="showGridLines"
-          :show-axis-quick-tools="showAxisQuickTools"
-          :highlight-enabled="highlightEnabled"
-          :highlight-color="highlightColor"
-          :grid-id="gridId"
-          external-horizontal-scrollbar
-          :read-only="activeSheet.properties.protected"
-          :key="workbookGeneration"
-          :ref="setSheetGridRef"
-          :sheet="activeSheet"
-          :chart-layout-preview="chartLayoutPreview"
-          :chart-element-selection="
-            chartObjectContext
-              ? { owner: chartObjectContext.drawing, target: chartFormatTarget }
-              : undefined
-          "
+    <template v-else>
+      <WorkbookFormulaBar
+        @clipboard-copy="clearCompetingShapeClipboard"
+        v-show="showFormulaBar"
+        :read-only="formulaReadOnly"
+        :key="workbookGeneration"
+        ref="formulaBarRef"
+        :inert="formulaBarInert"
+        :address="activeAddress"
+        :sheet-id="activeSheet.id"
+        :sheet-name="activeSheet.name"
+        :edit-target-sheet-name="editTargetSheet.name"
+        :address-label="activeAddressLabel"
+        :input-value="activeCellInput"
+        :content="getCellContent(activeSheet, activeAddress)"
+        :as-text="isTextCellNumberFormat(getCellStyle(activeSheet, activeAddress)?.numberFormat)"
+        :edit-session="cellEditSession"
+        :handle-reference-keydown="handleFormulaReferenceKeydown"
+        :search-open="findDialogVisible"
+        :previewing="formulaPreviewing"
+        :preview-value="formulaPreviewValue"
+        :formula-editor-disabled="formulaEditorDisabled"
+        @navigate="navigateToAddress"
+        @commit-cell="commitCell"
+        @traverse="onTraverseFromFormulaBar"
+        @cancel-edit="onCancelFormulaEdit"
+        @open-search="openFind('find')"
+        @update-previewing="formulaPreviewing = $event"
+        @open-formula-editor="formulaEditor.open"
+        @open-insert-function="formulaInsertVisible = true"
+      />
+      <div
+        class="spreadsheet-workspace__grid"
+        :class="{ 'is-eye-comfort': eyeComfortEnabled }"
+        :inert="gridInert"
+      >
+        <div class="spreadsheet-workspace__sheet">
+          <SheetGrid
+            :actions="gridActions"
+            :picture-source-busy="workspaceOrImageBusy"
+            :restore-picture-original="pictureOriginalResetOwner.apply"
+            :can-restore-picture-original="pictureOriginalResetOwner.available"
+            :picture-alignment-reference="pictureAlignmentReference"
+            @picture-alignment-reference="pictureAlignmentReference = $event"
+            :note-draft="noteDraft"
+            :note-error="noteError"
+            :show-active-note="showActiveNote"
+            :show-all-notes="showAllNotes"
+            :hidden-note-keys="hiddenNoteKeys"
+            :note-preview-disabled="gridInert"
+            :theme="workbookTheme"
+            :show-page-breaks="showPageBreaks"
+            :view-mode="activeViewMode"
+            :page-setup="activePageSetup"
+            @page-setup-change="applyPageSetup"
+            :show-page-rulers="showPageRulers"
+            :show-page-margins="showPageMargins"
+            :show-page-white-space="showPageWhiteSpace"
+            @update:show-page-white-space="setPageWhiteSpace"
+            :page-ruler-unit="pageRulerUnit"
+            file-name="workbook.xlsx"
+            v-model:zoom="zoom"
+            :show-headers="showHeaders"
+            :show-grid-lines="showGridLines"
+            :show-axis-quick-tools="showAxisQuickTools"
+            :highlight-enabled="highlightEnabled"
+            :highlight-color="highlightColor"
+            :grid-id="gridId"
+            external-horizontal-scrollbar
+            :read-only="activeSheet.properties.protected"
+            :key="workbookGeneration"
+            :ref="setSheetGridRef"
+            :sheet="activeSheet"
+            :chart-layout-preview="chartLayoutPreview"
+            :chart-element-selection="
+              chartObjectContext
+                ? { owner: chartObjectContext.drawing, target: chartFormatTarget }
+                : undefined
+            "
+            :workbook="session.workbook"
+            :evaluator="activeSheetEvaluator"
+            :display-snapshot="activeSheetDisplay"
+            :context-menu-state="contextMenuState"
+            :validation-info="activeValidationInfo"
+            :input-error="duplicateInputError"
+            :error-cells="duplicateErrorCells"
+            :active-cell-error="activeCellErrorDescription"
+            :error-indicator-color="duplicateCheckSettings.indicatorColor"
+            :date-system="session.workbook.dateSystem"
+            :reference-editor="activeRangePicker?.editor ?? formulaBarRef"
+            :edit-session="cellEditSession"
+            :image-asset-urls="imageAssetUrls"
+            :image-preview-on-double-click="picturePreviewOnDoubleClick"
+            :loading-image-asset-ids="loadingImageAssetIds"
+            :missing-image-asset-ids="missingImageAssetIds"
+            @selected-floating-image-change="
+              (id, ids) => {
+                selectedPictureId = id;
+                selectedPictureIds = ids;
+              }
+            "
+            :shape-creation-request="shapeCreation.request.value"
+            :equation-edit-snapshot="equationEdit.snapshot.value"
+            :equation-edit-callbacks="equationEdit.callbacks.value"
+            :equation-placeholders-hidden="equationPlaceholdersHidden"
+            :owns-selected-shape-field-target="ownsSelectedShapeFieldTarget"
+            :shape-text-edit-snapshot="shapeTextEdit.snapshot.value"
+            :shape-text-edit-callbacks="shapeTextEditCallbacks"
+            :shape-text-edit-start="startShapeTextEdit"
+            :shape-text-edit-selection="shapeTextEditSelection"
+            :text-box-reference-resolver="textBoxReferenceResolver"
+            :open-text-box-reference="textBoxReferenceActions.open"
+            :shape-creation-commit="shapeCreation.commit"
+            :shape-creation-cancel="shapeCreation.cancel"
+            :apply-drawing-update="drawingActions.update"
+            :apply-drawing-collection="drawingActions.replaceCollection"
+            :copy-shape-objects="shapeClipboardHandlers.copy"
+            :cut-shape-objects="shapeClipboardHandlers.cut"
+            :paste-shape-objects="shapeClipboardHandlers.paste"
+            :can-paste-shape-objects="canPasteShapeObjects"
+            :capture-clipboard-copy="captureCompetingShapeClipboardCopy"
+            @clipboard-copy="clearCompetingShapeClipboard"
+            @selected-shape-group-change="selectedShapeGroupChanged"
+            @selected-shape-objects-change="selectedShapeObjectsChanged"
+            @selected-drawing-change="selectedShapeChanged"
+            :apply-picture-to-cell="pictureCellConversion.request"
+            :can-convert-picture-to-cell="pictureCellConversion.canConvert"
+            @image-feedback="showImageFeedback"
+            :workbook-revision="workbookRevision"
+            :apply-paste="pasteCells"
+            :apply-axis-move="moveAxis"
+            :apply-floating-image-move="pictureTools.updateMany"
+            :apply-picture-collection-change="pictureTools.replaceAll"
+            :picture-owner-generation="pictureOwnerGeneration"
+            :apply-owned-picture-delete="deleteOwnedPictures"
+            :apply-picture-ungroup="(ids, owner) => performPictureGroup(true, ids, owner)"
+            @selected-owned-picture-path-change="
+              (path, owner) => {
+                if (owner === activeSheet) selectedOwnedPicturePath = path;
+              }
+            "
+            :apply-fill="fillActions.apply"
+            @end-fill="fillActions.clear"
+            @fill-feedback="
+              MessagePlugin.warning(
+                t(
+                  $event === 'pivotResultProtected'
+                    ? 'pivot.resultProtected'
+                    : $event === 'duplicate'
+                      ? 'dataTools.duplicates.duplicateRejected'
+                      : `autoFill.${$event}`,
+                ),
+              )
+            "
+            :view-state="activeSheetViewState"
+            :format-painter-active="formatPainterActive"
+            @view-state-change="updateActiveSheetViewState"
+            @selection-dragging-change="setSelectionDragging"
+            @horizontal-scroll-change="updateHorizontalScrollState"
+          />
+        </div>
+        <WorkspaceSidePanesHost
           :workbook="session.workbook"
-          :evaluator="activeSheetEvaluator"
-          :display-snapshot="activeSheetDisplay"
-          :context-menu-state="contextMenuState"
-          :validation-info="activeValidationInfo"
-          :input-error="duplicateInputError"
-          @dismiss-input-error="retryValidationInput"
-          :error-cells="duplicateErrorCells"
-          :active-cell-error="activeCellErrorDescription"
-          :error-indicator-color="duplicateCheckSettings.indicatorColor"
-          @convert-cell-to-number="convertCellErrorValues('cell')"
-          @convert-selection-to-number="convertCellErrorValues('selection')"
-          @correct-sheet-errors="convertCellErrorValues('sheet')"
-          @ignore-selected-cell-errors="ignoreSelectedDuplicateErrors"
-          @ignore-all-cell-errors="ignoreAllDuplicateErrors"
-          @edit-error-in-formula-bar="editErrorInFormulaBar"
-          @error-check-options="openDuplicateErrorOptions"
-          @filter-column-request="dataTools.openColumnFilter($event)"
-          @table-expand-request="tableActions.expandTable"
-          @open-hyperlink="hyperlinkActions.open"
-          @edit-hyperlink="hyperlinkActions.edit"
-          @remove-hyperlink="hyperlinkActions.removeFromMenu"
-          @edit-note="reviewActions.edit($event)"
-          @save-note="reviewActions.save"
-          @cancel-note="reviewActions.close(false)"
-          @update-note-box="reviewActions.updateBox"
-          @delete-note="reviewActions.remove($event)"
-          @validation-choose="chooseValidationValue"
-          @outline-toggle="toggleOutline"
-          @outline-level="showOutlineLevel"
-          @context-action="contextActions.request"
-          :date-system="session.workbook.dateSystem"
-          :reference-editor="activeRangePicker?.editor ?? formulaBarRef"
-          :edit-session="cellEditSession"
-          :image-asset-urls="imageAssetUrls"
-          :image-preview-on-double-click="picturePreviewOnDoubleClick"
-          :loading-image-asset-ids="loadingImageAssetIds"
-          :missing-image-asset-ids="missingImageAssetIds"
-          @selected-floating-image-change="
-            (id, ids) => {
-              selectedPictureId = id;
-              selectedPictureIds = ids;
-            }
-          "
-          :shape-creation-request="shapeCreation.request.value"
-          :equation-edit-snapshot="equationEdit.snapshot.value"
-          :equation-edit-callbacks="equationEdit.callbacks.value"
-          :equation-placeholders-hidden="equationPlaceholdersHidden"
-          :owns-selected-shape-field-target="ownsSelectedShapeFieldTarget"
-          :shape-text-edit-snapshot="shapeTextEdit.snapshot.value"
-          :shape-text-edit-callbacks="shapeTextEditCallbacks"
-          :shape-text-edit-start="startShapeTextEdit"
-          :shape-text-edit-selection="shapeTextEditSelection"
-          :text-box-reference-resolver="textBoxReferenceResolver"
-          :open-text-box-reference="textBoxReferenceActions.open"
-          :shape-creation-commit="shapeCreation.commit"
-          :shape-creation-cancel="shapeCreation.cancel"
-          :apply-drawing-update="drawingActions.update"
-          :apply-drawing-collection="drawingActions.replaceCollection"
-          :copy-shape-objects="shapeClipboardHandlers.copy"
-          :cut-shape-objects="shapeClipboardHandlers.cut"
-          :paste-shape-objects="shapeClipboardHandlers.paste"
-          :can-paste-shape-objects="canPasteShapeObjects"
-          :capture-clipboard-copy="captureCompetingShapeClipboardCopy"
-          @clipboard-copy="clearCompetingShapeClipboard"
-          @update-drawing="drawingActions.update"
-          @delete-drawing="drawingActions.remove"
-          @edit-drawing="editSheetDrawing"
-          @edit-owned-shape="editOwnedDrawing"
-          @format-drawing="openShapeFormat"
-          @format-shape-group="openShapeGroupFormat"
-          @selected-shape-group-change="selectedShapeGroupChanged"
-          @selected-shape-objects-change="selectedShapeObjectsChanged"
-          @selected-drawing-change="selectedShapeChanged"
-          @select-chart-element="selectChartFormatElement"
-          @configure-pivot="openPivotFields"
-          @update-pivot="pivotActions.update"
-          @show-pivot-details="(id, address) => pivotActions.showDetails(id, address)"
-          @group-pivot-field="pivotGrouping.open"
-          @ungroup-pivot-field="pivotGrouping.ungroup"
-          @configure-pivot-filter="
-            (id, index) => {
-              openPivotFields(id);
-              void nextTick(() =>
-                pivotFieldsPaneRef?.openFieldSettings({ area: 'filters', index }),
-              );
-            }
-          "
-          @change-control="controlActions.change"
-          @update-floating-images="pictureTools.updateMany"
-          @group-floating-images="(ids) => performPictureGroup(false, ids)"
-          @delete-floating-images="pictureTools.remove"
-          @update-floating-image="setFloatingImage"
-          @delete-floating-image="deleteFloatingImage"
-          :apply-picture-to-cell="pictureCellConversion.request"
-          :can-convert-picture-to-cell="pictureCellConversion.canConvert"
-          @paste-image-file="imageActions.pasteImageFile"
-          @convert-cell-image-to-floating="imageActions.convertCellImageToFloating"
-          @paste-floating-image="imageActions.pasteFloatingImage"
-          @paste-floating-images="imageActions.pasteFloatingImages"
-          @image-feedback="showImageFeedback"
-          @picture-source-action="performPictureContextSourceAction"
+          :active-sheet="activeSheet"
           :workbook-revision="workbookRevision"
-          :apply-paste="pasteCells"
-          :apply-axis-move="moveAxis"
-          :apply-floating-image-move="pictureTools.updateMany"
-          :apply-picture-collection-change="pictureTools.replaceAll"
-          :picture-owner-generation="pictureOwnerGeneration"
-          :apply-owned-picture-delete="deleteOwnedPictures"
-          :apply-picture-ungroup="(ids, owner) => performPictureGroup(true, ids, owner)"
-          @selected-owned-picture-path-change="
-            (path, owner) => {
-              if (owner === activeSheet) selectedOwnedPicturePath = path;
+          :busy="workspaceBusy"
+          :image-busy="imageBusy"
+          :locale="locale"
+          :t="t as never"
+          :active-pivot="activePivot"
+          :pivot-fields-visible="pivotFieldsVisible"
+          :pivot-disabled="pivotDisabled"
+          :on-update-pivot="pivotActions.update"
+          :on-close-pivot-fields="
+            () => {
+              pivotFieldsVisible = false;
             }
           "
-          @format-owned-picture="openOwnedPictureFormat"
-          :apply-fill="fillActions.apply"
-          @end-fill="fillActions.clear"
-          @fill-feedback="
-            MessagePlugin.warning(
-              t(
-                $event === 'pivotResultProtected'
-                  ? 'pivot.resultProtected'
-                  : $event === 'duplicate'
-                    ? 'dataTools.duplicates.duplicateRejected'
-                    : `autoFill.${$event}`,
-              ),
-            )
+          :on-pivot-settings-open="
+            (open) => {
+              pivotFieldSettingsOpen = open;
+            }
           "
-          :view-state="activeSheetViewState"
-          :format-painter-active="formatPainterActive"
-          @clear-cells="clearCells"
-          @commit-cell="commitCell"
-          @delete-axis="deleteAxis"
-          @format-painter-target="applyFormatPainterTarget"
-          @insert-axis="insertAxis"
-          @freeze-change="setFreezePanes"
-          @resize-dimension="resizeDimension"
-          @cancel-format-painter="cancelFormatPainter"
-          @flash-fill="dataTools.flashFill"
-          @move-selection-range="moveSelectionRange"
-          @auto-sum="formulaTools.aggregate('SUM')"
-          @toggle-style="toggleSelectionStyle"
-          @toggle-filter="dataTools.toggleFilter"
-          @recalculate="formulaTools.recalculate"
-          @insert-sheet="addSheet"
-          @switch-sheet="switchVisibleSheet"
-          @repeat-last-action="repeatLastAction"
-          @undo="undo"
-          @redo="redo"
-          @view-state-change="updateActiveSheetViewState"
-          @selection-dragging-change="setSelectionDragging"
-          @horizontal-scroll-change="updateHorizontalScrollState"
+          :set-pivot-fields-ref="setPivotFieldsPaneRef"
+          :picture-format-visible="pictureFormatVisible"
+          :picture-format-initial-paint="pictureFormatInitialPaint"
+          :picture-format-initial-tab="pictureFormatInitialTab"
+          :picture-intrinsic-status="pictureIntrinsic.status.value"
+          :picture-intrinsic-retry="pictureIntrinsicRetry"
+          :picture-format-pane="pictureFormatPane"
+          :before-picture-format-pane-interaction="beforePictureFormatPaneInteraction"
+          :load-picture-paint-asset="picturePaintAssets.load"
+          :picture-format-label="pictureFormatLabel"
+          :on-close-picture-format="closeOwnedPictureFormat"
+          :set-picture-format-ref="setPictureFormatComponentRef"
+          :chart-format-context="chartFormatContext"
+          :chart-format-error="chartFormatControls.error.value"
+          :on-select-chart-target="(target) => chartObjectContext?.format?.(target)"
+          :on-close-chart-format="
+            () => {
+              if (chartFormatPaneRef?.canChangeTarget() !== false) chartFormatPaneVisible = false;
+            }
+          "
+          :set-chart-format-ref="setChartFormatPaneRef"
+          :active-shape-format-pane-snapshot="activeShapeFormatPaneSnapshot"
+          :active-shape-format-pane-capabilities="activeShapeFormatPaneCapabilities"
+          :active-shape-format-pane-intent="activeShapeFormatPaneIntent"
+          :active-shape-format-initial-tab="activeShapeFormatInitialTab"
+          :shape-text-edit-session-id="shapeTextEdit.snapshot.value?.sessionId"
+          :shape-format-presentation="shapeFormatPresentation"
+          :before-shape-format-tab-change="beforeShapeFormatTabChange"
+          :load-shape-paint-asset="shapePaintAssets.load"
+          :on-close-shape-format="() => closeAllShapeFormatPanes(true)"
+          :set-shape-format-ref="setShapeObjectFormatPaneRef"
+          :shape-object-controls="shapeObjectControls"
+          :picture-tools="pictureTools"
+          :selected-picture-ids="selectedPictureIds"
+          :picture-pane-image-available="picturePaneImageAvailable"
+          :picture-pane-handlers="picturePaneHandlers"
+          :chart-layout-preview="chartLayoutPreview"
         />
       </div>
-      <WorkspaceSidePanesHost
-        :workbook="session.workbook"
-        :active-sheet="activeSheet"
-        :workbook-revision="workbookRevision"
-        :busy="loading || fileBusy || xlsxBusy"
-        :image-busy="imageBusy"
-        :locale="locale"
-        :t="t as never"
-        :active-pivot="activePivot"
-        :pivot-fields-visible="pivotFieldsVisible"
-        :pivot-disabled="pivotDisabled"
-        :on-update-pivot="pivotActions.update"
-        :on-close-pivot-fields="
-          () => {
-            pivotFieldsVisible = false;
-          }
-        "
-        :on-pivot-settings-open="
-          (open) => {
-            pivotFieldSettingsOpen = open;
-          }
-        "
-        :set-pivot-fields-ref="setPivotFieldsPaneRef"
-        :picture-format-visible="pictureFormatVisible"
-        :picture-format-initial-paint="pictureFormatInitialPaint"
-        :picture-format-initial-tab="pictureFormatInitialTab"
-        :picture-intrinsic-status="pictureIntrinsic.status.value"
-        :picture-intrinsic-retry="pictureIntrinsicRetry"
-        :picture-format-pane="pictureFormatPane"
-        :before-picture-format-pane-interaction="beforePictureFormatPaneInteraction"
-        :load-picture-paint-asset="picturePaintAssets.load"
-        :picture-format-label="pictureFormatLabel"
-        :on-close-picture-format="closeOwnedPictureFormat"
-        :set-picture-format-ref="setPictureFormatComponentRef"
-        :chart-format-context="chartFormatContext"
-        :chart-format-error="chartFormatControls.error.value"
-        :on-select-chart-target="(target) => chartObjectContext?.format?.(target)"
-        :on-close-chart-format="
-          () => {
-            if (chartFormatPaneRef?.canChangeTarget() !== false) chartFormatPaneVisible = false;
-          }
-        "
-        :set-chart-format-ref="setChartFormatPaneRef"
-        :active-shape-format-pane-snapshot="activeShapeFormatPaneSnapshot"
-        :active-shape-format-pane-capabilities="activeShapeFormatPaneCapabilities"
-        :active-shape-format-pane-intent="activeShapeFormatPaneIntent"
-        :active-shape-format-initial-tab="activeShapeFormatInitialTab"
-        :shape-text-edit-session-id="shapeTextEdit.snapshot.value?.sessionId"
-        :shape-format-presentation="shapeFormatPresentation"
-        :before-shape-format-tab-change="beforeShapeFormatTabChange"
-        :load-shape-paint-asset="shapePaintAssets.load"
-        :on-close-shape-format="() => closeAllShapeFormatPanes(true)"
-        :set-shape-format-ref="setShapeObjectFormatPaneRef"
-        :shape-object-controls="shapeObjectControls"
-        :picture-tools="pictureTools"
-        :selected-picture-ids="selectedPictureIds"
-        :picture-pane-image-available="picturePaneImageAvailable"
-        :picture-pane-handlers="picturePaneHandlers"
-        :chart-layout-preview="chartLayoutPreview"
-      />
-    </div>
+    </template>
     <WorkbookStatusBar
+      :sheet-actions="sheetTabActions"
+      :view-actions="workbookViewActions"
       :sheet-tabs-disabled="
         pickingTableRange ||
         (pickingChartRange && !chartSourceDialog) ||
@@ -3481,34 +3476,23 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
         pickingCameraRange
       "
       :view-mode="activeViewMode"
-      @update:view-mode="setViewMode"
       :edit-session-id="
         cellEditSession.state.draft.startsWith('=') ? cellEditSession.id : undefined
       "
-      v-model:zoom="zoom"
-      @fit-selection="fitSelectionToViewport"
+      :zoom="zoom"
       v-model:show-headers="showHeaders"
       v-model:show-grid-lines="showGridLines"
       v-model:show-axis-quick-tools="showAxisQuickTools"
-      v-model:eye-comfort-enabled="eyeComfortEnabled"
+      :eye-comfort-enabled="eyeComfortEnabled"
       v-model:highlight-enabled="highlightEnabled"
       v-model:highlight-color="highlightColor"
       :fullscreen="fullscreen"
       :fullscreen-available="fullscreenAvailable"
-      @toggle-fullscreen="toggleFullscreen"
       :inert="statusBarInert"
       :sheets="sheets"
       :structure-protected="structureProtected"
       :active-sheet-id="session.workbook.activeSheetId"
       :selection-summary="activeSelectionSummary"
-      @select="onSelectSheet"
-      @add="cellEditSession.finish() && addSheet()"
-      @duplicate="cellEditSession.finish() && duplicateSheet($event)"
-      @rename="renameSheet"
-      @delete="cellEditSession.finish() && deleteSheet($event)"
-      @move="moveSheet"
-      @update-properties="changeSheetProperties"
-      @restore="cellEditSession.finish() && restoreSheet($event)"
     >
       <template #horizontal-scrollbar>
         <SheetHorizontalScrollbar
@@ -3547,7 +3531,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
     :active-cell-style="activeSheetDisplay.getCellStyle(activeAddress)"
     :workbook-revision="workbookRevision"
     :history-revision="session.history.revision"
-    :busy="loading || fileBusy || xlsxBusy"
+    :busy="workspaceBusy"
     :image-busy="imageBusy"
     :edit-session-id="cellEditSession.id"
     :attachment-label="t('attachment.title')"

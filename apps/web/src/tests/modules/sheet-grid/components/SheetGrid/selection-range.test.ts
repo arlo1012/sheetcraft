@@ -40,8 +40,8 @@ describe("SheetGrid range selection", () => {
     expect(session.history.undoStack).toHaveLength(0);
   });
 
-  test("emits the completed cell selection as a format painter target", async () => {
-    const { wrapper } = mountSheetGrid();
+  test("passes the completed cell selection to the format painter action", async () => {
+    const { actions, wrapper } = mountSheetGrid();
     await wrapper.setProps({ formatPainterActive: true });
     await triggerCell(wrapper, { row: 2, column: 3 }, "mousedown", {
       button: 0,
@@ -50,7 +50,7 @@ describe("SheetGrid range selection", () => {
     dispatchPointerUp();
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.emitted("formatPainterTarget")).toEqual([
+    expect(actions.cells.formatPainterTarget.mock.calls).toEqual([
       [
         {
           start: { row: 2, column: 3 },
@@ -61,23 +61,23 @@ describe("SheetGrid range selection", () => {
   });
 
   test("cancels the armed format painter with Escape", async () => {
-    const { wrapper } = mountSheetGrid();
+    const { actions, wrapper } = mountSheetGrid();
     await wrapper.setProps({ formatPainterActive: true });
 
     await wrapper.get("section.sheet-grid").trigger("keydown", { key: "Escape" });
 
-    expect(wrapper.emitted("cancelFormatPainter")).toEqual([[]]);
+    expect(actions.cells.cancelFormatPainter).toHaveBeenCalledExactlyOnceWith();
   });
 
   test("applies the armed format painter to the keyboard selection with Enter", async () => {
-    const { wrapper } = mountSheetGrid();
+    const { actions, wrapper } = mountSheetGrid();
     await wrapper.setProps({ formatPainterActive: true });
     const editor = wrapper.get("textarea.cell-editor");
 
     await editor.trigger("keydown", { key: "ArrowRight", shiftKey: true });
     await editor.trigger("keydown", { key: "Enter" });
 
-    expect(wrapper.emitted("formatPainterTarget")).toEqual([
+    expect(actions.cells.formatPainterTarget.mock.calls).toEqual([
       [
         {
           start: { row: 0, column: 0 },

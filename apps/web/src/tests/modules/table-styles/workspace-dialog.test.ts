@@ -188,7 +188,7 @@ describe("table dialog workspace integration", () => {
     await wrapper.get('[data-ribbon-category="table"]').trigger("click");
     await vi.waitFor(() => expect(wrapper.findComponent(TableToolsToolbar).exists()).toBe(true));
     let toolbar = wrapper.getComponent(TableToolsToolbar);
-    toolbar.vm.$emit("settings");
+    toolbar.props("actions").openSettings();
     await vi.waitFor(() => expect(wrapper.findComponent(TableSettingsDialog).exists()).toBe(true));
     await nextTick();
     const oldSettings = wrapper.getComponent(TableSettingsDialog);
@@ -196,7 +196,7 @@ describe("table dialog workspace integration", () => {
     const settingsConvert = listener<() => void>(oldSettings, "onConvert");
     const settingsCancel = listener<() => void>(oldSettings, "onCancel");
     oldSettings.getComponent(Dialog).vm.$emit("close");
-    toolbar.vm.$emit("settings");
+    toolbar.props("actions").openSettings();
     await nextTick();
     const settings = wrapper.getComponent(TableSettingsDialog);
     expect(settings.vm.$.uid).not.toBe(oldSettings.vm.$.uid);
@@ -216,14 +216,14 @@ describe("table dialog workspace integration", () => {
     expect(source.tables?.[0]).toMatchObject({ name: "Table1", totalRow: false });
     await wrapper.get('[data-ribbon-category="table"]').trigger("click");
     toolbar = wrapper.getComponent(TableToolsToolbar);
-    toolbar.vm.$emit("resize");
+    await toolbar.get('[data-table-action="resize"]').trigger("click");
     await vi.waitFor(() => expect(wrapper.findComponent(ResizeTableDialog).exists()).toBe(true));
     await nextTick();
     const oldResize = wrapper.getComponent(ResizeTableDialog);
     const resizeConfirm = listener<(range: string) => void>(oldResize, "onConfirm");
     const resizeCancel = listener<() => void>(oldResize, "onCancel");
     oldResize.getComponent(Dialog).vm.$emit("close");
-    toolbar.vm.$emit("resize");
+    await toolbar.get('[data-table-action="resize"]').trigger("click");
     await vi.waitFor(() => expect(wrapper.findComponent(ResizeTableDialog).exists()).toBe(true));
     await nextTick();
     const resize = wrapper.getComponent(ResizeTableDialog);

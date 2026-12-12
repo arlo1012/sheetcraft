@@ -11,13 +11,8 @@ import type {
   StandalonePictureObject,
 } from "@sheetcraft/core/picture-object";
 import type { ShapePresetParameters } from "@sheetcraft/core/shape-presets";
-import type { ShapeGroupDrawing, ShapeGroupPath } from "@sheetcraft/core/shape-group";
-import type {
-  SheetChartDrawing,
-  SheetDrawing,
-  SheetFramedGraphicDrawing,
-  SheetGraphicDrawing,
-} from "@sheetcraft/core/sheet-drawings";
+import type { ShapeGroupPath } from "@sheetcraft/core/shape-group";
+import type { SheetDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { FloatingImage, Sheet, SheetEvaluator } from "@sheetcraft/core/workbook";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import type { FloatingImageResizeDirection } from "@sheetcraft/sheet-engine/floating-image-layout";
@@ -27,7 +22,7 @@ import type { PictureFrameLayoutContext } from "@sheetcraft/sheet-engine/picture
 import type { SheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import type { FloatingReference } from "../../../shared/floating/useFloatingPanel";
 import type { MessageKey } from "../../../shared/i18n";
-import type { ChartFormatTarget } from "../../charts/chart-format-pane";
+import type { SheetGridActions } from "../sheet-grid-actions";
 import type { ChartElementSelection } from "../../charts/chart-format-selection";
 import type { ChartLayoutPreview } from "../../charts/chart-layout-preview";
 import type SheetDrawingLayerType from "../../sheet-drawings/components/SheetDrawingLayer.vue";
@@ -96,7 +91,43 @@ type PictureAdjustmentView = {
   geometry: ResolvedPictureFrame;
 };
 
+type DrawingActions = SheetGridActions["drawings"] & {
+  clipboardCopy: () => void;
+  selectedDrawingIdChange: (id: string | null) => void;
+  backgroundPointer: (event: PointerEvent) => void;
+  selectedShapeGroupChange: (rootId: string | null, path: ShapeGroupPath | null) => void;
+  selectedShapeObjectsChange: (paths: readonly ShapeGroupPath[], owner: Sheet) => void;
+};
+
+type PictureActions = Pick<
+  SheetGridActions["pictures"],
+  "updateFloatingImages" | "updateFloatingImage" | "groupFloatingImages"
+> & {
+  pictureAlignmentReference: (reference: PictureAlignmentReference) => void;
+  paintStateChange: (layer: "standalone" | "owned", state: FloatingImagePaintState) => void;
+  selectFloatingImage: (id: string | null, additive?: boolean) => void;
+  selectOwnedPicturePath: (path: PictureGroupPath | null) => void;
+  imageFeedback: (key: MessageKey) => void;
+  deleteFloatingImage: (id: string) => void;
+  convertFloatingImageToCell: (id: string, path?: PictureGroupPath) => void;
+  previewFloatingImage: (image: StandalonePictureObject, trigger?: HTMLElement) => void;
+  copyFloatingImage: (id: string, mode: "copy" | "cut") => void;
+  pasteFloatingImage: (id: string) => void;
+  sourceAction: (
+    action: PictureContextSourceAction,
+    path: PictureGroupPath,
+    owner?: object,
+  ) => void;
+  ungroupOwnedPicture: (id: string) => void;
+  formatOwnedPicture: (path: PictureGroupPath, owner?: object, paint?: "fill" | "line") => void;
+  deleteOwnedPicture: (path: PictureGroupPath, owner?: object) => void;
+  copyOwnedPicture: (path: PictureGroupPath, mode: "copy" | "cut", owner?: object) => void;
+  pasteOwnedPicture: (path: PictureGroupPath, owner?: object) => void;
+};
+
 const props = defineProps<{
+  drawingActions: DrawingActions;
+  pictureActions: PictureActions;
   sheet: Sheet;
   sheetEvaluator: SheetEvaluator;
   resolveChartSheet: (sheetId: string) => Sheet | undefined;
@@ -176,41 +207,6 @@ const props = defineProps<{
   openCropContextMenu: (event: MouseEvent) => void;
   startPictureShapeAdjustment: (handleIndex: number, event: PointerEvent) => void;
   nudgePictureShapeAdjustment: (index: number, delta: Point) => void;
-}>();
-
-const emit = defineEmits<{
-  clipboardCopy: [];
-  selectedDrawingIdChange: [id: string | null];
-  formatDrawing: [drawing: SheetGraphicDrawing | SheetFramedGraphicDrawing];
-  backgroundPointer: [event: PointerEvent];
-  changeControl: [id: string, value: unknown];
-  selectChartElement: [drawing: SheetChartDrawing, target: ChartFormatTarget, openPane: boolean];
-  updateDrawing: [drawing: SheetDrawing];
-  deleteDrawing: [id: string];
-  editDrawing: [drawing: SheetDrawing];
-  editOwnedShape: [root: ShapeGroupDrawing, path: ShapeGroupPath];
-  formatShapeGroup: [root: ShapeGroupDrawing, path: ShapeGroupPath];
-  selectedShapeGroupChange: [rootId: string | null, path: ShapeGroupPath | null];
-  selectedShapeObjectsChange: [paths: readonly ShapeGroupPath[], owner: Sheet];
-  pictureAlignmentReference: [reference: PictureAlignmentReference];
-  paintStateChange: [layer: "standalone" | "owned", state: FloatingImagePaintState];
-  selectFloatingImage: [id: string | null, additive?: boolean];
-  selectOwnedPicturePath: [path: PictureGroupPath | null];
-  updateFloatingImages: [images: FloatingImage[]];
-  updateFloatingImage: [image: FloatingImage];
-  groupFloatingImages: [ids: string[]];
-  imageFeedback: [key: MessageKey];
-  deleteFloatingImage: [id: string];
-  convertFloatingImageToCell: [id: string, path?: PictureGroupPath];
-  previewFloatingImage: [image: StandalonePictureObject, trigger?: HTMLElement];
-  copyFloatingImage: [id: string, mode: "copy" | "cut"];
-  pasteFloatingImage: [id: string];
-  sourceAction: [action: PictureContextSourceAction, path: PictureGroupPath, owner?: object];
-  ungroupOwnedPicture: [id: string];
-  formatOwnedPicture: [path: PictureGroupPath, owner?: object, paint?: "fill" | "line"];
-  deleteOwnedPicture: [path: PictureGroupPath, owner?: object];
-  copyOwnedPicture: [path: PictureGroupPath, mode: "copy" | "cut", owner?: object];
-  pasteOwnedPicture: [path: PictureGroupPath, owner?: object];
 }>();
 
 const shapeDrawingLayerRef = ref<InstanceType<typeof SheetDrawingLayerType>>();
@@ -336,22 +332,20 @@ defineExpose({
       :read-only="pictureLayerReadOnly"
       :apply-update="applyDrawingUpdate"
       :apply-collection="applyDrawingCollection"
-      @clipboard-copy="emit('clipboardCopy')"
-      @selection-change="emit('selectedDrawingIdChange', $event)"
-      @format="emit('formatDrawing', $event)"
-      @background-pointer="emit('backgroundPointer', $event)"
-      @control-change="(id, value) => emit('changeControl', id, value)"
-      @chart-element-select="
-        (drawing, target, openPane) => emit('selectChartElement', drawing, target, openPane)
-      "
-      @select="emit('selectFloatingImage', null)"
-      @update="emit('updateDrawing', $event)"
-      @delete="emit('deleteDrawing', $event)"
-      @edit="emit('editDrawing', $event)"
-      @edit-owned="(root, path) => emit('editOwnedShape', root, path)"
-      @format-group="(root, path) => emit('formatShapeGroup', root, path)"
-      @group-selection-change="(id, path) => emit('selectedShapeGroupChange', id, path)"
-      @object-selection-change="(paths) => emit('selectedShapeObjectsChange', paths, sheet)"
+      @clipboard-copy="drawingActions.clipboardCopy"
+      @selection-change="drawingActions.selectedDrawingIdChange"
+      @format="drawingActions.formatDrawing"
+      @background-pointer="drawingActions.backgroundPointer"
+      @control-change="drawingActions.changeControl"
+      @chart-element-select="drawingActions.selectChartElement"
+      @select="pictureActions.selectFloatingImage(null)"
+      @update="drawingActions.updateDrawing"
+      @delete="drawingActions.deleteDrawing"
+      @edit="drawingActions.editDrawing"
+      @edit-owned="drawingActions.editOwnedShape"
+      @format-group="drawingActions.formatShapeGroup"
+      @group-selection-change="drawingActions.selectedShapeGroupChange"
+      @object-selection-change="(paths) => drawingActions.selectedShapeObjectsChange(paths, sheet)"
     />
     <SheetFloatingImageLayer
       v-if="hasFloatingPictures && standalonePictures.length > 0"
@@ -380,20 +374,20 @@ defineExpose({
       :read-only="pictureLayerReadOnly"
       :can-edit-root="pictureRootAvailable"
       :can-group="canGroupObjects"
-      @reference="emit('pictureAlignmentReference', $event)"
-      @paint-state-change="emit('paintStateChange', 'standalone', $event)"
-      @update-many="emit('updateFloatingImages', $event)"
-      @group="emit('groupFloatingImages', $event)"
-      @feedback="emit('imageFeedback', $event)"
-      @select="(id, additive) => emit('selectFloatingImage', id, additive)"
-      @update="emit('updateFloatingImage', $event)"
-      @delete="emit('deleteFloatingImage', $event)"
-      @convert-to-cell="emit('convertFloatingImageToCell', $event)"
-      @preview="(image, trigger) => emit('previewFloatingImage', image, trigger)"
-      @copy="emit('copyFloatingImage', $event, 'copy')"
-      @cut="emit('copyFloatingImage', $event, 'cut')"
-      @paste="emit('pasteFloatingImage', $event)"
-      @source-action="(action, path, owner) => emit('sourceAction', action, path, owner)"
+      @reference="pictureActions.pictureAlignmentReference"
+      @paint-state-change="pictureActions.paintStateChange('standalone', $event)"
+      @update-many="pictureActions.updateFloatingImages"
+      @group="pictureActions.groupFloatingImages"
+      @feedback="pictureActions.imageFeedback"
+      @select="pictureActions.selectFloatingImage"
+      @update="pictureActions.updateFloatingImage"
+      @delete="pictureActions.deleteFloatingImage"
+      @convert-to-cell="pictureActions.convertFloatingImageToCell"
+      @preview="pictureActions.previewFloatingImage"
+      @copy="pictureActions.copyFloatingImage($event, 'copy')"
+      @cut="pictureActions.copyFloatingImage($event, 'cut')"
+      @paste="pictureActions.pasteFloatingImage"
+      @source-action="pictureActions.sourceAction"
     />
     <SheetOwnedPictureGroupLayer
       v-if="pictureFrameContext && hasFloatingPictures"
@@ -416,24 +410,24 @@ defineExpose({
       :can-edit-root="pictureRootAvailable"
       :can-group="canGroupObjects"
       :apply-update-many="applyPictureCollectionChange"
-      @reference="emit('pictureAlignmentReference', $event)"
-      @source-action="(action, path, owner) => emit('sourceAction', action, path, owner)"
-      @paint-state-change="emit('paintStateChange', 'owned', $event)"
-      @select="(id, additive) => emit('selectFloatingImage', id, additive)"
-      @select-path="emit('selectOwnedPicturePath', $event)"
-      @feedback="emit('imageFeedback', $event)"
-      @ungroup="emit('ungroupOwnedPicture', $event)"
-      @group="emit('groupFloatingImages', $event)"
+      @reference="pictureActions.pictureAlignmentReference"
+      @source-action="pictureActions.sourceAction"
+      @paint-state-change="pictureActions.paintStateChange('owned', $event)"
+      @select="pictureActions.selectFloatingImage"
+      @select-path="pictureActions.selectOwnedPicturePath"
+      @feedback="pictureActions.imageFeedback"
+      @ungroup="pictureActions.ungroupOwnedPicture"
+      @group="pictureActions.groupFloatingImages"
       @convert-to-cell="
         (path, owner) => {
-          if (owner === sheet) emit('convertFloatingImageToCell', path[0]!, path);
+          if (owner === sheet) pictureActions.convertFloatingImageToCell(path[0]!, path);
         }
       "
-      @format="(path, owner, paint) => emit('formatOwnedPicture', path, owner, paint)"
-      @delete="(path, owner) => emit('deleteOwnedPicture', path, owner)"
-      @copy="(path, owner) => emit('copyOwnedPicture', path, 'copy', owner)"
-      @cut="(path, owner) => emit('copyOwnedPicture', path, 'cut', owner)"
-      @paste="(path, owner) => emit('pasteOwnedPicture', path, owner)"
+      @format="pictureActions.formatOwnedPicture"
+      @delete="pictureActions.deleteOwnedPicture"
+      @copy="(path, owner) => pictureActions.copyOwnedPicture(path, 'copy', owner)"
+      @cut="(path, owner) => pictureActions.copyOwnedPicture(path, 'cut', owner)"
+      @paste="pictureActions.pasteOwnedPicture"
     />
     <PictureColorPickLayer
       v-if="pictureTransparentColorActive"

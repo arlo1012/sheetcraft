@@ -4,7 +4,7 @@ import { getSheetRenderFrame, mountSheetGrid } from "./fixture";
 
 describe("SheetGrid column outlines", () => {
   test("separates nested range brackets from column labels and offers every level", async () => {
-    const { wrapper } = mountSheetGrid({
+    const { actions, wrapper } = mountSheetGrid({
       beforeMount(sheet) {
         sheet.outlineGroups = [
           { id: "outer", axis: "column", start: 1, end: 5, collapsed: false },
@@ -28,9 +28,9 @@ describe("SheetGrid column outlines", () => {
     const levels = wrapper.findAll(".sheet-data-controls__outline-levels--columns button");
     expect(levels.map((level) => level.text())).toEqual(["1", "2", "3"]);
     await levels[1]!.trigger("click");
-    expect(wrapper.emitted("outlineLevel")?.[0]?.[0]).toEqual({ axis: "column", level: 1 });
+    expect(actions.data.outlineLevel.mock.calls[0]?.[0]).toEqual({ axis: "column", level: 1 });
     await wrapper.get('[data-outline-id="inner"]').trigger("click");
-    expect(wrapper.emitted("outlineToggle")?.[0]?.[0]).toEqual({ id: "inner", collapsed: true });
+    expect(actions.data.outlineToggle.mock.calls[0]?.[0]).toEqual({ id: "inner", collapsed: true });
   });
 
   test.each([
@@ -67,7 +67,7 @@ describe("SheetGrid column outlines", () => {
   });
 
   test("keeps a group starting at A reopenable and hides its collapsed descendants", async () => {
-    const { wrapper } = mountSheetGrid({
+    const { actions, wrapper } = mountSheetGrid({
       beforeMount(sheet) {
         sheet.outlineGroups = [
           { id: "outer", axis: "column", start: 0, end: 3, collapsed: true },
@@ -86,7 +86,10 @@ describe("SheetGrid column outlines", () => {
     const control = wrapper.get('[data-outline-id="outer"]');
     expect(control.attributes("aria-expanded")).toBe("false");
     await control.trigger("click");
-    expect(wrapper.emitted("outlineToggle")?.[0]?.[0]).toEqual({ id: "outer", collapsed: false });
+    expect(actions.data.outlineToggle.mock.calls[0]?.[0]).toEqual({
+      id: "outer",
+      collapsed: false,
+    });
   });
 
   test.each([1, 4])(

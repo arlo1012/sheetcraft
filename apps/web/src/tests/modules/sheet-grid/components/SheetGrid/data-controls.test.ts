@@ -17,7 +17,7 @@ function inlineOffset(element: HTMLElement): number {
 
 describe("SheetGrid data controls", () => {
   test("anchors a request to the visible filter header cell and reflects an applied column", async () => {
-    const { sheet, wrapper } = mountSheetGrid({
+    const { actions, sheet, wrapper } = mountSheetGrid({
       beforeMount(target) {
         target.filter = {
           range: { start: { row: 0, column: 0 }, end: { row: 6, column: 2 } },
@@ -31,12 +31,12 @@ describe("SheetGrid data controls", () => {
     expect(buttons).toHaveLength(3);
     expect(buttons[1]!.classes()).toContain("is-active");
     await buttons[1]!.trigger("click");
-    expect(wrapper.emitted("filterColumnRequest")?.[0]?.[0]).toMatchObject({ column: 1 });
+    expect(actions.data.filterColumnRequest.mock.calls[0]?.[0]).toMatchObject({ column: 1 });
     expect(sheet.filter?.range.start.row).toBe(0);
   });
 
   test("keeps a collapsed group reopen control on a visible header boundary", async () => {
-    const { wrapper } = mountSheetGrid({
+    const { actions, wrapper } = mountSheetGrid({
       beforeMount(sheet) {
         sheet.outlineGroups = [{ id: "rows-1-3", axis: "row", start: 1, end: 3, collapsed: true }];
       },
@@ -48,14 +48,14 @@ describe("SheetGrid data controls", () => {
     );
     const control = wrapper.get(".sheet-data-controls__outline");
     await control.trigger("click");
-    expect(wrapper.emitted("outlineToggle")?.[0]?.[0]).toEqual({
+    expect(actions.data.outlineToggle.mock.calls[0]?.[0]).toEqual({
       id: "rows-1-3",
       collapsed: false,
     });
   });
 
   test("shows three row levels when subtotal detail groups have a total parent group", async () => {
-    const { wrapper } = mountSheetGrid({
+    const { actions, wrapper } = mountSheetGrid({
       beforeMount(sheet) {
         sheet.outlineGroups = [
           { id: "subtotal-total", axis: "row", start: 1, end: 6, collapsed: false },
@@ -74,7 +74,7 @@ describe("SheetGrid data controls", () => {
     await levels[0]!.trigger("click");
     await levels[1]!.trigger("click");
     await levels[2]!.trigger("click");
-    expect(wrapper.emitted("outlineLevel")?.map(([payload]) => payload)).toEqual([
+    expect(actions.data.outlineLevel.mock.calls.map(([payload]) => payload)).toEqual([
       { axis: "row", level: 0 },
       { axis: "row", level: 1 },
       { axis: "row", level: 2 },
@@ -127,7 +127,7 @@ describe("SheetGrid data controls", () => {
   });
 
   test("shows only the collapsed total control until it is expanded", async () => {
-    const { sheet, wrapper } = mountSheetGrid({
+    const { actions, sheet, wrapper } = mountSheetGrid({
       beforeMount(target) {
         target.outlineGroups = [
           { id: "total", axis: "row", start: 1, end: 6, collapsed: true },
@@ -140,7 +140,10 @@ describe("SheetGrid data controls", () => {
 
     expect(wrapper.findAll(".sheet-data-controls__outline")).toHaveLength(1);
     await wrapper.get(".sheet-data-controls__outline").trigger("click");
-    expect(wrapper.emitted("outlineToggle")?.[0]?.[0]).toEqual({ id: "total", collapsed: false });
+    expect(actions.data.outlineToggle.mock.calls[0]?.[0]).toEqual({
+      id: "total",
+      collapsed: false,
+    });
 
     sheet.outlineGroups![0]!.collapsed = false;
     await nextTick();
@@ -182,15 +185,15 @@ describe("SheetGrid data controls", () => {
     },
   );
 
-  test("emits a selected validation literal without changing the cell directly", async () => {
-    const { wrapper } = mountSheetGrid({
+  test("passes a selected validation literal to the action without changing the cell directly", async () => {
+    const { actions, wrapper } = mountSheetGrid({
       validationInfo: { values: ["=literal", 7, true], prompt: { message: "Choose a status" } },
     });
     await nextTick();
 
     await wrapper.get(".sheet-data-controls__validation").trigger("click");
     await wrapper.findAllComponents(MenuItem)[0]!.trigger("click");
-    expect(wrapper.emitted("validationChoose")?.[0]?.[0]).toEqual({
+    expect(actions.data.validationChoose.mock.calls[0]?.[0]).toEqual({
       address: { row: 0, column: 0 },
       value: "=literal",
     });
@@ -199,14 +202,14 @@ describe("SheetGrid data controls", () => {
   test.each([7, true, "=literal"])(
     "preserves the selected validation value type (%j)",
     async (value) => {
-      const { wrapper } = mountSheetGrid({
+      const { actions, wrapper } = mountSheetGrid({
         validationInfo: { values: [value] },
       });
       await nextTick();
 
       await wrapper.get(".sheet-data-controls__validation").trigger("click");
       await wrapper.getComponent(MenuItem).trigger("click");
-      expect(wrapper.emitted("validationChoose")?.[0]?.[0]).toEqual({
+      expect(actions.data.validationChoose.mock.calls[0]?.[0]).toEqual({
         address: { row: 0, column: 0 },
         value,
       });
@@ -214,7 +217,7 @@ describe("SheetGrid data controls", () => {
   );
 
   test("keeps the first value and its type when display-equivalent choices are deduplicated", async () => {
-    const { wrapper } = mountSheetGrid({
+    const { actions, wrapper } = mountSheetGrid({
       validationInfo: { values: [7, "7", true, "true", false, ""] },
     });
     await nextTick();
@@ -224,7 +227,7 @@ describe("SheetGrid data controls", () => {
     expect(items).toHaveLength(3);
     expect(items.map((item) => item.text())).toEqual(["7", "true", "false"]);
     await items[0]!.trigger("click");
-    expect(wrapper.emitted("validationChoose")?.[0]?.[0]).toEqual({
+    expect(actions.data.validationChoose.mock.calls[0]?.[0]).toEqual({
       address: { row: 0, column: 0 },
       value: 7,
     });

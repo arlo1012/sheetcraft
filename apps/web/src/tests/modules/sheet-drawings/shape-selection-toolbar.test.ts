@@ -1,7 +1,7 @@
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { afterEach, describe, expect, test } from "vitest";
-import SheetShapeSelectionToolbar from "../../../modules/sheet-drawings/components/SheetShapeSelectionToolbar.vue";
+import FloatingObjectSelectionToolbar from "../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue";
 import type {
   ShapeAlignment,
   ShapeAlignmentReference,
@@ -34,9 +34,10 @@ function fixture(
     failure?: string;
   } = {},
 ) {
-  const wrapper = mount(SheetShapeSelectionToolbar, {
+  const wrapper = mount(FloatingObjectSelectionToolbar, {
     attachTo: document.body,
     props: {
+      attrKind: "shape",
       anchor: document.body,
       selectionKey: "sheet-1:shapes-a-b",
       count: 2,

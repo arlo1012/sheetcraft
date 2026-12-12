@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSheet } from "@sheetcraft/core/workbook";
 import WorkbookSheetTabs from "../../../../../modules/workbook/components/WorkbookSheetTabs.vue";
 import { createAppI18n } from "../../../../../shared/i18n";
+import { createSheetTabActions } from "./fixture";
 
 const wrappers: Array<{ unmount(): void }> = [];
 afterEach(() => {
@@ -12,9 +13,11 @@ afterEach(() => {
 });
 
 function mountOverflowingTabs() {
+  const actions = createSheetTabActions();
   const wrapper = mount(WorkbookSheetTabs, {
     global: { plugins: [createAppI18n("en-US")] },
     props: {
+      actions,
       sheets: [createSheet("Overview", "overview"), createSheet("Detailed budget", "budget")],
       activeSheetId: "overview",
     },
@@ -33,7 +36,7 @@ function mountOverflowingTabs() {
       },
     },
   });
-  return { wrapper, list };
+  return { wrapper, list, actions };
 }
 
 describe("sheet tab overflow navigation", () => {
@@ -55,7 +58,7 @@ describe("sheet tab overflow navigation", () => {
   });
 
   test("jumps to either end of the tab strip without switching the active sheet", async () => {
-    const { wrapper, list } = mountOverflowingTabs();
+    const { wrapper, list, actions } = mountOverflowingTabs();
     await list.trigger("scroll");
     const first = wrapper.get('[aria-label="Scroll to first sheet tab"]');
     const last = wrapper.get('[aria-label="Scroll to last sheet tab"]');
@@ -68,11 +71,11 @@ describe("sheet tab overflow navigation", () => {
     await first.trigger("click");
     expect(list.element.scrollLeft).toBe(0);
     expect(first.attributes("aria-disabled")).toBe("true");
-    expect(wrapper.emitted("select")).toBeUndefined();
+    expect(actions.select).not.toHaveBeenCalled();
   });
 
   test("pages through hidden tabs and translates a vertical wheel without intercepting browser zoom", async () => {
-    const { wrapper, list } = mountOverflowingTabs();
+    const { wrapper, list, actions } = mountOverflowingTabs();
     await list.trigger("scroll");
     const previous = wrapper.get('[aria-label="Scroll sheet tabs left"]');
     const next = wrapper.get('[aria-label="Scroll sheet tabs right"]');
@@ -96,7 +99,7 @@ describe("sheet tab overflow navigation", () => {
     list.element.dispatchEvent(zoom);
     expect(list.element.scrollLeft).toBe(128);
     expect(zoom.defaultPrevented).toBe(false);
-    expect(wrapper.emitted("select")).toBeUndefined();
+    expect(actions.select).not.toHaveBeenCalled();
   });
 
   test("reveals an externally selected tab, and its trailing add button, while leaving focus in place", async () => {

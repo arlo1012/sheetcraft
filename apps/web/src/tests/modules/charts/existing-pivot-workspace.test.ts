@@ -323,7 +323,7 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
     await vi.waitFor(() => expect(f.output.drawings).toHaveLength(1), { timeout: 10000 });
     const drawing = f.output.drawings![0] as SheetChartDrawing;
     const grid = f.wrapper.getComponent(SheetGrid);
-    grid.vm.$emit("editDrawing", drawing);
+    grid.props("actions").drawings.editDrawing(drawing);
     await nextTick();
     const old = f.wrapper.getComponent(ChartEditorDialog);
     const confirm = listener<(drawing: SheetChartDrawing, source: string) => void>(
@@ -333,7 +333,7 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
     const close = listener<() => void>(old, "onClose");
     const pick = old.props("selectReference");
     old.getComponent(Dialog).vm.$emit("close");
-    grid.vm.$emit("editDrawing", drawing);
+    grid.props("actions").drawings.editDrawing(drawing);
     await nextTick();
     const current = f.wrapper.getComponent(ChartEditorDialog);
     expect(current.props("drawing").id).toBe(drawing.id);
@@ -414,7 +414,7 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
     const close = listener<() => void>(old, "onClose");
     const editPivot = listener<(id: string) => void>(old, "onEditPivot");
     await f.wrapper.get('[data-ribbon-category="pivot-analysis"]').trigger("click");
-    f.wrapper.getComponent(PivotAnalysisToolbar).vm.$emit("rename", "Replacement report");
+    f.wrapper.getComponent(PivotAnalysisToolbar).props("actions").rename("Replacement report");
     await nextTick();
     expect(f.wrapper.findComponent(ChartEditorDialog).exists()).toBe(false);
     const replacement = f.output.pivotTables![0]!;
@@ -449,7 +449,7 @@ describe("existing-pivot Insert PivotChart workspace integration", () => {
     await vi.waitFor(() =>
       expect(f.wrapper.findComponent(PivotAnalysisToolbar).exists()).toBe(true),
     );
-    f.wrapper.getComponent(PivotAnalysisToolbar).vm.$emit("remove");
+    f.wrapper.getComponent(PivotAnalysisToolbar).props("actions").remove();
     await nextTick();
     expect(f.output.pivotTables ?? []).toEqual([]);
     const historyLength = f.controller.session.history.undoStack.length;

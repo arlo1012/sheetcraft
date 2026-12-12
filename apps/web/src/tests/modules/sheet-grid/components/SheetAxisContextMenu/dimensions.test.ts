@@ -1,6 +1,6 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import SheetAxisContextMenu from "../../../../../modules/sheet-grid/components/SheetAxisContextMenu.vue";
 import SheetDimensionInput from "../../../../../modules/sheet-grid/components/SheetDimensionInput.vue";
 import { createAppI18n } from "../../../../../shared/i18n";
@@ -9,10 +9,12 @@ describe("axis context dimension units", () => {
   test("converts a column width to pixels only when a new dimension is committed", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetAxisContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        clipboard,
         axis: "column",
         selectionCount: 1,
         maxBeforeCount: 10,
@@ -47,10 +49,12 @@ describe("axis context dimension units", () => {
   test("allows a mixed multi-column selection to receive a common size", async () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const clipboard = vi.fn();
     const wrapper = mount(SheetAxisContextMenu, {
       attachTo: host,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        clipboard,
         axis: "column",
         selectionCount: 2,
         maxBeforeCount: 10,

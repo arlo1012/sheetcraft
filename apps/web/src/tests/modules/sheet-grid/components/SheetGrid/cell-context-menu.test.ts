@@ -31,7 +31,7 @@ async function waitForFloatingMenu() {
 
 describe("SheetGrid cell context menu", () => {
   test("offers note actions for the context cell and forwards its merged-cell anchor", async () => {
-    const { sheet, wrapper } = mountSheetGrid();
+    const { actions, sheet, wrapper } = mountSheetGrid();
     sheet.mergedCells = [{ start: { row: 1, column: 1 }, end: { row: 1, column: 2 } }];
     setCellNote(sheet, { row: 1, column: 1 }, { text: "Review me" });
 
@@ -44,14 +44,14 @@ describe("SheetGrid cell context menu", () => {
     expect(menu.get('[data-cell-action="delete-note"]').text()).toContain("Delete Notes");
     await menu.get('[data-cell-action="edit-note"]').trigger("click");
 
-    expect(wrapper.emitted("editNote")).toEqual([[{ row: 1, column: 1 }]]);
+    expect(actions.notes.edit).toHaveBeenCalledExactlyOnceWith({ row: 1, column: 1 });
   });
 
   test("uses Shift+F2 to request note editing for the active cell", async () => {
-    const { wrapper } = mountSheetGrid();
+    const { actions, wrapper } = mountSheetGrid();
     await wrapper.get("textarea.cell-editor").trigger("keydown", { key: "F2", shiftKey: true });
 
-    expect(wrapper.emitted("editNote")).toEqual([[{ row: 0, column: 0 }]]);
+    expect(actions.notes.edit).toHaveBeenCalledExactlyOnceWith({ row: 0, column: 0 });
   });
 
   test("preserves a cell range when right-clicking inside it and clears it atomically", async () => {

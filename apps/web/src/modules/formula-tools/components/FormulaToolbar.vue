@@ -43,8 +43,20 @@ import RibbonSplitButton from "../../../shared/ribbon/RibbonSplitButton.vue";
 import FormulaCategoryMenu from "./FormulaCategoryMenu.vue";
 import FormulaFunctionBrowser from "./FormulaFunctionBrowser.vue";
 
+export interface FormulaToolbarActions {
+  insertFunction(name: string): void;
+  aggregate(name: "SUM" | "AVERAGE" | "COUNT" | "MAX" | "MIN"): void;
+  openNames(): void;
+  createNamesFromSelection(positions: DefinedNameLabelPosition[]): void;
+  updateCalculationSettings(settings: WorkbookCalculationSettings): void;
+  recalculate(): void;
+  focusFormulaBar(): void;
+}
+
 const props = withDefaults(
   defineProps<{
+    actions: FormulaToolbarActions;
+
     disabled?: boolean;
     editSessionId?: string;
     recentFunctions?: readonly string[];
@@ -59,15 +71,7 @@ const props = withDefaults(
     calculationSettings: undefined,
   },
 );
-const emit = defineEmits<{
-  insertFunction: [name: string];
-  aggregate: [name: "SUM" | "AVERAGE" | "COUNT" | "MAX" | "MIN"];
-  openNames: [];
-  createNamesFromSelection: [positions: DefinedNameLabelPosition[]];
-  updateCalculationSettings: [settings: WorkbookCalculationSettings];
-  recalculate: [];
-  interactionEnd: [];
-}>();
+
 const { t } = useAppI18n();
 const sumSplitRef = ref<InstanceType<typeof RibbonSplitButton> | null>(null);
 const sumTriggerRef = computed(() => sumSplitRef.value?.menuElement ?? null);
@@ -131,11 +135,11 @@ function toggleSumMenu(): void {
 }
 function chooseAggregate(name: "SUM" | "AVERAGE" | "COUNT" | "MAX" | "MIN"): void {
   sumMenuOpen.value = false;
-  emit("aggregate", name);
+  props.actions.aggregate(name);
 }
 function insertConditionalSum(): void {
   sumMenuOpen.value = false;
-  emit("insertFunction", "SUMIF");
+  props.actions.insertFunction("SUMIF");
 }
 function openFunctionBrowser(): void {
   sumMenuOpen.value = false;
@@ -150,7 +154,7 @@ function openSumMenuFromKeyboard(event: KeyboardEvent): void {
 }
 function closeBrowser(): void {
   browserOpen.value = false;
-  emit("interactionEnd");
+  props.actions.focusFormulaBar();
 }
 function openNameMenu(): void {
   if (props.disabled || !props.nameCreationEnabled) return;
@@ -174,7 +178,7 @@ function createNamesFromSelection(): void {
     .map(([position]) => position);
   if (!positions.length) return;
   nameMenuOpen.value = false;
-  emit("createNamesFromSelection", positions);
+  props.actions.createNamesFromSelection(positions);
 }
 function toggleCalculationMenu(): void {
   if (!props.disabled && props.calculationSettings)
@@ -182,7 +186,7 @@ function toggleCalculationMenu(): void {
 }
 function updateCalculationSettings(patch: Partial<WorkbookCalculationSettings>): void {
   if (!props.calculationSettings) return;
-  emit("updateCalculationSettings", { ...props.calculationSettings, ...patch });
+  props.actions.updateCalculationSettings({ ...props.calculationSettings, ...patch });
 }
 function updateNumericCalculationSetting(
   key: "maxIterations" | "maxChange",
@@ -196,7 +200,7 @@ function updateCalculationMode(value: RadioValue): void {
   if (value === "automatic" || value === "manual") updateCalculationSettings({ mode: value });
 }
 function insertFunction(name: string): void {
-  emit("insertFunction", name);
+  props.actions.insertFunction(name);
   closeBrowser();
 }
 </script>
@@ -292,7 +296,7 @@ function insertFunction(name: string): void {
         category="Financial"
         :disabled="disabled"
         :edit-session-id="editSessionId"
-        @insert-function="emit('insertFunction', $event)"
+        @insert-function="actions.insertFunction"
       >
         <template #icon><Banknote /></template>
       </FormulaCategoryMenu>
@@ -302,7 +306,7 @@ function insertFunction(name: string): void {
           variant="compact"
           :disabled="disabled"
           :edit-session-id="editSessionId"
-          @insert-function="emit('insertFunction', $event)"
+          @insert-function="actions.insertFunction"
         >
           <template #icon><GitBranch /></template>
         </FormulaCategoryMenu>
@@ -311,7 +315,7 @@ function insertFunction(name: string): void {
           variant="compact"
           :disabled="disabled"
           :edit-session-id="editSessionId"
-          @insert-function="emit('insertFunction', $event)"
+          @insert-function="actions.insertFunction"
         >
           <template #icon><CaseSensitive /></template>
         </FormulaCategoryMenu>
@@ -322,7 +326,7 @@ function insertFunction(name: string): void {
           variant="compact"
           :disabled="disabled"
           :edit-session-id="editSessionId"
-          @insert-function="emit('insertFunction', $event)"
+          @insert-function="actions.insertFunction"
         >
           <template #icon><CalendarDays /></template>
         </FormulaCategoryMenu>
@@ -331,7 +335,7 @@ function insertFunction(name: string): void {
           variant="compact"
           :disabled="disabled"
           :edit-session-id="editSessionId"
-          @insert-function="emit('insertFunction', $event)"
+          @insert-function="actions.insertFunction"
         >
           <template #icon><Search /></template>
         </FormulaCategoryMenu>
@@ -342,7 +346,7 @@ function insertFunction(name: string): void {
           variant="compact"
           :disabled="disabled"
           :edit-session-id="editSessionId"
-          @insert-function="emit('insertFunction', $event)"
+          @insert-function="actions.insertFunction"
         >
           <template #icon><Radical /></template>
         </FormulaCategoryMenu>
@@ -351,7 +355,7 @@ function insertFunction(name: string): void {
           variant="compact"
           :disabled="disabled"
           :edit-session-id="editSessionId"
-          @insert-function="emit('insertFunction', $event)"
+          @insert-function="actions.insertFunction"
         >
           <template #icon><ChartColumn /></template>
         </FormulaCategoryMenu>
@@ -362,7 +366,7 @@ function insertFunction(name: string): void {
           variant="compact"
           :disabled="disabled"
           :edit-session-id="editSessionId"
-          @insert-function="emit('insertFunction', $event)"
+          @insert-function="actions.insertFunction"
         >
           <template #icon><Wrench /></template>
         </FormulaCategoryMenu>
@@ -371,7 +375,7 @@ function insertFunction(name: string): void {
           variant="compact"
           :disabled="disabled"
           :edit-session-id="editSessionId"
-          @insert-function="emit('insertFunction', $event)"
+          @insert-function="actions.insertFunction"
         >
           <template #icon><Database /></template>
         </FormulaCategoryMenu>
@@ -382,7 +386,7 @@ function insertFunction(name: string): void {
           variant="compact"
           :disabled="disabled"
           :edit-session-id="editSessionId"
-          @insert-function="emit('insertFunction', $event)"
+          @insert-function="actions.insertFunction"
         >
           <template #icon><Info /></template>
         </FormulaCategoryMenu>
@@ -391,7 +395,7 @@ function insertFunction(name: string): void {
           variant="compact"
           :disabled="disabled"
           :edit-session-id="editSessionId"
-          @insert-function="emit('insertFunction', $event)"
+          @insert-function="actions.insertFunction"
         >
           <template #icon><RotateCcw /></template>
         </FormulaCategoryMenu>
@@ -408,7 +412,7 @@ function insertFunction(name: string): void {
         :label="t('formulaTools.nameManager')"
         :text="t('formulaTools.nameManager')"
         :disabled="disabled"
-        @activate="emit('openNames')"
+        @activate="actions.openNames"
         ><Tags
       /></RibbonButton>
       <RibbonMenuButton
@@ -472,7 +476,7 @@ function insertFunction(name: string): void {
         :expanded="calculationMenuOpen"
         :menu-id="calculationMenuId"
         popup-role="dialog"
-        @activate="emit('recalculate')"
+        @activate="actions.recalculate"
         @toggle-menu="toggleCalculationMenu"
         ><Calculator
       /></RibbonSplitButton>

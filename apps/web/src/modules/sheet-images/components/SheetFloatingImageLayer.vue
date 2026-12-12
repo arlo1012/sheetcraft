@@ -37,7 +37,7 @@ import type { FloatingReference } from "../../../shared/floating/useFloatingPane
 import { useAppI18n, type MessageKey } from "../../../shared/i18n";
 import type { PictureAlignmentReference } from "../usePictureTools";
 import { createContextMenuPoint } from "../../../shared/menu/useContextMenu";
-import SheetFloatingImageContextMenu from "./SheetFloatingImageContextMenu.vue";
+import PictureContextMenu from "./PictureContextMenu.vue";
 import SheetFloatingImageSelection from "../../../shared/sheet-objects/SheetObjectSelection.vue";
 import {
   isFramedPictureObject,
@@ -94,8 +94,8 @@ import {
 const SheetFloatingImageToolbar = defineAsyncComponent(
   () => import("./SheetFloatingImageToolbar.vue"),
 );
-const SheetPictureSelectionToolbar = defineAsyncComponent(
-  () => import("./SheetPictureSelectionToolbar.vue"),
+const FloatingObjectSelectionToolbar = defineAsyncComponent(
+  () => import("../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue"),
 );
 const SheetFloatingImageCropOverlay = defineAsyncComponent(
   () => import("./SheetFloatingImageCropOverlay.vue"),
@@ -1010,6 +1010,12 @@ const {
   onPaste: (id) => emit("paste", id),
   onDelete: (id) => emit("delete", id),
 });
+const contextSourceUnavailable = computed(
+  () =>
+    !props.assetUrls.has(
+      currentImages.value.find((image) => image.id === contextMenu.value?.imageId)?.assetId ?? "",
+    ),
+);
 
 function getPaintState(): FloatingImagePaintState {
   return {
@@ -1347,7 +1353,9 @@ defineExpose({
         />
       </div>
     </template>
-    <SheetPictureSelectionToolbar
+    <FloatingObjectSelectionToolbar
+      attr-kind="picture"
+      :label="t('picture.quickActions')"
       v-if="
         !croppingExternally &&
         selectionToolbarAnchor &&
@@ -1390,38 +1398,19 @@ defineExpose({
       @apply-crop="applyCrop"
       @cancel-crop="cancelCrop"
     />
-    <SheetFloatingImageContextMenu
+    <PictureContextMenu
       v-if="contextMenu"
+      kind="floating"
       :anchor="contextMenu.anchor"
+      :actions="contextActions"
       :read-only="interactionReadOnly"
-      :source-unavailable="
-        !assetUrls.has(
-          currentImages.find((image) => image.id === contextMenu?.imageId)?.assetId ?? '',
-        )
-      "
+      :source-unavailable="contextSourceUnavailable"
       :source-tools-disabled="sourceToolsDisabled || croppingExternally || selectedIds.size !== 1"
-      @replace="contextActions.replace"
-      @save="contextActions.save"
-      @crop="contextActions.crop"
-      @annotate="contextActions.annotate"
-      @format="contextActions.format"
       :source-operations-disabled="
         croppingExternally ||
         (contextMenu.imageId ? props.canConvertToCell?.(contextMenu.imageId) === false : true)
       "
-      :preview-disabled="
-        croppingExternally ||
-        !assetUrls.has(
-          currentImages.find((image) => image.id === contextMenu?.imageId)?.assetId ?? '',
-        )
-      "
-      @convert-to-cell="contextActions.convert"
-      @preview="contextActions.preview"
-      @copy="contextActions.copy"
-      @cut="contextActions.cut"
-      @paste="contextActions.paste"
-      @delete="contextActions.delete"
-      @close="contextActions.close"
+      :preview-disabled="croppingExternally || contextSourceUnavailable"
     />
   </div>
 </template>

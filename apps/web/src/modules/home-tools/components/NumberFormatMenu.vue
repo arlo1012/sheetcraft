@@ -40,18 +40,22 @@ const { open, floatingStyles, dismiss, toggleMenu, onTriggerKeydown } = useMenu(
   disabled: computed(() => props.disabled),
 });
 
+const labelKeys = {
+  general: "ribbon.generalFormat",
+  number: "cellFormat.numeric",
+  currency: "ribbon.currencyFormat",
+  accounting: "ribbon.accountingFormat",
+  shortDate: "ribbon.shortDateFormat",
+  longDate: "ribbon.longDateFormat",
+  time: "ribbon.timeFormat",
+  percent: "ribbon.percentFormat",
+  fraction: "ribbon.fractionFormat",
+  scientific: "ribbon.scientificFormat",
+  text: "ribbon.textFormat",
+} as const satisfies Record<NumberFormatPresetChoice, string>;
+
 function formatLabel(choice: NumberFormatPresetChoice): string {
-  if (choice === "general") return t("ribbon.generalFormat");
-  if (choice === "number") return t("cellFormat.numeric");
-  if (choice === "currency") return t("ribbon.currencyFormat");
-  if (choice === "accounting") return t("ribbon.accountingFormat");
-  if (choice === "shortDate") return t("ribbon.shortDateFormat");
-  if (choice === "longDate") return t("ribbon.longDateFormat");
-  if (choice === "time") return t("ribbon.timeFormat");
-  if (choice === "percent") return t("ribbon.percentFormat");
-  if (choice === "fraction") return t("ribbon.fractionFormat");
-  if (choice === "scientific") return t("ribbon.scientificFormat");
-  return t("ribbon.textFormat");
+  return t(labelKeys[choice]);
 }
 
 function currentLabel(): string {
@@ -113,7 +117,7 @@ function openCellFormat(): void {
           indicator="none"
           @select="select(choice)"
         >
-          <template #icon><NumberFormatIcon :choice="choice" /></template>
+          <template #icon><NumberFormatIcon :choice="choice" aria-hidden="true" /></template>
           {{ formatLabel(choice) }}
         </MenuRadioItem>
         <MenuSeparator />

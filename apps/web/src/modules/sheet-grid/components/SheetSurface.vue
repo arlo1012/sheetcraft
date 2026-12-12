@@ -586,18 +586,13 @@ defineExpose({ invalidate });
       class="sheet-surface__font-warning"
       role="status"
     >
-      <span v-if="failedFontFamilies.length">{{
-        t("symbolTools.cellFontUnavailable", { family: failedFontLabels })
-      }}</span>
+      <template v-if="failedFontFamilies.length">
+        <span>{{ t("symbolTools.cellFontUnavailable", { family: failedFontLabels }) }}</span>
+        <Button size="small" variant="text" @click="retryVisibleFonts">
+          {{ t("symbolTools.fontRetry") }}
+        </Button>
+      </template>
       <span v-else>{{ t("symbolTools.fontProjectionUnavailable") }}</span>
-      <Button
-        v-if="failedFontFamilies.length"
-        size="small"
-        variant="text"
-        @click="retryVisibleFonts"
-      >
-        {{ t("symbolTools.fontRetry") }}
-      </Button>
     </div>
     <div
       v-if="activeEditor"

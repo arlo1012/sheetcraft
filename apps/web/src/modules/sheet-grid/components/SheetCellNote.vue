@@ -2,6 +2,7 @@
 import { nextTick, ref, useId, watch } from "vue";
 import type { CellNote } from "@sheetcraft/core/workbook";
 import { useAppI18n } from "../../../shared/i18n";
+import type { SheetNoteSave } from "../sheet-note-actions";
 
 const props = withDefaults(
   defineProps<{
@@ -9,14 +10,12 @@ const props = withDefaults(
     draft?: { text: string; author: string };
     error?: string;
     readOnly?: boolean;
+    editNote: () => void;
+    saveNote: (payload: SheetNoteSave) => void;
+    cancelNote: () => void;
   }>(),
   { error: "", readOnly: false },
 );
-const emit = defineEmits<{
-  edit: [];
-  save: [payload: { text: string; author: string; restoreFocus?: boolean }];
-  cancel: [];
-}>();
 const { t } = useAppI18n();
 const noteId = `cell-note-${useId()}`;
 const rootElement = ref<HTMLElement | null>(null);
@@ -33,11 +32,11 @@ function resetDraft(): void {
 
 function save(restoreFocus = true): void {
   if (!props.draft || props.readOnly) return;
-  emit("save", { text: draftText.value, author: draftAuthor.value.trim(), restoreFocus });
+  props.saveNote({ text: draftText.value, author: draftAuthor.value.trim(), restoreFocus });
 }
 
 function cancel(): void {
-  if (props.draft) emit("cancel");
+  if (props.draft) props.cancelNote();
 }
 
 function dismiss(): void {
@@ -63,7 +62,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 function edit(): void {
-  if (!props.draft && !props.readOnly) emit("edit");
+  if (!props.draft && !props.readOnly) props.editNote();
 }
 
 watch(

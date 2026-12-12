@@ -6,12 +6,12 @@ import { ChevronDown } from "lucide-vue-next";
 import type { SheetSearchFormat } from "@sheetcraft/core/search";
 import WorkbookFindFormatPreview from "./WorkbookFindFormatPreview.vue";
 import { useAppI18n } from "../../../shared/i18n";
-import type { WorkbookFindFormatMode } from "../workbook-find-types";
-defineProps<{ format?: SheetSearchFormat; summary?: string }>();
-const emit = defineEmits<{
-  pickFormat: [mode: WorkbookFindFormatMode];
-  configureFormat: [];
-  clearFormat: [];
+import type { WorkbookFindFormatActions } from "../workbook-find-types";
+
+defineProps<{
+  format?: SheetSearchFormat;
+  summary?: string;
+  actions: WorkbookFindFormatActions;
 }>();
 const { t } = useAppI18n();
 const formatOpen = ref(false);
@@ -38,22 +38,22 @@ const formatOpen = ref(false);
     </Button>
     <template #dropdown>
       <DropdownMenu>
-        <DropdownItem @click="emit('configureFormat')">
+        <DropdownItem @click="actions.configure">
           <span data-find-format="configure">{{ t("navigation.findCustomFormat") }}</span>
         </DropdownItem>
-        <DropdownItem @click="emit('pickFormat', 'fill')">
+        <DropdownItem @click="actions.pick('fill')">
           <span data-find-format="fill">{{ t("navigation.findFormatFill") }}</span>
         </DropdownItem>
-        <DropdownItem @click="emit('pickFormat', 'font')">
+        <DropdownItem @click="actions.pick('font')">
           <span data-find-format="font">{{ t("navigation.findFormatFont") }}</span>
         </DropdownItem>
-        <DropdownItem @click="emit('pickFormat', 'colors')">
+        <DropdownItem @click="actions.pick('colors')">
           <span data-find-format="colors">{{ t("navigation.findFormatColors") }}</span>
         </DropdownItem>
-        <DropdownItem @click="emit('pickFormat', 'all')">
+        <DropdownItem @click="actions.pick('all')">
           <span data-find-format="all">{{ t("navigation.findFormatAll") }}</span>
         </DropdownItem>
-        <DropdownItem :disabled="!summary" @click="emit('clearFormat')">
+        <DropdownItem :disabled="!summary" @click="actions.clear">
           <span data-find-format="clear">{{ t("navigation.findClearFormat") }}</span>
         </DropdownItem>
       </DropdownMenu>

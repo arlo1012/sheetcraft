@@ -12,7 +12,7 @@ export function useSparklineDateAxis(
   },
 ) {
   type Draft = {
-    key: string;
+    dialogId: string;
     initial: string;
     workbook: Workbook;
     ownerId: string;
@@ -58,7 +58,7 @@ export function useSparklineDateAxis(
         initial = "=" + formatSparklineReference(axis.dateRange, source.name);
     }
     const draft: Draft = {
-      key: `${context.key}:${++sequence}`,
+      dialogId: `${context.key}:${++sequence}`,
       workbook,
       ownerId: owner.id,
       initial,

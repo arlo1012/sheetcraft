@@ -10,8 +10,9 @@ defineProps<{
   versions: readonly WorkbookHistoryEntry[];
   busy: boolean;
   error?: HistoryErrorKey;
+  restoreVersion(id: string): void;
+  cancel(): void;
 }>();
-const emit = defineEmits<{ confirm: [id: string]; cancel: [] }>();
 const { locale, t } = useAppI18n();
 const selected = ref("");
 const reason: Record<WorkbookHistoryEntry["reason"], MessageKey> = {
@@ -44,8 +45,8 @@ const dateTime = computed(
     :confirm-on-enter="false"
     width="min(480px, calc(100vw - 32px))"
     placement="center"
-    @confirm="selected && !busy && emit('confirm', selected)"
-    @close="emit('cancel')"
+    @confirm="selected && !busy && restoreVersion(selected)"
+    @close="cancel"
   >
     <div class="workbook-history">
       <p v-if="!versions.length">{{ t("persistence.historyEmpty") }}</p>

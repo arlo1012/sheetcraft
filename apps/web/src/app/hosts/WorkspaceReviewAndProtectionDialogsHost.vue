@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivePanel from "../../shared/tabs/ActivePanel.vue";
 import { defineAsyncComponent } from "vue";
 import type { Sheet } from "@sheetcraft/core/workbook";
 import type { useProtectionController } from "../../modules/review-tools/useProtectionController";
@@ -85,44 +86,50 @@ defineProps<{
     @replace="textReview.replace"
     @ignore="textReview.ignore"
   />
-  <SheetProtectionDialog
-    v-if="protectionActions.dialog.value === 'sheet'"
-    :visible="true"
-    :protected="activeSheet.properties.protected"
-    :configuration="protectionActions.configuration.value"
-    :error="protectionActions.error.value"
-    @close="protectionActions.close"
-    @save="protectionActions.save"
-  />
-  <EditableRangesDialog
-    v-if="protectionActions.dialog.value === 'ranges'"
-    :visible="true"
-    :configuration="protectionActions.configuration.value"
-    :suspended="pickingProtectionRange"
-    :select-reference="selectProtectionReference"
-    :selection="protectionActions.selection.value"
-    :read-only="activeSheet.properties.protected"
-    :error="protectionActions.error.value"
-    @close="protectionActions.close"
-    @save="protectionActions.save"
-    @protect="protectionActions.protectWithRanges"
-    @unlock="protectionActions.requestRangeUnlock"
-  />
-  <WorkbookProtectionDialog
-    v-if="protectionActions.dialog.value === 'workbook'"
-    :visible="true"
-    :protected="protectionActions.structureProtected.value"
-    :has-password="hasStructurePassword"
-    :error="protectionActions.error.value"
-    @close="protectionActions.close"
-    @save="protectionActions.save(undefined, $event)"
-  />
-  <UnlockRangeDialog
-    v-if="protectionActions.dialog.value === 'unlock'"
-    :visible="true"
-    :range-name="protectionActions.unlockRangeName.value"
-    :error="protectionActions.error.value"
-    @close="protectionActions.close"
-    @unlock="protectionActions.unlock"
-  />
+  <ActivePanel :name="protectionActions.dialog.value">
+    <template #sheet>
+      <SheetProtectionDialog
+        :visible="true"
+        :protected="activeSheet.properties.protected"
+        :configuration="protectionActions.configuration.value"
+        :error="protectionActions.error.value"
+        @close="protectionActions.close"
+        @save="protectionActions.save"
+      />
+    </template>
+    <template #ranges>
+      <EditableRangesDialog
+        :visible="true"
+        :configuration="protectionActions.configuration.value"
+        :suspended="pickingProtectionRange"
+        :select-reference="selectProtectionReference"
+        :selection="protectionActions.selection.value"
+        :read-only="activeSheet.properties.protected"
+        :error="protectionActions.error.value"
+        @close="protectionActions.close"
+        @save="protectionActions.save"
+        @protect="protectionActions.protectWithRanges"
+        @unlock="protectionActions.requestRangeUnlock"
+      />
+    </template>
+    <template #workbook>
+      <WorkbookProtectionDialog
+        :visible="true"
+        :protected="protectionActions.structureProtected.value"
+        :has-password="hasStructurePassword"
+        :error="protectionActions.error.value"
+        @close="protectionActions.close"
+        @save="protectionActions.save(undefined, $event)"
+      />
+    </template>
+    <template #unlock>
+      <UnlockRangeDialog
+        :visible="true"
+        :range-name="protectionActions.unlockRangeName.value"
+        :error="protectionActions.error.value"
+        @close="protectionActions.close"
+        @unlock="protectionActions.unlock"
+      />
+    </template>
+  </ActivePanel>
 </template>

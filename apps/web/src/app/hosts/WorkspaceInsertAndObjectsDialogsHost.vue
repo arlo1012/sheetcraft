@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DialogSession from "../../shared/dialog/DialogSession.vue";
 import { defineAsyncComponent } from "vue";
 import { canEditCell, canUseSheetPermission } from "@sheetcraft/core";
 import { DEFAULT_CELL_FONT_FAMILY } from "@sheetcraft/core/style";
@@ -158,23 +159,19 @@ defineProps<{
 </script>
 
 <template>
-  <PictureAnnotationDialog
-    v-if="pictureDialogs.annotation.value"
-    :key="pictureDialogs.annotation.value.dialogId"
-    :image="pictureDialogs.annotation.value.image"
-    :source="imageAssetUrls.get(pictureDialogs.annotation.value.image.assetId) ?? ''"
-    :frame-source="pictureDialogs.annotation.value.frameSource"
-    :theme="workbook.theme"
-    :asset-urls="imageAssetUrls"
-    :confirm-handler="pictureDialogs.annotation.value.confirm"
-    :error="
-      pictureDialogs.annotation.value.error.value
-        ? t(pictureDialogs.annotation.value.error.value as never)
-        : ''
-    "
-    @confirm="pictureDialogs.annotation.value.confirm"
-    @close="pictureDialogs.annotation.value.close()"
-  />
+  <DialogSession :session="pictureDialogs.annotation.value" v-slot="{ session }">
+    <PictureAnnotationDialog
+      :image="session.image"
+      :source="imageAssetUrls.get(session.image.assetId) ?? ''"
+      :frame-source="session.frameSource"
+      :theme="workbook.theme"
+      :asset-urls="imageAssetUrls"
+      :confirm-handler="session.confirm"
+      :error="session.error.value ? t(session.error.value as never) : ''"
+      @confirm="session.confirm"
+      @close="session.close()"
+    />
+  </DialogSession>
   <PictureBatchInsertDialog
     v-if="imageActions.batchInsertion.value"
     :key="imageActions.pickerKey.value"
@@ -194,33 +191,25 @@ defineProps<{
     :key="`${pictureCellOverwriteConfirmation.insertionTargets ? 'insert' : 'convert'}:${pictureCellOverwriteConfirmation.key}`"
     :confirmation="pictureCellOverwriteConfirmation"
   />
-  <PictureCompressDialog
-    v-if="pictureDialogs.compression.value"
-    :key="pictureDialogs.compression.value.dialogId"
-    :busy="pictureCompressionBusy"
-    :error="
-      pictureDialogs.compression.value.error.value
-        ? t(pictureDialogs.compression.value.error.value as never)
-        : ''
-    "
-    @confirm="pictureDialogs.compression.value.confirm"
-    @close="pictureDialogs.compression.value.close()"
-  />
-  <PictureBatchSizeDialog
-    v-if="pictureDialogs.batch.value"
-    :key="pictureDialogs.batch.value.dialogId"
-    :owner-key="pictureDialogs.batch.value.dialogId"
-    :size-scopes="pictureDialogs.batch.value.sizeScopes"
-    :width="pictureDialogs.batch.value.image.width"
-    :height="pictureDialogs.batch.value.image.height"
-    :error="
-      pictureDialogs.batch.value.error.value
-        ? t(pictureDialogs.batch.value.error.value as never)
-        : ''
-    "
-    @confirm="pictureDialogs.batch.value.confirm"
-    @close="pictureDialogs.batch.value.close()"
-  />
+  <DialogSession :session="pictureDialogs.compression.value" v-slot="{ session }">
+    <PictureCompressDialog
+      :busy="pictureCompressionBusy"
+      :error="session.error.value ? t(session.error.value as never) : ''"
+      @confirm="session.confirm"
+      @close="session.close()"
+    />
+  </DialogSession>
+  <DialogSession :session="pictureDialogs.batch.value" v-slot="{ session }">
+    <PictureBatchSizeDialog
+      :owner-key="session.dialogId"
+      :size-scopes="session.sizeScopes"
+      :width="session.image.width"
+      :height="session.image.height"
+      :error="session.error.value ? t(session.error.value as never) : ''"
+      @confirm="session.confirm"
+      @close="session.close()"
+    />
+  </DialogSession>
   <ScreenRecordingTool
     v-if="capture.recordingToolOpen"
     :can-insert="!activeSheet.dashboard && canUseSheetPermission(activeSheet, 'editObjects')"
@@ -263,66 +252,63 @@ defineProps<{
     :suspended="shapeFormat.pickingTextBoxReference.value"
     :select-reference="shapeFormat.selectTextBoxReference.value"
   />
-  <DrawingEditorDialog
-    v-if="shapeFormat.drawingDialog.value"
-    :key="shapeFormat.drawingDialog.value.dialogId"
-    :drawing="shapeFormat.drawingDialog.value.initial"
-    :normalize-drawing="shapeFormat.drawingActions.normalizeDialogDrawing.value"
-    :text-box-reference-resolver="shapeFormat.textBoxReferenceResolver.value"
-    :theme="workbook.theme"
-    :image-asset-urls="imageAssetUrls"
-    :request-text-box="drawingTextBoxHandler"
-    :confirm-drawing="drawingConfirmHandler"
-    :disabled="!shapeFormat.drawingActions.canEditDialog.value"
-    @confirm="shapeFormat.drawingDialog.value.confirm"
-    @close="shapeFormat.drawingDialog.value.close"
-  />
-  <SymbolDialog
-    v-if="symbolDialog"
-    :key="symbolDialog.dialogId"
-    :disabled="busy || !canEditCell(activeSheet, activeAddress)"
-    :edit-session-id="editSessionId"
-    :insert-text="symbolDialog.insert"
-    :default-font-family="activeCellStyle?.fontFamily ?? DEFAULT_CELL_FONT_FAMILY"
-    @close="symbolDialog.close"
-  />
-  <ChartEditorDialog
-    v-if="charts.chartDialog.value"
-    :key="charts.chartDialog.value.dialogId"
-    :drawing="charts.chartDialog.value.initial"
-    :mode="charts.chartDialog.value.existing ? 'change-type' : 'insert'"
-    :combo-recipe="charts.chartDialog.value.comboRecipe"
-    :workbook="charts.chartDialog.value.workbook"
-    :sheet="charts.chartDialog.value.sheet"
-    :evaluator="activeSheetEvaluator"
-    :revision="workbookRevision"
-    :disabled="busy || !canUseSheetPermission(activeSheet, 'editObjects')"
-    :error="charts.chartError.value"
-    :suspended="charts.pickingChartRange.value"
-    :select-reference="charts.selectChartReference.value"
-    @edit-pivot="charts.chartDialog.value.editPivot"
-    @confirm="charts.chartDialog.value.confirm"
-    @close="charts.chartDialog.value.close"
-  />
-  <ChartSourceDialog
-    v-if="charts.chartSourceDialog.value"
-    :key="charts.chartSourceDialog.value.dialogId"
-    :drawing="charts.chartSourceDialog.value.initial"
-    :workbook="charts.chartSourceDialog.value.workbook"
-    :sheet="charts.chartSourceDialog.value.sheet"
-    :evaluator="
-      activeSheetEvaluator.forSheet?.(charts.chartSourceDialog.value.sheet.id) ??
-      activeSheetEvaluator
-    "
-    :revision="workbookRevision"
-    :disabled="busy || !canUseSheetPermission(charts.chartSourceDialog.value.sheet, 'editObjects')"
-    :owner-valid="charts.chartSourceDialog.value.isCurrent"
-    :error="charts.chartSourceError.value"
-    :suspended="charts.pickingChartRange.value"
-    :commit="charts.chartSourceDialog.value.commit"
-    :select-reference="charts.chartSourceDialog.value.selectReference"
-    @close="charts.chartSourceDialog.value.close"
-  />
+  <DialogSession :session="shapeFormat.drawingDialog.value" v-slot="{ session }">
+    <DrawingEditorDialog
+      :drawing="session.initial"
+      :normalize-drawing="shapeFormat.drawingActions.normalizeDialogDrawing.value"
+      :text-box-reference-resolver="shapeFormat.textBoxReferenceResolver.value"
+      :theme="workbook.theme"
+      :image-asset-urls="imageAssetUrls"
+      :request-text-box="drawingTextBoxHandler"
+      :confirm-drawing="drawingConfirmHandler"
+      :disabled="!shapeFormat.drawingActions.canEditDialog.value"
+      @confirm="session.confirm"
+      @close="session.close"
+    />
+  </DialogSession>
+  <DialogSession :session="symbolDialog" v-slot="{ session: symbol }">
+    <SymbolDialog
+      :disabled="busy || !canEditCell(activeSheet, activeAddress)"
+      :edit-session-id="editSessionId"
+      :insert-text="symbol.insert"
+      :default-font-family="activeCellStyle?.fontFamily ?? DEFAULT_CELL_FONT_FAMILY"
+      @close="symbol.close"
+    />
+  </DialogSession>
+  <DialogSession :session="charts.chartDialog.value" v-slot="{ session }">
+    <ChartEditorDialog
+      :drawing="session.initial"
+      :mode="session.existing ? 'change-type' : 'insert'"
+      :combo-recipe="session.comboRecipe"
+      :workbook="session.workbook"
+      :sheet="session.sheet"
+      :evaluator="activeSheetEvaluator"
+      :revision="workbookRevision"
+      :disabled="busy || !canUseSheetPermission(activeSheet, 'editObjects')"
+      :error="charts.chartError.value"
+      :suspended="charts.pickingChartRange.value"
+      :select-reference="charts.selectChartReference.value"
+      @edit-pivot="session.editPivot"
+      @confirm="session.confirm"
+      @close="session.close"
+    />
+  </DialogSession>
+  <DialogSession :session="charts.chartSourceDialog.value" v-slot="{ session }">
+    <ChartSourceDialog
+      :drawing="session.initial"
+      :workbook="session.workbook"
+      :sheet="session.sheet"
+      :evaluator="activeSheetEvaluator.forSheet?.(session.sheet.id) ?? activeSheetEvaluator"
+      :revision="workbookRevision"
+      :disabled="busy || !canUseSheetPermission(session.sheet, 'editObjects')"
+      :owner-valid="session.isCurrent"
+      :error="charts.chartSourceError.value"
+      :suspended="charts.pickingChartRange.value"
+      :commit="session.commit"
+      :select-reference="session.selectReference"
+      @close="session.close"
+    />
+  </DialogSession>
   <input
     :id="`${gridId}-attachment-file`"
     name="insert-attachment-file"
@@ -381,20 +367,20 @@ defineProps<{
     @apply="pivotAndObjects.pivotGrouping.apply"
     @close="pivotAndObjects.pivotGrouping.close"
   />
-  <PivotTableDialog
-    v-if="pivotAndObjects.pivotDialog.value"
-    :key="pivotAndObjects.pivotDialog.value.dialogId"
-    :initial="pivotAndObjects.pivotDialog.value.initial"
-    :workbook="workbook"
-    :revision="workbookRevision"
-    :disabled="busy"
-    :error="pivotAndObjects.pivotError.value"
-    :error-reason="pivotAndObjects.pivotErrorReason.value"
-    :suspended="pivotAndObjects.pickingPivotRange.value"
-    :select-reference="pivotAndObjects.selectPivotReference.value"
-    @confirm="pivotAndObjects.pivotDialog.value.confirm"
-    @close="pivotAndObjects.pivotDialog.value.close"
-  />
+  <DialogSession :session="pivotAndObjects.pivotDialog.value" v-slot="{ session }">
+    <PivotTableDialog
+      :initial="session.initial"
+      :workbook="workbook"
+      :revision="workbookRevision"
+      :disabled="busy"
+      :error="pivotAndObjects.pivotError.value"
+      :error-reason="pivotAndObjects.pivotErrorReason.value"
+      :suspended="pivotAndObjects.pickingPivotRange.value"
+      :select-reference="pivotAndObjects.selectPivotReference.value"
+      @confirm="session.confirm"
+      @close="session.close"
+    />
+  </DialogSession>
   <InsertSlicerDialog
     v-if="pivotAndObjects.tableSlicers.fields.value"
     :fields="pivotAndObjects.tableSlicers.fields.value"
@@ -411,96 +397,90 @@ defineProps<{
     @confirm="pivotAndObjects.tableSlicers.applySettings"
     @close="pivotAndObjects.tableSlicers.closeSettings"
   />
-  <FormControlDialog
-    v-if="pivotAndObjects.controlDialog.value"
-    :key="pivotAndObjects.controlDialog.value.dialogId"
-    :drawing="pivotAndObjects.controlDialog.value.initial"
-    :sheet-name="pivotAndObjects.controlDialog.value.sheet.name"
-    :linked-sheet-name="
-      pivotAndObjects.controlDialog.value.initial.control.linkedSheetId
-        ? pivotAndObjects.controlDialog.value.workbook.sheets.get(
-            pivotAndObjects.controlDialog.value.initial.control.linkedSheetId,
-          )?.name
-        : undefined
-    "
-    :source-sheet-name="
-      pivotAndObjects.controlDialog.value.initial.control.sourceSheetId
-        ? pivotAndObjects.controlDialog.value.workbook.sheets.get(
-            pivotAndObjects.controlDialog.value.initial.control.sourceSheetId,
-          )?.name
-        : undefined
-    "
-    :disabled="busy || !canUseSheetPermission(activeSheet, 'editObjects')"
-    :error="pivotAndObjects.controlError.value"
-    :suspended="pivotAndObjects.pickingControlRange.value"
-    :select-reference="
-      (text, singleCell) =>
-        pivotAndObjects.controlActions.pickReference(() =>
-          pivotAndObjects.controlRangePicker.selectReference(text, { singleCell }),
-        )
-    "
-    @confirm="pivotAndObjects.controlDialog.value.confirm"
-    @close="pivotAndObjects.controlDialog.value.close"
-  />
-  <CameraEditorDialog
-    v-if="pivotAndObjects.cameraDialog.value"
-    :key="pivotAndObjects.cameraDialog.value.dialogId"
-    :drawing="pivotAndObjects.cameraDialog.value.initial"
-    :sheet-name="
-      workbook.sheets.get(
-        pivotAndObjects.cameraDialog.value.initial.camera.sheetId ?? activeSheet.id,
-      )?.name ?? '#REF!'
-    "
-    :disabled="busy || !canUseSheetPermission(activeSheet, 'editObjects')"
-    :error="pivotAndObjects.cameraError.value"
-    :suspended="pivotAndObjects.pickingCameraRange.value"
-    :select-reference="pivotAndObjects.cameraRangePicker.selectReference"
-    @confirm="pivotAndObjects.cameraDialog.value.confirm"
-    @close="pivotAndObjects.cameraDialog.value.close"
-  />
-  <SparklineDateAxisDialog
-    v-if="pivotAndObjects.sparklineDates.dialog.value"
-    :key="pivotAndObjects.sparklineDates.dialog.value.key"
-    :initial="pivotAndObjects.sparklineDates.dialog.value.initial"
-    :failed="pivotAndObjects.sparklineDates.failed.value"
-    :suspended="pivotAndObjects.pickingSparklineRange.value"
-    :select-reference="pivotAndObjects.selectSparklineReference.value"
-    @confirm="pivotAndObjects.sparklineDates.dialog.value.confirm"
-    @close="pivotAndObjects.sparklineDates.dialog.value.close"
-  />
-  <SparklineAxisLimitDialog
-    v-if="pivotAndObjects.sparklineAxisLimit.dialog.value"
-    :key="pivotAndObjects.sparklineAxisLimit.dialog.value.key"
-    :initial="pivotAndObjects.sparklineAxisLimit.dialog.value.initial"
-    :failed="pivotAndObjects.sparklineAxisLimit.failed.value"
-    @confirm="pivotAndObjects.sparklineAxisLimit.dialog.value.confirm"
-    @close="pivotAndObjects.sparklineAxisLimit.dialog.value.close"
-  />
-  <SparklineDataOptionsDialog
-    v-if="pivotAndObjects.sparklineDataOptions.dialog.value"
-    :key="pivotAndObjects.sparklineDataOptions.dialog.value.key"
-    :initial="pivotAndObjects.sparklineDataOptions.dialog.value.initial"
-    :disabled="
-      !pivotAndObjects.sparklineToolContext.value ||
-      pivotAndObjects.sparklineToolContext.value.disabled
-    "
-    :failed="pivotAndObjects.sparklineDataOptions.failed.value"
-    @confirm="pivotAndObjects.sparklineDataOptions.dialog.value.confirm"
-    @close="pivotAndObjects.sparklineDataOptions.dialog.value.close"
-  />
-  <SparklineDialog
-    v-if="pivotAndObjects.sparklineDialog.value"
-    :key="pivotAndObjects.sparklineDialog.value.dialogId"
-    :initial="pivotAndObjects.sparklineDialog.value.initial"
-    :editing="pivotAndObjects.sparklineDialog.value.editing"
-    :disabled="busy || !canUseSheetPermission(activeSheet, 'formatCells')"
-    :error="pivotAndObjects.sparklineError.value"
-    :failed="pivotAndObjects.sparklineFailed.value"
-    :suspended="pivotAndObjects.pickingSparklineRange.value"
-    :select-reference="pivotAndObjects.selectSparklineReference.value"
-    @confirm="pivotAndObjects.sparklineDialog.value.confirm"
-    @close="pivotAndObjects.sparklineDialog.value.close"
-  />
+  <DialogSession :session="pivotAndObjects.controlDialog.value" v-slot="{ session }">
+    <FormControlDialog
+      :drawing="session.initial"
+      :sheet-name="session.sheet.name"
+      :linked-sheet-name="
+        session.initial.control.linkedSheetId
+          ? session.workbook.sheets.get(session.initial.control.linkedSheetId)?.name
+          : undefined
+      "
+      :source-sheet-name="
+        session.initial.control.sourceSheetId
+          ? session.workbook.sheets.get(session.initial.control.sourceSheetId)?.name
+          : undefined
+      "
+      :disabled="busy || !canUseSheetPermission(activeSheet, 'editObjects')"
+      :error="pivotAndObjects.controlError.value"
+      :suspended="pivotAndObjects.pickingControlRange.value"
+      :select-reference="
+        (text, singleCell) =>
+          pivotAndObjects.controlActions.pickReference(() =>
+            pivotAndObjects.controlRangePicker.selectReference(text, { singleCell }),
+          )
+      "
+      @confirm="session.confirm"
+      @close="session.close"
+    />
+  </DialogSession>
+  <DialogSession :session="pivotAndObjects.cameraDialog.value" v-slot="{ session }">
+    <CameraEditorDialog
+      :drawing="session.initial"
+      :sheet-name="
+        workbook.sheets.get(session.initial.camera.sheetId ?? activeSheet.id)?.name ?? '#REF!'
+      "
+      :disabled="busy || !canUseSheetPermission(activeSheet, 'editObjects')"
+      :error="pivotAndObjects.cameraError.value"
+      :suspended="pivotAndObjects.pickingCameraRange.value"
+      :select-reference="pivotAndObjects.cameraRangePicker.selectReference"
+      @confirm="session.confirm"
+      @close="session.close"
+    />
+  </DialogSession>
+  <DialogSession :session="pivotAndObjects.sparklineDates.dialog.value" v-slot="{ session }">
+    <SparklineDateAxisDialog
+      :initial="session.initial"
+      :failed="pivotAndObjects.sparklineDates.failed.value"
+      :suspended="pivotAndObjects.pickingSparklineRange.value"
+      :select-reference="pivotAndObjects.selectSparklineReference.value"
+      @confirm="session.confirm"
+      @close="session.close"
+    />
+  </DialogSession>
+  <DialogSession :session="pivotAndObjects.sparklineAxisLimit.dialog.value" v-slot="{ session }">
+    <SparklineAxisLimitDialog
+      :initial="session.initial"
+      :failed="pivotAndObjects.sparklineAxisLimit.failed.value"
+      @confirm="session.confirm"
+      @close="session.close"
+    />
+  </DialogSession>
+  <DialogSession :session="pivotAndObjects.sparklineDataOptions.dialog.value" v-slot="{ session }">
+    <SparklineDataOptionsDialog
+      :initial="session.initial"
+      :disabled="
+        !pivotAndObjects.sparklineToolContext.value ||
+        pivotAndObjects.sparklineToolContext.value.disabled
+      "
+      :failed="pivotAndObjects.sparklineDataOptions.failed.value"
+      @confirm="session.confirm"
+      @close="session.close"
+    />
+  </DialogSession>
+  <DialogSession :session="pivotAndObjects.sparklineDialog.value" v-slot="{ session }">
+    <SparklineDialog
+      :initial="session.initial"
+      :editing="session.editing"
+      :disabled="busy || !canUseSheetPermission(activeSheet, 'formatCells')"
+      :error="pivotAndObjects.sparklineError.value"
+      :failed="pivotAndObjects.sparklineFailed.value"
+      :suspended="pivotAndObjects.pickingSparklineRange.value"
+      :select-reference="pivotAndObjects.selectSparklineReference.value"
+      @confirm="session.confirm"
+      @close="session.close"
+    />
+  </DialogSession>
   <DashboardCreateDialog
     v-if="pivotAndObjects.creatingDashboard.value"
     :error="pivotAndObjects.dashboardError.value"

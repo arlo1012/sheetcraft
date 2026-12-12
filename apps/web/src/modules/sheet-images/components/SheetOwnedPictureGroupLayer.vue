@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import type { PictureContextSourceAction } from "../picture-context-source-action";
+import type {
+  PictureContextMenuActions,
+  PictureContextSourceAction,
+} from "../picture-context-source-action";
 import {
   computed,
   defineAsyncComponent,
@@ -59,9 +62,9 @@ import {
 } from "../picture-group-interaction";
 import SheetFramedPictureSelection from "./SheetFramedPictureSelection.vue";
 import SheetPictureGroupToolbar from "./SheetPictureGroupToolbar.vue";
-import SheetOwnedPictureContextMenu from "./SheetOwnedPictureContextMenu.vue";
-const SheetPictureSelectionToolbar = defineAsyncComponent(
-  () => import("./SheetPictureSelectionToolbar.vue"),
+import PictureContextMenu from "./PictureContextMenu.vue";
+const FloatingObjectSelectionToolbar = defineAsyncComponent(
+  () => import("../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue"),
 );
 import { getPictureViewportFragments } from "../picture-viewport-fragments";
 import {
@@ -122,18 +125,7 @@ const contextMenu = shallowRef<{
   lease: OwnedPictureSelectionSnapshot;
   path: PictureGroupPath;
   selection: PictureGroupSelection;
-  actions: Record<
-    | "copy"
-    | "cut"
-    | "paste"
-    | "delete"
-    | "format"
-    | "ungroup"
-    | "convert"
-    | PictureContextSourceAction,
-    () => void
-  >;
-  close: (restoreFocus: boolean) => void;
+  actions: PictureContextMenuActions;
 }>();
 const paintRevision = ref(0);
 const selectedIds = computed(() => [
@@ -943,9 +935,9 @@ function openContextMenu(
         format: () => contextAction(menu, "format"),
         ungroup: () => contextAction(menu, "ungroup"),
         convert: () => contextAction(menu, "convert"),
-      },
-      close: (restoreFocus) => {
-        if (contextMenu.value === menu) closeContextMenu(restoreFocus);
+        close: (restoreFocus) => {
+          if (contextMenu.value === menu) closeContextMenu(restoreFocus);
+        },
       },
     };
     contextMenu.value = menu;
@@ -1181,43 +1173,44 @@ defineExpose({
         @nudge-rotation="(delta) => nudgeOverlayRotation(overlay, delta)"
       />
     </div>
-    <SheetPictureGroupToolbar
-      v-if="!croppingExternally && toolbarAnchor && targetPath && groupToolbarActions"
-      :anchor="toolbarAnchor"
-      :disabled="interactionReadOnly"
-      :can-ungroup="targetPath.length === 1"
-      @ungroup="groupToolbarActions.ungroup"
-      @format="groupToolbarActions.format"
-      @paint="groupToolbarActions.paint"
-      @dismiss="groupToolbarActions.dismiss"
-    />
-    <SheetPictureSelectionToolbar
-      v-if="!croppingExternally && selectionToolbar"
-      :key="selectionToolbar.key"
-      :anchor="selectionToolbar.anchor"
-      :selection-key="selectionToolbar.key"
-      :alignment-reference="alignmentReference"
-      :can-group="canGroup"
-      :count="selectionToolbar.count"
-      :disabled="interactionReadOnly"
-      @align="selectionToolbar.align"
-      @reference="selectionToolbar.reference"
-      @group="selectionToolbar.group"
-      @equalize="selectionToolbar.equalize"
-      @dismiss="selectionToolbar.dismiss"
-    />
-    <SheetOwnedPictureContextMenu
+    <template v-if="!croppingExternally">
+      <SheetPictureGroupToolbar
+        v-if="toolbarAnchor && targetPath && groupToolbarActions"
+        :anchor="toolbarAnchor"
+        :disabled="interactionReadOnly"
+        :can-ungroup="targetPath.length === 1"
+        @ungroup="groupToolbarActions.ungroup"
+        @format="groupToolbarActions.format"
+        @paint="groupToolbarActions.paint"
+        @dismiss="groupToolbarActions.dismiss"
+      />
+      <FloatingObjectSelectionToolbar
+        attr-kind="picture"
+        :label="t('picture.quickActions')"
+        v-if="selectionToolbar"
+        :key="selectionToolbar.key"
+        :anchor="selectionToolbar.anchor"
+        :selection-key="selectionToolbar.key"
+        :alignment-reference="alignmentReference"
+        :can-group="canGroup"
+        :count="selectionToolbar.count"
+        :disabled="interactionReadOnly"
+        @align="selectionToolbar.align"
+        @reference="selectionToolbar.reference"
+        @group="selectionToolbar.group"
+        @equalize="selectionToolbar.equalize"
+        @dismiss="selectionToolbar.dismiss"
+      />
+    </template>
+    <PictureContextMenu
       v-if="contextMenu"
+      kind="owned"
       :anchor="contextMenu.anchor"
+      :actions="contextMenu.actions"
       :read-only="interactionReadOnly"
       :can-source="!!contextSourceNode"
       :source-unavailable="!contextSourceNode || !assetUrls?.has(contextSourceNode.assetId)"
       :source-tools-disabled="sourceToolsDisabled || croppingExternally"
-      @replace="contextMenu.actions.replace"
-      @save="contextMenu.actions.save"
-      @crop="contextMenu.actions.crop"
-      @annotate="contextMenu.actions.annotate"
-      @preview="contextMenu.actions.preview"
       :convert-disabled="props.canConvertToCell?.(contextMenu.path) === false"
       :can-ungroup="contextMenu.path.length === 1 && contextMenu.selection.rootIds.length === 1"
       :can-convert="
@@ -1228,14 +1221,6 @@ defineExpose({
           roots.some((root) => root.id === contextMenu?.path[0] && !isPictureGroup(root)),
         )
       "
-      @convert-to-cell="contextMenu.actions.convert"
-      @copy="contextMenu.actions.copy"
-      @cut="contextMenu.actions.cut"
-      @paste="contextMenu.actions.paste"
-      @delete="contextMenu.actions.delete"
-      @format="contextMenu.actions.format"
-      @ungroup="contextMenu.actions.ungroup"
-      @close="contextMenu.close"
     />
   </div>
 </template>

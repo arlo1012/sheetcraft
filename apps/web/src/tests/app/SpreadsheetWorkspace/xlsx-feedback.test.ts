@@ -91,13 +91,13 @@ test("the real Workspace routes export compatibility details and cancel/confirm 
     expect(feedback.props("report")).toBeUndefined();
     expect(click).not.toHaveBeenCalled();
     const grid = wrapper.getComponent(SheetGrid);
-    grid.vm.$emit("editNote", { row: 0, column: 0 });
+    grid.props("actions").notes.edit({ row: 0, column: 0 });
     await state.xlsxActions.exportXlsx();
     await flushPromises();
     expect(feedback.props("feedback")).toEqual({ key: "xlsx.feedback.finishEditing", error: true });
     expect(feedback.props("confirmation")).toBeUndefined();
     expect(grid.props("noteDraft")).toBeDefined();
-    grid.vm.$emit("cancelNote");
+    grid.props("actions").notes.cancel();
     await state.xlsxActions.exportXlsx();
     await flushPromises();
     feedback.vm.$emit("confirm");

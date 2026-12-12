@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Funnel } from "lucide-vue-next";
+import { Funnel } from "lucide-vue-next";
 import { computed, ref, useId } from "vue";
 import { useAppI18n } from "../../../shared/i18n";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
@@ -124,13 +124,10 @@ function clearFilter(): void {
           v-for="option in options"
           :key="`${option.key.kind}:${option.label}`"
           role="menuitemcheckbox"
-          :aria-checked="isDraftIncluded(option.key)"
+          :checked="isDraftIncluded(option.key)"
           :data-filter-value-kind="option.key.kind"
           @select="toggleValue(option.key)"
         >
-          <template #icon>
-            <Check v-if="isDraftIncluded(option.key)" :size="15" />
-          </template>
           {{ option.label }}
           <template v-if="option.count !== undefined" #shortcut>{{ option.count }}</template>
         </MenuItem>

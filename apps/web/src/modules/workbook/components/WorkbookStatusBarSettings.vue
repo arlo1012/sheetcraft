@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ListChecks } from "lucide-vue-next";
+import { ListChecks } from "lucide-vue-next";
 import { ref, useId } from "vue";
 import { useAppI18n } from "../../../shared/i18n";
 import { vIconAction } from "../../../shared/focus/icon-action";
@@ -65,90 +65,75 @@ function selectNumberFormat(numberFormat: StatusBarNumberFormat): void {
     >
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="modelValue.average"
+        :checked="modelValue.average"
         data-status-bar-statistic="average"
         @select="toggleStatistic('average')"
       >
-        <template #icon><Check v-if="modelValue.average" :size="15" /></template>
         {{ t("statusBar.settings.average") }}
       </MenuItem>
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="modelValue.count"
+        :checked="modelValue.count"
         data-status-bar-statistic="count"
         @select="toggleStatistic('count')"
       >
-        <template #icon><Check v-if="modelValue.count" :size="15" /></template>
         {{ t("statusBar.settings.count") }}
       </MenuItem>
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="modelValue.numericCount"
+        :checked="modelValue.numericCount"
         data-status-bar-statistic="numeric-count"
         @select="toggleStatistic('numericCount')"
       >
-        <template #icon><Check v-if="modelValue.numericCount" :size="15" /></template>
         {{ t("statusBar.settings.numericCount") }}
       </MenuItem>
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="modelValue.minimum"
+        :checked="modelValue.minimum"
         data-status-bar-statistic="minimum"
         @select="toggleStatistic('minimum')"
       >
-        <template #icon><Check v-if="modelValue.minimum" :size="15" /></template>
         {{ t("statusBar.settings.minimum") }}
       </MenuItem>
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="modelValue.maximum"
+        :checked="modelValue.maximum"
         data-status-bar-statistic="maximum"
         @select="toggleStatistic('maximum')"
       >
-        <template #icon><Check v-if="modelValue.maximum" :size="15" /></template>
         {{ t("statusBar.settings.maximum") }}
       </MenuItem>
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="modelValue.sum"
+        :checked="modelValue.sum"
         data-status-bar-statistic="sum"
         @select="toggleStatistic('sum')"
       >
-        <template #icon><Check v-if="modelValue.sum" :size="15" /></template>
         {{ t("statusBar.settings.sum") }}
       </MenuItem>
       <MenuSeparator />
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="modelValue.numberFormat === 'chinese-unit'"
+        :checked="modelValue.numberFormat === 'chinese-unit'"
         data-status-bar-number-format="chinese-unit"
         @select="selectNumberFormat('chinese-unit')"
       >
-        <template #icon
-          ><Check v-if="modelValue.numberFormat === 'chinese-unit'" :size="15"
-        /></template>
         {{ t("statusBar.useChineseUnitGrouping") }}
       </MenuItem>
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="modelValue.numberFormat === 'thousands'"
+        :checked="modelValue.numberFormat === 'thousands'"
         data-status-bar-number-format="thousands"
         @select="selectNumberFormat('thousands')"
       >
-        <template #icon
-          ><Check v-if="modelValue.numberFormat === 'thousands'" :size="15"
-        /></template>
         {{ t("statusBar.useThousandsSeparator") }}
       </MenuItem>
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="modelValue.numberFormat === 'ten-thousands'"
+        :checked="modelValue.numberFormat === 'ten-thousands'"
         data-status-bar-number-format="ten-thousands"
         @select="selectNumberFormat('ten-thousands')"
       >
-        <template #icon
-          ><Check v-if="modelValue.numberFormat === 'ten-thousands'" :size="15"
-        /></template>
         {{ t("statusBar.useTenThousandsGrouping") }}
       </MenuItem>
     </MenuSurface>

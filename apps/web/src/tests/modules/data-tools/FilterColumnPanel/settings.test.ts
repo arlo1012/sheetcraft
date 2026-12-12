@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { createSortActions } from "./sort-actions";
+import { vi, afterEach, describe, expect, test } from "vitest";
 import { defineComponent, h, ref } from "vue";
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { createAppI18n } from "../../../../shared/i18n";
@@ -13,9 +14,11 @@ const values = [
   { key: { kind: "string" as const, value: "Beta" }, label: "Beta", count: 1 },
   { key: { kind: "string" as const, value: "Gamma" }, label: "Gamma", count: 3 },
 ];
+const sortActions = createSortActions();
 let wrapper: ReturnType<typeof mount> | undefined;
 
 afterEach(() => {
+  vi.clearAllMocks();
   wrapper?.unmount();
   wrapper = undefined;
   document.body.replaceChildren();
@@ -42,6 +45,7 @@ function mountPanel(
           preferredKind: "text",
           hasCriteria: false,
           canSort: true,
+          sortActions,
           settings: settings.value,
           includesMergedCells: overrides.includesMergedCells ?? false,
           "onUpdate:settings": (next: FilterPanelSettings) => (settings.value = next),
@@ -152,20 +156,20 @@ describe("filter-column settings", () => {
   });
 
   test("opens the Sort dialog from the color-sort menu without applying a sort", async () => {
-    const w = mountPanel();
+    mountPanel();
     const search = new DOMWrapper(document.body).get('input[type="search"]');
     await search.setValue("Alpha");
     await button("Sort by color").trigger("click");
     expect((search.element as HTMLInputElement).value).toBe("Alpha");
     expect(button("Sort by color").attributes("aria-haspopup")).toBe("menu");
-    expect(w.findComponent(FilterColumnPanel).emitted("openSort")).toBeUndefined();
+    expect(sortActions.openFilterSort).not.toHaveBeenCalled();
     const menu = new DOMWrapper(document.body).get(".filter-color-sort-menu");
     await menu
       .findAll('[role="menuitem"]')
       .find((item) => item.text().trim() === "Custom sort")!
       .trigger("click");
-    expect(w.findComponent(FilterColumnPanel).emitted("openSort")?.[0]).toEqual([]);
-    expect(w.findComponent(FilterColumnPanel).emitted("sort")).toBeUndefined();
+    expect(sortActions.openFilterSort.mock.calls[0]).toEqual([]);
+    expect(sortActions.sortFilterColumn).not.toHaveBeenCalled();
     expect(new DOMWrapper(document.body).find(".filter-color-sort-menu").exists()).toBe(false);
   });
 

@@ -5,7 +5,6 @@ import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Input } from "tdesign-vue-next/es/input";
 import { TabPanel, Tabs } from "tdesign-vue-next/es/tabs";
 import type { SheetSearchFormat } from "@sheetcraft/core/search";
-import type { SheetGoToOptions } from "@sheetcraft/core/go-to";
 import WorkbookFindFormatControl from "./WorkbookFindFormatControl.vue";
 import WorkbookFindCriteria from "./WorkbookFindCriteria.vue";
 import WorkbookGoToPanel from "./WorkbookGoToPanel.vue";
@@ -14,7 +13,12 @@ import { useAppI18n } from "../../../shared/i18n";
 import { vNativeControl } from "../../../shared/tdesign/native-control";
 import {
   DEFAULT_WORKBOOK_FIND_OPTIONS,
+  type WorkbookFindCriteriaActions,
+  type WorkbookFindCriteriaState,
+  type WorkbookFindDirection,
+  type WorkbookFindFormatActions,
   type WorkbookFindFormatMode,
+  type WorkbookFindNavigationActions,
   type WorkbookFindOptions,
   type WorkbookFindResult,
   type WorkbookFindMode,
@@ -23,6 +27,7 @@ const props = withDefaults(
   defineProps<{
     visible: boolean;
     query: string;
+    navigationActions: WorkbookFindNavigationActions;
     mode?: WorkbookFindMode;
     replacement?: string;
     replacementFormat?: SheetSearchFormat;
@@ -67,15 +72,12 @@ const emit = defineEmits<{
   clearReplacementFormat: [];
   replace: [];
   replaceAll: [];
-  goTo: [options: SheetGoToOptions];
-  selectGoToResult: [result: WorkbookFindResult];
-  find: [direction: "forward" | "backward"];
+  find: [direction: WorkbookFindDirection];
   close: [];
   closed: [];
   updateOptions: [options: Partial<WorkbookFindOptions>];
   updateExpanded: [expanded: boolean];
   findAll: [];
-  selectResult: [result: WorkbookFindResult];
   pickFormat: [mode: WorkbookFindFormatMode];
   clearFormat: [];
   configureFormat: [];
@@ -87,7 +89,32 @@ const criteriaInput = ref<InstanceType<typeof WorkbookFindCriteria>>();
 const replaceCriteriaInput = ref<InstanceType<typeof WorkbookFindCriteria>>();
 const goToPanel = ref<InstanceType<typeof WorkbookGoToPanel>>();
 const canFind = computed(() => Boolean(props.query || (props.expanded && props.formatSummary)));
-function find(direction: "forward" | "backward"): void {
+const criteria = computed<WorkbookFindCriteriaState>(() => ({
+  query: props.query,
+  history: props.history,
+  options: props.options,
+  expanded: props.expanded,
+  format: props.format,
+  formatSummary: props.formatSummary,
+}));
+const criteriaActions: WorkbookFindCriteriaActions = {
+  updateQuery: (query) => emit("updateQuery", query),
+  find,
+  updateOptions: (options) => emit("updateOptions", options),
+  updateExpanded: (expanded) => emit("updateExpanded", expanded),
+  format: {
+    pick: (mode) => emit("pickFormat", mode),
+    configure: () => emit("configureFormat"),
+    clear: () => emit("clearFormat"),
+  },
+};
+const replacementFormatActions: WorkbookFindFormatActions = {
+  pick: (mode) => emit("pickReplacementFormat", mode),
+  configure: () => emit("configureReplacementFormat"),
+  clear: () => emit("clearReplacementFormat"),
+};
+
+function find(direction: WorkbookFindDirection): void {
   if (canFind.value) emit("find", direction);
 }
 function focusQuery(): void {
@@ -137,19 +164,8 @@ defineExpose({ focusQuery });
           <div class="workbook-find-dialog__pane">
             <WorkbookFindCriteria
               ref="criteriaInput"
-              :query="query"
-              :history="history"
-              :options="options"
-              :expanded="expanded"
-              :format="format"
-              :format-summary="formatSummary"
-              @update-query="emit('updateQuery', $event)"
-              @find="find"
-              @update-options="emit('updateOptions', $event)"
-              @update-expanded="emit('updateExpanded', $event)"
-              @pick-format="emit('pickFormat', $event)"
-              @configure-format="emit('configureFormat')"
-              @clear-format="emit('clearFormat')"
+              :criteria="criteria"
+              :actions="criteriaActions"
             />
             <div class="workbook-find-dialog__actions">
               <Button
@@ -181,7 +197,7 @@ defineExpose({ focusQuery });
               v-if="hasSearchedAll"
               :results="results"
               :result-count="resultCount"
-              @select-result="emit('selectResult', $event)"
+              :select-result="navigationActions.selectFindResult"
             />
             <p
               v-else-if="status || pickingFormat"
@@ -196,19 +212,8 @@ defineExpose({ focusQuery });
           <div class="workbook-find-dialog__pane">
             <WorkbookFindCriteria
               ref="replaceCriteriaInput"
-              :query="query"
-              :history="history"
-              :options="options"
-              :expanded="expanded"
-              :format="format"
-              :format-summary="formatSummary"
-              @update-query="emit('updateQuery', $event)"
-              @find="find"
-              @update-options="emit('updateOptions', $event)"
-              @update-expanded="emit('updateExpanded', $event)"
-              @pick-format="emit('pickFormat', $event)"
-              @configure-format="emit('configureFormat')"
-              @clear-format="emit('clearFormat')"
+              :criteria="criteria"
+              :actions="criteriaActions"
             >
               <template #after-query>
                 <div class="workbook-find-dialog__replacement" :class="{ 'is-expanded': expanded }">
@@ -224,9 +229,7 @@ defineExpose({ focusQuery });
                     v-if="expanded"
                     :format="replacementFormat"
                     :summary="replacementFormatSummary"
-                    @configure-format="emit('configureReplacementFormat')"
-                    @pick-format="emit('pickReplacementFormat', $event)"
-                    @clear-format="emit('clearReplacementFormat')"
+                    :actions="replacementFormatActions"
                   />
                 </div>
               </template>
@@ -262,19 +265,18 @@ defineExpose({ focusQuery });
         </TabPanel>
         <TabPanel value="goto" :label="t('navigation.goToTab')">
           <div class="workbook-find-dialog__pane">
-            <WorkbookGoToPanel ref="goToPanel" @go-to="emit('goTo', $event)" @close="close" />
+            <WorkbookGoToPanel ref="goToPanel" :locate="navigationActions.locate" :close="close" />
             <p v-if="goToStatus" class="workbook-find-dialog__status" role="status">
               {{ goToStatus }}
             </p>
-            <p v-if="goToResults.length" class="workbook-find-dialog__status">
-              {{ t("navigation.goToResultHint") }}
-            </p>
-            <WorkbookFindResults
-              v-if="goToResults.length"
-              :results="goToResults"
-              :result-count="goToResultCount"
-              @select-result="emit('selectGoToResult', $event)"
-            />
+            <template v-if="goToResults.length">
+              <p class="workbook-find-dialog__status">{{ t("navigation.goToResultHint") }}</p>
+              <WorkbookFindResults
+                :results="goToResults"
+                :result-count="goToResultCount"
+                :select-result="navigationActions.selectGoToResult"
+              />
+            </template>
           </div>
         </TabPanel>
       </Tabs>

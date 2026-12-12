@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Settings, Table2 } from "lucide-vue-next";
+import { Settings, Table2 } from "lucide-vue-next";
 import { ref, useId } from "vue";
 import { useAppI18n } from "../../../shared/i18n";
 import { vIconAction } from "../../../shared/focus/icon-action";
@@ -62,30 +62,27 @@ const { open, floatingStyles, toggleMenu, onTriggerKeydown } = useMenu({
     >
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="showHeaders"
+        :checked="showHeaders"
         data-display-option="headers"
         @select="emit('update:showHeaders', !showHeaders)"
       >
-        <template #icon><Check v-if="showHeaders" :size="15" /></template>
         {{ t("statusBar.showHeaders") }}
       </MenuItem>
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="showGridLines"
+        :checked="showGridLines"
         data-display-option="grid-lines"
         @select="emit('update:showGridLines', !showGridLines)"
       >
-        <template #icon><Check v-if="showGridLines" :size="15" /></template>
         {{ t("statusBar.showGridLines") }}
       </MenuItem>
       <MenuSeparator />
       <MenuItem
         role="menuitemcheckbox"
-        :aria-checked="showAxisQuickTools"
+        :checked="showAxisQuickTools"
         data-display-option="axis-quick-tools"
         @select="emit('update:showAxisQuickTools', !showAxisQuickTools)"
       >
-        <template #icon><Check v-if="showAxisQuickTools" :size="15" /></template>
         {{ t("statusBar.axisQuickTools") }}
       </MenuItem>
     </MenuSurface>

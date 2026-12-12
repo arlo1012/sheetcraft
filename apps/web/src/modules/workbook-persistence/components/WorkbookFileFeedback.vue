@@ -37,6 +37,13 @@ const labels = computed(
       props.confirmation && props.confirmation !== "history" ? props.confirmation : "reload"
     ],
 );
+function confirmVersion(versionId: string): void {
+  emit("confirm", versionId);
+}
+
+function cancel(): void {
+  emit("cancel");
+}
 </script>
 
 <template>
@@ -45,12 +52,12 @@ const labels = computed(
     :versions="versions ?? []"
     :busy="busy"
     :error="historyError"
-    @confirm="emit('confirm', $event)"
-    @cancel="emit('cancel')"
+    :restore-version="confirmVersion"
+    :cancel="cancel"
   />
   <Dialog
     v-else-if="confirmation !== undefined"
-    :visible="confirmation !== undefined"
+    visible
     :header="t(labels.title)"
     :body="t(labels.description)"
     :confirm-btn="{
@@ -67,6 +74,6 @@ const labels = computed(
     placement="center"
     theme="warning"
     @confirm="emit('confirm')"
-    @close="emit('cancel')"
+    @close="cancel"
   />
 </template>

@@ -125,7 +125,8 @@ test.each(["owned-menu", "native-cut", "source-menu"] as const)(
       else if (entry === "source-menu")
         f.wrapper
           .getComponent(SheetGridObjectsOverlay)
-          .vm.$emit("copyFloatingImage", group.id, "cut");
+          .props("pictureActions")
+          .copyFloatingImage(group.id, "cut");
       else await f.wrapper.get("textarea.cell-editor").trigger("cut");
       await flushPromises();
       expect(f.wrapper.emitted("imageFeedback")?.at(-1)).toEqual(["clipboard.readyToMove"]);

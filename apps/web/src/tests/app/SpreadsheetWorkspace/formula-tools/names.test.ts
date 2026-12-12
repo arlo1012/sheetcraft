@@ -85,13 +85,13 @@ describe("SpreadsheetWorkspace defined names", () => {
     expect(names()).toEqual(["Costs", "Profit", "Revenue"]);
     manager.vm.$emit("close");
     await flushPromises();
-    wrapper.findComponent(SheetGrid).vm.$emit("undo");
+    wrapper.findComponent(SheetGrid).props("actions").workbook.undo();
     await flushPromises();
     await openNameManager(wrapper);
     expect(names()).toEqual(["Revenue", "Costs", "Profit"]);
     wrapper.getComponent(NamedRangesDialog).vm.$emit("close");
     await flushPromises();
-    wrapper.findComponent(SheetGrid).vm.$emit("redo");
+    wrapper.findComponent(SheetGrid).props("actions").workbook.redo();
     await flushPromises();
     await openNameManager(wrapper);
     expect(names()).toEqual(["Costs", "Profit", "Revenue"]);

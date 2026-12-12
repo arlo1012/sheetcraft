@@ -1,6 +1,6 @@
-// 未执行：按用户要求仅编写测试，避免额外内存占用。
+import { createToolbarActions } from "../insert-tools/toolbar-actions";
 import { shallowMount } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import InsertToolbar from "../../../modules/insert-tools/components/InsertToolbar.vue";
 import FormControlInsertMenu from "../../../modules/form-controls/components/FormControlInsertMenu.vue";
 import { createAppI18n } from "../../../shared/i18n";
@@ -13,6 +13,8 @@ afterEach(() => {
 function fixture() {
   const wrapper = shallowMount(InsertToolbar, {
     props: {
+      actions: createToolbarActions(),
+      insertSymbolTextHandler: vi.fn(() => true),
       disabled: false,
       pivotDisabled: false,
       pivotManageDisabled: false,
@@ -47,7 +49,7 @@ describe("InsertToolbar form controls", () => {
   ] as const)("forwards the selected %s type to the owner", (type) => {
     const wrapper = fixture();
     wrapper.getComponent(FormControlInsertMenu).vm.$emit("insert", type);
-    expect(wrapper.emitted("insertControl")).toEqual([[type]]);
+    expect(wrapper.props("actions").insertControl).toHaveBeenCalledExactlyOnceWith(type);
   });
 
   test("updates the form control menu's disabled state and owning sheet", async () => {
@@ -56,6 +58,6 @@ describe("InsertToolbar form controls", () => {
     expect(menu.props()).toMatchObject({ disabled: false, ownerId: "sheet-1" });
     await wrapper.setProps({ imageDisabled: true, shapeOwnerId: "sheet-2" });
     expect(menu.props()).toMatchObject({ disabled: true, ownerId: "sheet-2" });
-    expect(wrapper.emitted("insertControl")).toBeUndefined();
+    expect(wrapper.props("actions").insertControl).not.toHaveBeenCalled();
   });
 });

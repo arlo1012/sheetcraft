@@ -75,6 +75,13 @@ import { getDrawingThemeEffects } from "../sheet-images/drawing-theme-effects";
 import { createPicturePaintResources } from "../../shared/images/picture-paint-resources";
 import type { PicturePaintResources } from "../../shared/images/picture-detailed-render";
 import { paintWatermarkInRect } from "../page-decorations/page-decoration-painter";
+import {
+  getHeaderFooterParts,
+  getPageHeaderFooterVariant,
+  HEADER_FOOTER_PARTS,
+  HEADER_FOOTER_SECTIONS,
+  type HeaderFooterPart,
+} from "./header-footer-editor";
 import { previewHeaderFooterRuns, type HeaderFooterRun } from "./header-footer-text";
 import {
   createPrintNotePages,
@@ -491,7 +498,7 @@ function font(run: HeaderFooterRun, scale: number): string {
 function drawHeaderFooterPart(
   context: CanvasRenderingContext2D,
   text: string,
-  align: CanvasTextAlign,
+  align: HeaderFooterPart,
   x: number,
   y: number,
   document: PrintPreviewDocument,
@@ -540,18 +547,7 @@ function drawHeaderFooter(
 ): void {
   const options = getSheetHeaderFooterOptions(document.setup);
   const number = page.pageNumber;
-  const header =
-    options.differentFirst && number === 1
-      ? options.firstHeader
-      : options.differentOddEven && number % 2 === 0
-        ? options.evenHeader
-        : document.setup.header;
-  const footer =
-    options.differentFirst && number === 1
-      ? options.firstFooter
-      : options.differentOddEven && number % 2 === 0
-        ? options.evenFooter
-        : document.setup.footer;
+  const variant = getPageHeaderFooterVariant(options, number);
   const paper = document.pagination.paperSize;
   const scale = document.pagination.printScale;
   const aligned = options.alignWithMargins;
@@ -563,28 +559,14 @@ function drawHeaderFooter(
   const footerY =
     paper.height - Math.max(8 / scale, (document.setup.margins.footer * PX_PER_MM) / scale);
   context.textBaseline = "alphabetic";
-  drawHeaderFooterPart(context, header.left, "left", left, headerY, document, number);
-  drawHeaderFooterPart(
-    context,
-    header.center,
-    "center",
-    paper.width / 2,
-    headerY,
-    document,
-    number,
-  );
-  drawHeaderFooterPart(context, header.right, "right", right, headerY, document, number);
-  drawHeaderFooterPart(context, footer.left, "left", left, footerY, document, number);
-  drawHeaderFooterPart(
-    context,
-    footer.center,
-    "center",
-    paper.width / 2,
-    footerY,
-    document,
-    number,
-  );
-  drawHeaderFooterPart(context, footer.right, "right", right, footerY, document, number);
+  const positions = { left, center: paper.width / 2, right };
+  for (const section of HEADER_FOOTER_SECTIONS) {
+    const parts = getHeaderFooterParts(document.setup, options, variant, section);
+    const y = section === "header" ? headerY : footerY;
+    for (const part of HEADER_FOOTER_PARTS) {
+      drawHeaderFooterPart(context, parts[part], part, positions[part], y, document, number);
+    }
+  }
 }
 
 function drawWatermark(

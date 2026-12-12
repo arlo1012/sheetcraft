@@ -94,8 +94,8 @@ describe("SheetGrid owned picture clipboard", () => {
       expect(pasted.members[0]).toMatchObject({ assetId: "synthetic-asset" });
       expect(getCellContent(f.sheet, { row: 6, column: 4 })).toBeNull();
       expect(f.session.history.undoStack).toHaveLength(1);
-      expect(f.wrapper.emitted("pasteFloatingImage")).toBeUndefined();
-      expect(f.wrapper.emitted("pasteFloatingImages")).toBeUndefined();
+      expect(f.actions.pictures.pasteFloatingImage).not.toHaveBeenCalled();
+      expect(f.actions.pictures.pasteFloatingImages).not.toHaveBeenCalled();
       const after = serializeWorkbook(f.session.workbook);
       undoWorkbookCommand(f.session);
       expect(serializeWorkbook(f.session.workbook)).toEqual(before);
@@ -144,8 +144,8 @@ describe("SheetGrid owned picture clipboard", () => {
           kind: "literal",
           value: f.group.altText,
         });
-        expect(f.wrapper.emitted("pasteFloatingImage")).toBeUndefined();
-        expect(f.wrapper.emitted("pasteFloatingImages")).toBeUndefined();
+        expect(f.actions.pictures.pasteFloatingImage).not.toHaveBeenCalled();
+        expect(f.actions.pictures.pasteFloatingImages).not.toHaveBeenCalled();
       } finally {
         f.wrapper.unmount();
       }
@@ -203,7 +203,7 @@ describe("SheetGrid owned picture clipboard", () => {
       Object.defineProperty(paste.event.clipboardData, "files", { value: [file] });
       f.wrapper.get("textarea.cell-editor").element.dispatchEvent(paste.event);
       expect(paste.event.defaultPrevented).toBe(true);
-      expect(f.wrapper.emitted("pasteImageFile")).toEqual([[file, "floating"]]);
+      expect(f.actions.pictures.pasteImageFile).toHaveBeenCalledExactlyOnceWith(file, "floating");
       expect(f.apply).not.toHaveBeenCalled();
       expect(port.read).not.toHaveBeenCalled();
       expect(getCellContent(f.sheet, { row: 0, column: 0 })).toBeNull();
@@ -279,7 +279,7 @@ describe("SheetGrid owned picture clipboard", () => {
       f.wrapper
         .get("textarea.cell-editor")
         .element.dispatchEvent(createTestClipboardEvent("paste", copy.data).event);
-      expect(f.wrapper.emitted("pasteFloatingImage")?.[0]?.[0]).toMatchObject({
+      expect(f.actions.pictures.pasteFloatingImage.mock.calls[0]?.[0]).toMatchObject({
         id: legacy.id,
         assetId: legacy.assetId,
       });

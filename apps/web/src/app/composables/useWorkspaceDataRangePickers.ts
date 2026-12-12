@@ -26,12 +26,7 @@ export function useWorkspaceDataRangePickers(options: WorkspaceDataRangePickersO
   const {
     simulationDialog,
     proofreadingVisible,
-    fillNumberSequenceVisible,
-    fillRankVisible,
-    fillSeriesVisible,
-    fillBlanksVisible,
-    fillTextVisible,
-    fillCurrentDateVisible,
+    fillDialog,
     textToColumnsVisible: dataTextToColumnsVisible,
     validationVisible: dataValidationVisible,
     advancedFilterVisible: dataAdvancedFilterVisible,
@@ -47,6 +42,7 @@ export function useWorkspaceDataRangePickers(options: WorkspaceDataRangePickersO
     consolidateDraft,
   } = dataTools;
 
+  const fillRankVisible = computed(() => fillDialog.value === "rank");
   const { t } = useAppI18n();
   const picker = useRangeReferencePicker(() => options.getActiveSheet().name);
   type AdvancedField = "listRange" | "criteriaRange" | "destination";
@@ -231,12 +227,7 @@ export function useWorkspaceDataRangePickers(options: WorkspaceDataRangePickersO
     () =>
       blocksGrid(simulationDialog) ||
       blocksGrid(proofreadingVisible) ||
-      fillNumberSequenceVisible.value ||
-      blocksGrid(fillRankVisible) ||
-      fillSeriesVisible.value ||
-      fillBlanksVisible.value ||
-      fillTextVisible.value ||
-      fillCurrentDateVisible.value ||
+      (fillDialog.value === "rank" ? blocksGrid(fillRankVisible) : !!fillDialog.value) ||
       options.duplicateErrorOptionsVisible.value ||
       dataTools.sortVisible.value ||
       blocksGrid(dataTextToColumnsVisible) ||

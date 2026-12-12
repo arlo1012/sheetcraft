@@ -11,7 +11,12 @@ import {
   type SheetHeaderFooterOptions,
   type SheetPageSetup,
 } from "@sheetcraft/core/page-setup";
-import type { HeaderFooterEditTarget } from "../header-footer-editor";
+import {
+  HEADER_FOOTER_PARTS,
+  HEADER_FOOTER_SECTIONS,
+  type HeaderFooterEditTarget,
+  type HeaderFooterSection,
+} from "../header-footer-editor";
 import { useAppI18n } from "../../../shared/i18n";
 import PageHeaderFooterField from "./PageHeaderFooterField.vue";
 
@@ -69,7 +74,7 @@ function presetValue(parts: SheetHeaderFooterParts): string {
     )?.value ?? "custom"
   );
 }
-function selectPreset(section: "header" | "footer", value: SelectValue): void {
+function selectPreset(section: HeaderFooterSection, value: SelectValue): void {
   const preset = presets.value.find((preset) => preset.value === value);
   if (preset) setup.value = { ...setup.value, [section]: { ...preset.parts } };
   else if (value === "custom") emit("customEdit", { section, part: "left", variant: "odd" });
@@ -82,127 +87,55 @@ function patchOptions(patch: Partial<SheetHeaderFooterOptions>): void {
 <template>
   <TForm class="page-setup-header-footer sheetcraft-form-grid" :data="setup" label-align="top">
     <div class="page-setup-header-footer__card">
-      <TFormItem :label="t('pageLayout.header')">
+      <TFormItem
+        v-for="section in HEADER_FOOTER_SECTIONS"
+        :key="section"
+        :label="t(section === 'header' ? 'pageLayout.header' : 'pageLayout.footer')"
+      >
         <div class="page-setup-header-footer__field">
           <div
             class="page-setup-header-footer__preview"
-            :aria-label="t('pageLayout.headerPreview')"
+            :aria-label="
+              t(section === 'header' ? 'pageLayout.headerPreview' : 'pageLayout.footerPreview')
+            "
           >
             <PageHeaderFooterField
-              :value="setup.header.left"
-              section="header"
-              part="left"
+              v-for="part in HEADER_FOOTER_PARTS"
+              :key="part"
+              :value="setup[section][part]"
+              :section="section"
+              :part="part"
               variant="odd"
               :page-number="setup.firstPageNumber ?? 1"
               :page-count="1"
               :sheet-name="props.sheetName"
               :file-name="props.fileName"
-              :disabled="false"
-              @open="emit('customEdit', $event)"
-            />
-            <PageHeaderFooterField
-              :value="setup.header.center"
-              section="header"
-              part="center"
-              variant="odd"
-              :page-number="setup.firstPageNumber ?? 1"
-              :page-count="1"
-              :sheet-name="props.sheetName"
-              :file-name="props.fileName"
-              :placeholder="setup.header.left || setup.header.right ? '' : t('pageLayout.preview')"
-              :ui-scale="0.65"
-              :disabled="false"
-              @open="emit('customEdit', $event)"
-            />
-            <PageHeaderFooterField
-              :value="setup.header.right"
-              section="header"
-              part="right"
-              variant="odd"
-              :page-number="setup.firstPageNumber ?? 1"
-              :page-count="1"
-              :sheet-name="props.sheetName"
-              :file-name="props.fileName"
+              :placeholder="
+                part === 'center' && !setup[section].left && !setup[section].right
+                  ? t('pageLayout.preview')
+                  : undefined
+              "
+              :ui-scale="part === 'center' ? 0.65 : undefined"
               :disabled="false"
               @open="emit('customEdit', $event)"
             />
           </div>
           <div class="page-setup-header-footer__row">
             <TSelect
-              :model-value="presetValue(setup.header)"
+              :model-value="presetValue(setup[section])"
               :options="presetOptions"
-              :aria-label="t('pageLayout.header')"
-              data-page-setup="header-preset"
-              @change="selectPreset('header', $event)"
-            /><TButton
+              :aria-label="t(section === 'header' ? 'pageLayout.header' : 'pageLayout.footer')"
+              :data-page-setup="`${section}-preset`"
+              @change="selectPreset(section, $event)"
+            />
+            <TButton
               theme="default"
               variant="base"
-              data-page-setup="custom-header"
-              @click="emit('customEdit', { section: 'header', part: 'left', variant: 'odd' })"
-              >{{ t("pageLayout.customHeader") }}</TButton
+              :data-page-setup="`custom-${section}`"
+              @click="emit('customEdit', { section, part: 'left', variant: 'odd' })"
             >
-          </div>
-        </div>
-      </TFormItem>
-      <TFormItem :label="t('pageLayout.footer')">
-        <div class="page-setup-header-footer__field">
-          <div
-            class="page-setup-header-footer__preview"
-            :aria-label="t('pageLayout.footerPreview')"
-          >
-            <PageHeaderFooterField
-              :value="setup.footer.left"
-              section="footer"
-              part="left"
-              variant="odd"
-              :page-number="setup.firstPageNumber ?? 1"
-              :page-count="1"
-              :sheet-name="props.sheetName"
-              :file-name="props.fileName"
-              :disabled="false"
-              @open="emit('customEdit', $event)"
-            />
-            <PageHeaderFooterField
-              :value="setup.footer.center"
-              section="footer"
-              part="center"
-              variant="odd"
-              :page-number="setup.firstPageNumber ?? 1"
-              :page-count="1"
-              :sheet-name="props.sheetName"
-              :file-name="props.fileName"
-              :placeholder="setup.footer.left || setup.footer.right ? '' : t('pageLayout.preview')"
-              :ui-scale="0.65"
-              :disabled="false"
-              @open="emit('customEdit', $event)"
-            />
-            <PageHeaderFooterField
-              :value="setup.footer.right"
-              section="footer"
-              part="right"
-              variant="odd"
-              :page-number="setup.firstPageNumber ?? 1"
-              :page-count="1"
-              :sheet-name="props.sheetName"
-              :file-name="props.fileName"
-              :disabled="false"
-              @open="emit('customEdit', $event)"
-            />
-          </div>
-          <div class="page-setup-header-footer__row">
-            <TSelect
-              :model-value="presetValue(setup.footer)"
-              :options="presetOptions"
-              :aria-label="t('pageLayout.footer')"
-              data-page-setup="footer-preset"
-              @change="selectPreset('footer', $event)"
-            /><TButton
-              theme="default"
-              variant="base"
-              data-page-setup="custom-footer"
-              @click="emit('customEdit', { section: 'footer', part: 'left', variant: 'odd' })"
-              >{{ t("pageLayout.customFooter") }}</TButton
-            >
+              {{ t(section === "header" ? "pageLayout.customHeader" : "pageLayout.customFooter") }}
+            </TButton>
           </div>
         </div>
       </TFormItem>

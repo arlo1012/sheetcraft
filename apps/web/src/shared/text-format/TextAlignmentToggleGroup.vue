@@ -2,8 +2,7 @@
 import { computed, ref } from "vue";
 import { useRovingButtonGroup } from "../focus/useRovingButtonGroup";
 import RibbonButton from "../ribbon/RibbonButton.vue";
-import TextHorizontalAlignmentIcon from "./TextHorizontalAlignmentIcon.vue";
-import TextVerticalAlignmentIcon from "./TextVerticalAlignmentIcon.vue";
+import TextAlignmentIcon from "./TextAlignmentIcon.vue";
 
 export type TextAlignmentIconKind =
   | "left"
@@ -92,8 +91,7 @@ function isVerticalIcon(icon: TextAlignmentIconKind): icon is "top" | "middle" |
         :data-vertical-alignment-action="isVerticalIcon(option.icon) ? option.value : undefined"
         @activate="emit('select', option.value)"
       >
-        <TextVerticalAlignmentIcon v-if="isVerticalIcon(option.icon)" :alignment="option.icon" />
-        <TextHorizontalAlignmentIcon v-else :alignment="option.icon" />
+        <TextAlignmentIcon :alignment="option.icon" />
       </RibbonButton>
     </template>
     <template v-else>
@@ -113,8 +111,7 @@ function isVerticalIcon(icon: TextAlignmentIconKind): icon is "top" | "middle" |
         @focus="onFocusItem(index)"
         @click="emit('select', option.value)"
       >
-        <TextVerticalAlignmentIcon v-if="isVerticalIcon(option.icon)" :alignment="option.icon" />
-        <TextHorizontalAlignmentIcon v-else :alignment="option.icon" />
+        <TextAlignmentIcon :alignment="option.icon" />
       </button>
     </template>
   </div>

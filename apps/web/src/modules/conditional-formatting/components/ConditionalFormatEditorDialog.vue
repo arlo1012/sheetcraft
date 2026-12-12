@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import ActivePanel from "../../../shared/tabs/ActivePanel.vue";
 import {
   cloneConditionalFormatRule,
   normalizeConditionalFormatRules,
-  type ConditionalFormatIconSet,
   type ConditionalFormatStyle,
   type SheetConditionalFormatRule,
 } from "@sheetcraft/core/conditional-formatting";
@@ -23,7 +23,6 @@ import {
   type ConditionalFormatConditionKind,
   type ConditionalFormatEditorDraft,
   type ConditionalFormatEditorKind,
-  type ConditionalFormatThresholdKind,
 } from "../conditional-format-editor-draft";
 import { conditionalFormatPresetStyle } from "../conditional-format-quick-rules";
 import { parseConditionalFormatRanges } from "../conditional-formatting-ui";
@@ -201,60 +200,6 @@ function updateOperand(value: string, second = false): void {
   }
 }
 
-function setIconThresholdKind(index: number, kind: ConditionalFormatThresholdKind): void {
-  const previous = draft.iconThresholds[index];
-  const next = thresholdFromDraft(
-    kind,
-    previous && "value" in previous
-      ? String(previous.value)
-      : previous?.kind === "formula"
-        ? previous.formula
-        : String(Math.round((index / draft.iconThresholds.length) * 100)),
-  );
-  draft.iconThresholds[index] = {
-    ...next,
-    ...(previous?.inclusive === false ? { inclusive: false } : {}),
-  };
-}
-
-function setIconThresholdValue(index: number, value: string): void {
-  const previous = draft.iconThresholds[index];
-  if (!previous) return;
-  const kind = value.trim().startsWith("=") ? "formula" : previous.kind;
-  draft.iconThresholds[index] = {
-    ...thresholdFromDraft(kind, value),
-    ...(previous.inclusive === false ? { inclusive: false } : {}),
-  };
-}
-
-function setIconThresholdInclusive(index: number, inclusive: boolean): void {
-  const previous = draft.iconThresholds[index];
-  if (!previous) return;
-  draft.iconThresholds[index] = { ...previous, inclusive: inclusive ? undefined : false };
-}
-
-function setIconSet(iconSet: ConditionalFormatIconSet): void {
-  if (draft.iconSet === iconSet) return;
-  draft.iconSet = iconSet;
-  draft.iconIcons = undefined;
-}
-
-function setIcon(
-  index: number,
-  icon: { iconSet: ConditionalFormatIconSet; iconIndex: number } | null,
-): void {
-  const length = draft.iconThresholds.length;
-  const rawIndex = draft.reverse ? length - index - 1 : index;
-  const icons =
-    draft.iconIcons ??
-    Array.from({ length }, (_, iconIndex) => ({
-      iconSet: draft.iconSet,
-      iconIndex,
-    }));
-  icons[rawIndex] = icon;
-  draft.iconIcons = icons;
-}
-
 watch(
   () => draft.iconSet,
   (kind) => {
@@ -377,61 +322,67 @@ watch(() => [props.visible, props.rule, props.ranges], resetDraft, {
         <p class="conditional-format-editor__description">
           {{ ruleDescription }}
         </p>
-        <ConditionalFormatVisualCriteria
-          v-if="category === 'visual'"
-          :draft="draft"
-          :preview-condition="previewCondition"
-          :select-value-reference="props.selectValueReference ? selectValueReference : undefined"
-          @update-kind="updateKind"
-          @set-icon-set="setIconSet"
-          @set-icon-threshold-kind="setIconThresholdKind"
-          @set-icon-threshold-value="setIconThresholdValue"
-          @set-icon-threshold-inclusive="setIconThresholdInclusive"
-          @set-icon="setIcon"
-          @open-data-bar-advanced="dataBarAdvancedVisible = true"
-        />
-        <ConditionalFormatContainingCriteria
-          v-else-if="category === 'containing'"
-          v-model:type="containingType"
-          v-model:operator="draft.operator"
-          v-model:date-period="draft.datePeriod"
-          :value="draft.value"
-          :second-value="draft.secondValue"
-          :error="error.value"
-          :select-value-reference="props.selectValueReference ? selectValueReference : undefined"
-          @update:value="updateOperand($event)"
-          @update:second-value="updateOperand($event, true)"
-        />
-        <ConditionalFormatRankCriteria
-          v-else-if="draft.kind === 'rank'"
-          v-model:bottom="draft.bottom"
-          v-model:count="draft.count"
-          v-model:percent="draft.percent"
-          :error="error.value"
-        />
-        <ConditionalFormatAverageCriteria
-          v-else-if="draft.kind === 'average'"
-          v-model:above="draft.above"
-          v-model:equal-average="draft.equalAverage"
-          v-model:std-dev="draft.stdDev"
-        />
-        <ConditionalFormatDuplicateCriteria
-          v-else-if="draft.kind === 'duplicate'"
-          v-model:unique="draft.unique"
-        />
-        <div v-else-if="draft.kind === 'formula'" class="conditional-format-editor__formula">
-          <RangeReferenceInput
-            v-model="draft.formula"
-            :label="t('conditionalFormatting.formulaDescription')"
-            :show-picker="true"
-            :insert-reference="true"
-            :select-reference="props.selectValueReference ? selectValueReference : undefined"
-            @enter="save"
-          />
-          <p v-if="error.formula" class="conditional-format-editor__error" role="alert">
-            {{ error.formula }}
-          </p>
-        </div>
+        <ActivePanel :name="category">
+          <template #visual>
+            <ConditionalFormatVisualCriteria
+              :draft="draft"
+              :preview-condition="previewCondition"
+              :select-value-reference="
+                props.selectValueReference ? selectValueReference : undefined
+              "
+              @update-kind="updateKind"
+              @open-data-bar-advanced="dataBarAdvancedVisible = true"
+            />
+          </template>
+          <template #containing>
+            <ConditionalFormatContainingCriteria
+              v-model:type="containingType"
+              v-model:operator="draft.operator"
+              v-model:date-period="draft.datePeriod"
+              :value="draft.value"
+              :second-value="draft.secondValue"
+              :error="error.value"
+              :select-value-reference="
+                props.selectValueReference ? selectValueReference : undefined
+              "
+              @update:value="updateOperand($event)"
+              @update:second-value="updateOperand($event, true)"
+            />
+          </template>
+          <template #rank>
+            <ConditionalFormatRankCriteria
+              v-model:bottom="draft.bottom"
+              v-model:count="draft.count"
+              v-model:percent="draft.percent"
+              :error="error.value"
+            />
+          </template>
+          <template #average>
+            <ConditionalFormatAverageCriteria
+              v-model:above="draft.above"
+              v-model:equal-average="draft.equalAverage"
+              v-model:std-dev="draft.stdDev"
+            />
+          </template>
+          <template #duplicate>
+            <ConditionalFormatDuplicateCriteria v-model:unique="draft.unique" />
+          </template>
+          <template #formula>
+            <div class="conditional-format-editor__formula">
+              <RangeReferenceInput
+                v-model="draft.formula"
+                :label="t('conditionalFormatting.formulaDescription')"
+                :show-picker="true"
+                :insert-reference="true"
+                :select-reference="props.selectValueReference ? selectValueReference : undefined"
+                @enter="save"
+              />
+              <p v-if="error.formula" class="conditional-format-editor__error" role="alert">
+                {{ error.formula }}
+              </p>
+            </div></template
+          >
+        </ActivePanel>
         <div v-if="hasInlineFormat" class="conditional-format-editor__rule-format">
           <span>{{ t("conditionalFormatting.preview") }}</span>
           <ConditionalFormatPreview

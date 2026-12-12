@@ -190,7 +190,10 @@ test("saves a cross-sheet single-cell text reference and returns to the rule she
   const field = quick.getComponent(RangeReferenceInput);
   await field.get("[data-select-formula-reference]").trigger("click");
   await flushPromises();
-  wrapper.getComponent(WorkbookStatusBar).vm.$emit("select", "details");
+  await wrapper
+    .getComponent(WorkbookStatusBar)
+    .get('[role="tab"][title="Details (double-click to rename)"]')
+    .trigger("click");
   await flushPromises();
   await triggerCanvasCell(wrapper, { row: 1, column: 1 }, "mousedown", { button: 0, buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 1, column: 1 }, "mouseup", { button: 0 });
@@ -222,7 +225,10 @@ test("picks a value from another sheet and returns to the rule sheet", async () 
     .find((input) => input.props("label") === "Value")!;
   await field.get("[data-select-formula-reference]").trigger("click");
   await flushPromises();
-  wrapper.getComponent(WorkbookStatusBar).vm.$emit("select", "details");
+  await wrapper
+    .getComponent(WorkbookStatusBar)
+    .get('[role="tab"][title="Details (double-click to rename)"]')
+    .trigger("click");
   await flushPromises();
   await triggerCanvasCell(wrapper, { row: 1, column: 1 }, "mousedown", { button: 0, buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 1, column: 1 }, "mouseup", { button: 0 });
@@ -264,7 +270,10 @@ test("edits a Details rule in place, restores Summary after picking, and saves o
   await flushPromises();
 
   expect(wrapper.getComponent(SheetGrid).props("sheet").conditionalFormats).toEqual([]);
-  wrapper.getComponent(WorkbookStatusBar).vm.$emit("select", "details");
+  await wrapper
+    .getComponent(WorkbookStatusBar)
+    .get('[role="tab"][title="Details (double-click to rename)"]')
+    .trigger("click");
   await flushPromises();
   expect(wrapper.getComponent(SheetGrid).props("sheet").conditionalFormats).toEqual([
     expect.objectContaining({ id: "details-rule" }),

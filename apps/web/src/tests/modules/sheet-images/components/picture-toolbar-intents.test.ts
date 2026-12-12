@@ -1,3 +1,4 @@
+import { pictureToolbarTestActions } from "./picture-toolbar-test-actions";
 import { displayNumber, commitDisplay, captureDisplayCommit } from "./numeric-test-actions";
 import MenuItem from "../../../../shared/menu/MenuItem.vue";
 import RibbonButton from "../../../../shared/ribbon/RibbonButton.vue";
@@ -59,12 +60,13 @@ function legacyPicture(): LegacyFloatingImage {
     height: 80,
   };
 }
-function fixture(image: FloatingImage = legacyPicture()) {
+function fixture(image: FloatingImage = legacyPicture(), actions = pictureToolbarTestActions()) {
   let wrapper: VueWrapper;
   wrapper = mount(PictureToolbar, {
     attachTo: document.body,
     props: {
       image,
+      actions,
       disabled: false,
       selectionCount: 1,
       previewOnDoubleClick: true,
@@ -120,6 +122,7 @@ function ownedFixture(commitResize = false) {
   });
   const aspectRatio = vi.fn(() => true);
   const appearance = vi.fn(() => true);
+  const actions = pictureToolbarTestActions();
   const Parent = defineComponent({
     setup() {
       const owner = usePictureToolbarOwner({
@@ -136,6 +139,7 @@ function ownedFixture(commitResize = false) {
       });
       return () =>
         h(PictureToolbar, {
+          actions,
           image: image.value!,
           draftOwnerKey: owner.value?.draftKey,
           appearanceDraftKey: owner.value?.appearanceDraftKey,
@@ -177,7 +181,8 @@ describe("picture ribbon numerical intents", () => {
   test("uses only derived frame dimensions and common aspect-lock state", async () => {
     const image = { ...framedPicture(), lockAspectRatio: false };
     const before = structuredClone(image);
-    const wrapper = fixture(image);
+    const actions = pictureToolbarTestActions();
+    const wrapper = fixture(image, actions);
     await wrapper.setProps({ geometry: { width: 240, height: 100, angleDeg: 37 } });
     expect(displayNumber(dimension(wrapper, "width"))).toBe(180);
     expect(displayNumber(dimension(wrapper, "height"))).toBe(75);
@@ -460,7 +465,8 @@ describe("picture ribbon rendered owner identity", () => {
 describe("framed picture ribbon capability boundary", () => {
   test("disables unsupported frame consumers while keeping ready tools available", async () => {
     const image = { ...framedPicture(), groupId: "existing-group" };
-    const wrapper = fixture(image);
+    const actions = pictureToolbarTestActions();
+    const wrapper = fixture(image, actions);
     await wrapper.setProps({ geometry: { width: 120, height: 80, angleDeg: 37 } });
     for (const action of ["replace", "crop", "restore", "annotate"]) {
       expect(wrapper.get(`[data-picture-tool="${action}"]`).attributes("aria-disabled")).toBe(
@@ -491,7 +497,7 @@ describe("framed picture ribbon capability boundary", () => {
       expect((await arrangeEntry(wrapper, label)).attributes("aria-disabled")).toBe("false");
     await wrapper.setProps({ selectionCount: 2 });
     await (await arrangeEntry(wrapper, "Group")).trigger("click");
-    expect(wrapper.emitted("group")).toEqual([[]]);
+    expect(actions.group).toHaveBeenCalledOnce();
     expect((await arrangeEntry(wrapper, "Bring to front")).attributes("aria-disabled")).toBe(
       "false",
     );
@@ -504,10 +510,10 @@ describe("framed picture ribbon capability boundary", () => {
     wrapper.getComponent(PictureRotationMenu).vm.$emit("flip", "horizontal");
     wrapper.getComponent(PictureAppearanceTools).vm.$emit("change", { opacity: 0.5 });
     await (await arrangeEntry(wrapper, "Bring to front")).trigger("click");
-    expect(wrapper.emitted("rotate")).toEqual([[1]]);
-    expect(wrapper.emitted("flip")).toEqual([["horizontal"]]);
+    expect(actions.rotate).toHaveBeenCalledWith(1);
+    expect(actions.flip).toHaveBeenCalledWith("horizontal");
     expect(wrapper.emitted("appearance")).toEqual([[{ opacity: 0.5 }]]);
-    expect(wrapper.emitted("layer")).toEqual([["front"]]);
+    expect(actions.layer).toHaveBeenCalledWith("front");
   });
 
   test("framed preview uses a captured real-source capability and rejects a later owner", async () => {
@@ -544,15 +550,16 @@ describe("framed picture ribbon capability boundary", () => {
 });
 
 test("group creation permission is independent of existing ungroup and arrangement", async () => {
-  const wrapper = fixture({ ...legacyPicture(), groupId: "existing-group" });
+  const actions = pictureToolbarTestActions();
+  const wrapper = fixture({ ...legacyPicture(), groupId: "existing-group" }, actions);
   await wrapper.setProps({ selectionCount: 2, groupCreateDisabled: true });
   expect((await arrangeEntry(wrapper, "Group")).attributes("aria-disabled")).toBe("true");
   for (const label of ["Ungroup", "Align", "Bring to front"])
     expect((await arrangeEntry(wrapper, label)).attributes("aria-disabled")).toBe("false");
   wrapper.getComponent(PictureArrangeTools).vm.$emit("group");
-  expect(wrapper.emitted("group")).toBeUndefined();
+  expect(actions.group).not.toHaveBeenCalled();
   await (await arrangeEntry(wrapper, "Ungroup")).trigger("click");
-  expect(wrapper.emitted("ungroup")).toEqual([[]]);
+  expect(actions.ungroup).toHaveBeenCalledOnce();
 });
 
 test("new framed conversion is available and old owner callbacks never retarget a replacement", async () => {
@@ -600,19 +607,20 @@ test.each(["image", "owner", "draft", "selection"])(
   "reflection format routing rejects a stale %s",
   async (change) => {
     const image = framedPicture();
-    const wrapper = fixture(image);
+    const actions = pictureToolbarTestActions();
+    const wrapper = fixture(image, actions);
     await wrapper.setProps({ draftOwnerKey: 1, appearanceDraftKey: 1 });
     const tools = wrapper.getComponent(PictureAppearanceTools);
-    const old = tools.vm.$.vnode.props!.onFormat as () => void;
+    const old = tools.props("formatHandler");
     if (change === "image") await wrapper.setProps({ image: { ...image, assetId: "replacement" } });
     else if (change === "owner") await wrapper.setProps({ draftOwnerKey: 2 });
     else if (change === "draft") await wrapper.setProps({ appearanceDraftKey: 2 });
     else await wrapper.setProps({ selectionCount: 2 });
     old();
-    expect(wrapper.emitted("format")).toBeUndefined();
+    expect(actions.openFormat).not.toHaveBeenCalled();
     if (change === "selection") await wrapper.setProps({ selectionCount: 1 });
-    wrapper.getComponent(PictureAppearanceTools).vm.$emit("format");
-    expect(wrapper.emitted("format")).toEqual([[]]);
+    wrapper.getComponent(PictureAppearanceTools).props("formatHandler")();
+    expect(actions.openFormat).toHaveBeenCalledOnce();
     expect(wrapper.emitted("appearance")).toBeUndefined();
     expect(image).toEqual(framedPicture());
   },

@@ -460,7 +460,7 @@ watch(
           </GallerySection>
         </template>
         <template v-if="activeCategory === 'colors' || activeCategory === 'fonts'" #footer>
-          <MenuSeparator v-if="activeCategory === 'colors' || activeCategory === 'fonts'" />
+          <MenuSeparator />
           <MenuItem
             v-if="activeCategory === 'colors'"
             @select="

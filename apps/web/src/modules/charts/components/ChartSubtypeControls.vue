@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import ChartSubtypeThumbnail from "./ChartSubtypeThumbnail.vue";
 import { useAppI18n } from "../../../shared/i18n";
 import type { ChartDesignIntent, ChartVariant, CommonChartType } from "../chart-design-intents";
 
@@ -62,9 +63,20 @@ const select = computed(() => {
     }
   };
 });
-const standardKey = computed(() => `chart.variant.${props.type}.standard` as const);
-const stackedKey = computed(() => `chart.variant.${props.type}.stacked` as const);
-const percentKey = computed(() => `chart.variant.${props.type}.percentStacked` as const);
+const plainVariants = ["standard", "stacked", "percentStacked"] as const;
+const lineVariants = [
+  ...plainVariants,
+  "standardMarkers",
+  "stackedMarkers",
+  "percentStackedMarkers",
+] as const;
+const choices = computed(() => {
+  const { type } = props;
+  if (type === "line") {
+    return lineVariants.map((value) => ({ value, label: t(`chart.variant.line.${value}`) }));
+  }
+  return plainVariants.map((value) => ({ value, label: t(`chart.variant.${type}.${value}`) }));
+});
 </script>
 
 <template>
@@ -83,109 +95,9 @@ const percentKey = computed(() => `chart.variant.${props.type}.percentStacked` a
       {{ t("chart.linePlainGroup") }}
     </p>
     <div class="chart-subtype-controls__choices">
-      <button
-        type="button"
-        :role="presentation === 'dialog' ? 'radio' : 'menuitemradio'"
-        :aria-checked="variant === 'standard'"
-        :tabindex="variantTabIndex('standard')"
-        :aria-disabled="disabled"
-        :disabled="disabled"
-        :title="t(standardKey)"
-        data-chart-variant="standard"
-        @click="select('standard')"
-      >
-        <svg viewBox="0 0 80 48" aria-hidden="true">
-          <path d="M8 5v35h66" fill="none" stroke="currentColor" opacity=".4" />
-          <template v-if="type === 'line'">
-            <path
-              d="M12 33l18-18 18 8 20-15M12 36l18-9 18 8 20-15"
-              fill="none"
-              stroke="#5470c6"
-              stroke-width="3"
-            />
-          </template>
-          <template v-else-if="type === 'area'">
-            <path d="M12 36l18-20 18 9 20-17v31H12Z" fill="#5470c6" />
-            <path d="M12 37l18-8 18 6 20-14v18H12Z" fill="#91cc75" />
-          </template>
-          <template v-else-if="type === 'bar'">
-            <path d="M12 10h38v6H12zm0 9h24v6H12zm0 9h49v6H12Z" fill="#5470c6" />
-            <path d="M12 16h23v3H12zm0 9h42v3H12zm0 9h31v3H12Z" fill="#91cc75" />
-          </template>
-          <template v-else>
-            <path d="M15 20h7v19h-7zm20-9h7v28h-7zm20 7h7v21h-7Z" fill="#5470c6" />
-            <path d="M23 28h7v11h-7zm20-8h7v19h-7zm20-3h7v22h-7Z" fill="#91cc75" />
-          </template>
-        </svg>
-        <span>{{ t(standardKey) }}</span>
-      </button>
-      <button
-        type="button"
-        :role="presentation === 'dialog' ? 'radio' : 'menuitemradio'"
-        :aria-checked="variant === 'stacked'"
-        :tabindex="variantTabIndex('stacked')"
-        :aria-disabled="disabled"
-        :disabled="disabled"
-        :title="t(stackedKey)"
-        data-chart-variant="stacked"
-        @click="select('stacked')"
-      >
-        <svg viewBox="0 0 80 48" aria-hidden="true">
-          <path d="M8 5v35h66" fill="none" stroke="currentColor" opacity=".4" />
-          <template v-if="type === 'line'">
-            <path d="M12 32l18-11 18 6 20-10" fill="none" stroke="#5470c6" stroke-width="3" />
-            <path d="M12 22l18-11 18 7 20-12" fill="none" stroke="#91cc75" stroke-width="3" />
-          </template>
-          <template v-else-if="type === 'area'">
-            <path d="M12 39V22l18-11 18 7 20-12v33Z" fill="#91cc75" />
-            <path d="M12 39v-7l18-11 18 6 20-10v22Z" fill="#5470c6" />
-          </template>
-          <template v-else-if="type === 'bar'">
-            <path d="M12 9h28v7H12zm0 12h38v7H12zm0 12h20v7H12Z" fill="#5470c6" />
-            <path d="M40 9h20v7H40zm10 12h18v7H50zm-18 12h19v7H32Z" fill="#91cc75" />
-          </template>
-          <template v-else>
-            <path d="M16 26h12v13H16zm22-7h12v20H38zm22 8h12v12H60Z" fill="#5470c6" />
-            <path d="M16 16h12v10H16zm22-12h12v15H38zm22 10h12v17H60Z" fill="#91cc75" />
-          </template>
-        </svg>
-        <span>{{ t(stackedKey) }}</span>
-      </button>
-      <button
-        type="button"
-        :role="presentation === 'dialog' ? 'radio' : 'menuitemradio'"
-        :aria-checked="variant === 'percentStacked'"
-        :tabindex="variantTabIndex('percentStacked')"
-        :aria-disabled="disabled"
-        :disabled="disabled"
-        :title="t(percentKey)"
-        data-chart-variant="percentStacked"
-        @click="select('percentStacked')"
-      >
-        <svg viewBox="0 0 80 48" aria-hidden="true">
-          <path d="M8 5v35h66" fill="none" stroke="currentColor" opacity=".4" />
-          <template v-if="type === 'line'">
-            <path d="M12 25l18-7 18 9 20-9" fill="none" stroke="#5470c6" stroke-width="3" />
-            <path d="M12 8h56" stroke="#91cc75" stroke-width="3" />
-          </template>
-          <template v-else-if="type === 'area'">
-            <path d="M12 8h56v31H12Z" fill="#91cc75" />
-            <path d="M12 39V25l18-7 18 9 20-9v21Z" fill="#5470c6" />
-          </template>
-          <template v-else-if="type === 'bar'">
-            <path d="M12 9h56v7H12zm0 12h56v7H12zm0 12h56v7H12Z" fill="#91cc75" />
-            <path d="M12 9h25v7H12zm0 12h38v7H12zm0 12h17v7H12Z" fill="#5470c6" />
-          </template>
-          <template v-else>
-            <path d="M16 7h12v32H16zm22 0h12v32H38zm22 0h12v32H60Z" fill="#91cc75" />
-            <path d="M16 24h12v15H16zm22-10h12v25H38zm22 12h12v13H60Z" fill="#5470c6" />
-          </template>
-        </svg>
-        <span>{{ t(percentKey) }}</span>
-      </button>
-      <template v-if="type === 'line'">
+      <template v-for="{ value, label } in choices" :key="value">
         <p
-          v-if="presentation !== 'dialog'"
+          v-if="value === 'standardMarkers' && presentation !== 'dialog'"
           class="chart-subtype-controls__group-label chart-subtype-controls__group-label--row"
         >
           {{ t("chart.lineMarkerGroup") }}
@@ -193,85 +105,16 @@ const percentKey = computed(() => `chart.variant.${props.type}.percentStacked` a
         <button
           type="button"
           :role="presentation === 'dialog' ? 'radio' : 'menuitemradio'"
-          :aria-checked="variant === 'standardMarkers'"
-          :tabindex="variantTabIndex('standardMarkers')"
+          :aria-checked="variant === value"
+          :tabindex="variantTabIndex(value)"
           :aria-disabled="disabled"
           :disabled="disabled"
-          :title="t('chart.variant.line.standardMarkers')"
-          data-chart-variant="standardMarkers"
-          @click="select('standardMarkers')"
+          :title="label"
+          :data-chart-variant="value"
+          @click="select(value)"
         >
-          <svg viewBox="0 0 80 48" aria-hidden="true">
-            <path d="M8 5v35h66" fill="none" stroke="currentColor" opacity=".4" />
-            <path d="M12 33l18-18 18 8 20-15" fill="none" stroke="#5470c6" stroke-width="3" />
-            <g fill="#5470c6">
-              <circle cx="12" cy="33" r="3" />
-              <circle cx="30" cy="15" r="3" />
-              <circle cx="48" cy="23" r="3" />
-              <circle cx="68" cy="8" r="3" />
-            </g>
-          </svg>
-          <span>{{ t("chart.variant.line.standardMarkers") }}</span>
-        </button>
-        <button
-          type="button"
-          :role="presentation === 'dialog' ? 'radio' : 'menuitemradio'"
-          :aria-checked="variant === 'stackedMarkers'"
-          :tabindex="variantTabIndex('stackedMarkers')"
-          :aria-disabled="disabled"
-          :disabled="disabled"
-          :title="t('chart.variant.line.stackedMarkers')"
-          data-chart-variant="stackedMarkers"
-          @click="select('stackedMarkers')"
-        >
-          <svg viewBox="0 0 80 48" aria-hidden="true">
-            <path d="M8 5v35h66" fill="none" stroke="currentColor" opacity=".4" />
-            <path d="M12 32l18-11 18 6 20-10" fill="none" stroke="#5470c6" stroke-width="3" />
-            <path d="M12 22l18-11 18 7 20-12" fill="none" stroke="#91cc75" stroke-width="3" />
-            <g fill="#5470c6">
-              <circle cx="12" cy="32" r="3" />
-              <circle cx="30" cy="21" r="3" />
-              <circle cx="48" cy="27" r="3" />
-              <circle cx="68" cy="17" r="3" />
-            </g>
-            <g fill="#91cc75">
-              <circle cx="12" cy="22" r="3" />
-              <circle cx="30" cy="11" r="3" />
-              <circle cx="48" cy="18" r="3" />
-              <circle cx="68" cy="6" r="3" />
-            </g>
-          </svg>
-          <span>{{ t("chart.variant.line.stackedMarkers") }}</span>
-        </button>
-        <button
-          type="button"
-          :role="presentation === 'dialog' ? 'radio' : 'menuitemradio'"
-          :aria-checked="variant === 'percentStackedMarkers'"
-          :tabindex="variantTabIndex('percentStackedMarkers')"
-          :aria-disabled="disabled"
-          :disabled="disabled"
-          :title="t('chart.variant.line.percentStackedMarkers')"
-          data-chart-variant="percentStackedMarkers"
-          @click="select('percentStackedMarkers')"
-        >
-          <svg viewBox="0 0 80 48" aria-hidden="true">
-            <path d="M8 5v35h66" fill="none" stroke="currentColor" opacity=".4" />
-            <path d="M12 25l18-7 18 9 20-9" fill="none" stroke="#5470c6" stroke-width="3" />
-            <path d="M12 8h56" stroke="#91cc75" stroke-width="3" />
-            <g fill="#5470c6">
-              <circle cx="12" cy="25" r="3" />
-              <circle cx="30" cy="18" r="3" />
-              <circle cx="48" cy="27" r="3" />
-              <circle cx="68" cy="18" r="3" />
-            </g>
-            <g fill="#91cc75">
-              <circle cx="12" cy="8" r="3" />
-              <circle cx="30" cy="8" r="3" />
-              <circle cx="48" cy="8" r="3" />
-              <circle cx="68" cy="8" r="3" />
-            </g>
-          </svg>
-          <span>{{ t("chart.variant.line.percentStackedMarkers") }}</span>
+          <ChartSubtypeThumbnail :type="type" :variant="value" />
+          <span>{{ label }}</span>
         </button>
       </template>
     </div>

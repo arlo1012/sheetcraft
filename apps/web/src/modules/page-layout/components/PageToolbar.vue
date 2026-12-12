@@ -19,7 +19,18 @@ import PageScalingMenu from "./PageScalingMenu.vue";
 import PagePrintAreaMenu from "./PagePrintAreaMenu.vue";
 import PageBreakMenu from "./PageBreakMenu.vue";
 import type { PageBreakAction, PageSetupTab } from "../page-toolbar-actions";
+export interface PageToolbarActions {
+  setViewMode(mode: SheetViewMode): void;
+  change(patch: Partial<SheetPageSetup>): void;
+  openSetup(tab: PageSetupTab): void;
+  printPreview(): void;
+  setPrintArea(): void;
+  pageBreak(action: PageBreakAction): void;
+}
+
 const props = defineProps<{
+  actions: PageToolbarActions;
+
   setup: SheetPageSetup;
   lastCustomMargins?: PageMargins;
   disabled: boolean;
@@ -27,23 +38,14 @@ const props = defineProps<{
   activeCell: CellAddress;
   selectionMode: SelectionMode;
   viewMode: SheetViewMode;
-  showPageBreaks: boolean;
   editSessionId?: string;
 }>();
-const emit = defineEmits<{
-  change: [patch: Partial<SheetPageSetup>];
-  openSetup: [tab: PageSetupTab];
-  printPreview: [];
-  setPrintArea: [];
-  pageBreak: [action: PageBreakAction];
-  "update:viewMode": [mode: SheetViewMode];
-  "update:showPageBreaks": [show: boolean];
-}>();
+const showPageBreaks = defineModel<boolean>("showPageBreaks", { required: true });
 defineSlots<{ appearance(): unknown; beautify(): unknown }>();
 const { t } = useAppI18n();
 const printOptions = computed(() => props.setup.printOptions ?? DEFAULT_SHEET_PAGE_PRINT_OPTIONS);
 function setPrintOption(key: "gridLines" | "headings", value: boolean): void {
-  emit("change", { printOptions: { ...printOptions.value, [key]: value } });
+  props.actions.change({ printOptions: { ...printOptions.value, [key]: value } });
 }
 </script>
 <template>
@@ -64,40 +66,40 @@ function setPrintOption(key: "gridLines" | "headings", value: boolean): void {
         :text="t('pageTools.printPreview')"
         :disabled="busy"
         data-page-tool="print-preview"
-        @activate="emit('printPreview')"
+        @activate="actions.printPreview"
         ><Printer
       /></RibbonButton>
       <PageMarginsMenu
         :setup="setup"
         :last-custom-margins="lastCustomMargins"
         :disabled="disabled"
-        @change="emit('change', $event)"
-        @open-setup="emit('openSetup', 'margins')"
+        @change="actions.change"
+        @open-setup="actions.openSetup('margins')"
       />
       <PageOrientationMenu
         :setup="setup"
         :disabled="disabled"
-        @change="emit('change', $event)"
-        @open-setup="emit('openSetup', 'page')"
+        @change="actions.change"
+        @open-setup="actions.openSetup('page')"
       />
       <PagePaperSizeMenu
         :setup="setup"
         :disabled="disabled"
-        @change="emit('change', $event)"
-        @open-setup="emit('openSetup', 'page')"
+        @change="actions.change"
+        @open-setup="actions.openSetup('page')"
       />
       <PagePrintAreaMenu
         :disabled="disabled"
         :has-print-area="setup.printArea !== null"
-        @set="emit('setPrintArea')"
-        @clear="emit('change', { printArea: null })"
-        @open-setup="emit('openSetup', 'sheet')"
+        @set="actions.setPrintArea"
+        @clear="actions.change({ printArea: null })"
+        @open-setup="actions.openSetup('sheet')"
       />
       <PageScalingMenu
         :setup="setup"
         :disabled="disabled"
-        @change="emit('change', $event)"
-        @open-setup="emit('openSetup', 'page')"
+        @change="actions.change"
+        @open-setup="actions.openSetup('page')"
       />
       <div class="page-toolbar__stack">
         <RibbonButton
@@ -105,7 +107,7 @@ function setPrintOption(key: "gridLines" | "headings", value: boolean): void {
           :text="t('pageTools.printTitles')"
           :disabled="disabled"
           data-page-tool="print-titles"
-          @activate="emit('openSetup', 'sheet')"
+          @activate="actions.openSetup('sheet')"
           ><Rows3
         /></RibbonButton>
         <RibbonButton
@@ -113,7 +115,7 @@ function setPrintOption(key: "gridLines" | "headings", value: boolean): void {
           :text="t('pageLayout.headerFooterTools')"
           :disabled="disabled"
           data-page-tool="header-footer"
-          @activate="emit('openSetup', 'header-footer')"
+          @activate="actions.openSetup('header-footer')"
           ><PanelsTopBottom
         /></RibbonButton>
       </div>
@@ -137,7 +139,7 @@ function setPrintOption(key: "gridLines" | "headings", value: boolean): void {
         :label="t('pageLayout.pageSetup')"
         :disabled="disabled"
         data-page-tool="page-setup"
-        @activate="emit('openSetup', 'page')"
+        @activate="actions.openSetup('page')"
       />
     </section>
     <section
@@ -154,27 +156,20 @@ function setPrintOption(key: "gridLines" | "headings", value: boolean): void {
         :disabled="busy"
         data-page-tool="page-break-preview"
         @activate="
-          emit(
-            'update:viewMode',
-            viewMode === 'page-break-preview' ? 'normal' : 'page-break-preview',
-          )
+          actions.setViewMode(viewMode === 'page-break-preview' ? 'normal' : 'page-break-preview')
         "
         ><SheetPageBreakIcon
       /></RibbonButton>
       <div class="page-toolbar__stack">
-        <TCheckbox
-          :model-value="showPageBreaks"
-          :disabled="busy"
-          data-page-option="show-breaks"
-          @update:model-value="emit('update:showPageBreaks', Boolean($event))"
-          >{{ t("pageTools.showPageBreaks") }}</TCheckbox
-        >
+        <TCheckbox v-model="showPageBreaks" :disabled="busy" data-page-option="show-breaks">{{
+          t("pageTools.showPageBreaks")
+        }}</TCheckbox>
         <PageBreakMenu
           :disabled="disabled"
           :setup="setup"
           :active-cell="activeCell"
           :selection-mode="selectionMode"
-          @action="emit('pageBreak', $event)"
+          @action="actions.pageBreak"
         />
       </div>
     </section>

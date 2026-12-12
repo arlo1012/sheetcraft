@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Bold, Italic, Strikethrough, Underline } from "lucide-vue-next";
 import { useRovingButtonGroup } from "../focus/useRovingButtonGroup";
 import RibbonButton from "../ribbon/RibbonButton.vue";
+import TextStyleToggleIcon from "./TextStyleToggleIcon.vue";
 
 export type TextStyleToggleKey = "bold" | "italic" | "underline" | "strike";
 
@@ -62,10 +62,7 @@ const preferredIndex = computed(() => {
         :data-text-style-action="item.key"
         @activate="emit('toggle', item.key)"
       >
-        <Bold v-if="item.key === 'bold'" aria-hidden="true" />
-        <Italic v-else-if="item.key === 'italic'" aria-hidden="true" />
-        <Underline v-else-if="item.key === 'underline'" aria-hidden="true" />
-        <Strikethrough v-else aria-hidden="true" />
+        <TextStyleToggleIcon :style-key="item.key" />
       </RibbonButton>
     </template>
     <template v-else>
@@ -86,10 +83,7 @@ const preferredIndex = computed(() => {
         @focus="onFocusItem(index)"
         @click="emit('toggle', item.key)"
       >
-        <Bold v-if="item.key === 'bold'" aria-hidden="true" />
-        <Italic v-else-if="item.key === 'italic'" aria-hidden="true" />
-        <Underline v-else-if="item.key === 'underline'" aria-hidden="true" />
-        <Strikethrough v-else aria-hidden="true" />
+        <TextStyleToggleIcon :style-key="item.key" />
       </button>
     </template>
   </div>

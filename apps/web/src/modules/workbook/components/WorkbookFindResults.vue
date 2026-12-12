@@ -15,8 +15,8 @@ import type { WorkbookFindResult } from "../workbook-find-types";
 const props = defineProps<{
   results: readonly WorkbookFindResult[];
   resultCount: number;
+  selectResult(result: WorkbookFindResult): void;
 }>();
-const emit = defineEmits<{ selectResult: [result: WorkbookFindResult] }>();
 const { t } = useAppI18n();
 
 type FindResultRow = WorkbookFindResult & { id: string };
@@ -41,10 +41,14 @@ const rowAttributes: TableRowAttributes<TableRowData> = ({ row, rowIndex }) => (
   tabindex: selectedId.value === row.id || (!selectedId.value && rowIndex === 0) ? "0" : "-1",
 });
 
+function activateResult(result: FindResultRow | undefined): void {
+  selectedId.value = result?.id;
+  if (result) props.selectResult(result);
+}
+
 function selectRow({ row }: RowEventContext<TableRowData>): void {
   const result = rows.value.find((item) => item.id === row.id);
-  selectedId.value = result?.id;
-  if (result) emit("selectResult", result);
+  activateResult(result);
 }
 
 function onTableKeydown(event: KeyboardEvent): void {
@@ -56,8 +60,7 @@ function onTableKeydown(event: KeyboardEvent): void {
   const result = rows.value.find((item) => item.id === id);
   if (!result) return;
   event.preventDefault();
-  selectedId.value = result.id;
-  emit("selectResult", result);
+  activateResult(result);
 }
 </script>
 

@@ -6,10 +6,12 @@ import { insertTextAtSelection } from "../../../shared/forms/text-selection";
 import { useAppI18n } from "../../../shared/i18n";
 import { vNativeControl } from "../../../shared/tdesign/native-control";
 
-const props = defineProps<{ value: string; history: readonly string[] }>();
-const emit = defineEmits<{
-  "update:value": [value: string];
-  find: [direction: "forward" | "backward"];
+import type { WorkbookFindCriteriaActions } from "../workbook-find-types";
+
+const props = defineProps<{
+  value: string;
+  history: readonly string[];
+  actions: Pick<WorkbookFindCriteriaActions, "updateQuery" | "find">;
 }>();
 const { t } = useAppI18n();
 const input = ref<HTMLInputElement | null>(null);
@@ -40,7 +42,7 @@ function onEnter({ e }: { e: KeyboardEvent }): void {
   // AutoComplete selects the highlighted option later in this same key event.
   // Only an Enter that did not select a history item should run a search.
   void nextTick(() => {
-    if (!selectedEvents.has(e)) emit("find", e.shiftKey ? "backward" : "forward");
+    if (!selectedEvents.has(e)) props.actions.find(e.shiftKey ? "backward" : "forward");
   });
 }
 function onKeydown(event: KeyboardEvent): void {
@@ -71,7 +73,7 @@ function insertText(text: string): void {
     input.value?.selectionEnd ?? props.value.length,
     text,
   );
-  emit("update:value", edit.value);
+  props.actions.updateQuery(edit.value);
   void nextTick(() => {
     focus();
     input.value?.setSelectionRange(edit.caret, edit.caret);
@@ -95,7 +97,7 @@ defineExpose({ focus, insertText });
     :highlight-keyword="false"
     :placeholder="t('navigation.findQueryLabel')"
     :empty="t('navigation.findHistoryEmpty')"
-    @change="emit('update:value', $event)"
+    @change="actions.updateQuery"
     @blur="open = false"
     @select="onSelect"
     @enter="onEnter"

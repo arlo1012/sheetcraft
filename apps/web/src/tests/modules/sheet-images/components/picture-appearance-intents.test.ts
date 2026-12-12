@@ -1,6 +1,6 @@
 import { displayNumber, commitDisplay } from "./numeric-test-actions";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import PictureEffectsMenu from "../../../../modules/sheet-images/components/PictureEffectsMenu.vue";
 import NumericField from "../../../../shared/numeric-field/NumericField.vue";
 import RibbonMenuButton from "../../../../shared/ribbon/RibbonMenuButton.vue";
@@ -36,12 +36,13 @@ function ownedPicture(): GroupedPicture {
   if (leaf.kind !== "grouped-picture-v1") throw new Error("Expected a real picture leaf.");
   return { ...leaf, transform: { appearance: { opacity: 0.5 } } };
 }
-function fixture(image: FloatingImage | GroupedPicture) {
+function fixture(image: FloatingImage | GroupedPicture, formatHandler = vi.fn()) {
   let wrapper: VueWrapper;
   wrapper = mount(PictureAppearanceTools, {
     attachTo: document.body,
     props: {
       image,
+      formatHandler,
       disabled: false,
       appearanceCommitHandler: (patch) => {
         wrapper.vm.$emit("change", patch);
@@ -92,12 +93,14 @@ describe("picture appearance union-safe intents", () => {
   test.each(["legacy", "frame", "owned"])(
     "%s effects route through the typed menu and detailed effects target",
     async (kind) => {
+      const format = vi.fn();
       const wrapper = fixture(
         kind === "legacy" ? legacyPicture() : kind === "frame" ? framedPicture() : ownedPicture(),
+        format,
       );
       const effects = wrapper.getComponent(PictureEffectsMenu);
       effects.vm.$emit("format");
-      expect(wrapper.emitted("format")).toEqual([["effects"]]);
+      expect(format).toHaveBeenCalledExactlyOnceWith("effects");
       expect(wrapper.emitted("change")).toBeUndefined();
     },
   );
@@ -105,14 +108,15 @@ describe("picture appearance union-safe intents", () => {
   test.each(["frame", "owned"])(
     "%s reflection design opens formatting without a legacy patch",
     async (kind) => {
-      const wrapper = fixture(kind === "frame" ? framedPicture() : ownedPicture());
+      const format = vi.fn();
+      const wrapper = fixture(kind === "frame" ? framedPicture() : ownedPicture(), format);
       await openMenu(wrapper, "Picture design");
       const reflection = wrapper
         .findAllComponents(MenuItem)
         .find((item) => item.text().startsWith("Reflection ·"))!;
       reflection.vm.$emit("select");
       await flushPromises();
-      expect(wrapper.emitted("format")).toEqual([[]]);
+      expect(format).toHaveBeenCalledExactlyOnceWith();
       expect(wrapper.emitted("change")).toBeUndefined();
       expect(document.querySelector('[role="menu"]')).toBeNull();
     },
@@ -122,7 +126,8 @@ describe("picture appearance union-safe intents", () => {
     "a stale reflection entry cannot open formatting after %s changes",
     async (change) => {
       const image = framedPicture();
-      const wrapper = fixture(image);
+      const format = vi.fn();
+      const wrapper = fixture(image, format);
       await openMenu(wrapper, "Picture design");
       const reflection = wrapper
         .findAllComponents(MenuItem)
@@ -131,17 +136,17 @@ describe("picture appearance union-safe intents", () => {
       if (change === "disabled") await wrapper.setProps({ disabled: true });
       else await wrapper.setProps({ image: { ...image, assetId: "replacement" } });
       old();
-      expect(wrapper.emitted("format")).toBeUndefined();
+      expect(format).not.toHaveBeenCalled();
       expect(wrapper.emitted("change")).toBeUndefined();
       await wrapper.setProps({ disabled: false });
       await openMenu(wrapper, "Picture design");
       old();
-      expect(wrapper.emitted("format")).toBeUndefined();
+      expect(format).not.toHaveBeenCalled();
       const current = wrapper
         .findAllComponents(MenuItem)
         .find((item) => item.text().startsWith("Reflection ·"))!;
       current.vm.$emit("select");
-      expect(wrapper.emitted("format")).toEqual([[]]);
+      expect(format).toHaveBeenCalledExactlyOnceWith();
     },
   );
 

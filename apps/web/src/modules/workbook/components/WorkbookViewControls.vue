@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { Eye, FileText, Maximize2, Minimize2, Minus, Plus, Table2 } from "lucide-vue-next";
 import SheetPageBreakIcon from "../../../shared/sheet-view/SheetPageBreakIcon.vue";
-import SheetHighlightControl from "../../../shared/sheet-view/SheetHighlightControl.vue";
 import SheetZoomMenu from "../../../shared/sheet-view/SheetZoomMenu.vue";
-import WorkbookDisplaySettings from "./WorkbookDisplaySettings.vue";
 import { computed, useId } from "vue";
 import { vIconAction } from "../../../shared/focus/icon-action";
 import { useAppI18n } from "../../../shared/i18n";
@@ -14,57 +12,40 @@ import {
   SHEET_ZOOM_STEP,
 } from "../../../shared/sheet-view/zoom";
 
-type SheetViewMode = "normal" | "page-break-preview" | "page-layout";
+import type { WorkbookViewActions, WorkbookViewMode } from "../workbook-status-bar-actions";
 
 const props = withDefaults(
   defineProps<{
     zoom?: number;
-    viewMode?: SheetViewMode;
-    showHeaders?: boolean;
-    showGridLines?: boolean;
-    showAxisQuickTools?: boolean;
+    viewMode?: WorkbookViewMode;
+    actions: WorkbookViewActions;
     eyeComfortEnabled?: boolean;
-    highlightEnabled?: boolean;
-    highlightColor?: string;
     fullscreen?: boolean;
     fullscreenAvailable?: boolean;
   }>(),
   {
     zoom: 100,
     viewMode: "normal",
-    showHeaders: true,
-    showGridLines: true,
-    showAxisQuickTools: false,
     eyeComfortEnabled: false,
-    highlightEnabled: false,
-    highlightColor: "#22a06b",
     fullscreen: false,
     fullscreenAvailable: false,
   },
 );
 
-const emit = defineEmits<{
-  "update:zoom": [zoom: number];
-  "update:viewMode": [value: SheetViewMode];
-  "update:showHeaders": [value: boolean];
-  "update:showGridLines": [value: boolean];
-  "update:showAxisQuickTools": [value: boolean];
-  "update:eyeComfortEnabled": [enabled: boolean];
-  "update:highlightEnabled": [enabled: boolean];
-  "update:highlightColor": [color: string];
-  toggleFullscreen: [];
-  fitSelection: [];
+defineSlots<{
+  "display-settings": () => unknown;
+  highlight: () => unknown;
 }>();
 
 const { t } = useAppI18n();
 const zoomSliderId = `sheet-zoom-slider-${useId()}`;
+const normalizedZoom = computed(() => normalizeSheetZoom(props.zoom));
 const zoomProgress = computed(
-  () =>
-    `${((normalizeSheetZoom(props.zoom) - MIN_SHEET_ZOOM) / (MAX_SHEET_ZOOM - MIN_SHEET_ZOOM)) * 100}%`,
+  () => `${((normalizedZoom.value - MIN_SHEET_ZOOM) / (MAX_SHEET_ZOOM - MIN_SHEET_ZOOM)) * 100}%`,
 );
 
 function updateZoom(value: number): void {
-  emit("update:zoom", normalizeSheetZoom(value));
+  props.actions.setZoom(normalizeSheetZoom(value));
 }
 
 function onNativeSliderInput(event: Event): void {
@@ -84,18 +65,11 @@ function onNativeSliderInput(event: Event): void {
       :aria-pressed="eyeComfortEnabled"
       :title="t('statusBar.eyeComfortMode')"
       data-view-control="eye-comfort"
-      @click="emit('update:eyeComfortEnabled', !eyeComfortEnabled)"
+      @click="actions.setEyeComfort(!eyeComfortEnabled)"
     >
       <Eye :size="15" aria-hidden="true" />
     </span>
-    <WorkbookDisplaySettings
-      :show-headers="showHeaders"
-      :show-grid-lines="showGridLines"
-      :show-axis-quick-tools="showAxisQuickTools"
-      @update:show-headers="emit('update:showHeaders', $event)"
-      @update:show-grid-lines="emit('update:showGridLines', $event)"
-      @update:show-axis-quick-tools="emit('update:showAxisQuickTools', $event)"
-    />
+    <slot name="display-settings" />
     <div class="workbook-view-controls__modes" role="group" :aria-label="t('viewTools.label')">
       <span
         v-icon-action
@@ -105,7 +79,7 @@ function onNativeSliderInput(event: Event): void {
         :aria-pressed="viewMode === 'normal'"
         :title="t('statusBar.normalView')"
         data-view-control="normal-view"
-        @click="emit('update:viewMode', 'normal')"
+        @click="actions.setViewMode('normal')"
       >
         <Table2 :size="15" aria-hidden="true" />
       </span>
@@ -117,7 +91,7 @@ function onNativeSliderInput(event: Event): void {
         :aria-pressed="viewMode === 'page-break-preview'"
         :title="t('viewTools.pageBreakPreview')"
         data-view-control="page-break-preview"
-        @click="emit('update:viewMode', 'page-break-preview')"
+        @click="actions.setViewMode('page-break-preview')"
       >
         <SheetPageBreakIcon />
       </span>
@@ -129,17 +103,12 @@ function onNativeSliderInput(event: Event): void {
         :aria-pressed="viewMode === 'page-layout'"
         :title="t('statusBar.pageLayoutView')"
         data-view-control="page-layout-view"
-        @click="emit('update:viewMode', 'page-layout')"
+        @click="actions.setViewMode('page-layout')"
       >
         <FileText :size="15" aria-hidden="true" />
       </span>
     </div>
-    <SheetHighlightControl
-      :highlight-enabled="highlightEnabled"
-      :highlight-color="highlightColor"
-      @update:highlight-enabled="emit('update:highlightEnabled', $event)"
-      @update:highlight-color="emit('update:highlightColor', $event)"
-    />
+    <slot name="highlight" />
 
     <span
       v-icon-action
@@ -149,7 +118,7 @@ function onNativeSliderInput(event: Event): void {
       :aria-pressed="fullscreen"
       :title="t(fullscreen ? 'statusBar.exitFullscreen' : 'statusBar.fullscreen')"
       data-view-control="fullscreen"
-      @click="emit('toggleFullscreen')"
+      @click="actions.toggleFullscreen"
     >
       <Minimize2 v-if="fullscreen" :size="15" aria-hidden="true" />
       <Maximize2 v-else :size="15" aria-hidden="true" />
@@ -157,7 +126,7 @@ function onNativeSliderInput(event: Event): void {
 
     <div class="workbook-view-controls__zoom" role="group" :aria-label="t('statusBar.zoomSlider')">
       <span
-        v-icon-action="normalizeSheetZoom(zoom) <= MIN_SHEET_ZOOM"
+        v-icon-action="normalizedZoom <= MIN_SHEET_ZOOM"
         class="workbook-view-controls__button"
         :aria-label="t('statusBar.zoomOut')"
         :title="t('statusBar.zoomOut')"
@@ -172,23 +141,23 @@ function onNativeSliderInput(event: Event): void {
           name="sheet-zoom"
           class="workbook-view-controls__slider-input"
           type="range"
-          :value="normalizeSheetZoom(zoom)"
+          :value="normalizedZoom"
           :min="MIN_SHEET_ZOOM"
           :max="MAX_SHEET_ZOOM"
           :step="1"
           :aria-label="t('statusBar.zoomSlider')"
-          :aria-valuetext="t('statusBar.zoomLevel', { value: normalizeSheetZoom(zoom) })"
+          :aria-valuetext="t('statusBar.zoomLevel', { value: normalizedZoom })"
           :style="{ '--zoom-progress': zoomProgress }"
           @input="onNativeSliderInput"
         />
       </div>
       <SheetZoomMenu
-        :zoom="normalizeSheetZoom(zoom)"
+        :zoom="normalizedZoom"
         @select="updateZoom"
-        @fit-selection="emit('fitSelection')"
+        @fit-selection="actions.fitSelection"
       />
       <span
-        v-icon-action="normalizeSheetZoom(zoom) >= MAX_SHEET_ZOOM"
+        v-icon-action="normalizedZoom >= MAX_SHEET_ZOOM"
         class="workbook-view-controls__button"
         :aria-label="t('statusBar.zoomIn')"
         :title="t('statusBar.zoomIn')"

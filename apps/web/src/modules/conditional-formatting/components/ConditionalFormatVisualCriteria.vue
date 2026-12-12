@@ -13,6 +13,7 @@ import { useAppI18n, type MessageKey } from "../../../shared/i18n";
 import { iconSetPresetTiles } from "../conditional-format-presets";
 import {
   iconOptionCondition,
+  thresholdFromDraft,
   type ConditionalFormatConditionKind,
   type ConditionalFormatEditorDraft,
   type ConditionalFormatThresholdKind,
@@ -29,16 +30,70 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   updateKind: [kind: ConditionalFormatConditionKind];
-  setIconSet: [iconSet: ConditionalFormatIconSet];
-  setIconThresholdKind: [index: number, kind: ConditionalFormatThresholdKind];
-  setIconThresholdValue: [index: number, value: string];
-  setIconThresholdInclusive: [index: number, inclusive: boolean];
-  setIcon: [index: number, icon: { iconSet: ConditionalFormatIconSet; iconIndex: number } | null];
   openDataBarAdvanced: [];
 }>();
 
 const { t } = useAppI18n();
 const iconSets = iconSetPresetTiles;
+
+function setIconThresholdKind(index: number, kind: ConditionalFormatThresholdKind): void {
+  const { draft } = props;
+  const previous = draft.iconThresholds[index];
+  const next = thresholdFromDraft(
+    kind,
+    previous && "value" in previous
+      ? String(previous.value)
+      : previous?.kind === "formula"
+        ? previous.formula
+        : String(Math.round((index / draft.iconThresholds.length) * 100)),
+  );
+  draft.iconThresholds[index] = {
+    ...next,
+    ...(previous?.inclusive === false ? { inclusive: false } : {}),
+  };
+}
+
+function setIconThresholdValue(index: number, value: string): void {
+  const { draft } = props;
+  const previous = draft.iconThresholds[index];
+  if (!previous) return;
+  const kind = value.trim().startsWith("=") ? "formula" : previous.kind;
+  draft.iconThresholds[index] = {
+    ...thresholdFromDraft(kind, value),
+    ...(previous.inclusive === false ? { inclusive: false } : {}),
+  };
+}
+
+function setIconThresholdInclusive(index: number, inclusive: boolean): void {
+  const { draft } = props;
+  const previous = draft.iconThresholds[index];
+  if (!previous) return;
+  draft.iconThresholds[index] = { ...previous, inclusive: inclusive ? undefined : false };
+}
+
+function setIconSet(iconSet: ConditionalFormatIconSet): void {
+  const { draft } = props;
+  if (draft.iconSet === iconSet) return;
+  draft.iconSet = iconSet;
+  draft.iconIcons = undefined;
+}
+
+function setIcon(
+  index: number,
+  icon: { iconSet: ConditionalFormatIconSet; iconIndex: number } | null,
+): void {
+  const { draft } = props;
+  const length = draft.iconThresholds.length;
+  const rawIndex = draft.reverse ? length - index - 1 : index;
+  const icons =
+    draft.iconIcons ??
+    Array.from({ length }, (_, iconIndex) => ({
+      iconSet: draft.iconSet,
+      iconIndex,
+    }));
+  icons[rawIndex] = icon;
+  draft.iconIcons = icons;
+}
 
 const showVisualOnly = computed({
   get: () => !props.draft.showValue,
@@ -94,7 +149,7 @@ const iconOptions = computed(() =>
         <TSelect
           :model-value="draft.iconSet"
           :aria-label="t('conditionalFormatting.iconSet')"
-          @update:model-value="emit('setIconSet', $event as ConditionalFormatIconSet)"
+          @update:model-value="setIconSet($event as ConditionalFormatIconSet)"
         >
           <template #valueDisplay>
             <ConditionalFormatPreview compact :condition="iconOptionCondition(draft.iconSet)" />
@@ -270,10 +325,10 @@ const iconOptions = computed(() =>
     v-else-if="draft.kind === 'iconSet' && previewCondition?.kind === 'iconSet'"
     :condition="previewCondition"
     :select-value-reference="selectValueReference"
-    @update-kind="(index, kind) => emit('setIconThresholdKind', index, kind)"
-    @update-value="(index, value) => emit('setIconThresholdValue', index, value)"
-    @update-inclusive="(index, inclusive) => emit('setIconThresholdInclusive', index, inclusive)"
-    @update-icon="(index, icon) => emit('setIcon', index, icon)"
+    @update-kind="setIconThresholdKind"
+    @update-value="setIconThresholdValue"
+    @update-inclusive="setIconThresholdInclusive"
+    @update-icon="setIcon"
   />
 </template>
 

@@ -10,8 +10,8 @@ import PictureRotation3dEditor from "../../../../shared/drawing-format/PictureRo
 import ShapeFormatCheckbox from "./ShapeFormatCheckbox.vue";
 import WordArtTransformGallery from "../WordArtTransformGallery.vue";
 import { WORDART_TRANSFORM_GALLERY_LABELS } from "../../wordart-transform-presets";
-import ShapeFormatMixedEffect from "./ShapeFormatMixedEffect.vue";
-import type { ShapeFormatMode, ShapeFormatStyleCategory } from "../../shape-format-pane-model";
+import ShapeEffectSection from "./ShapeEffectSection.vue";
+import type { ShapeFormatMode } from "../../shape-format-pane-model";
 import type { ShapeFormatController } from "./useShapeFormatPane";
 const props = withDefaults(
   defineProps<{
@@ -21,12 +21,6 @@ const props = withDefaults(
   }>(),
   { target: "shape" },
 );
-const shadow = computed(() => props.controller.styleBinding(props.target, "shadow"));
-const reflection = computed(() => props.controller.styleBinding(props.target, "reflection"));
-const glow = computed(() => props.controller.styleBinding(props.target, "glow"));
-const softEdges = computed(() => props.controller.styleBinding(props.target, "softEdges"));
-const format3d = computed(() => props.controller.styleBinding(props.target, "format3d"));
-const rotation3d = computed(() => props.controller.styleBinding(props.target, "rotation3d"));
 const textWarp = computed(() => props.controller.textWarpBinding());
 const transformTitle = computed(
   () => WORDART_TRANSFORM_GALLERY_LABELS[props.controller.props.locale ?? "en-US"].gallery,
@@ -44,118 +38,82 @@ const isConnector = computed(
     props.controller.props.snapshot?.drawing.kind === "shape" &&
     !!props.controller.props.snapshot.drawing.shapeConnector,
 );
-function reason(category: ShapeFormatStyleCategory): string | undefined {
-  const c = props.controller.styleCapability(props.target, category);
-  return c.reason;
-}
 </script>
 <template>
   <div class="shape-format-effects">
-    <FormatSection
-      v-if="!availableOnly || controller.styleCapability(target, 'shadow').enabled"
-      :title="controller.props.t('shadowSection')"
+    <ShapeEffectSection
+      :controller="controller"
+      :target="target"
+      category="shadow"
+      :available-only="availableOnly"
       initially-open
     >
-      <ShapeFormatMixedEffect
-        v-if="controller.isMixedStyle(target, 'shadow')"
-        :controller="controller"
-        :target="target"
-        category="shadow"
-      />
-      <PictureShadowEditor v-else v-bind="shadow" />
-      <p v-if="reason('shadow')" class="shape-format-effects__reason">{{ reason("shadow") }}</p>
-    </FormatSection>
-    <FormatSection
-      v-if="!availableOnly || controller.styleCapability(target, 'reflection').enabled"
-      :title="controller.props.t('reflectionSection')"
+      <template #editor="{ binding }"><PictureShadowEditor v-bind="binding" /></template>
+    </ShapeEffectSection>
+    <ShapeEffectSection
+      :controller="controller"
+      :target="target"
+      category="reflection"
+      :available-only="availableOnly"
     >
-      <ShapeFormatMixedEffect
-        v-if="controller.isMixedStyle(target, 'reflection')"
-        :controller="controller"
-        :target="target"
-        category="reflection"
-      />
-      <PictureReflectionEditor v-else v-bind="reflection" />
-      <p v-if="reason('reflection')" class="shape-format-effects__reason">
-        {{ reason("reflection") }}
-      </p>
-    </FormatSection>
-    <FormatSection
-      v-if="!availableOnly || controller.styleCapability(target, 'glow').enabled"
-      :title="controller.props.t('glowSection')"
+      <template #editor="{ binding }"><PictureReflectionEditor v-bind="binding" /></template>
+    </ShapeEffectSection>
+    <ShapeEffectSection
+      :controller="controller"
+      :target="target"
+      category="glow"
+      :available-only="availableOnly"
     >
-      <ShapeFormatMixedEffect
-        v-if="controller.isMixedStyle(target, 'glow')"
-        :controller="controller"
-        :target="target"
-        category="glow"
-      />
-      <PictureGlowEditor v-else v-bind="glow" />
-      <p v-if="reason('glow')" class="shape-format-effects__reason">{{ reason("glow") }}</p>
-    </FormatSection>
-    <FormatSection
-      v-if="!availableOnly || controller.styleCapability(target, 'softEdges').enabled"
-      :title="controller.props.t('softEdgesSection')"
+      <template #editor="{ binding }"><PictureGlowEditor v-bind="binding" /></template>
+    </ShapeEffectSection>
+    <ShapeEffectSection
+      :controller="controller"
+      :target="target"
+      category="softEdges"
+      :available-only="availableOnly"
     >
-      <ShapeFormatMixedEffect
-        v-if="controller.isMixedStyle(target, 'softEdges')"
-        :controller="controller"
-        :target="target"
-        category="softEdges"
-      />
-      <PictureSoftEdgesEditor v-else v-bind="softEdges" />
-      <p v-if="target === 'text'" class="shape-format-effects__reason">
-        {{ controller.s.value("textSoftEdgesHelp") }}
-      </p>
-      <p v-if="reason('softEdges')" class="shape-format-effects__reason">
-        {{ reason("softEdges") }}
-      </p>
-    </FormatSection>
-    <FormatSection
-      v-if="
-        !isConnector && (!availableOnly || controller.styleCapability(target, 'format3d').enabled)
-      "
-      :title="controller.props.t('format3dSection')"
-    >
-      <ShapeFormatMixedEffect
-        v-if="controller.isMixedStyle(target, 'format3d')"
+      <template #editor="{ binding }"><PictureSoftEdgesEditor v-bind="binding" /></template>
+      <template v-if="target === 'text'" #help>
+        <p class="shape-format-effects__reason">
+          {{ controller.s.value("textSoftEdgesHelp") }}
+        </p>
+      </template>
+    </ShapeEffectSection>
+    <template v-if="!isConnector">
+      <ShapeEffectSection
         :controller="controller"
         :target="target"
         category="format3d"
-      />
-      <PictureFormat3dEditor v-else v-bind="format3d" />
-      <p v-if="reason('format3d')" class="shape-format-effects__reason">{{ reason("format3d") }}</p>
-    </FormatSection>
-    <FormatSection
-      v-if="
-        !isConnector && (!availableOnly || controller.styleCapability(target, 'rotation3d').enabled)
-      "
-      :title="controller.props.t('rotation3dSection')"
-    >
-      <ShapeFormatMixedEffect
-        v-if="controller.isMixedStyle(target, 'rotation3d')"
+        :available-only="availableOnly"
+      >
+        <template #editor="{ binding }"><PictureFormat3dEditor v-bind="binding" /></template>
+      </ShapeEffectSection>
+      <ShapeEffectSection
         :controller="controller"
         :target="target"
         category="rotation3d"
-      />
-      <PictureRotation3dEditor v-else v-bind="rotation3d" />
-      <p v-if="target === 'text'" class="shape-format-effects__reason">
-        {{ controller.s.value("textCameraSharedHelp") }}
-      </p>
-      <p
-        v-if="target === 'text' && controller.props.snapshot?.independentTextCameraCount"
-        class="shape-format-effects__reason"
-        data-independent-text-camera
+        :available-only="availableOnly"
       >
-        {{ controller.s.value("textCameraLegacyHelp") }} ({{
-          controller.props.snapshot.independentTextCameraCount
-        }})
-      </p>
-      <p v-if="reason('rotation3d')" class="shape-format-effects__reason">
-        {{ reason("rotation3d") }}
-      </p>
-      <ShapeFormatCheckbox :controller="controller" field="shapeKeepTextFlat" />
-    </FormatSection>
+        <template #editor="{ binding }"><PictureRotation3dEditor v-bind="binding" /></template>
+        <template v-if="target === 'text'" #help>
+          <p class="shape-format-effects__reason">
+            {{ controller.s.value("textCameraSharedHelp") }}
+          </p>
+          <p
+            v-if="controller.props.snapshot?.independentTextCameraCount"
+            class="shape-format-effects__reason"
+            data-independent-text-camera
+          >
+            {{ controller.s.value("textCameraLegacyHelp") }} ({{
+              controller.props.snapshot.independentTextCameraCount
+            }})
+          </p>
+        </template>
+        <template #footer>
+          <ShapeFormatCheckbox :controller="controller" field="shapeKeepTextFlat" />
+        </template>
+      </ShapeEffectSection>
+    </template>
     <FormatSection
       v-if="target === 'text' && (!availableOnly || controller.textWarpCapability().enabled)"
       :title="transformTitle"
@@ -169,7 +127,7 @@ function reason(category: ShapeFormatStyleCategory): string | undefined {
   </div>
 </template>
 <style scoped lang="scss">
-.shape-format-effects__reason {
+.shape-format-effects :deep(.shape-format-effects__reason) {
   margin: 0;
   color: var(--sheetcraft-text-secondary);
   font-size: 12px;

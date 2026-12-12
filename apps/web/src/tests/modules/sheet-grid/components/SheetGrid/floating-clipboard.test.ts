@@ -81,11 +81,14 @@ describe("SheetGrid complete picture clipboard", () => {
       },
     ]);
     await flushPromises();
-    expect(f.wrapper.emitted("pasteFloatingImage")).toBeUndefined();
+    const { pasteFloatingImage } = f.actions.pictures;
+    expect(pasteFloatingImage).not.toHaveBeenCalled();
     read.mockRejectedValue(new Error("Denied"));
     layer.vm.$emit("paste", images[1]!.id);
-    await vi.waitFor(() => expect(f.wrapper.emitted("pasteFloatingImage")).toHaveLength(1));
-    expect(f.wrapper.emitted("pasteFloatingImage")?.[0]?.[0]).toMatchObject({ id: images[1]!.id });
+    await vi.waitFor(() => expect(pasteFloatingImage).toHaveBeenCalledTimes(1));
+    expect(pasteFloatingImage.mock.calls[0]?.[0]).toMatchObject({
+      id: images[1]!.id,
+    });
     f.wrapper.unmount();
   });
   test("a known malformed replacement clipboard invalidates older cut authority", async () => {
@@ -109,7 +112,7 @@ describe("SheetGrid complete picture clipboard", () => {
       .get("textarea.cell-editor")
       .element.dispatchEvent(createTestClipboardEvent("paste", cut.data).event);
     expect(apply).not.toHaveBeenCalled();
-    expect(f.wrapper.emitted("pasteFloatingImages")).toHaveLength(1);
+    expect(f.actions.pictures.pasteFloatingImages).toHaveBeenCalledTimes(1);
     f.wrapper.unmount();
   });
   test("native token reaches the authoritative group handler and rejected cut can retry", async () => {
@@ -145,7 +148,7 @@ describe("SheetGrid complete picture clipboard", () => {
       .get("textarea.cell-editor")
       .element.dispatchEvent(createTestClipboardEvent("paste", cut.data).event);
     expect(apply).toHaveBeenCalledTimes(2);
-    expect(f.wrapper.emitted("updateFloatingImages")).toBeUndefined();
+    expect(f.actions.pictures.updateFloatingImages).not.toHaveBeenCalled();
     expect(f.session.history.undoStack).toHaveLength(1);
     const after = serializeWorkbook(f.session.workbook);
     undoWorkbookCommand(f.session);
@@ -185,7 +188,7 @@ describe("SheetGrid complete picture clipboard", () => {
     const before = serializeWorkbook(f.session.workbook);
     f.wrapper.get("textarea.cell-editor").element.dispatchEvent(paste.event);
     expect(paste.event.defaultPrevented).toBe(true);
-    expect(f.wrapper.emitted("pasteFloatingImage")).toBeUndefined();
+    expect(f.actions.pictures.pasteFloatingImage).not.toHaveBeenCalled();
     expect(serializeWorkbook(f.session.workbook)).toEqual(before);
     expect(f.wrapper.emitted("imageFeedback")?.at(-1)).toEqual(["clipboard.pasteRejected"]);
     f.wrapper.unmount();

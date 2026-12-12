@@ -5,7 +5,17 @@ import { RadioGroup as TRadioGroup } from "tdesign-vue-next/es/radio";
 import { AutoComplete } from "tdesign-vue-next/es/auto-complete";
 import { Popup } from "tdesign-vue-next/es/popup";
 import WorkbookFindDialog from "../../../../../modules/workbook/components/WorkbookFindDialog.vue";
+import type {
+  WorkbookFindNavigationActions,
+  WorkbookFindResult,
+} from "../../../../../modules/workbook/workbook-find-types";
 import { createAppI18n } from "../../../../../shared/i18n";
+
+const navigationActions: WorkbookFindNavigationActions = {
+  locate: () => {},
+  selectFindResult: () => {},
+  selectGoToResult: () => {},
+};
 
 describe("WorkbookFindDialog", () => {
   beforeEach(() => {
@@ -25,7 +35,7 @@ describe("WorkbookFindDialog", () => {
       global: {
         plugins: [createAppI18n("en-US")],
       },
-      props: { visible: true, query: "needle" },
+      props: { navigationActions, visible: true, query: "needle" },
     });
     const dialog = new DOMWrapper(document.body);
     const searchInput = dialog.get<HTMLInputElement>("[data-search-input] input");
@@ -46,6 +56,7 @@ describe("WorkbookFindDialog", () => {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
+        navigationActions,
         visible: true,
         query: "",
         options: {
@@ -78,7 +89,7 @@ describe("WorkbookFindDialog", () => {
     const wrapper = mount(WorkbookFindDialog, {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
-      props: { visible: true, query: "", formatSummary: "Fill: blue" },
+      props: { navigationActions, visible: true, query: "", formatSummary: "Fill: blue" },
     });
     const body = new DOMWrapper(document.body);
     const findAll = () => body.findAll("button").find((button) => button.text() === "Find all")!;
@@ -98,7 +109,7 @@ describe("WorkbookFindDialog", () => {
     const wrapper = mount(WorkbookFindDialog, {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
-      props: { visible: true, query: "ac" },
+      props: { navigationActions, visible: true, query: "ac" },
     });
     const body = new DOMWrapper(document.body);
     const input = body.get<HTMLInputElement>("[data-search-input] input");
@@ -119,7 +130,7 @@ describe("WorkbookFindDialog", () => {
     const wrapper = mount(WorkbookFindDialog, {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
-      props: { visible: true, query: "other", history: ["^l", "1"] },
+      props: { navigationActions, visible: true, query: "other", history: ["^l", "1"] },
     });
     const input = new DOMWrapper(document.body).get<HTMLInputElement>("[data-search-input] input");
     await input.trigger("focus");
@@ -140,7 +151,7 @@ describe("WorkbookFindDialog", () => {
     const wrapper = mount(WorkbookFindDialog, {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
-      props: { visible: true, query: "other", history: ["^l", "1"] },
+      props: { navigationActions, visible: true, query: "other", history: ["^l", "1"] },
     });
     const body = new DOMWrapper(document.body);
     const input = body.get<HTMLInputElement>("[data-search-input] input");
@@ -167,7 +178,7 @@ describe("WorkbookFindDialog", () => {
     const wrapper = mount(WorkbookFindDialog, {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
-      props: { visible: true, query: "ab" },
+      props: { navigationActions, visible: true, query: "ab" },
     });
     const input = new DOMWrapper(document.body).get<HTMLInputElement>("[data-search-input] input");
     input.element.setSelectionRange(1, 1);
@@ -183,7 +194,7 @@ test("keeps an empty replacement legal and emits replace actions", async () => {
   const wrapper = mount(WorkbookFindDialog, {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
-    props: { visible: true, mode: "replace", query: "needle", replacement: "" },
+    props: { navigationActions, visible: true, mode: "replace", query: "needle", replacement: "" },
   });
   const body = new DOMWrapper(document.body);
   expect(body.get<HTMLButtonElement>("button").element.disabled).toBe(false);
@@ -204,7 +215,7 @@ test("disables replace actions only when the find query is empty", async () => {
   const wrapper = mount(WorkbookFindDialog, {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
-    props: { visible: true, mode: "replace", query: "", replacement: "" },
+    props: { navigationActions, visible: true, mode: "replace", query: "", replacement: "" },
   });
   const body = new DOMWrapper(document.body);
   const actions = body
@@ -214,11 +225,17 @@ test("disables replace actions only when the find query is empty", async () => {
   wrapper.unmount();
 });
 
-test("emits the selected go-to category", async () => {
+test("executes the selected go-to category and preserves the dialog close behavior", async () => {
+  const locate = vi.fn<WorkbookFindNavigationActions["locate"]>();
   const wrapper = mount(WorkbookFindDialog, {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
-    props: { visible: true, mode: "goto", query: "" },
+    props: {
+      navigationActions: { ...navigationActions, locate },
+      visible: true,
+      mode: "goto",
+      query: "",
+    },
   });
   const body = new DOMWrapper(document.body);
   await wrapper.findComponent(TRadioGroup).vm.$emit("change", "blanks");
@@ -226,6 +243,75 @@ test("emits the selected go-to category", async () => {
     .findAll("button")
     .find((button) => button.text() === "Go to")!
     .trigger("click");
-  expect(wrapper.emitted("goTo")?.at(-1)?.[0]).toMatchObject({ kind: "blanks" });
+  expect(locate).toHaveBeenCalledExactlyOnceWith({
+    kind: "blanks",
+    constants: true,
+    formulas: true,
+    valueTypes: ["number", "text", "logical", "error"],
+  });
+  expect(wrapper.emitted("close")).toBeUndefined();
+  const close = body.findAll("button").find((button) => button.text() === "Close")!;
+  await wrapper.setProps({ pickingFormat: true });
+  await close.trigger("click");
+  expect(wrapper.emitted("cancelFormatPick")).toEqual([[]]);
+  expect(wrapper.emitted("close")).toBeUndefined();
+  await wrapper.setProps({ pickingFormat: false });
+  await close.trigger("click");
+  expect(wrapper.emitted("close")).toEqual([[]]);
   wrapper.unmount();
+});
+
+test("routes clicked find rows and keyboard-activated go-to rows to their own actions", async () => {
+  const result: WorkbookFindResult = {
+    id: "find-row",
+    workbookName: "Workbook",
+    sheetId: "sheet-1",
+    sheetName: "Sheet1",
+    definedName: "",
+    address: { row: 0, column: 1 },
+    addressLabel: "B1",
+    value: "needle",
+    formula: "",
+  };
+  const goToResult: WorkbookFindResult = {
+    ...result,
+    id: undefined,
+    address: { row: 2, column: 0 },
+    addressLabel: "A3",
+    value: "",
+  };
+  const selectFindResult = vi.fn<WorkbookFindNavigationActions["selectFindResult"]>();
+  const selectGoToResult = vi.fn<WorkbookFindNavigationActions["selectGoToResult"]>();
+  const wrapper = mount(WorkbookFindDialog, {
+    attachTo: document.body,
+    global: { plugins: [createAppI18n("en-US")] },
+    props: {
+      visible: true,
+      query: "needle",
+      hasSearchedAll: true,
+      results: [result],
+      resultCount: 1,
+      goToResults: [goToResult],
+      goToResultCount: 1,
+      navigationActions: { ...navigationActions, selectFindResult, selectGoToResult },
+    },
+  });
+  try {
+    const body = new DOMWrapper(document.body);
+    const findRow = body.get('[data-find-result="find-row"]');
+    await findRow.trigger("click");
+    expect(selectFindResult).toHaveBeenCalledExactlyOnceWith(result);
+    expect(selectGoToResult).not.toHaveBeenCalled();
+    expect(findRow.attributes("aria-selected")).toBe("true");
+
+    await wrapper.setProps({ mode: "goto" });
+    const goToRow = body.get('[data-find-result="sheet-1:2:0"]');
+    await goToRow.trigger("keydown", { key: "Enter" });
+    expect(selectGoToResult).toHaveBeenCalledExactlyOnceWith({ ...goToResult, id: "sheet-1:2:0" });
+    expect(selectFindResult).toHaveBeenCalledTimes(1);
+    expect(goToRow.attributes("aria-selected")).toBe("true");
+    expect(wrapper.emitted("close")).toBeUndefined();
+  } finally {
+    wrapper.unmount();
+  }
 });

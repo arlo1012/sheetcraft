@@ -110,7 +110,7 @@ describe("SheetGrid note preview", () => {
   });
 
   test("edits the clicked note while all notes are displayed without duplicate editors", async () => {
-    const { wrapper } = mountSheetGrid({
+    const { actions, wrapper } = mountSheetGrid({
       attachTo: document.body,
       beforeMount: (target) => {
         target.cells.set("0:0", { note: { text: "First" } });
@@ -122,7 +122,7 @@ describe("SheetGrid note preview", () => {
     document.body
       .querySelector<HTMLButtonElement>('[data-note-address="B2"] .sheet-cell-note__view')!
       .click();
-    expect(wrapper.emitted("editNote")?.[0]).toEqual([{ row: 1, column: 1 }]);
+    expect(actions.notes.edit.mock.calls[0]).toEqual([{ row: 1, column: 1 }]);
     await wrapper.setProps({
       noteDraft: { address: { row: 1, column: 1 }, text: "Second", author: "Ada" },
     });
@@ -161,7 +161,7 @@ describe("SheetGrid note preview", () => {
   });
 
   test("moves and resizes the targeted note among multiple previews", async () => {
-    const { wrapper } = mountSheetGrid({
+    const { actions, wrapper } = mountSheetGrid({
       attachTo: document.body,
       beforeMount: (sheet) => {
         sheet.cells.set("0:0", { note: { text: "First" } });
@@ -185,7 +185,7 @@ describe("SheetGrid note preview", () => {
       new PointerEvent("pointermove", { pointerId: 1, clientX: 130, clientY: 120 }),
     );
     window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1 }));
-    expect(wrapper.emitted("updateNoteBox")?.[0]).toEqual([
+    expect(actions.notes.updateBox.mock.calls[0]).toEqual([
       { address: { row: 1, column: 1 }, box: { offsetX: 45, offsetY: 10, width: 128, height: 80 } },
     ]);
     await nextTick();
@@ -203,7 +203,7 @@ describe("SheetGrid note preview", () => {
       new PointerEvent("pointermove", { pointerId: 2, clientX: 150, clientY: 140 }),
     );
     window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 2 }));
-    expect(wrapper.emitted("updateNoteBox")?.[1]).toEqual([
+    expect(actions.notes.updateBox.mock.calls[1]).toEqual([
       {
         address: { row: 1, column: 1 },
         box: { offsetX: 15, offsetY: -10, width: 178, height: 120 },
@@ -212,7 +212,7 @@ describe("SheetGrid note preview", () => {
     wrapper.unmount();
   });
   test("uses a draft at its target address and saves it from the in-place editor", async () => {
-    const { wrapper } = mountSheetGrid({
+    const { actions, wrapper } = mountSheetGrid({
       attachTo: document.body,
       beforeMount: (sheet) => sheet.cells.set("1:1", { note: { text: "Existing note" } }),
     });
@@ -241,13 +241,16 @@ describe("SheetGrid note preview", () => {
       new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
     );
 
-    expect(wrapper.emitted("saveNote")?.[0]).toEqual([
+    expect(actions.notes.save.mock.calls[0]).toEqual([
       { author: "Ada", text: "Edited note", restoreFocus: true },
     ]);
+    text.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(actions.notes.cancel).toHaveBeenCalledExactlyOnceWith();
+    expect(actions.notes.save).toHaveBeenCalledTimes(1);
     wrapper.unmount();
   });
   test("keeps a new note's unsaved text while its draft box changes and saves on outside click", async () => {
-    const { wrapper } = mountSheetGrid({ attachTo: document.body });
+    const { actions, wrapper } = mountSheetGrid({ attachTo: document.body });
     const draft = { address: { row: 0, column: 0 }, author: "Ada", text: "" };
     await wrapper.setProps({ noteDraft: draft });
     await waitForSelector(".sheet-cell-note__text-input");
@@ -261,7 +264,7 @@ describe("SheetGrid note preview", () => {
     });
     expect(text.value).toBe("First line\nSecond line");
     document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    expect(wrapper.emitted("saveNote")?.[0]).toEqual([
+    expect(actions.notes.save.mock.calls[0]).toEqual([
       { text: "First line\nSecond line", author: "Ada", restoreFocus: false },
     ]);
     wrapper.unmount();

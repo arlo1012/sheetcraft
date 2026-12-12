@@ -17,11 +17,8 @@ const props = defineProps<{
   addressLabel: string;
   selectionDimensionLabel?: string;
   definedNames?: readonly AddressInputDefinedName[];
-}>();
-
-const emit = defineEmits<{
-  navigate: [address: string];
-  cancel: [];
+  navigate(address: string): void;
+  cancelEdit(): void;
 }>();
 
 const { t } = useAppI18n();
@@ -103,7 +100,7 @@ function submit(): void {
   if (isComposing.value) return;
   const normalized = normalizeAddressDraft(draft.value);
   if (normalized) {
-    emit("navigate", normalized);
+    props.navigate(normalized);
   }
   reset();
   input.value?.blur();
@@ -128,13 +125,13 @@ function onKeydown(_value: string | number, context: { e: KeyboardEvent }): void
     namesOpen.value = false;
     reset();
     input.value?.blur();
-    emit("cancel");
+    props.cancelEdit();
   }
 }
 
 function selectDefinedName(name: string): void {
   namesOpen.value = false;
-  emit("navigate", name);
+  props.navigate(name);
   reset();
   input.value?.blur();
 }

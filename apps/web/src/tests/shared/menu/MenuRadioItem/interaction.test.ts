@@ -26,6 +26,22 @@ describe("MenuRadioItem", () => {
     }
   });
 
+  test("keeps the checked semantics when changing or hiding the indicator", async () => {
+    const wrapper = mount(MenuRadioItem, {
+      props: { checked: true, indicator: "check" },
+      slots: { default: "Copy cells" },
+    });
+    try {
+      expect(wrapper.attributes("aria-checked")).toBe("true");
+      expect(wrapper.find(".lucide-check").exists()).toBe(true);
+      await wrapper.setProps({ indicator: "none" });
+      expect(wrapper.attributes("aria-checked")).toBe("true");
+      expect(wrapper.find(".sheetcraft-menu-item__icon").exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   test("disables pointer and keyboard activation together", async () => {
     const wrapper = mount(MenuRadioItem, {
       props: { checked: false, disabled: true },

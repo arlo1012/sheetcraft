@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DialogSession from "../../shared/dialog/DialogSession.vue";
 import { defineAsyncComponent, type ComponentPublicInstance } from "vue";
 import type {
   CellAddress,
@@ -35,6 +36,7 @@ import type WorkbookFindDialogType from "../../modules/workbook/components/Workb
 import type {
   WorkbookFindFormatMode,
   WorkbookFindMode,
+  WorkbookFindNavigationActions,
   WorkbookFindOptions,
   WorkbookFindResult,
 } from "../../modules/workbook/workbook-find-types";
@@ -176,11 +178,9 @@ defineProps<{
     onFindAll: () => void;
     onReplace: () => void;
     onReplaceAll: () => void;
-    onGoTo: (target: Parameters<ReturnType<typeof useWorkbookGoToController>["locate"]>[0]) => void;
-    onSelectGoToResult: (
-      item: Parameters<ReturnType<typeof useWorkbookGoToController>["selectResult"]>[0],
-    ) => void;
-    onSelectResult: (item: WorkbookFindResult) => void;
+    onGoTo: WorkbookFindNavigationActions["locate"];
+    onSelectGoToResult: WorkbookFindNavigationActions["selectGoToResult"];
+    onSelectResult: WorkbookFindNavigationActions["selectFindResult"];
     onPickFormat: (mode: WorkbookFindFormatMode, target?: "find" | "replace") => void;
     onConfigureFormat: (target?: "find" | "replace") => void;
     onClearReplacementFormat: () => void;
@@ -252,67 +252,68 @@ export type { WorkbookFindDialogType };
     @confirm="onConfirmCellFormat($event)"
     @cancel="onCloseCellFormat()"
   />
-  <CreateTableDialog
-    v-if="tableActions.createTarget.value && tableActions.createInitial.value"
-    :key="tableActions.createTarget.value.dialogId"
-    :initial="tableActions.createInitial.value"
-    :intent="tableActions.createTarget.value.intent"
-    :error="tableActions.error.value"
-    :suspended="pickingTableRange"
-    :select-reference="selectTableReference"
-    @confirm="tableActions.createTarget.value.confirm"
-    @cancel="tableActions.createTarget.value.cancel"
-  />
-  <TableSettingsDialog
-    v-if="tableActions.settingsTarget.value"
-    :key="tableActions.settingsTarget.value.dialogId"
-    :initial="tableActions.settingsTarget.value.initial"
-    :error="tableActions.error.value"
-    :suspended="pickingTableRange"
-    :select-reference="selectTableReference"
-    @confirm="tableActions.settingsTarget.value.confirm"
-    @convert="tableActions.settingsTarget.value.convert"
-    @cancel="tableActions.settingsTarget.value.cancel"
-  />
-  <ResizeTableDialog
-    v-if="tableActions.resizeTarget.value"
-    :key="tableActions.resizeTarget.value.dialogId"
-    :initial="tableActions.resizeTarget.value.range"
-    :error="tableActions.error.value"
-    :suspended="pickingTableRange"
-    :select-reference="selectTableReference"
-    @confirm="tableActions.resizeTarget.value.confirm"
-    @cancel="tableActions.resizeTarget.value.cancel"
-  />
-  <CalculatedColumnDialog
-    v-if="tableActions.calculatedColumnTarget.value"
-    :key="tableActions.calculatedColumnTarget.value.dialogId"
-    :initial="tableActions.calculatedColumnTarget.value.initial"
-    :table-name="tableActions.calculatedColumnTarget.value.tableName"
-    :column-name="tableActions.calculatedColumnTarget.value.columnName"
-    :range-label="tableActions.calculatedColumnTarget.value.rangeLabel"
-    :anchor-label="tableActions.calculatedColumnTarget.value.anchorLabel"
-    :error="tableActions.error.value"
-    @confirm="tableActions.calculatedColumnTarget.value.confirm"
-    @cancel="tableActions.calculatedColumnTarget.value.cancel"
-  />
-  <HyperlinkDialog
-    v-if="hyperlinkActions.dialog.value"
-    :key="hyperlinkActions.dialog.value.dialogId"
-    :draft="hyperlinkActions.dialog.value.initial"
-    :error="hyperlinkActions.error.value"
-    :names="hyperlinkActions.names.value"
-    :recent-emails="hyperlinkActions.recentEmails.value"
-    :current-sheet-name="activeSheet.name"
-    :sheets="
-      sheets
-        .filter((sheet) => !sheet.properties.hidden)
-        .map((sheet) => ({ id: sheet.id, name: sheet.name }))
-    "
-    @confirm="hyperlinkActions.dialog.value.confirm"
-    @remove="hyperlinkActions.dialog.value.remove"
-    @cancel="hyperlinkActions.dialog.value.cancel"
-  />
+  <DialogSession :session="tableActions.createTarget.value" v-slot="{ session }">
+    <CreateTableDialog
+      v-if="tableActions.createInitial.value"
+      :initial="tableActions.createInitial.value"
+      :intent="session.intent"
+      :error="tableActions.error.value"
+      :suspended="pickingTableRange"
+      :select-reference="selectTableReference"
+      @confirm="session.confirm"
+      @cancel="session.cancel"
+    />
+  </DialogSession>
+  <DialogSession :session="tableActions.settingsTarget.value" v-slot="{ session }">
+    <TableSettingsDialog
+      :initial="session.initial"
+      :error="tableActions.error.value"
+      :suspended="pickingTableRange"
+      :select-reference="selectTableReference"
+      @confirm="session.confirm"
+      @convert="session.convert"
+      @cancel="session.cancel"
+    />
+  </DialogSession>
+  <DialogSession :session="tableActions.resizeTarget.value" v-slot="{ session }">
+    <ResizeTableDialog
+      :initial="session.range"
+      :error="tableActions.error.value"
+      :suspended="pickingTableRange"
+      :select-reference="selectTableReference"
+      @confirm="session.confirm"
+      @cancel="session.cancel"
+    />
+  </DialogSession>
+  <DialogSession :session="tableActions.calculatedColumnTarget.value" v-slot="{ session }">
+    <CalculatedColumnDialog
+      :initial="session.initial"
+      :table-name="session.tableName"
+      :column-name="session.columnName"
+      :range-label="session.rangeLabel"
+      :anchor-label="session.anchorLabel"
+      :error="tableActions.error.value"
+      @confirm="session.confirm"
+      @cancel="session.cancel"
+    />
+  </DialogSession>
+  <DialogSession :session="hyperlinkActions.dialog.value" v-slot="{ session }">
+    <HyperlinkDialog
+      :draft="session.initial"
+      :error="hyperlinkActions.error.value"
+      :names="hyperlinkActions.names.value"
+      :recent-emails="hyperlinkActions.recentEmails.value"
+      :current-sheet-name="activeSheet.name"
+      :sheets="
+        sheets
+          .filter((sheet) => !sheet.properties.hidden)
+          .map((sheet) => ({ id: sheet.id, name: sheet.name }))
+      "
+      @confirm="session.confirm"
+      @remove="session.remove"
+      @cancel="session.cancel"
+    />
+  </DialogSession>
   <NewCellStyleDialog
     v-if="cellStyleActions.styleDraft.value"
     :style-definition="cellStyleActions.styleDraft.value.style"
@@ -407,6 +408,11 @@ export type { WorkbookFindDialogType };
     :go-to-status="find.workbookGoTo.status.value"
     :visible="find.visible"
     :query="find.query"
+    :navigation-actions="{
+      locate: find.onGoTo,
+      selectFindResult: find.onSelectResult,
+      selectGoToResult: find.onSelectGoToResult,
+    }"
     :history="find.history"
     :options="find.options"
     :expanded="find.optionsExpanded"
@@ -425,9 +431,6 @@ export type { WorkbookFindDialogType };
     @find-all="find.onFindAll"
     @replace="find.onReplace"
     @replace-all="find.onReplaceAll"
-    @go-to="find.onGoTo"
-    @select-go-to-result="find.onSelectGoToResult"
-    @select-result="find.onSelectResult"
     @pick-format="find.onPickFormat($event, 'find')"
     @configure-format="find.onConfigureFormat()"
     @configure-replacement-format="find.onConfigureFormat('replace')"

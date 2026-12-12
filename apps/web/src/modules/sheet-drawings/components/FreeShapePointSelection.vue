@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type CSSProperties } from "vue";
-import { Check } from "lucide-vue-next";
 import { pictureFrameLocalToWorld } from "@sheetcraft/core/picture-frame";
 import { isShapeFreePathClosed } from "@sheetcraft/core/shape-free-path";
 import type { SheetGraphicDrawing } from "@sheetcraft/core/sheet-drawings";
@@ -572,61 +571,55 @@ onBeforeUnmount(() => {
           {{ labels.close }}
         </MenuItem>
         <MenuSeparator />
-        <MenuItem
-          v-if="menu.kind === 'vertex'"
-          role="menuitemradio"
-          :aria-checked="menuPointType === 'smooth'"
-          :disabled="disabled"
-          data-free-shape-point-action="smooth"
-          @select="menu.actions.smooth"
-        >
-          <template #icon><Check v-if="menuPointType === 'smooth'" /></template>
-          {{ labels.smooth }}
-        </MenuItem>
-        <MenuItem
-          v-if="menu.kind === 'vertex'"
-          role="menuitemradio"
-          :aria-checked="menuPointType === 'straight'"
-          :disabled="disabled"
-          data-free-shape-point-action="straight"
-          @select="menu.actions.straight"
-        >
-          <template #icon><Check v-if="menuPointType === 'straight'" /></template>
-          {{ labels.straight }}
-        </MenuItem>
-        <MenuItem
-          v-if="menu.kind === 'vertex'"
-          role="menuitemradio"
-          :aria-checked="menuPointType === 'corner'"
-          :disabled="disabled"
-          data-free-shape-point-action="corner"
-          @select="menu.actions.corner"
-        >
-          <template #icon><Check v-if="menuPointType === 'corner'" /></template>
-          {{ labels.corner }}
-        </MenuItem>
-        <MenuItem
-          v-if="menu.kind === 'segment'"
-          role="menuitemradio"
-          :aria-checked="menuSegmentType === 'straight'"
-          :disabled="disabled"
-          data-free-shape-point-action="straight-segment"
-          @select="menu.actions['straight-segment']"
-        >
-          <template #icon><Check v-if="menuSegmentType === 'straight'" /></template>
-          {{ labels.straightSegment }}
-        </MenuItem>
-        <MenuItem
-          v-if="menu.kind === 'segment'"
-          role="menuitemradio"
-          :aria-checked="menuSegmentType === 'curved'"
-          :disabled="disabled"
-          data-free-shape-point-action="curved-segment"
-          @select="menu.actions['curved-segment']"
-        >
-          <template #icon><Check v-if="menuSegmentType === 'curved'" /></template>
-          {{ labels.curvedSegment }}
-        </MenuItem>
+        <template v-if="menu.kind === 'vertex'">
+          <MenuItem
+            role="menuitemradio"
+            :checked="menuPointType === 'smooth'"
+            :disabled="disabled"
+            data-free-shape-point-action="smooth"
+            @select="menu.actions.smooth"
+          >
+            {{ labels.smooth }}
+          </MenuItem>
+          <MenuItem
+            role="menuitemradio"
+            :checked="menuPointType === 'straight'"
+            :disabled="disabled"
+            data-free-shape-point-action="straight"
+            @select="menu.actions.straight"
+          >
+            {{ labels.straight }}
+          </MenuItem>
+          <MenuItem
+            role="menuitemradio"
+            :checked="menuPointType === 'corner'"
+            :disabled="disabled"
+            data-free-shape-point-action="corner"
+            @select="menu.actions.corner"
+          >
+            {{ labels.corner }}
+          </MenuItem>
+        </template>
+        <template v-else>
+          <MenuItem
+            role="menuitemradio"
+            :checked="menuSegmentType === 'straight'"
+            :disabled="disabled"
+            data-free-shape-point-action="straight-segment"
+            @select="menu.actions['straight-segment']"
+          >
+            {{ labels.straightSegment }}
+          </MenuItem>
+          <MenuItem
+            role="menuitemradio"
+            :checked="menuSegmentType === 'curved'"
+            :disabled="disabled"
+            data-free-shape-point-action="curved-segment"
+            @select="menu.actions['curved-segment']"
+          >
+            {{ labels.curvedSegment }}
+          </MenuItem>
+        </template>
         <MenuSeparator />
         <MenuItem
           :disabled="disabled"

@@ -6,8 +6,8 @@ import { createRowVisibilityIndex } from "@sheetcraft/sheet-engine/visibility";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import { createPictureViewMetrics } from "@sheetcraft/sheet-engine/picture-frame-layout";
 import SheetOwnedPictureGroupLayer from "../../../../../modules/sheet-images/components/SheetOwnedPictureGroupLayer.vue";
-import SheetOwnedPictureContextMenu from "../../../../../modules/sheet-images/components/SheetOwnedPictureContextMenu.vue";
-import SheetPictureSelectionToolbar from "../../../../../modules/sheet-images/components/SheetPictureSelectionToolbar.vue";
+import PictureContextMenu from "../../../../../modules/sheet-images/components/PictureContextMenu.vue";
+import FloatingObjectSelectionToolbar from "../../../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue";
 import type { OwnedPictureSelectionSnapshot } from "../../../../../modules/sheet-images/owned-picture-selection-commands";
 import type {
   PictureAlignment,
@@ -62,7 +62,7 @@ function fixture() {
     global: {
       plugins: [createAppI18n("en-US")],
       stubs: {
-        SheetOwnedPictureContextMenu: true,
+        PictureContextMenu: true,
         SheetPictureGroupToolbar: true,
       },
     },
@@ -170,9 +170,9 @@ describe("SheetOwnedPictureGroupLayer displayed commands", () => {
     const ids = [f.group.id, f.framed.id, f.legacy.id];
     await f.wrapper.setProps({ selectedRootIds: ids });
     await vi.waitFor(() =>
-      expect(f.wrapper.findComponent(SheetPictureSelectionToolbar).props("count")).toBe(3),
+      expect(f.wrapper.findComponent(FloatingObjectSelectionToolbar).props("count")).toBe(3),
     );
-    const toolbar = f.wrapper.findComponent(SheetPictureSelectionToolbar);
+    const toolbar = f.wrapper.findComponent(FloatingObjectSelectionToolbar);
     expect(toolbar.exists()).toBe(true);
     expect(toolbar.props("count")).toBe(3);
     const captured = toolbar.vm.$.vnode.props!;
@@ -194,13 +194,13 @@ describe("SheetOwnedPictureGroupLayer displayed commands", () => {
       selectedRootId: f.framed.id,
       selectedRootIds: [f.legacy.id, f.framed.id],
     });
-    expect(f.wrapper.findComponent(SheetPictureSelectionToolbar).props("count")).toBe(2);
-    const current = f.wrapper.findComponent(SheetPictureSelectionToolbar);
+    expect(f.wrapper.findComponent(FloatingObjectSelectionToolbar).props("count")).toBe(2);
+    const current = f.wrapper.findComponent(FloatingObjectSelectionToolbar);
     current.vm.$emit("align", "left", "selection", current.props("selectionKey"));
     expect(f.apply).toHaveBeenCalledOnce();
     expect(f.apply.mock.calls[0]![0][1]).toEqual(f.group);
     await f.wrapper.setProps({ selectedRootId: f.legacy.id, selectedRootIds: [f.legacy.id] });
-    expect(f.wrapper.findComponent(SheetPictureSelectionToolbar).exists()).toBe(false);
+    expect(f.wrapper.findComponent(FloatingObjectSelectionToolbar).exists()).toBe(false);
     f.wrapper.unmount();
   });
 
@@ -208,16 +208,16 @@ describe("SheetOwnedPictureGroupLayer displayed commands", () => {
     const f = fixture();
     expect(f.api.handleSurfaceContextMenu(f.menuEvent(), { x: 275, y: 130 })).toBe(true);
     await f.wrapper.vm.$nextTick();
-    const first = f.wrapper.findComponent(SheetOwnedPictureContextMenu);
-    const oldDelete = first.vm.$.vnode.props!.onDelete as () => void;
-    const oldClose = first.vm.$.vnode.props!.onClose as (restore: boolean) => void;
+    const first = f.wrapper.findComponent(PictureContextMenu);
+    const oldDelete = first.props("actions").delete;
+    const oldClose = first.props("actions").close;
     expect(f.api.handleSurfaceContextMenu(f.menuEvent(), { x: 275, y: 130 })).toBe(true);
     await f.wrapper.vm.$nextTick();
     oldDelete();
     oldClose(false);
     expect(f.wrapper.emitted("delete")).toBeUndefined();
-    expect(f.wrapper.findComponent(SheetOwnedPictureContextMenu).exists()).toBe(true);
-    f.wrapper.findComponent(SheetOwnedPictureContextMenu).vm.$emit("delete");
+    expect(f.wrapper.findComponent(PictureContextMenu).exists()).toBe(true);
+    f.wrapper.findComponent(PictureContextMenu).props("actions").delete();
     expect(f.wrapper.emitted("delete")).toEqual([[[f.group.id], f.owner]]);
     f.wrapper.unmount();
   });
@@ -228,15 +228,15 @@ describe("SheetOwnedPictureGroupLayer displayed commands", () => {
     await f.wrapper.setProps({ selectedPath: path, readOnly: true });
     const active = f.wrapper.find("[data-owned-picture-selected]:not([data-passive-outline])");
     await active.trigger("keydown", { key: "F10", shiftKey: true });
-    const menu = f.wrapper.findComponent(SheetOwnedPictureContextMenu);
+    const menu = f.wrapper.findComponent(PictureContextMenu);
     expect(menu.exists()).toBe(true);
     expect(menu.props("canUngroup")).toBe(false);
     expect(menu.props("readOnly")).toBe(true);
-    const oldCut = menu.vm.$.vnode.props!.onCut as () => void;
+    const oldCut = menu.props("actions").cut;
     oldCut();
     expect(f.wrapper.emitted("cut")).toBeUndefined();
     await active.trigger("keydown", { key: "ContextMenu" });
-    f.wrapper.findComponent(SheetOwnedPictureContextMenu).vm.$emit("copy");
+    f.wrapper.findComponent(PictureContextMenu).props("actions").copy();
     expect(f.wrapper.emitted("copy")).toEqual([[path, f.owner]]);
     expect(f.apply).not.toHaveBeenCalled();
     f.wrapper.unmount();
@@ -254,17 +254,16 @@ test.each(["replace", "save", "crop", "annotate", "preview"] as const)(
     });
     const selected = f.wrapper.get("[data-owned-picture-selected]:not([data-passive-outline])");
     await selected.trigger("keydown", { key: "ContextMenu" });
-    const old = f.wrapper.getComponent(SheetOwnedPictureContextMenu),
-      key = `on${action[0]!.toUpperCase()}${action.slice(1)}`,
-      callback = old.vm.$.vnode.props![key] as () => void;
+    const old = f.wrapper.getComponent(PictureContextMenu),
+      callback = old.props("actions")[action];
     expect(old.props("canSource")).toBe(true);
     expect(old.props("sourceUnavailable")).toBe(false);
-    old.vm.$emit("close", false);
+    old.props("actions").close(false);
     await f.wrapper.vm.$nextTick();
     await selected.trigger("keydown", { key: "ContextMenu" });
     callback();
     expect(f.wrapper.emitted("sourceAction")).toBeUndefined();
-    f.wrapper.getComponent(SheetOwnedPictureContextMenu).vm.$emit(action);
+    f.wrapper.getComponent(PictureContextMenu).props("actions")[action]();
     expect(f.wrapper.emitted("sourceAction")).toEqual([[action, path, f.owner]]);
     f.wrapper.unmount();
   },
@@ -274,22 +273,22 @@ test("owned container has no source actions and readonly leaf saves without edit
   await f.wrapper.setProps({ assetUrls: new Map([["synthetic-asset", "blob:source"]]) });
   expect(f.api.handleSurfaceContextMenu(f.menuEvent(), { x: 275, y: 130 })).toBe(true);
   await f.wrapper.vm.$nextTick();
-  let menu = f.wrapper.getComponent(SheetOwnedPictureContextMenu);
+  let menu = f.wrapper.getComponent(PictureContextMenu);
   expect(menu.props("canSource")).toBe(false);
-  menu.vm.$emit("replace");
+  menu.props("actions").replace();
   expect(f.wrapper.emitted("sourceAction")).toBeUndefined();
   const path = [f.group.id, f.group.members[0]!.id];
   await f.wrapper.setProps({ selectedPath: path, readOnly: true });
   await f.wrapper
     .get("[data-owned-picture-selected]:not([data-passive-outline])")
     .trigger("keydown", { key: "ContextMenu" });
-  menu = f.wrapper.getComponent(SheetOwnedPictureContextMenu);
-  menu.vm.$emit("crop");
+  menu = f.wrapper.getComponent(PictureContextMenu);
+  menu.props("actions").crop();
   expect(f.wrapper.emitted("sourceAction")).toBeUndefined();
   await f.wrapper
     .get("[data-owned-picture-selected]:not([data-passive-outline])")
     .trigger("keydown", { key: "ContextMenu" });
-  f.wrapper.getComponent(SheetOwnedPictureContextMenu).vm.$emit("save");
+  f.wrapper.getComponent(PictureContextMenu).props("actions").save();
   expect(f.wrapper.emitted("sourceAction")).toEqual([["save", path, f.owner]]);
   f.wrapper.unmount();
 });
@@ -304,12 +303,12 @@ test("busy owned-source commands cannot replace an in-flight source operation", 
   await f.wrapper
     .get("[data-owned-picture-selected]:not([data-passive-outline])")
     .trigger("keydown", { key: "ContextMenu" });
-  const menu = f.wrapper.getComponent(SheetOwnedPictureContextMenu);
-  const replace = menu.vm.$.vnode.props!.onReplace as () => void;
+  const menu = f.wrapper.getComponent(PictureContextMenu);
+  const replace = menu.props("actions").replace;
   await f.wrapper.setProps({ sourceToolsDisabled: true });
   replace();
   expect(f.wrapper.emitted("sourceAction")).toBeUndefined();
-  expect(f.wrapper.findComponent(SheetOwnedPictureContextMenu).exists()).toBe(true);
+  expect(f.wrapper.findComponent(PictureContextMenu).exists()).toBe(true);
   await f.wrapper.setProps({ sourceToolsDisabled: false });
   replace();
   expect(f.wrapper.emitted("sourceAction")).toEqual([["replace", path, f.owner]]);
