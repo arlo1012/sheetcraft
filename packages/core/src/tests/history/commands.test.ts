@@ -4,7 +4,12 @@ import {
   createBatchSetCellContentsCommand,
   createSetCellContentCommand,
 } from "../../commands/index.js";
-import { executeWorkbookCommand, redoWorkbookCommand, undoWorkbookCommand } from "../../history.js";
+import {
+  executeWorkbookCommand,
+  redoWorkbookCommand,
+  replayWorkbookHistory,
+  undoWorkbookCommand,
+} from "../../history.js";
 import { getActiveSheet, getCellValue } from "../../workbook.js";
 
 describe("workbook commands and history", () => {
@@ -104,6 +109,27 @@ describe("workbook commands and history", () => {
     );
     expect(session.history.redoStack).toHaveLength(0);
     expect(redoWorkbookCommand(session)).toBe(false);
+  });
+
+  test("rejecting a command after a stale entry leaves the real edit available for replay", () => {
+    const session = createTestWorkbookSession();
+    const { history } = session;
+    const sheet = getActiveSheet(session.workbook);
+    const address = { row: 0, column: 0 };
+    const set = createSetCellContentCommand(sheet.id, address, { kind: "literal", value: 7 });
+    executeWorkbookCommand(session, set);
+    const first = history.undoStack[0]!;
+    history.undoStack.push({ command: set, operation: "cells.paste" });
+    const revision = history.revision;
+    expect(replayWorkbookHistory(session, "undo", (command) => command === set)).toBeUndefined();
+    expect(history.revision).toBe(revision + 1);
+    expect(history.undoStack).toEqual([first]);
+    expect(history.redoStack).toHaveLength(0);
+    expect(getCellValue(sheet, address)).toBe(7);
+    expect(replayWorkbookHistory(session, "undo")).toBe(first);
+    expect(getCellValue(sheet, address)).toBeNull();
+    expect(redoWorkbookCommand(session)).toBe(true);
+    expect(getCellValue(sheet, address)).toBe(7);
   });
 
   test("keeps a corrupt undo entry when applying it fails", () => {
