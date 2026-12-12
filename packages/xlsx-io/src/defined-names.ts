@@ -1,8 +1,10 @@
 import { strFromU8, strToU8 } from "fflate/browser";
-import { decodeXmlEntities, OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
+import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import type { CellRange, DefinedName, Sheet, Workbook } from "@sheetcraft/core/workbook";
 import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from "@sheetcraft/core/workbook";
 import type { CompatibilityReportBuilder } from "./report.js";
+import { columnLabel } from "./codec-shared.js";
+import { decodeXmlEntities, escapeXml } from "./xml-text.js";
 
 const NAME_PATTERN = /^[\p{L}_][\p{L}\p{N}_]*$/u;
 const MAX_DEFINED_NAME_COMMENT_LENGTH = 255;
@@ -13,14 +15,6 @@ type XlsxDefinedName = Readonly<{
   comment?: string;
   reference: string;
 }>;
-
-function escapeXml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!,
-  );
-}
 
 /** XML attributes normalize raw whitespace, so preserve textarea content explicitly. */
 function escapeXmlAttribute(value: string): string {
@@ -150,17 +144,6 @@ export function readDefinedNames(
     index += 1;
   }
   return definitions;
-}
-
-function columnLabel(column: number): string {
-  let value = column + 1;
-  let result = "";
-  while (value > 0) {
-    const remainder = (value - 1) % 26;
-    result = String.fromCharCode(65 + remainder) + result;
-    value = Math.floor((value - 1) / 26);
-  }
-  return result;
 }
 
 function quoteSheetName(name: string): string {

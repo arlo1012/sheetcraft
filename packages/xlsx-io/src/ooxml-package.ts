@@ -14,30 +14,6 @@ export type ArchiveEntries = Record<string, Uint8Array>;
 export type WorksheetPart = Readonly<{ path: string; xml: string }>;
 export type PackageRelationship = Readonly<{ target: string; type: string }>;
 
-const NAMED_XML_ENTITIES: Record<string, string> = {
-  amp: "&",
-  apos: "'",
-  gt: ">",
-  lt: "<",
-  quot: '"',
-};
-
-/** Single-pass XML character and predefined entity decoder. */
-export function decodeXmlEntities(value: string): string {
-  if (!value.includes("&")) return value;
-  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|apos|gt|lt|quot);/gi, (entity, token: string) => {
-    const normalized = token.toLowerCase();
-    const named = NAMED_XML_ENTITIES[normalized];
-    if (named !== undefined) return named;
-    const codePoint = normalized.startsWith("#x")
-      ? Number.parseInt(normalized.slice(2), 16)
-      : Number.parseInt(normalized.slice(1), 10);
-    return Number.isSafeInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
-      ? String.fromCodePoint(codePoint)
-      : entity;
-  });
-}
-
 /**
  * Single-unzip OOXML archive facade with lazy text, XML, relationship, and
  * worksheet-target caches shared across all decode sub-readers.

@@ -1,4 +1,5 @@
-import { decodeXmlEntities, OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
+import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
+import { decodeXmlEntities } from "./xml-text.js";
 
 // Leave the slash in "/>" for the first alternative so a blank cell cannot
 // consume its neighbour's body through the next closing tag.

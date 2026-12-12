@@ -7,6 +7,8 @@ import {
   type WorkbookTheme,
 } from "@sheetcraft/core/workbook-theme";
 import type { Sheet } from "@sheetcraft/core/workbook";
+import { cellAddressLabel } from "./codec-shared.js";
+import { rawAttribute as attribute, escapeXml } from "./xml-text.js";
 
 type Xf = { attributes: string; body: string };
 
@@ -25,10 +27,6 @@ const SLOT_INDEX: Record<ThemeColorSlot, number> = {
   followedHyperlink: 11,
 };
 
-function attribute(attributes: string, name: string): string | undefined {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`\\b${escaped}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, "i").exec(attributes)?.[2];
-}
 function collection(xml: string, name: string): string | undefined {
   return new RegExp(`<${name}\\b[^><]*>([\\s\\S]*?)<\\/${name}>`, "i").exec(xml)?.[1];
 }
@@ -54,15 +52,6 @@ function replaceCollection(xml: string, name: string, entryName: string, content
     () => `<${name} count="${count}">${content}</${name}>`,
   );
 }
-function cellReference(row: number, column: number): string {
-  let number = column + 1;
-  let result = "";
-  while (number > 0) {
-    result = String.fromCharCode(65 + ((number - 1) % 26)) + result;
-    number = Math.floor((number - 1) / 26);
-  }
-  return `${result}${row + 1}`;
-}
 function colorXml(reference: ThemeColorReference): string {
   const tint =
     reference.tint === undefined || reference.tint === 0 ? "" : ` tint="${reference.tint}"`;
@@ -72,13 +61,6 @@ function fillColorXml(reference: ThemeColorReference): string {
   const tint =
     reference.tint === undefined || reference.tint === 0 ? "" : ` tint="${reference.tint}"`;
   return `<fgColor theme="${SLOT_INDEX[reference.slot]}"${tint}/>`;
-}
-function escapeXml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!,
-  );
 }
 function patchFont(xml: string, style: CellStyle, theme: WorkbookTheme | undefined): string {
   const selfClosing = /<font\b([^>]*)\/>/i.exec(xml);
@@ -172,7 +154,7 @@ export function writeXlsxThemeStyleBindings(
       const row = Number(rowPart);
       const column = Number(columnPart);
       if (!Number.isInteger(row) || !Number.isInteger(column) || row < 0 || column < 0) continue;
-      stylesByReference.set(cellReference(row, column), style);
+      stylesByReference.set(cellAddressLabel(row, column), style);
     }
     if (stylesByReference.size === 0) continue;
     worksheetXml = worksheetXml.replace(/<c\b([^>]*)>/gi, (opening, attributes) => {

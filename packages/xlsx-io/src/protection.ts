@@ -9,6 +9,7 @@ import { formatCellAddress, parseCellAddress } from "@sheetcraft/core/coordinate
 import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import { readXlsxWorksheetPartTargets } from "./raw-cell-values.js";
 import type { CompatibilityReportBuilder } from "./report.js";
+import { escapeXml } from "./xml-text.js";
 
 function decode(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (entity, token: string) => {
@@ -26,12 +27,6 @@ function decode(value: string): string {
 function attr(xml: string, name: string): string | undefined {
   const match = new RegExp(`\\b${name}\\s*=\\s*(["'])(.*?)\\1`, "i").exec(xml);
   return match ? decode(match[2]!) : undefined;
-}
-function escape(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[char]!,
-  );
 }
 const truthy = (value: string | undefined) => value === "1" || value === "true";
 const falsy = (value: string | undefined) => value === "0" || value === "false";
@@ -68,7 +63,7 @@ function readPassword(
 function writePassword(password: ProtectionPassword | undefined, workbook = false): string {
   if (!password) return "";
   if (password.kind === "legacy")
-    return ` ${workbook ? "workbookPassword" : "password"}="${escape(password.hash)}"`;
+    return ` ${workbook ? "workbookPassword" : "password"}="${escapeXml(password.hash)}"`;
   const prefix = workbook ? "workbook" : "";
   const name = (key: string) => (prefix ? prefix + key[0]!.toUpperCase() + key.slice(1) : key);
   return ` ${name("algorithmName")}="${password.algorithmName}" ${name("hashValue")}="${password.hashValue}" ${name("saltValue")}="${password.saltValue}" ${name("spinCount")}="${password.spinCount}"`;
@@ -181,7 +176,7 @@ export function writeXlsxProtection(
       ? `<sheetProtection sheet="1" objects="${settings?.editObjects ? 0 : 1}" scenarios="1"${permissions}${settings?.selectLockedCells === false ? ' selectLockedCells="1"' : ""}${settings?.selectUnlockedCells === false ? ' selectUnlockedCells="1"' : ""}${writePassword(settings?.password)}/>`
       : "";
     const ranges = settings?.editableRanges.length
-      ? `<protectedRanges>${settings.editableRanges.map((entry) => `<protectedRange name="${escape(entry.name)}"${writePassword(entry.password)} sqref="${formatCellAddress(entry.range.start)}:${formatCellAddress(entry.range.end)}"/>`).join("")}</protectedRanges>`
+      ? `<protectedRanges>${settings.editableRanges.map((entry) => `<protectedRange name="${escapeXml(entry.name)}"${writePassword(entry.password)} sqref="${formatCellAddress(entry.range.start)}:${formatCellAddress(entry.range.end)}"/>`).join("")}</protectedRanges>`
       : "";
     xml = xml
       .replace(/<sheetProtection\b[^>]*\/>/g, "")

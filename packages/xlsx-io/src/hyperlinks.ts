@@ -1,38 +1,9 @@
 import { strFromU8, strToU8, type Zippable } from "fflate/browser";
 import type { CellHyperlink, Sheet } from "@sheetcraft/core/workbook";
 import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
+import { namedAttribute as attribute, escapeXml } from "./xml-text.js";
 
 type RawHyperlinks = Array<Map<string, CellHyperlink>>;
-
-function attribute(attributes: string, name: string): string | undefined {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`\\b${escaped}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, "i").exec(attributes);
-  return match?.[2]?.replace(
-    /&(?:amp|apos|gt|lt|quot);/gi,
-    (value) =>
-      ({
-        "&amp;": "&",
-        "&apos;": "'",
-        "&gt;": ">",
-        "&lt;": "<",
-        "&quot;": '"',
-      })[value] ?? value,
-  );
-}
-
-function escapeXml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&apos;",
-      })[character]!,
-  );
-}
 
 function sheetPartNames(pkg: OoxmlPackage): readonly string[] {
   const workbookOrder = pkg.worksheetTargets;

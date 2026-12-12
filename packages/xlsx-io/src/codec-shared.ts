@@ -8,6 +8,15 @@ import type { CompatibilityReportBuilder } from "./report.js";
 
 export const MAX_SPARSE_CELLS = 200_000;
 
+export function columnIndex(label: string): number | null {
+  let value = 0;
+  for (const character of label.toUpperCase()) {
+    if (character < "A" || character > "Z") return null;
+    value = value * 26 + character.charCodeAt(0) - 64;
+  }
+  return value > 0 ? value - 1 : null;
+}
+
 export function columnLabel(column: number): string {
   let value = column + 1;
   let result = "";

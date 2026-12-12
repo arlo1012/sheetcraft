@@ -1,4 +1,5 @@
 import { strFromU8, strToU8 } from "fflate/browser";
+import { escapeXml } from "./xml-text.js";
 
 export type NativeCellImage = Readonly<{
   /** Zero-based worksheet index in the generated XLSX package. */
@@ -58,14 +59,6 @@ function sanitizeXmlText(value: string): string {
       result += character;
   }
   return result;
-}
-
-function escapeXml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!,
-  );
 }
 
 function readEntry(entries: Readonly<Record<string, Uint8Array>>, name: string): string {

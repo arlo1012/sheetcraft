@@ -1,3 +1,5 @@
+import { rawAttribute as attribute } from "./xml-text.js";
+
 const DEFAULT_THEME = [
   "FFFFFF",
   "000000",
@@ -29,11 +31,6 @@ const INDEXED_COLORS: Record<number, string> = {
   22: "C0C0C0",
   23: "808080",
 };
-
-function attribute(attributes: string, name: string): string | undefined {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`\\b${escaped}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, "i").exec(attributes)?.[2];
-}
 
 function themeColors(themeXml: string | undefined): readonly string[] {
   if (!themeXml) return DEFAULT_THEME;

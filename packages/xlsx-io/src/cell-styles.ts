@@ -13,6 +13,7 @@ import { readXlsxDxfStyle, xlsxDxfXml } from "./conditional-formatting.js";
 import { materializeXlsxStyleColors } from "./xlsx-colors.js";
 import { readXlsxWorksheetPartTargets } from "./raw-cell-values.js";
 import { cellAddressLabel } from "./codec-shared.js";
+import { namedAttribute as attribute, escapeXml as encodeXml } from "./xml-text.js";
 
 type Xf = Readonly<{ attributes: string; body: string }>;
 
@@ -49,33 +50,6 @@ const INCLUDE_STYLE_KEYS: Record<CellStyleInclude, Array<keyof CellStyle>> = {
   ],
   fill: ["fillColor", "fillColorTheme", "fillPattern", "fillPatternColor", "fillGradient"],
 };
-
-function decodeXml(value: string): string {
-  return value.replace(
-    /&(?:amp|apos|gt|lt|quot);/gi,
-    (entity) => ({ "&amp;": "&", "&apos;": "'", "&gt;": ">", "&quot;": '"' })[entity] ?? entity,
-  );
-}
-
-function encodeXml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&apos;",
-      })[character]!,
-  );
-}
-
-function attribute(attributes: string, name: string): string | undefined {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`\\b${escaped}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, "i").exec(attributes);
-  return match ? decodeXml(match[2] ?? "") : undefined;
-}
 
 function collection(xml: string, name: string): string | undefined {
   return new RegExp(`<${name}\\b[^><]*>([\\s\\S]*?)<\\/${name}>`, "i").exec(xml)?.[1];

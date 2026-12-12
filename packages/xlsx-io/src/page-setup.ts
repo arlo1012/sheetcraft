@@ -9,6 +9,8 @@ import {
 } from "@sheetcraft/core/page-setup";
 import type { CellRange, Sheet, Workbook } from "@sheetcraft/core/workbook";
 import type { CompatibilityReportBuilder } from "./report.js";
+import { columnLabel } from "./codec-shared.js";
+import { attribute, decodeXmlEntities as decodeXml, escapeXml as encodeXml } from "./xml-text.js";
 
 const MILLIMETRES_PER_INCH = 25.4;
 const PAPER_SIZES = new Map<number, SheetPageSetup["paperSize"]>([
@@ -26,34 +28,6 @@ const PAPER_SIZES = new Map<number, SheetPageSetup["paperSize"]>([
 const OOXML_PAPER_SIZES = new Map<SheetPageSetup["paperSize"], number>(
   [...PAPER_SIZES.entries()].map(([id, size]) => [size, id]),
 );
-
-function decodeXml(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|apos|gt|lt|quot);/gi, (entity, token: string) => {
-    const normalized = token.toLowerCase();
-    const named: Record<string, string> = { amp: "&", apos: "'", gt: ">", lt: "<", quot: '"' };
-    if (normalized in named) return named[normalized] ?? entity;
-    const point = normalized.startsWith("#x")
-      ? Number.parseInt(normalized.slice(2), 16)
-      : Number.parseInt(normalized.slice(1), 10);
-    return Number.isSafeInteger(point) && point >= 0 && point <= 0x10ffff
-      ? String.fromCodePoint(point)
-      : entity;
-  });
-}
-
-function encodeXml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!,
-  );
-}
-
-function attribute(attributes: string, name: string): string | undefined {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`\\b${escaped}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, "i").exec(attributes);
-  return match ? decodeXml(match[2] ?? "") : undefined;
-}
 
 function parseNumber(value: string | undefined): number | undefined {
   if (value === undefined || value.trim() === "") return undefined;
@@ -428,17 +402,6 @@ export function readXlsxPageSetups(
       columnBreaks,
     });
   });
-}
-
-function columnLabel(column: number): string {
-  let value = column + 1;
-  let label = "";
-  while (value > 0) {
-    const remainder = (value - 1) % 26;
-    label = String.fromCharCode(65 + remainder) + label;
-    value = Math.floor((value - 1) / 26);
-  }
-  return label;
 }
 
 function printAreaReference(sheet: Sheet, range: CellRange): string {

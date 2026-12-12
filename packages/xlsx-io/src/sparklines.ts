@@ -13,6 +13,7 @@ import type { Sheet } from "@sheetcraft/core/workbook";
 import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import { readXlsxWorksheetPartTargets } from "./raw-cell-values.js";
 import { appendNativeWorksheetExtension } from "./native/worksheet-order.js";
+import { escapeXml } from "./xml-text.js";
 const URI = "{05C60535-1F16-4fd2-B633-F4F36F0B64E0}";
 // CT_SparklineGroup requires this child-element order.
 const pointFields = [
@@ -23,12 +24,6 @@ const pointFields = [
 ] as const;
 function colorElement(name: string, color: string): string {
   return `<x14:${name} rgb="FF${color.slice(1).toUpperCase()}"/>`;
-}
-function escape(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[char]!,
-  );
 }
 function decode(value: string): string {
   return value.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi, (_, name: string) =>
@@ -76,7 +71,7 @@ export function writeXlsxSparklines(entries: ArchiveEntries, sheets: readonly Sh
         grouped.set(groupKey, group);
       }
       group.members.push(
-        `<x14:sparkline><xm:f>${escape(formula)}</xm:f><xm:sqref>${cellLabel}</xm:sqref></x14:sparkline>`,
+        `<x14:sparkline><xm:f>${escapeXml(formula)}</xm:f><xm:sqref>${cellLabel}</xm:sqref></x14:sparkline>`,
       );
     }
     const groups = [...grouped.values()].map(({ spark, members }) => {
@@ -101,7 +96,7 @@ export function writeXlsxSparklines(entries: ArchiveEntries, sheets: readonly Sh
       const dates =
         spark.dateRange === undefined
           ? ""
-          : `<xm:f>${escape(spark.dateRange && (!spark.dateSheetId || sheetNamesById.has(spark.dateSheetId)) ? formatSparklineReference(spark.dateRange, (spark.dateSheetId && sheetNamesById.get(spark.dateSheetId)) || sheet.name) : "#REF!")}</xm:f>`;
+          : `<xm:f>${escapeXml(spark.dateRange && (!spark.dateSheetId || sheetNamesById.has(spark.dateSheetId)) ? formatSparklineReference(spark.dateRange, (spark.dateSheetId && sheetNamesById.get(spark.dateSheetId)) || sheet.name) : "#REF!")}</xm:f>`;
       const negative = spark.negativePoints ?? (spark.type !== "line" || spark.markers);
       return `<x14:sparklineGroup type="${spark.type === "winLoss" ? "stacked" : spark.type}" ${dates ? 'dateAxis="1" ' : ""}displayEmptyCellsAs="${spark.empty === "connect" ? "span" : spark.empty}" markers="${Number(spark.markers)}" negative="${Number(negative)}" displayXAxis="${Number(spark.axis)}" displayHidden="${Number(spark.showHidden)}"${axisAttributes}${directionAttribute}${pointAttributes}>${colorElement("colorSeries", spark.color)}${colorElement("colorNegative", spark.negativeColor)}${colorElement("colorAxis", "#a3a3a3")}${colorElement("colorMarkers", spark.markerColor ?? spark.color)}${pointColors}${dates}<x14:sparklines>${members.join("")}</x14:sparklines></x14:sparklineGroup>`;
     });

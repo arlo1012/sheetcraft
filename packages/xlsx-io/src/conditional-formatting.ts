@@ -27,74 +27,16 @@ import {
 } from "@sheetcraft/core/style";
 import { CompatibilityReportBuilder } from "./report.js";
 import { fromExcelNumberFormat, toExcelNumberFormat } from "./number-format.js";
+import { columnIndex, columnLabel } from "./codec-shared.js";
+import { attribute, decodeXmlEntities as decodeXml, escapeXml as encodeXml } from "./xml-text.js";
 
 type ConditionalFormatRead = {
   rules: SheetConditionalFormatRule[];
   unsupported: boolean;
 };
 
-function decodeXml(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|apos|gt|lt|quot);/gi, (entity, token: string) => {
-    const named: Record<string, string> = {
-      amp: "&",
-      apos: "'",
-      gt: ">",
-      lt: "<",
-      quot: '"',
-    };
-    const lower = token.toLowerCase();
-    if (lower in named) return named[lower] ?? entity;
-    const point = lower.startsWith("#x")
-      ? Number.parseInt(lower.slice(2), 16)
-      : Number(lower.slice(1));
-    return Number.isSafeInteger(point) && point >= 0 && point <= 0x10ffff
-      ? String.fromCodePoint(point)
-      : entity;
-  });
-}
-
-function encodeXml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&apos;",
-      })[character]!,
-  );
-}
-
-function attribute(attributes: string, name: string): string | undefined {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`\\b${escaped}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, "i").exec(attributes);
-  return match ? decodeXml(match[2] ?? "") : undefined;
-}
-
 function truthy(value: string | undefined): boolean {
   return /^(1|true)$/i.test(value?.trim() ?? "");
-}
-
-function columnIndex(label: string): number | null {
-  let value = 0;
-  for (const character of label.toUpperCase()) {
-    if (character < "A" || character > "Z") return null;
-    value = value * 26 + character.charCodeAt(0) - 64;
-  }
-  return value > 0 ? value - 1 : null;
-}
-
-function columnLabel(column: number): string {
-  let value = column + 1;
-  let output = "";
-  while (value > 0) {
-    const remainder = (value - 1) % 26;
-    output = String.fromCharCode(65 + remainder) + output;
-    value = Math.floor((value - 1) / 26);
-  }
-  return output;
 }
 
 function parseRange(reference: string): CellRange | null {

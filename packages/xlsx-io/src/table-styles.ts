@@ -30,41 +30,13 @@ import {
   calculatedColumnNamespaces,
   readCalculatedColumnFormula,
 } from "./table-calculated-columns.js";
+import { columnIndex, columnLabel } from "./codec-shared.js";
+import { attribute, escapeXml as encodeXml } from "./xml-text.js";
 
 type ImportedTable = SheetTable;
 const SHARED_TABLE_STYLE_ELEMENTS = TABLE_STYLE_ELEMENTS.filter((element) =>
   (PIVOT_TABLE_STYLE_ELEMENTS as readonly string[]).includes(element),
 );
-
-function decodeXml(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|apos|gt|lt|quot);/gi, (entity, token: string) => {
-    const named: Record<string, string> = { amp: "&", apos: "'", gt: ">", lt: "<", quot: '"' };
-    const normalized = token.toLowerCase();
-    if (normalized in named) return named[normalized] ?? entity;
-    const code = normalized.startsWith("#x")
-      ? Number.parseInt(normalized.slice(2), 16)
-      : Number(normalized.slice(1));
-    return Number.isSafeInteger(code) && code >= 0 && code <= 0x10ffff
-      ? String.fromCodePoint(code)
-      : entity;
-  });
-}
-
-function encodeXml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!,
-  );
-}
-
-function attribute(attributes: string, name: string): string | undefined {
-  const match = new RegExp(
-    `\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=\\s*(["'])([\\s\\S]*?)\\1`,
-    "i",
-  ).exec(attributes);
-  return match ? decodeXml(match[2] ?? "") : undefined;
-}
 
 function truthy(value: string | undefined): boolean {
   return /^(1|true)$/i.test(value ?? "");
@@ -74,26 +46,6 @@ function truthy(value: string | undefined): boolean {
 // Availability does not invalidate an existing table's explicit style reference.
 function styleAvailable(value: string | undefined): boolean {
   return value === undefined || truthy(value.trim());
-}
-
-function columnIndex(label: string): number | null {
-  let value = 0;
-  for (const character of label.toUpperCase()) {
-    if (character < "A" || character > "Z") return null;
-    value = value * 26 + character.charCodeAt(0) - 64;
-  }
-  return value ? value - 1 : null;
-}
-
-function columnLabel(column: number): string {
-  let value = column + 1;
-  let result = "";
-  while (value) {
-    const remainder = (value - 1) % 26;
-    result = String.fromCharCode(65 + remainder) + result;
-    value = Math.floor((value - 1) / 26);
-  }
-  return result;
 }
 
 function parseRange(reference: string): CellRange | null {

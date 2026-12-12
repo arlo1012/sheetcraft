@@ -8,6 +8,11 @@ import {
   type WorkbookTheme,
   type WorkbookThemeEffects,
 } from "@sheetcraft/core/workbook-theme";
+import {
+  rawAttribute as attribute,
+  decodeNamedXmlEntities as decodeXml,
+  escapeXml,
+} from "./xml-text.js";
 
 type ChartFontPresence = { version: 1; headingComplexScript: boolean; bodyComplexScript: boolean };
 /** Private extension metadata can express model absence, never invent a source font. */
@@ -227,23 +232,6 @@ const catalogUri = "{A2D8FC83-5106-4D1E-9D45-8D6B870A6F4D}";
 const accentTags = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"] as const;
 const colorTags = ["dk1", "lt1", "dk2", "lt2", ...accentTags, "hlink", "folHlink"] as const;
 
-function escapeXml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!,
-  );
-}
-function decodeXml(value: string): string {
-  return value.replace(
-    /&(amp|lt|gt|quot|apos);/g,
-    (_, name: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" })[name]!,
-  );
-}
-function attribute(attributes: string, name: string): string | undefined {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`\\b${escaped}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, "i").exec(attributes)?.[2];
-}
 function readThemeCatalog(xml: string): Pick<WorkbookTheme, "customColors" | "customFonts"> {
   const encoded = new RegExp(`<sheetcraft:themeCatalog\\b[^>]*\\bdata="([^"]*)"`, "i").exec(
     xml,

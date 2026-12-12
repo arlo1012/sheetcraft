@@ -54,6 +54,30 @@ describe("named cell styles", () => {
     );
   });
 
+  test("preserves a less-than sign and a literal &lt; in the style name and binding", async () => {
+    const workbook = createWorkbook({ id: "escaped-style", sheetId: "sheet" });
+    const name = "Below < 5 & literal &lt;";
+    workbook.cellStyles = [
+      { id: "below", name, category: "custom", includes: ["font"], style: { bold: true } },
+    ];
+    getActiveSheet(workbook).cells.set("0:0", {
+      content: { kind: "literal", value: 4 },
+      style: { bold: true },
+      namedStyle: { styleId: "below", includes: ["font"] },
+    });
+
+    const encoded = await encodeXlsx(workbook);
+    expect(strFromU8(unzipSync(encoded.bytes)["xl/styles.xml"]!)).toContain(
+      'name="Below &lt; 5 &amp; literal &amp;lt;"',
+    );
+    const { workbook: restored } = await decodeXlsx(encoded.bytes);
+    const styleId = `xlsx-cell-style-${name}`;
+    expect(restored.cellStyles?.[0]).toMatchObject({ id: styleId, name });
+    expect(getCellNamedStyle(getActiveSheet(restored), { row: 0, column: 0 })).toMatchObject({
+      styleId,
+    });
+  });
+
   test("writes valid named-style bindings on blank cells", async () => {
     const workbook = createWorkbook({ id: "blank-named-binding", sheetId: "sheet" });
     workbook.cellStyles = [

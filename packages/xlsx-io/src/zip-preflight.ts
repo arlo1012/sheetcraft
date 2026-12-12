@@ -7,6 +7,7 @@ import {
   type AbortSignalLike,
   type XlsxCompatibilityReport,
 } from "./types.js";
+import { decodeXmlEntities } from "./xml-text.js";
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_DIRECTORY_SIGNATURE = 0x02014b50;
@@ -59,26 +60,6 @@ function isUnsafePath(name: string): boolean {
     name.includes("\\") ||
     name.split("/").some((part) => part === "..")
   );
-}
-
-function decodeXmlEntities(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|apos|gt|lt|quot);/gi, (entity, token: string) => {
-    const normalized = token.toLowerCase();
-    const named: Record<string, string> = {
-      amp: "&",
-      apos: "'",
-      gt: ">",
-      lt: "<",
-      quot: '"',
-    };
-    if (normalized in named) return named[normalized] ?? entity;
-    const codePoint = normalized.startsWith("#x")
-      ? Number.parseInt(normalized.slice(2), 16)
-      : Number.parseInt(normalized.slice(1), 10);
-    return Number.isSafeInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
-      ? String.fromCodePoint(codePoint)
-      : entity;
-  });
 }
 
 function decodeXml(bytes: Uint8Array): string | null {

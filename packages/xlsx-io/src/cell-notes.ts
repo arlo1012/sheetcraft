@@ -10,29 +10,10 @@ import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import { readXlsxWorksheetPartTargets } from "./raw-cell-values.js";
 import { decodeSpreadsheetText } from "./native/reader-xml.js";
 import { xlsxText } from "./native/writer-text.js";
+import { attribute, decodeXmlEntities as decodeXml } from "./xml-text.js";
 
 type RawCellNotes = Array<Map<string, CellNote>>;
 export type XlsxVmlNoteBox = Readonly<{ left: number; top: number; width: number; height: number }>;
-
-function decodeXml(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|apos|gt|lt|quot);/gi, (entity, token: string) => {
-    const normalized = token.toLowerCase();
-    const named: Record<string, string> = { amp: "&", apos: "'", gt: ">", lt: "<", quot: '"' };
-    if (normalized in named) return named[normalized] ?? entity;
-    const codePoint = normalized.startsWith("#x")
-      ? Number.parseInt(normalized.slice(2), 16)
-      : Number.parseInt(normalized.slice(1), 10);
-    return Number.isSafeInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
-      ? String.fromCodePoint(codePoint)
-      : entity;
-  });
-}
-
-function attribute(attributes: string, name: string): string | undefined {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`\\b${escaped}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, "i").exec(attributes);
-  return match ? decodeXml(match[2] ?? "") : undefined;
-}
 
 function worksheetRelationshipPart(part: string): string {
   return `xl/worksheets/_rels/${part.slice(part.lastIndexOf("/") + 1)}.rels`;
