@@ -73,7 +73,7 @@ test("only the current data picker can confirm or cancel a request", async () =>
   old.confirm();
   old.cancel();
   expect(pickers.advancedRangeField).toBe("criteriaRange");
-  expect(active.value!.editor.pickReference(range)).toBe(true);
+  expect(active.value!.editor.pickReference(range, "end")).toBe(true);
   expect(active.value!.reference).toBe("=First!$A$1:$B$2");
   active.value!.confirm();
   await second;
@@ -91,7 +91,7 @@ test.each(["generation", "workbook", "dialog"])(
     const { dataTools, pickers, activeDataRangePicker: active, generation, workbook } = fixture();
     dataTools.advancedFilterVisible.value = true;
     const selection = pickers.pickAdvancedFilterRange("destination");
-    active.value!.editor.pickReference(range);
+    active.value!.editor.pickReference(range, "end");
     active.value!.confirm();
     if (reason === "generation") generation.value++;
     else if (reason === "workbook")
@@ -111,14 +111,14 @@ test("switching data tools resets the single-cell constraint and restores only t
   dataTools.validationVisible.value = true;
   const old = pickers.selectValidationReference("");
   selectSheet("other");
-  active.value!.editor.pickReference(range);
+  active.value!.editor.pickReference(range, "end");
   expect(active.value!.reference).toBe("=Other!$A$1");
   dataTools.dropdownListVisible.value = true;
   const next = pickers.selectDropdownReference("");
   await expect(old).resolves.toBeUndefined();
   expect(workbook.value.activeSheetId).toBe("other");
   selectSheet("first");
-  active.value!.editor.pickReference(range);
+  active.value!.editor.pickReference(range, "end");
   active.value!.confirm();
   await expect(next).resolves.toBe("=First!$A$1:$B$2");
   expect(workbook.value.activeSheetId).toBe("other");
