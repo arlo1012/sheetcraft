@@ -36,6 +36,7 @@ import FilterColorOptions from "./FilterColorOptions.vue";
 import FilterColorSortMenu from "./FilterColorSortMenu.vue";
 import FilterConditionMenu from "../../../shared/filter/components/FilterConditionMenu.vue";
 import FilterConditionDialog from "../../../shared/filter/components/FilterConditionDialog.vue";
+import ActivePanel from "../../../shared/tabs/ActivePanel.vue";
 import FilterRankDialog from "../../../shared/filter/components/FilterRankDialog.vue";
 
 type ColorCondition = Extract<SheetFilterCondition, { kind: "color" | "color-set" }>;
@@ -100,7 +101,10 @@ const colorDraft = ref<ColorCondition>();
 const tab = ref<"values" | "color">("values");
 const valuesDirty = ref(false);
 const editingAction = ref<FilterConditionAction>();
-const editing = computed(() => editingAction.value !== undefined);
+const activeEditor = computed(() => {
+  if (!props.visible || editingAction.value === undefined) return undefined;
+  return editingAction.value === "rank" ? "rank" : "condition";
+});
 const filterDisabled = computed(
   () => props.disabled || (props.includesMergedCells && !props.settings.allowMergedCells),
 );
@@ -113,7 +117,7 @@ const pendingValueCriteria = computed(() =>
   !valuesDirty.value && !isColorCondition(props.criteria) ? props.criteria : undefined,
 );
 let opener: HTMLElement | null = null;
-const open = computed(() => props.visible && !editing.value);
+const open = computed(() => props.visible && !activeEditor.value);
 const reference = computed<FloatingReference>(() => ({
   getBoundingClientRect: () =>
     new DOMRect(
@@ -400,27 +404,29 @@ onBeforeUnmount(() => {
       </div>
     </FloatingPanelSurface>
   </Teleport>
-  <FilterConditionDialog
-    v-if="visible && editing && editingAction !== 'rank'"
-    :visible="true"
-    :column-label="columnLabel"
-    :kind="preferredKind"
-    :initial="criteria"
-    :action="editingAction"
-    :values="values"
-    :date-system="dateSystem"
-    :disabled="filterDisabled"
-    @close="closeEditor"
-    @apply="applyCondition"
-  />
-  <FilterRankDialog
-    v-if="visible && editingAction === 'rank'"
-    :visible="true"
-    :initial="criteria?.kind === 'rank' ? criteria : undefined"
-    :disabled="filterDisabled"
-    @close="closeEditor"
-    @apply="applyCondition"
-  />
+  <ActivePanel :name="activeEditor">
+    <template #condition>
+      <FilterConditionDialog
+        :column-label="columnLabel"
+        :kind="preferredKind"
+        :initial="criteria"
+        :action="editingAction"
+        :values="values"
+        :date-system="dateSystem"
+        :disabled="filterDisabled"
+        @close="closeEditor"
+        @apply="applyCondition"
+      />
+    </template>
+    <template #rank>
+      <FilterRankDialog
+        :initial="criteria?.kind === 'rank' ? criteria : undefined"
+        :disabled="filterDisabled"
+        @close="closeEditor"
+        @apply="applyCondition"
+      />
+    </template>
+  </ActivePanel>
 </template>
 <style scoped lang="scss">
 .filter-column-panel {

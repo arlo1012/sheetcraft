@@ -18,7 +18,6 @@ function fixture() {
   wrapper = mount(FilterConditionDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       columnLabel: "Score",
       kind: "number",
       action: "custom",
@@ -75,8 +74,9 @@ describe("FilterConditionDialog", () => {
 
     await inputs[0]!.setValue("99");
     w.findComponent(Dialog).vm.$emit("close");
-    await w.setProps({ visible: false });
-    await w.setProps({ visible: true });
+    expect(w.emitted("close")).toHaveLength(1);
+    w.unmount();
+    fixture();
     expect(
       document.body.querySelector<HTMLInputElement>('[aria-label="First condition value"] input')
         ?.value,

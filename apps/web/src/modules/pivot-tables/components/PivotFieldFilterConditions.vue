@@ -10,6 +10,7 @@ import type {
 } from "@sheetcraft/core/pivot-tables";
 import { useAppI18n } from "../../../shared/i18n";
 import FilterConditionMenu from "../../../shared/filter/components/FilterConditionMenu.vue";
+import ActivePanel from "../../../shared/tabs/ActivePanel.vue";
 import FilterConditionDialog from "../../../shared/filter/components/FilterConditionDialog.vue";
 import type { FilterConditionAction } from "../../../shared/filter/filter-condition-actions";
 import type { FilterValueOption } from "../../../shared/filter/filter-types";
@@ -116,30 +117,34 @@ function acceptValue(condition: ValueRule): void {
           .join(" / ")
       }}
     </p>
-    <FilterConditionDialog
-      :visible="editor?.target === 'label'"
-      :title="t('pivot.labelFilters')"
-      :column-label="fieldLabel"
-      :caption="fieldLabel"
-      :kind="kind"
-      :initial="labelCondition"
-      :action="editor?.action"
-      :values="values"
-      :date-system="dateSystem"
-      :disabled="disabled"
-      @apply="acceptLabel"
-      @close="close"
-    />
-    <PivotValueFilterDialog
-      :visible="editor?.target === 'value'"
-      :measures="measures"
-      :initial-measure="valueCondition?.measure ?? 0"
-      :initial="valueCondition?.condition"
-      :action="editor?.action"
-      :disabled="disabled"
-      @apply="acceptValue"
-      @close="close"
-    />
+    <ActivePanel :name="editor?.target" :key="editor?.action">
+      <template #label>
+        <FilterConditionDialog
+          :title="t('pivot.labelFilters')"
+          :column-label="fieldLabel"
+          :caption="fieldLabel"
+          :kind="kind"
+          :initial="labelCondition"
+          :action="editor?.action"
+          :values="values"
+          :date-system="dateSystem"
+          :disabled="disabled"
+          @apply="acceptLabel"
+          @close="close"
+        />
+      </template>
+      <template #value>
+        <PivotValueFilterDialog
+          :measures="measures"
+          :initial-measure="valueCondition?.measure ?? 0"
+          :initial="valueCondition?.condition"
+          :action="editor?.action"
+          :disabled="disabled"
+          @apply="acceptValue"
+          @close="close"
+        />
+      </template>
+    </ActivePanel>
   </section>
 </template>
 <style scoped lang="scss">

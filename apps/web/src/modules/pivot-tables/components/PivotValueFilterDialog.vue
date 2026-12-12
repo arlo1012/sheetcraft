@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Select } from "tdesign-vue-next/es/select";
 import type { PivotValueCondition, PivotValueField } from "@sheetcraft/core/pivot-tables";
@@ -11,7 +11,6 @@ import type { FilterConditionAction } from "../../../shared/filter/filter-condit
 
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     measures: readonly PivotValueField[];
     initialMeasure: number;
     initial?: PivotValueCondition;
@@ -27,8 +26,10 @@ const emit = defineEmits<{
 const { t } = useAppI18n();
 const root = ref<HTMLElement | null>(null);
 const measure = ref(props.initialMeasure);
-const condition = ref<SheetFilterCondition>();
 const average = computed(() => props.action === "aboveAverage" || props.action === "belowAverage");
+const condition = ref<SheetFilterCondition | undefined>(
+  average.value ? { kind: "average", above: props.action === "aboveAverage" } : undefined,
+);
 const above = computed({
   get: () =>
     condition.value?.kind === "average" ? condition.value.above : props.action === "aboveAverage",
@@ -46,17 +47,6 @@ const valid = computed(
     measure.value < props.measures.length &&
     !!condition.value,
 );
-watch(
-  () => [props.visible, props.action] as const,
-  () => {
-    if (!props.visible) return;
-    measure.value = props.initialMeasure;
-    condition.value = average.value
-      ? { kind: "average", above: props.action === "aboveAverage" }
-      : undefined;
-  },
-  { immediate: true },
-);
 function apply(): void {
   if (valid.value && condition.value)
     emit("apply", { measure: measure.value, condition: condition.value as PivotValueCondition });
@@ -64,7 +54,7 @@ function apply(): void {
 </script>
 <template>
   <Dialog
-    :visible="visible"
+    visible
     :header="t('pivot.valueFilters')"
     width="min(440px, calc(100vw - 32px))"
     placement="center"
@@ -86,37 +76,35 @@ function apply(): void {
           :disabled="disabled"
         />
       </div>
-      <template v-if="visible">
-        <FilterRankEditor
-          v-if="action === 'rank'"
-          @update:condition="condition = $event"
-          :initial="rankInitial"
-          pivot-units
-          :disabled="disabled"
-        />
-        <Select
-          v-else-if="average"
-          v-model="above"
-          :options="[
-            { value: true, label: t('dataTools.filter.aboveAverage') },
-            { value: false, label: t('dataTools.filter.belowAverage') },
-          ]"
-          :popup-props="popupProps"
-          :aria-label="t('dataTools.filter.filterType')"
-          :disabled="disabled"
-        />
-        <FilterConditionEditor
-          v-else
-          @update:condition="condition = $event"
-          kind="number"
-          :initial="initial"
-          :action="action"
-          :values="[]"
-          date-system="1900"
-          :disabled="disabled"
-          strict-kind
-        />
-      </template>
+      <FilterRankEditor
+        v-if="action === 'rank'"
+        @update:condition="condition = $event"
+        :initial="rankInitial"
+        pivot-units
+        :disabled="disabled"
+      />
+      <Select
+        v-else-if="average"
+        v-model="above"
+        :options="[
+          { value: true, label: t('dataTools.filter.aboveAverage') },
+          { value: false, label: t('dataTools.filter.belowAverage') },
+        ]"
+        :popup-props="popupProps"
+        :aria-label="t('dataTools.filter.filterType')"
+        :disabled="disabled"
+      />
+      <FilterConditionEditor
+        v-else
+        @update:condition="condition = $event"
+        kind="number"
+        :initial="initial"
+        :action="action"
+        :values="[]"
+        date-system="1900"
+        :disabled="disabled"
+        strict-kind
+      />
     </div>
   </Dialog>
 </template>

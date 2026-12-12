@@ -23,7 +23,6 @@ function setup(
   const wrapper = mount(PivotValueFilterDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       action,
       initial,
       initialMeasure: 0,
@@ -37,6 +36,10 @@ function setup(
   });
   mounted.push(wrapper);
   return wrapper;
+}
+function unmountDialog(wrapper: ReturnType<typeof setup>) {
+  mounted.splice(mounted.indexOf(wrapper), 1);
+  wrapper.unmount();
 }
 async function confirm(wrapper: ReturnType<typeof setup>) {
   wrapper.findComponent(Dialog).vm.$emit("confirm");
@@ -59,10 +62,10 @@ describe("pivot value filter dialog", () => {
     await flushPromises();
     await confirm(wrapper);
     expect(wrapper.emitted("apply")).toEqual([[{ measure: 0, condition }]]);
-    await wrapper.setProps({ visible: false, initial: condition });
-    await wrapper.setProps({ visible: true });
-    await confirm(wrapper);
-    expect(wrapper.emitted("apply")?.at(-1)).toEqual([{ measure: 0, condition }]);
+    unmountDialog(wrapper);
+    const reopened = setup("rank", condition);
+    await confirm(reopened);
+    expect(reopened.emitted("apply")?.at(-1)).toEqual([{ measure: 0, condition }]);
   });
   test("not-between opens two numeric boundaries and applies their OR condition", async () => {
     const wrapper = setup("notBetween");
@@ -108,10 +111,10 @@ describe("pivot value filter dialog", () => {
     wrapper.findComponent(Dialog).vm.$emit("close");
     expect(wrapper.emitted("apply")).toBeUndefined();
     expect(wrapper.emitted("close")).toHaveLength(1);
-    await wrapper.setProps({ visible: false });
-    await wrapper.setProps({ visible: true });
-    await confirm(wrapper);
-    expect(wrapper.emitted("apply")).toEqual([[{ measure: 0, condition: initial }]]);
+    unmountDialog(wrapper);
+    const reopened = setup("custom", initial);
+    await confirm(reopened);
+    expect(reopened.emitted("apply")).toEqual([[{ measure: 0, condition: initial }]]);
   });
   test("rank criteria and the chosen measure are confirmed together", async () => {
     const wrapper = setup("rank");

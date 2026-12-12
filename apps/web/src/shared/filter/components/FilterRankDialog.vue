@@ -5,14 +5,14 @@ import type { SheetFilterCondition } from "@sheetcraft/core/workbook";
 import { useAppI18n } from "../../i18n";
 import FilterRankEditor from "./FilterRankEditor.vue";
 type RankCondition = Extract<SheetFilterCondition, { kind: "rank" }>;
-defineProps<{ visible: boolean; initial?: RankCondition; disabled?: boolean }>();
+defineProps<{ initial?: RankCondition; disabled?: boolean }>();
 const emit = defineEmits<{ close: []; apply: [condition: RankCondition] }>();
 const { t } = useAppI18n();
 const condition = ref<RankCondition>();
 </script>
 <template>
   <Dialog
-    :visible="visible"
+    visible
     :header="t('dataTools.filter.topItemsTitle')"
     width="min(400px, calc(100vw - 32px))"
     placement="center"
@@ -24,7 +24,6 @@ const condition = ref<RankCondition>();
     @confirm="!disabled && condition && emit('apply', condition)"
   >
     <FilterRankEditor
-      v-if="visible"
       @update:condition="condition = $event"
       class="filter-rank-dialog"
       :initial="initial"

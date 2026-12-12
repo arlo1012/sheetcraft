@@ -86,7 +86,7 @@ describe("pivot field filter conditions", () => {
       .get('[data-filter-condition-action="greaterThan"]')
       .trigger("click");
     const dialog = wrapper.findComponent(FilterConditionDialog);
-    expect(dialog.props()).toMatchObject({ visible: true, kind: "number", action: "greaterThan" });
+    expect(dialog.props()).toMatchObject({ kind: "number", action: "greaterThan" });
     dialog.vm.$emit("apply", { kind: "number", operator: "greaterThan", value: 20 });
     await flushPromises();
     expect(wrapper.emitted("update:labelCondition")).toEqual([

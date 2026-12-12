@@ -261,7 +261,7 @@ describe("pivot field filter panel", () => {
     const { wrapper } = setup("rows");
     wrapper.findAllComponents(FilterConditionMenu)[1]!.vm.$emit("select", "greaterThan");
     await flushPromises();
-    expect(wrapper.findComponent(PivotValueFilterDialog).props("visible")).toBe(true);
+    expect(wrapper.findComponent(PivotValueFilterDialog).exists()).toBe(true);
     wrapper.findComponent(PivotValueFilterDialog).vm.$emit("close");
     await flushPromises();
     await confirm();

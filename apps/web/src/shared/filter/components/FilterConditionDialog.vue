@@ -9,7 +9,6 @@ import type { FilterConditionAction } from "../filter-condition-actions";
 import type { FilterValueOption } from "../filter-types";
 import FilterConditionEditor from "./FilterConditionEditor.vue";
 defineProps<{
-  visible: boolean;
   columnLabel: string;
   kind: FilterValueKind;
   initial?: SheetFilterCondition;
@@ -27,7 +26,7 @@ const condition = ref<SheetFilterCondition>();
 </script>
 <template>
   <Dialog
-    :visible="visible"
+    visible
     :header="title ?? t('dataTools.filter.customFilterTitle')"
     width="min(440px, calc(100vw - 32px))"
     placement="center"
@@ -43,7 +42,6 @@ const condition = ref<SheetFilterCondition>();
         {{ caption ?? t("dataTools.filter.showRows", { column: columnLabel }) }}
       </p>
       <FilterConditionEditor
-        v-if="visible"
         @update:condition="condition = $event"
         :kind="kind"
         :initial="initial"

@@ -16,7 +16,7 @@ afterEach(() => {
 function fixture(initial?: { bottom: boolean; percent: boolean; count: number }) {
   wrapper = mount(FilterRankDialog, {
     attachTo: document.body,
-    props: { visible: true, initial: initial ? { kind: "rank", ...initial } : undefined },
+    props: { initial: initial ? { kind: "rank", ...initial } : undefined },
     global: { plugins: [createAppI18n("en-US")] },
   });
   return wrapper;
