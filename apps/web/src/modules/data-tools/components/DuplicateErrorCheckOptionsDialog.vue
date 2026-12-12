@@ -17,10 +17,8 @@ import {
 const props = defineProps<{
   settings: ErrorCheckSettings;
   ignoredCount: number;
-}>();
-const emit = defineEmits<{
-  close: [];
-  confirm: [payload: { settings: ErrorCheckSettings; resetIgnored: boolean }];
+  close: () => void;
+  apply: (payload: { settings: ErrorCheckSettings; resetIgnored: boolean }) => void;
 }>();
 
 const { t } = useAppI18n();
@@ -61,8 +59,7 @@ const isDefaultRules = computed(() =>
 );
 
 function confirm(): void {
-  emit("confirm", { settings: { ...draft.value }, resetIgnored: resetIgnored.value });
-  emit("close");
+  props.apply({ settings: { ...draft.value }, resetIgnored: resetIgnored.value });
 }
 function toggleResetIgnored(): void {
   if (props.ignoredCount > 0) resetIgnored.value = !resetIgnored.value;
@@ -90,7 +87,7 @@ function restoreDefaultRules(): void {
     :aria-label="t('dataTools.duplicates.errorChecks.title')"
     :close-on-overlay-click="false"
     :confirm-on-enter="false"
-    @close="emit('close')"
+    @close="close()"
   >
     <TForm
       class="duplicate-error-check-options-dialog sheetcraft-form-grid"
@@ -193,13 +190,9 @@ function restoreDefaultRules(): void {
         "
         theme="info"
       >
-        <TButton
-          theme="default"
-          variant="base"
-          data-duplicate-error-cancel
-          @click="emit('close')"
-          >{{ t("dataTools.duplicates.errorChecks.cancel") }}</TButton
-        >
+        <TButton theme="default" variant="base" data-duplicate-error-cancel @click="close()">{{
+          t("dataTools.duplicates.errorChecks.cancel")
+        }}</TButton>
         <TButton theme="primary" variant="base" data-duplicate-error-confirm @click="confirm">{{
           t("dataTools.duplicates.errorChecks.confirm")
         }}</TButton>

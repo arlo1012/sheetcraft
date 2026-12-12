@@ -186,8 +186,8 @@ const fillDialogProps = computed(() => ({
     v-if="duplicateErrorOptionsVisible"
     :settings="duplicateCheckSettings"
     :ignored-count="ignoredDuplicateCount"
-    @confirm="onConfirmDuplicateErrorOptions($event)"
-    @close="onCloseDuplicateErrorOptions()"
+    :apply="onConfirmDuplicateErrorOptions"
+    :close="onCloseDuplicateErrorOptions"
   />
   <ConsolidateDialog
     v-if="dataTools.consolidateVisible.value"

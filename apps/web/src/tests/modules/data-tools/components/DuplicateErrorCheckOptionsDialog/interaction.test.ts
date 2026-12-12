@@ -1,5 +1,5 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import DuplicateErrorCheckOptionsDialog from "../../../../../modules/data-tools/components/DuplicateErrorCheckOptionsDialog.vue";
 import {
   DEFAULT_ERROR_CHECK_SETTINGS,
@@ -18,7 +18,7 @@ function mountDialog(ignoredCount = 2) {
   const wrapper = mount(DuplicateErrorCheckOptionsDialog, {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
-    props: { settings, ignoredCount },
+    props: { settings, ignoredCount, apply: vi.fn(), close: vi.fn() },
   });
   wrappers.push(wrapper);
   return wrapper;
@@ -36,8 +36,8 @@ describe("DuplicateErrorCheckOptionsDialog", () => {
     const wrapper = mountDialog();
     await dialog().get("[data-duplicate-error-checks-enabled]").trigger("click");
     await dialog().get("[data-duplicate-error-cancel]").trigger("click");
-    expect(wrapper.emitted("confirm")).toBeUndefined();
-    expect(wrapper.emitted("close")).toEqual([[]]);
+    expect(wrapper.props("apply")).not.toHaveBeenCalled();
+    expect(wrapper.props("close")).toHaveBeenCalledTimes(1);
   });
 
   test("restores the original draft when reopened", async () => {
@@ -58,18 +58,15 @@ describe("DuplicateErrorCheckOptionsDialog", () => {
     await dialog().get("[data-duplicate-error-checks-enabled]").trigger("click");
     await dialog().get("[data-duplicate-error-reset-ignored]").trigger("click");
     await dialog().get("[data-duplicate-error-confirm]").trigger("click");
-    expect(wrapper.emitted("confirm")).toEqual([
-      [
-        {
-          settings: {
-            ...DEFAULT_ERROR_CHECK_SETTINGS,
-            enabled: false,
-            indicatorColor: "#c00000",
-          },
-          resetIgnored: true,
-        },
-      ],
-    ]);
+    expect(wrapper.props("close")).not.toHaveBeenCalled();
+    expect(wrapper.props("apply")).toHaveBeenCalledExactlyOnceWith({
+      settings: {
+        ...DEFAULT_ERROR_CHECK_SETTINGS,
+        enabled: false,
+        indicatorColor: "#c00000",
+      },
+      resetIgnored: true,
+    });
   });
 
   test("renders all 13 rules enabled and configurable without TODO placeholders", async () => {
@@ -82,7 +79,7 @@ describe("DuplicateErrorCheckOptionsDialog", () => {
     expect(dialog().text()).not.toContain("TODO");
     await dialog().get("[data-duplicate-error-select-all]").trigger("click");
     await dialog().get("[data-duplicate-error-confirm]").trigger("click");
-    expect(wrapper.emitted("confirm")?.[0]?.[0]).toMatchObject({
+    expect(vi.mocked(wrapper.props("apply")).mock.calls[0]?.[0]).toMatchObject({
       settings: { formulaRefersToEmpty: true },
     });
   });
@@ -94,7 +91,7 @@ describe("DuplicateErrorCheckOptionsDialog", () => {
     await numericRule.trigger("click");
     await formulaErrorRule.trigger("click");
     await dialog().get("[data-duplicate-error-confirm]").trigger("click");
-    expect(wrapper.emitted("confirm")?.[0]?.[0]).toMatchObject({
+    expect(vi.mocked(wrapper.props("apply")).mock.calls[0]?.[0]).toMatchObject({
       settings: {
         numberStoredAsText: false,
         formulaError: false,
