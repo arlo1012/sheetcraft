@@ -68,7 +68,6 @@ describe("conditional formatting dialogs", () => {
     const wrapper = mount(ConditionalFormatManagerDialog, {
       attachTo: document.body,
       props: {
-        visible: true,
         rules: [textRule],
         selectionRanges: "A1",
         createKind: "formula",
@@ -85,7 +84,7 @@ describe("conditional formatting dialogs", () => {
     const secondRule = { ...textRule, id: "second-rule" };
     const wrapper = mount(ConditionalFormatManagerDialog, {
       attachTo: document.body,
-      props: { visible: true, rules: [textRule, secondRule], selectionRanges: "A1" },
+      props: { rules: [textRule, secondRule], selectionRanges: "A1" },
       global: { plugins: [createAppI18n("en-US")] },
     });
     mounted.push(wrapper);

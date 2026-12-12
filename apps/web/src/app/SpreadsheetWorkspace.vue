@@ -3194,11 +3194,11 @@ const gridActions: SheetGridActions = {
         onUpdatePrintPreviewVisible: (v) => {
           printPreviewVisible = v;
         },
-        onUpdateWatermarkVisible: (v) => {
-          watermarkVisible = v;
+        closeWatermark: () => {
+          watermarkVisible = false;
         },
-        onUpdatePageSetupVisible: (v) => {
-          pageSetupVisible = v;
+        closePageSetup: () => {
+          pageSetupVisible = false;
         },
         onOpenPrintPageSetup: openPrintPageSetup,
         onSaveCustomWatermark: saveCustomWatermark,

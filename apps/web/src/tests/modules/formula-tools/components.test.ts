@@ -218,7 +218,6 @@ describe("NamedRangesDialog", () => {
     const wrapper = mount(NamedRangesDialog, {
       global: { plugins: [createAppI18n("en-US")] },
       props: {
-        visible: true,
         ranges: [],
         sheets: [{ id: "sheet-1", name: "Budget" }],
         activeSheetId: "sheet-1",

@@ -17,7 +17,7 @@ describe("PageSetupDialog", () => {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
-        visible: true,
+        close: vi.fn(),
         initialTab: "sheet",
         setup: {
           ...DEFAULT_SHEET_PAGE_SETUP,
@@ -54,7 +54,7 @@ describe("PageSetupDialog", () => {
     const wrapper = mount(PageSetupDialog, {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
-      props: { visible: true, initialTab: "sheet", setup: DEFAULT_SHEET_PAGE_SETUP },
+      props: { close: vi.fn(), initialTab: "sheet", setup: DEFAULT_SHEET_PAGE_SETUP },
     });
     try {
       await wrapper.get('[data-page-setup="print-area"] input').setValue("Sheet1!A1:B2");
@@ -74,7 +74,7 @@ test("keeps header and footer distances valid when a page margin is reduced to z
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
     props: {
-      visible: true,
+      close: vi.fn(),
       initialTab: "margins",
       setup: {
         ...DEFAULT_SHEET_PAGE_SETUP,
@@ -124,7 +124,7 @@ test("saves a complete draft across all four tabs without changing its source", 
   const wrapper = mount(PageSetupDialog, {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
-    props: { visible: true, setup: source, sheetName: "Details" },
+    props: { close: vi.fn(), setup: source, sheetName: "Details" },
   });
   try {
     radio(wrapper, "Fit to");
@@ -189,11 +189,13 @@ test("keeps custom header changes local until both dialogs confirm and discards 
     ...DEFAULT_SHEET_PAGE_SETUP,
     header: { left: "", center: "Original", right: "" },
   };
-  const wrapper = mount(PageSetupDialog, {
-    attachTo: document.body,
-    global: { plugins: [createAppI18n("en-US")] },
-    props: { visible: true, initialTab: "header-footer", setup: source },
-  });
+  const openDialog = () =>
+    mount(PageSetupDialog, {
+      attachTo: document.body,
+      global: { plugins: [createAppI18n("en-US")] },
+      props: { close: vi.fn(), initialTab: "header-footer", setup: source },
+    });
+  let wrapper = openDialog();
   try {
     await wrapper.get('[data-page-setup="custom-header"]').trigger("click");
     let child = wrapper.getComponent(CustomHeaderFooterDialog);
@@ -220,8 +222,10 @@ test("keeps custom header changes local until both dialogs confirm and discards 
     expect(childDraft.header.center).toContain("Draft title");
     expect(childDraft.header.center).toContain("&K2874A6");
     expect(source.header.center).toBe("Original");
-    await wrapper.setProps({ visible: false });
-    await wrapper.setProps({ visible: true });
+    wrapper.findComponent({ name: "TDialog" }).vm.$emit("close");
+    expect(wrapper.props("close")).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+    wrapper = openDialog();
     wrapper.findComponent({ name: "TDialog" }).vm.$emit("confirm");
     await wrapper.vm.$nextTick();
     expect(wrapper.emitted("confirm")?.[0]?.[0]).toMatchObject({
@@ -239,7 +243,7 @@ test("passes the correct range field to the picker and validates title boundarie
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
     props: {
-      visible: true,
+      close: vi.fn(),
       initialTab: "sheet",
       setup: DEFAULT_SHEET_PAGE_SETUP,
       selectReference: pick,
@@ -269,7 +273,7 @@ test("replaces decimal margins when editing a formatted value again", async () =
   const wrapper = mount(PageSetupDialog, {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
-    props: { visible: true, initialTab: "margins", setup: DEFAULT_SHEET_PAGE_SETUP },
+    props: { close: vi.fn(), initialTab: "margins", setup: DEFAULT_SHEET_PAGE_SETUP },
   });
   const margins = ["top", "bottom", "left", "right", "header", "footer"] as const;
   const distances = new Set<string>(["header", "footer"]);

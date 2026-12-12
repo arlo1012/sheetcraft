@@ -24,7 +24,6 @@ function mountEditor(value = "=SUM(A1,") {
   const wrapper = mount(FormulaEditorDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       value,
       targetLabel: "Sheet1!A1",
       previewValue: "3",

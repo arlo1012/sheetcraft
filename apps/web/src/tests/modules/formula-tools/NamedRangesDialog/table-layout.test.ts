@@ -16,7 +16,6 @@ function mountManager() {
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
     props: {
-      visible: true,
       ranges: [
         { id: "revenue", name: "Revenue", reference: "Budget!A1:A5" },
         { id: "costs", name: "Costs", reference: "Budget!B1:B5", scopeSheetId: "budget" },

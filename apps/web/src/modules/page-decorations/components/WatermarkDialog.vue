@@ -23,13 +23,12 @@ import { paintWatermarkInRect } from "../page-decoration-painter";
 
 const previewAssetId = "watermark-preview";
 const props = defineProps<{
-  visible: boolean;
+  close: () => void;
   watermark?: SheetWatermark;
   imageAssetUrls?: ReadonlyMap<string, string>;
   busy?: boolean;
 }>();
 const emit = defineEmits<{
-  "update:visible": [value: boolean];
   save: [watermark: SheetWatermark, scope: "sheet" | "workbook", imageFile?: File];
 }>();
 const { locale, t } = useAppI18n();
@@ -174,9 +173,6 @@ function selectImageFile(file: File): void {
   draft.value.image = { ...imageDraft.value };
   loadPreviewImage(localImageUrl.value);
 }
-function close(): void {
-  emit("update:visible", false);
-}
 function save(): void {
   if (!canSave.value || props.busy) return;
   emit(
@@ -194,10 +190,9 @@ function save(): void {
 }
 
 watch(
-  () => [props.visible, props.watermark] as const,
-  ([visible, watermark]) => {
+  () => props.watermark,
+  (watermark) => {
     imageDragOver.value = false;
-    if (!visible) return;
     clearLocalImage();
     draft.value = copyWatermark(watermark);
     imageDraft.value = draft.value.image
@@ -227,8 +222,7 @@ onBeforeUnmount(clearLocalImage);
 
 <template>
   <Dialog
-    v-if="visible"
-    :visible="visible"
+    visible
     :header="t('pageDecoration.customWatermark')"
     :aria-label="t('pageDecoration.customWatermark')"
     role="dialog"
@@ -242,7 +236,7 @@ onBeforeUnmount(clearLocalImage);
     width="min(740px, calc(100vw - 32px))"
     placement="center"
     @confirm="save"
-    @close="close"
+    @close="close()"
     @opened="drawPreview"
   >
     <div class="watermark-dialog">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { ref } from "vue";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Dialog as TDialog } from "tdesign-vue-next/es/dialog";
 import { Form as TForm, FormItem as TFormItem } from "tdesign-vue-next/es/form";
@@ -11,7 +11,6 @@ import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceI
 import { useAppI18n } from "../../../shared/i18n";
 import { createBrowserProtectionPassword } from "../protection-password";
 const props = defineProps<{
-  visible: boolean;
   suspended?: boolean;
   selectReference?: (current: string) => Promise<string | undefined>;
   draft: EditableRange;
@@ -20,25 +19,14 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ close: []; save: [range: EditableRange] }>();
 const { t } = useAppI18n();
-const name = ref(""),
-  reference = ref(""),
+const name = ref(props.draft.name),
+  reference = ref(
+    `${formatCellAddress(props.draft.range.start)}:${formatCellAddress(props.draft.range.end)}`,
+  ),
   password = ref(""),
   confirmation = ref(""),
   error = ref("");
 const clearPassword = ref(false);
-watch(
-  () => props.visible,
-  (visible) => {
-    if (!visible) return;
-    name.value = props.draft.name;
-    reference.value = `${formatCellAddress(props.draft.range.start)}:${formatCellAddress(props.draft.range.end)}`;
-    password.value = "";
-    confirmation.value = "";
-    error.value = "";
-    clearPassword.value = false;
-  },
-  { immediate: true },
-);
 function save(): void {
   if (password.value !== confirmation.value) {
     error.value = t("review.passwordMismatch");
@@ -76,7 +64,7 @@ function save(): void {
 </script>
 <template>
   <TDialog
-    :visible="visible && !suspended"
+    :visible="!suspended"
     :header="t(editing ? 'review.editRange' : 'review.addRange')"
     :confirm-btn="t('review.save')"
     :cancel-btn="t('review.cancel')"

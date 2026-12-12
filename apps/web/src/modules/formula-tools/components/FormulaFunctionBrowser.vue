@@ -14,11 +14,11 @@ import {
 
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
+    visible?: boolean;
     recentFunctions?: readonly string[];
     editSessionId?: string;
   }>(),
-  { recentFunctions: () => [], editSessionId: undefined },
+  { visible: true, recentFunctions: () => [], editSessionId: undefined },
 );
 const emit = defineEmits<{ close: []; insertFunction: [name: string] }>();
 const { t, locale } = useAppI18n();

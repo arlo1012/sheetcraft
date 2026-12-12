@@ -209,8 +209,8 @@ defineProps<{
       field: "printArea" | "titleColumns" | "bottomTitleRows" | "titleRows",
     ) => Promise<string | undefined>;
     onUpdatePrintPreviewVisible: (visible: boolean) => void;
-    onUpdateWatermarkVisible: (visible: boolean) => void;
-    onUpdatePageSetupVisible: (visible: boolean) => void;
+    closeWatermark: () => void;
+    closePageSetup: () => void;
     onOpenPrintPageSetup: () => void;
     onSaveCustomWatermark: (
       watermark: SheetWatermark,
@@ -228,7 +228,6 @@ export type { WorkbookFindDialogType };
   <NamedRangesDialog
     v-if="formulaTools.namesVisible.value"
     :edit-session-id="editSessionId"
-    :visible="true"
     :suspended="pickingNameRange"
     :select-reference="selectNameReference"
     :ranges="formulaTools.namedRanges.value"
@@ -360,7 +359,6 @@ export type { WorkbookFindDialogType };
   />
   <ConditionalFormatManagerDialog
     v-if="conditionalFormattingSelection"
-    :visible="true"
     :rules="conditionalFormattingSelection.rules"
     :selection-ranges="formatConditionalFormatRanges([conditionalFormattingSelection.range])"
     :sheets="conditionalFormattingSheets"
@@ -376,7 +374,6 @@ export type { WorkbookFindDialogType };
   />
   <FormulaFunctionBrowser
     v-if="formulaInsertVisible"
-    :visible="true"
     :recent-functions="formulaTools.recentFunctions.value"
     :edit-session-id="editSessionId"
     @insert-function="onInsertFunctionFromBar($event)"
@@ -384,7 +381,6 @@ export type { WorkbookFindDialogType };
   />
   <FormulaEditorDialog
     v-if="formulaEditor.visible.value"
-    :visible="true"
     :value="formulaEditor.value.value"
     :target-label="formulaEditor.targetLabel.value"
     :preview-value="formulaEditor.previewValue.value"
@@ -473,8 +469,7 @@ export type { WorkbookFindDialogType };
   />
   <WatermarkDialog
     v-if="pageLayout.watermarkVisible"
-    :visible="true"
-    @update:visible="pageLayout.onUpdateWatermarkVisible($event)"
+    :close="pageLayout.closeWatermark"
     :watermark="pageLayout.watermarkDialogValue"
     :image-asset-urls="imageAssetUrls"
     :busy="decorationBusy"
@@ -482,8 +477,7 @@ export type { WorkbookFindDialogType };
   />
   <PageSetupDialog
     v-if="pageLayout.pageSetupVisible"
-    :visible="true"
-    @update:visible="pageLayout.onUpdatePageSetupVisible($event)"
+    :close="pageLayout.closePageSetup"
     :setup="pageLayout.activePageSetup"
     :initial-tab="pageLayout.pageSetupTab"
     :header-footer-target="pageLayout.headerFooterTarget"

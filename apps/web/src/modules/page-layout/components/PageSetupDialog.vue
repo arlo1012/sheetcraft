@@ -23,7 +23,7 @@ import CustomHeaderFooterDialog from "./CustomHeaderFooterDialog.vue";
 
 type Tab = "page" | "margins" | "header-footer" | "sheet";
 const props = defineProps<{
-  visible: boolean;
+  close: () => void;
   setup: SheetPageSetup;
   initialTab?: Tab;
   headerFooterTarget?: HeaderFooterEditTarget;
@@ -36,7 +36,6 @@ const props = defineProps<{
   ) => Promise<string | undefined>;
 }>();
 const emit = defineEmits<{
-  "update:visible": [value: boolean];
   confirm: [setup: SheetPageSetup];
 }>();
 const { t } = useAppI18n();
@@ -46,16 +45,14 @@ const draftGeneration = ref(0);
 const references = ref<PageSetupReferences>(createPageSetupReferences(draft.value));
 const referenceErrors = ref<PageSetupReferenceErrors>({});
 const setupError = ref("");
-const customVisible = ref(false);
 const customTarget = ref<HeaderFooterEditTarget>();
 
-function openCustom(target: HeaderFooterEditTarget): void {
-  customTarget.value = target;
-  customVisible.value = true;
+function closeCustom(): void {
+  customTarget.value = undefined;
 }
 function saveCustom(setup: SheetPageSetup): void {
   draft.value = setup;
-  customVisible.value = false;
+  closeCustom();
 }
 function resetDraft(): void {
   draft.value = cloneSheetPageSetup(props.setup);
@@ -64,8 +61,7 @@ function resetDraft(): void {
   referenceErrors.value = {};
   setupError.value = "";
   activeTab.value = props.headerFooterTarget ? "header-footer" : (props.initialTab ?? "page");
-  customVisible.value = false;
-  customTarget.value = undefined;
+  closeCustom();
 }
 function confirm(): void {
   const printArea = parsePageSetupRange(references.value.printArea);
@@ -99,29 +95,18 @@ function confirm(): void {
     setupError.value = t("pageLayout.invalidPageSetup");
   }
 }
-function close(): void {
-  customVisible.value = false;
-  emit("update:visible", false);
-}
-watch(
-  () => [props.visible, props.setup] as const,
-  ([visible]) => {
-    if (visible) resetDraft();
-    else customVisible.value = false;
-  },
-  { deep: true, immediate: true },
-);
+watch(() => props.setup, resetDraft, { deep: true, immediate: true });
 watch(
   () => props.headerFooterTarget,
   (target) => {
-    if (props.visible && target) {
+    if (target) {
       activeTab.value = "header-footer";
     }
   },
   { deep: true, immediate: true },
 );
 function onDialogKeydown(event: KeyboardEvent): void {
-  if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !customVisible.value) {
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !customTarget.value) {
     event.preventDefault();
     confirm();
   }
@@ -130,8 +115,7 @@ function onDialogKeydown(event: KeyboardEvent): void {
 
 <template>
   <Dialog
-    v-if="visible"
-    :visible="visible && !suspended"
+    :visible="!suspended"
     :header="t('pageLayout.pageSetup')"
     width="min(560px, calc(100vw - 32px))"
     placement="center"
@@ -141,7 +125,7 @@ function onDialogKeydown(event: KeyboardEvent): void {
     :confirm-on-enter="false"
     @keydown="onDialogKeydown"
     @confirm="confirm"
-    @close="close"
+    @close="close()"
   >
     <div class="page-setup-dialog">
       <TTabs
@@ -160,7 +144,7 @@ function onDialogKeydown(event: KeyboardEvent): void {
             v-model:setup="draft"
             :sheet-name="sheetName"
             :file-name="fileName"
-            @custom-edit="openCustom"
+            @custom-edit="customTarget = $event"
         /></TTabPanel>
         <TTabPanel value="sheet" :label="t('pageLayout.worksheet')"
           ><PageSetupSheetPanel
@@ -179,8 +163,8 @@ function onDialogKeydown(event: KeyboardEvent): void {
     </template>
   </Dialog>
   <CustomHeaderFooterDialog
-    v-if="customVisible"
-    v-model:visible="customVisible"
+    v-if="customTarget"
+    :close="closeCustom"
     :setup="draft"
     :target="customTarget"
     @confirm="saveCustom"

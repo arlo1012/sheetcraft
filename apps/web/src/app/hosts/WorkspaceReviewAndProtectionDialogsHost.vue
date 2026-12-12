@@ -89,7 +89,6 @@ defineProps<{
   <ActivePanel :name="protectionActions.dialog.value">
     <template #sheet>
       <SheetProtectionDialog
-        :visible="true"
         :protected="activeSheet.properties.protected"
         :configuration="protectionActions.configuration.value"
         :error="protectionActions.error.value"
@@ -99,7 +98,6 @@ defineProps<{
     </template>
     <template #ranges>
       <EditableRangesDialog
-        :visible="true"
         :configuration="protectionActions.configuration.value"
         :suspended="pickingProtectionRange"
         :select-reference="selectProtectionReference"
@@ -114,7 +112,6 @@ defineProps<{
     </template>
     <template #workbook>
       <WorkbookProtectionDialog
-        :visible="true"
         :protected="protectionActions.structureProtected.value"
         :has-password="hasStructurePassword"
         :error="protectionActions.error.value"
@@ -124,7 +121,6 @@ defineProps<{
     </template>
     <template #unlock>
       <UnlockRangeDialog
-        :visible="true"
         :range-name="protectionActions.unlockRangeName.value"
         :error="protectionActions.error.value"
         @close="protectionActions.close"

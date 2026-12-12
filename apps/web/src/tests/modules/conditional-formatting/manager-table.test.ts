@@ -80,7 +80,6 @@ function mountManager(
   const wrapper = mount(ConditionalFormatManagerDialog, {
     attachTo: document.body,
     props: {
-      visible: true,
       rules,
       selectionRanges: "A1:A3",
       selectReference,
@@ -336,11 +335,12 @@ test("cancelling dragged priorities restores the sheet rules on reopening", asyn
   await wrapper.vm.$nextTick();
   wrapper.getComponent(Dialog).vm.$emit("close");
   expect(wrapper.emitted("save")).toBeUndefined();
-  await wrapper.setProps({ visible: false });
-  await wrapper.setProps({ visible: true });
-  saveManager(wrapper);
+  expect(wrapper.emitted("close")).toHaveLength(1);
+  wrapper.unmount();
+  const reopened = mountManager([textRule, secondRule]);
+  saveManager(reopened);
   expect(
-    (wrapper.emitted("save")?.[0]?.[0] as SheetConditionalFormatRule[] | undefined)?.map(
+    (reopened.emitted("save")?.[0]?.[0] as SheetConditionalFormatRule[] | undefined)?.map(
       (rule) => rule.id,
     ),
   ).toEqual(["text-rule", "second-rule"]);

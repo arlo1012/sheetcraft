@@ -1,3 +1,4 @@
+import { Dialog } from "tdesign-vue-next/es/dialog";
 import { flushPromises } from "@vue/test-utils";
 import { describe, expect, test } from "vitest";
 import { PrimaryTable } from "tdesign-vue-next/es/table";
@@ -21,14 +22,14 @@ describe("SpreadsheetWorkspace defined names", () => {
     const memory = createFormulaToolsStore();
     const wrapper = await mountFormulaToolsWorkspace(memory.store);
     const dialog = await openNameManager(wrapper);
-    expect(dialog.props("visible")).toBe(true);
+    expect(dialog.getComponent(Dialog).props("visible")).toBe(true);
     dialog.vm.$emit("save", {
       name: "Revenue",
       scopeSheetId: undefined,
       reference: "=Summary!$B$1:$C$1",
     });
     await flushPromises();
-    expect(dialog.props("visible")).toBe(true);
+    expect(dialog.getComponent(Dialog).props("visible")).toBe(true);
     const created = (dialog.props("ranges") as readonly { id: string; name: string }[])[0]!;
     expect(created.name).toBe("Revenue");
     dialog.vm.$emit("save", {
@@ -39,7 +40,7 @@ describe("SpreadsheetWorkspace defined names", () => {
     });
     await flushPromises();
 
-    expect(dialog.props("visible")).toBe(true);
+    expect(dialog.getComponent(Dialog).props("visible")).toBe(true);
     const updated = (dialog.props("ranges") as readonly { id: string; reference: string }[])[0]!;
     expect(updated.reference).toBe("=Details!$A$1");
     dialog.vm.$emit("delete", updated.id);
@@ -119,14 +120,14 @@ describe("SpreadsheetWorkspace defined names", () => {
     await editor.get("[data-formula-reference] input").setValue("invalid");
     await editor.get("form").trigger("submit");
     await flushPromises();
-    expect(manager.props("visible")).toBe(true);
+    expect(manager.getComponent(Dialog).props("visible")).toBe(true);
     expect(manager.findComponent(NamedRangeEditorDialog).exists()).toBe(true);
     expect(editor.get<HTMLInputElement>("[data-formula-name] input").element.value).toBe("Revenue");
 
     await editor.get("[data-formula-reference] input").setValue("=Summary!$B$1:$C$1");
     await editor.get("form").trigger("submit");
     await flushPromises();
-    expect(manager.props("visible")).toBe(true);
+    expect(manager.getComponent(Dialog).props("visible")).toBe(true);
     expect(manager.findComponent(NamedRangeEditorDialog).exists()).toBe(false);
     expect(manager.get('[data-named-range][aria-selected="true"]').text()).toContain("Revenue");
 
@@ -135,7 +136,7 @@ describe("SpreadsheetWorkspace defined names", () => {
     await reopenedEditor.get("[data-formula-name] input").setValue("RevenueUpdated");
     await reopenedEditor.get("form").trigger("submit");
     await flushPromises();
-    expect(manager.props("visible")).toBe(true);
+    expect(manager.getComponent(Dialog).props("visible")).toBe(true);
     expect(manager.findComponent(NamedRangeEditorDialog).exists()).toBe(false);
     expect(manager.get('[data-named-range][aria-selected="true"]').text()).toContain(
       "RevenueUpdated",
@@ -156,7 +157,7 @@ describe("SpreadsheetWorkspace defined names", () => {
     });
 
     const dialog = await openNameManager(wrapper);
-    expect(dialog.props("visible")).toBe(true);
+    expect(dialog.getComponent(Dialog).props("visible")).toBe(true);
     expect(input.element.value).toBe("=SUM(");
     dialog.vm.$emit("close");
     await flushPromises();

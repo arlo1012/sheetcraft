@@ -28,7 +28,7 @@ test("watermark preview redraws when the selected exact font resource becomes re
   );
   const family = `SheetcraftLocal_${"a".repeat(64)}`;
   const wrapper = mount(WatermarkDialog, {
-    props: { visible: true, watermark: { ...DEFAULT_SHEET_WATERMARK, fontFamily: family } },
+    props: { close: vi.fn(), watermark: { ...DEFAULT_SHEET_WATERMARK, fontFamily: family } },
     global: { plugins: [createAppI18n("en-US")] },
   });
   try {

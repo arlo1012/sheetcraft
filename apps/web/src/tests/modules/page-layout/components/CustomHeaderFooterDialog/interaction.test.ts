@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { Tabs as TTabs } from "tdesign-vue-next/es/tabs";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import { Input as TInput } from "tdesign-vue-next/es/input";
@@ -20,7 +20,7 @@ describe("CustomHeaderFooterDialog", () => {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
-        visible: true,
+        close: vi.fn(),
         setup: {
           ...DEFAULT_SHEET_PAGE_SETUP,
           headerFooter: {
@@ -63,7 +63,7 @@ describe("CustomHeaderFooterDialog", () => {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
-        visible: true,
+        close: vi.fn(),
         setup: {
           ...DEFAULT_SHEET_PAGE_SETUP,
           header: { left: "", center: "Title", right: "" },
@@ -139,7 +139,7 @@ describe("CustomHeaderFooterDialog", () => {
       attachTo: document.body,
       global: { plugins: [createAppI18n("en-US")] },
       props: {
-        visible: true,
+        close: vi.fn(),
         target: { section: "footer", part: "right", variant: "even" },
         setup: {
           ...DEFAULT_SHEET_PAGE_SETUP,
@@ -176,19 +176,26 @@ describe("CustomHeaderFooterDialog", () => {
   });
 
   test("discards header and footer drafts when closed and reopened", async () => {
-    const wrapper = mount(CustomHeaderFooterDialog, {
-      attachTo: document.body,
-      global: { plugins: [createAppI18n("en-US")] },
-      props: {
-        visible: true,
-        setup: { ...DEFAULT_SHEET_PAGE_SETUP, header: { left: "Original", center: "", right: "" } },
-      },
-    });
+    const openDialog = () =>
+      mount(CustomHeaderFooterDialog, {
+        attachTo: document.body,
+        global: { plugins: [createAppI18n("en-US")] },
+        props: {
+          close: vi.fn(),
+          setup: {
+            ...DEFAULT_SHEET_PAGE_SETUP,
+            header: { left: "Original", center: "", right: "" },
+          },
+        },
+      });
+    let wrapper = openDialog();
     try {
       const textarea = wrapper.get('[data-page-setup="header-left"] textarea');
       await textarea.setValue("Draft");
-      await wrapper.setProps({ visible: false });
-      await wrapper.setProps({ visible: true });
+      wrapper.findComponent({ name: "TDialog" }).vm.$emit("close");
+      expect(wrapper.props("close")).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+      wrapper = openDialog();
       await wrapper.vm.$nextTick();
       expect(
         (wrapper.get('[data-page-setup="header-left"] textarea').element as HTMLTextAreaElement)

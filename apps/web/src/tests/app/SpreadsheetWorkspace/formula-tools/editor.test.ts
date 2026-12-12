@@ -1,3 +1,4 @@
+import { Dialog } from "tdesign-vue-next/es/dialog";
 import { flushPromises } from "@vue/test-utils";
 import { describe, expect, test, vi } from "vitest";
 import { getCellContent } from "@sheetcraft/core/workbook";
@@ -27,7 +28,7 @@ describe("SpreadsheetWorkspace formula editor", () => {
     });
 
     const editor = wrapper.getComponent(FormulaEditorDialog);
-    expect(editor.props("visible")).toBe(true);
+    expect(editor.getComponent(Dialog).props("visible")).toBe(true);
     expect(editor.props("value")).toBe("=SUM(");
     expect(memory.store.save).not.toHaveBeenCalled();
     expect(

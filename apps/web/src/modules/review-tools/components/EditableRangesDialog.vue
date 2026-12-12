@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import { Pencil, Trash2, LockKeyholeOpen } from "lucide-vue-next";
 import { vIconAction } from "../../../shared/focus/icon-action";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
@@ -23,7 +23,6 @@ import TableHeightWrapper from "../../../shared/table/TableHeightWrapper.vue";
 import EditableRangeEditorDialog from "./EditableRangeEditorDialog.vue";
 import { useAppI18n } from "../../../shared/i18n";
 const props = defineProps<{
-  visible: boolean;
   suspended?: boolean;
   selectReference?: (current: string) => Promise<string | undefined>;
   configuration: SheetProtection;
@@ -39,22 +38,15 @@ const emit = defineEmits<{
 }>();
 const { t } = useAppI18n();
 type Row = { id: number; entry: EditableRange };
-const rows = ref<Row[]>([]),
-  selectedId = ref<number>();
-const editor = shallowRef<{ id?: number; entry: EditableRange }>();
-let nextId = 0;
-watch(
-  () => props.visible,
-  (visible) => {
-    editor.value = undefined;
-    if (!visible) return;
-    rows.value = (normalizeSheetProtection(props.configuration)?.editableRanges ?? []).map(
-      (entry) => ({ id: nextId++, entry }),
-    );
-    selectedId.value = rows.value[0]?.id;
-  },
-  { immediate: true },
+const rows = ref<Row[]>(
+  (normalizeSheetProtection(props.configuration)?.editableRanges ?? []).map((entry, id) => ({
+    id,
+    entry,
+  })),
 );
+const selectedId = ref(rows.value[0]?.id);
+const editor = shallowRef<{ id?: number; entry: EditableRange }>();
+let nextId = rows.value.length;
 const tableRows = computed(() =>
   rows.value.map((row) => ({
     id: row.id,
@@ -128,8 +120,7 @@ function save(protect = false): void {
 </script>
 <template>
   <TDialog
-    v-if="visible"
-    :visible="visible && !editor"
+    :visible="!editor"
     :header="t('review.editableRanges')"
     :footer="!readOnly"
     :confirm-btn="t('review.confirm')"
@@ -226,7 +217,6 @@ function save(protect = false): void {
   </TDialog>
   <EditableRangeEditorDialog
     v-if="editor"
-    :visible="true"
     :draft="editor.entry"
     :suspended="suspended"
     :select-reference="selectReference"

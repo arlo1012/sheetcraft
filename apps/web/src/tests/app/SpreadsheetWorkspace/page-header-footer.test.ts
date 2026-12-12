@@ -38,8 +38,8 @@ describe("workspace header/footer dialog", () => {
         timeout: 10000,
       });
       let dialog = wrapper.getComponent(PageSetupDialog);
+      expect(dialog.getComponent({ name: "TDialog" }).props("visible")).toBe(true);
       expect(dialog.props()).toMatchObject({
-        visible: true,
         initialTab: "header-footer",
         headerFooterTarget: { section: "footer", part: "right", variant: "odd" },
       });

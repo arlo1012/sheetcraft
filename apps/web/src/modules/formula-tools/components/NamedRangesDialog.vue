@@ -30,7 +30,6 @@ import RangeReferenceInput from "../../../shared/range-reference/RangeReferenceI
 type NameTableRow = NamedRangeRow & { scopeLabel: string };
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     ranges: readonly NamedRangeRow[];
     sheets: readonly NamedRangeSheet[];
     activeSheetId?: string;
@@ -226,21 +225,11 @@ watch(selectedRange, resetReference);
 watch(filteredRanges, (ranges) => {
   if (!ranges.some((range) => range.id === selectedId.value)) selectedId.value = undefined;
 });
-watch(
-  () => props.visible,
-  () => {
-    selectedId.value = undefined;
-    clearFilters();
-    editorDraft.value = undefined;
-    resetReference();
-  },
-);
 </script>
 
 <template>
   <Dialog
-    v-if="visible"
-    :visible="visible && !suspended"
+    :visible="!suspended"
     :header="t('formulaTools.namedRanges')"
     :footer="false"
     width="min(920px, calc(100vw - 32px))"
@@ -393,7 +382,7 @@ watch(
     </div>
   </Dialog>
   <NamedRangeEditorDialog
-    v-if="visible && editorDraft"
+    v-if="editorDraft"
     :initial-draft="editorDraft"
     :sheets="sheets"
     :selection-reference="selectionReference"

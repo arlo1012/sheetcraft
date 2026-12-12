@@ -71,7 +71,6 @@ test("confirms a picked current-sheet range and preserves the draft when cancell
     { timeout: 10000 },
   );
 
-  const manager = wrapper.getComponent(ConditionalFormatManagerDialog);
   const addRule = document.body.querySelector<HTMLButtonElement>('[data-cf-action="new"]');
   if (!addRule) throw new Error("Missing new conditional-formatting rule button.");
   await new DOMWrapper(addRule).trigger("click");
@@ -101,7 +100,10 @@ test("confirms a picked current-sheet range and preserves the draft when cancell
   wrapper.getComponent(RangeReferencePicker).vm.$emit("cancel");
   await flushPromises();
   expect(appliesToInput().value).toBe("B1:C2");
-  expect(manager.props("visible")).toBe(true);
+  const manager = wrapper.getComponent(ConditionalFormatManagerDialog);
+  expect(
+    manager.getComponent(ConditionalFormatEditorDialog).getComponent(Dialog).props("visible"),
+  ).toBe(true);
 }, 15000);
 
 test("keeps a full multi-cell comparison reference through cancellation but rejects it on save", async () => {

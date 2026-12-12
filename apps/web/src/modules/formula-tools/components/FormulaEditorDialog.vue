@@ -26,7 +26,6 @@ import FormulaFunctionBrowser from "./FormulaFunctionBrowser.vue";
 
 const props = withDefaults(
   defineProps<{
-    visible: boolean;
     value: string;
     targetLabel: string;
     previewValue: string;
@@ -46,9 +45,9 @@ const emit = defineEmits<{
 
 const { t, locale } = useAppI18n();
 watch(
-  () => [props.visible, locale.value] as const,
-  ([visible, currentLocale]) => {
-    if (visible) void loadFormulaFunctionMessages(currentLocale as AppLocale);
+  locale,
+  (currentLocale) => {
+    void loadFormulaFunctionMessages(currentLocale as AppLocale);
   },
   { immediate: true },
 );
@@ -223,25 +222,13 @@ function onCompositionEnd(event: CompositionEvent): void {
   void nextTick(captureSelection);
 }
 
-watch(
-  () => props.visible,
-  (visible) => {
-    if (visible) focusEditor();
-    else {
-      focused.value = false;
-      composing.value = false;
-      functionBrowserVisible.value = false;
-    }
-  },
-  { immediate: true },
-);
+focusEditor();
 </script>
 
 <template>
   <Dialog
-    v-if="visible"
     class="formula-editor-dialog"
-    :visible="visible"
+    visible
     :header="t('formulaTools.formulaEditor')"
     width="min(720px, calc(100vw - 32px))"
     placement="center"

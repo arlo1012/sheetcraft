@@ -1,3 +1,4 @@
+import { Dialog } from "tdesign-vue-next/es/dialog";
 import { flushPromises } from "@vue/test-utils";
 import { expect, test, vi } from "vitest";
 import NamedRangeEditorDialog from "../../../../modules/formula-tools/components/NamedRangeEditorDialog.vue";
@@ -44,7 +45,7 @@ test("picks a reference from the manager list and saves only after applying the 
   expect(reference.element.value).toBe("=Summary!$B$1:$D$3");
   await manager.get("[data-name-reference-save]").trigger("click");
   await flushPromises();
-  expect(manager.props("visible")).toBe(true);
+  expect(manager.getComponent(Dialog).props("visible")).toBe(true);
   expect(manager.props("ranges")[0]?.reference).toBe("=Summary!$B$1:$D$3");
 });
 

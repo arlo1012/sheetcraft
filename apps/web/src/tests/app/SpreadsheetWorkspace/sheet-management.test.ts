@@ -173,7 +173,9 @@ describe("sheet management workspace integration", () => {
       () => expect(wrapper.findComponent(WorkbookProtectionDialog).exists()).toBe(true),
       { timeout: 10000 },
     );
-    expect(wrapper.getComponent(WorkbookProtectionDialog).props("visible")).toBe(true);
+    expect(
+      wrapper.getComponent(WorkbookProtectionDialog).getComponent(TDialog).props("visible"),
+    ).toBe(true);
     wrapper.getComponent(WorkbookProtectionDialog).getComponent(TDialog).vm.$emit("confirm");
     await flushPromises();
     expect(wrapper.findComponent(WorkbookProtectionDialog).exists()).toBe(false);
@@ -182,7 +184,9 @@ describe("sheet management workspace integration", () => {
     expect(wrapper.getComponent(SheetGrid).props("sheet").id).toBe("details");
     await wrapper.get('[data-review-action="protect-workbook"]').trigger("click");
     await flushPromises();
-    expect(wrapper.getComponent(WorkbookProtectionDialog).props("visible")).toBe(true);
+    expect(
+      wrapper.getComponent(WorkbookProtectionDialog).getComponent(TDialog).props("visible"),
+    ).toBe(true);
     wrapper.getComponent(WorkbookProtectionDialog).getComponent(TDialog).vm.$emit("confirm");
     await flushPromises();
     expect(wrapper.get('[aria-label="Add sheet"]').attributes("aria-disabled")).toBe("false");

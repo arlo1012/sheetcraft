@@ -38,20 +38,25 @@ test("picks an editable range, preserves the draft on cancellation, and saves on
     timeout: 10000,
   });
   const manager = wrapper.getComponent(EditableRangesDialog);
+  const managerDialog = manager.getComponent(TDialog);
+  expect(managerDialog.props("visible")).toBe(true);
   await manager.get('[data-range-action="add"]').trigger("click");
+  expect(managerDialog.props("visible")).toBe(false);
   const editor = wrapper.getComponent(EditableRangeEditorDialog);
+  const editorDialog = editor.getComponent(TDialog);
+  expect(editorDialog.props("visible")).toBe(true);
   const input = editor.getComponent(RangeReferenceInput);
   await input.get("[data-select-formula-reference]").trigger("click");
   await vi.waitFor(() => expect(wrapper.findComponent(RangeReferencePicker).exists()).toBe(true), {
     timeout: 10000,
   });
-  expect(editor.props("suspended")).toBe(true);
+  expect(editorDialog.props("visible")).toBe(false);
   await triggerCanvasCell(wrapper, { row: 1, column: 1 }, "mousedown", { button: 0, buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 3, column: 2 }, "mousemove", { buttons: 1 });
   await triggerCanvasCell(wrapper, { row: 3, column: 2 }, "mouseup", { button: 0 });
   wrapper.getComponent(RangeReferencePicker).vm.$emit("confirm");
   await flushPromises();
-  expect(editor.props("suspended")).toBe(false);
+  expect(editorDialog.props("visible")).toBe(true);
   expect(input.props("modelValue")).toBe("B2:C4");
   await input.get("[data-select-formula-reference]").trigger("click");
   await flushPromises();
@@ -59,12 +64,15 @@ test("picks an editable range, preserves the draft on cancellation, and saves on
   await triggerCanvasCell(wrapper, { row: 5, column: 5 }, "mouseup", { button: 0 });
   wrapper.getComponent(RangeReferencePicker).vm.$emit("cancel");
   await flushPromises();
+  expect(editorDialog.props("visible")).toBe(true);
   expect(input.props("modelValue")).toBe("B2:C4");
-  editor.getComponent(TDialog).vm.$emit("confirm");
+  editorDialog.vm.$emit("confirm");
   await flushPromises();
+  expect(wrapper.findComponent(EditableRangeEditorDialog).exists()).toBe(false);
+  expect(managerDialog.props("visible")).toBe(true);
   const sheet = wrapper.getComponent(SheetGrid).props("sheet");
   expect(sheet.protection?.editableRanges ?? []).toEqual([]);
-  manager.getComponent(TDialog).vm.$emit("confirm");
+  managerDialog.vm.$emit("confirm");
   await flushPromises();
   expect(sheet.protection?.editableRanges).toEqual([
     { name: "Range1", range: { start: { row: 1, column: 1 }, end: { row: 3, column: 2 } } },

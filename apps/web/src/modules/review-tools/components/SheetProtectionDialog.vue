@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, useId, watch } from "vue";
+import { reactive, ref, useId } from "vue";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Dialog as TDialog } from "tdesign-vue-next/es/dialog";
 import { Form as TForm, FormItem as TFormItem } from "tdesign-vue-next/es/form";
@@ -9,7 +9,6 @@ import { normalizeSheetProtection, type SheetProtection } from "@sheetcraft/core
 import { useAppI18n } from "../../../shared/i18n";
 import { vNativeControl } from "../../../shared/tdesign/native-control";
 const props = defineProps<{
-  visible: boolean;
   protected: boolean;
   configuration: SheetProtection;
   error: string;
@@ -22,36 +21,21 @@ const password = ref(""),
   confirmation = ref(""),
   validationError = ref("");
 const permissions = reactive({
-  selectLockedCells: true,
-  selectUnlockedCells: true,
-  formatCells: false,
-  formatRows: false,
-  formatColumns: false,
-  insertColumns: false,
-  insertRows: false,
-  insertHyperlinks: false,
-  deleteColumns: false,
-  deleteRows: false,
-  sort: false,
-  autoFilter: false,
-  pivotTables: false,
-  editObjects: false,
+  selectLockedCells: props.configuration.selectLockedCells !== false,
+  selectUnlockedCells: props.configuration.selectUnlockedCells !== false,
+  formatCells: Boolean(props.configuration.formatCells),
+  formatRows: Boolean(props.configuration.formatRows),
+  formatColumns: Boolean(props.configuration.formatColumns),
+  insertColumns: Boolean(props.configuration.insertColumns),
+  insertRows: Boolean(props.configuration.insertRows),
+  insertHyperlinks: Boolean(props.configuration.insertHyperlinks),
+  deleteColumns: Boolean(props.configuration.deleteColumns),
+  deleteRows: Boolean(props.configuration.deleteRows),
+  sort: Boolean(props.configuration.sort),
+  autoFilter: Boolean(props.configuration.autoFilter),
+  pivotTables: Boolean(props.configuration.pivotTables),
+  editObjects: Boolean(props.configuration.editObjects),
 });
-watch(
-  () => props.visible,
-  (visible) => {
-    password.value = "";
-    confirmation.value = "";
-    validationError.value = "";
-    if (!visible) return;
-    for (const key of Object.keys(permissions) as Array<keyof typeof permissions>)
-      permissions[key] =
-        key === "selectLockedCells" || key === "selectUnlockedCells"
-          ? props.configuration[key] !== false
-          : Boolean(props.configuration[key]);
-  },
-  { immediate: true },
-);
 function save(): void {
   if (!props.protected && password.value !== confirmation.value) {
     validationError.value = t("review.passwordMismatch");
@@ -66,8 +50,7 @@ function save(): void {
 </script>
 <template>
   <TDialog
-    v-if="visible"
-    :visible="visible"
+    visible
     :header="t(protected ? 'review.unprotectSheet' : 'review.protectSheet')"
     :confirm-btn="t('review.confirm')"
     :cancel-btn="t('review.cancel')"

@@ -25,7 +25,6 @@ import ConditionalFormatEditorDialog, {
 } from "./ConditionalFormatEditorDialog.vue";
 
 const props = defineProps<{
-  visible: boolean;
   rules: readonly SheetConditionalFormatRule[];
   sheets?: readonly ConditionalFormatManagerSheet[];
   sheetId?: string;
@@ -306,7 +305,7 @@ function save(): void {
 watch(displayedRules, (rules) => {
   if (!rules.some((rule) => rule.id === selectedId.value)) selectedId.value = rules[0]?.id;
 });
-watch(() => [props.visible, props.rules, props.createKind, props.sheets, props.sheetId], reset, {
+watch(() => [props.rules, props.createKind, props.sheets, props.sheetId], reset, {
   deep: true,
   immediate: true,
 });
@@ -314,7 +313,7 @@ watch(() => [props.visible, props.rules, props.createKind, props.sheets, props.s
 
 <template>
   <Dialog
-    :visible="visible && !editorVisible && !pickingRange"
+    :visible="!editorVisible && !pickingRange"
     :header="t('conditionalFormatting.manageRulesTitle')"
     width="min(1000px, calc(100vw - 32px))"
     :close-on-overlay-click="false"

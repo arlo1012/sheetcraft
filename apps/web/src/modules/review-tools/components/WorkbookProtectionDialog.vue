@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useId, watch } from "vue";
+import { ref, useId } from "vue";
 import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Dialog as TDialog } from "tdesign-vue-next/es/dialog";
 import { Form as TForm, FormItem as TFormItem } from "tdesign-vue-next/es/form";
@@ -7,7 +7,6 @@ import { Input as TInput } from "tdesign-vue-next/es/input";
 import { useAppI18n } from "../../../shared/i18n";
 import { vNativeControl } from "../../../shared/tdesign/native-control";
 const props = defineProps<{
-  visible: boolean;
   protected: boolean;
   hasPassword?: boolean;
   error: string;
@@ -19,14 +18,6 @@ const confirmInputId = `workbook-protection-confirm-${useId()}`;
 const password = ref(""),
   confirmation = ref(""),
   validationError = ref("");
-watch(
-  () => props.visible,
-  () => {
-    password.value = "";
-    confirmation.value = "";
-    validationError.value = "";
-  },
-);
 function save(): void {
   if (!props.protected && password.value !== confirmation.value) {
     validationError.value = t("review.passwordMismatch");
@@ -37,8 +28,7 @@ function save(): void {
 </script>
 <template>
   <TDialog
-    v-if="visible"
-    :visible="visible"
+    visible
     :header="t(protected ? 'review.unprotectWorkbook' : 'review.protectWorkbook')"
     :confirm-btn="t('review.confirm')"
     :cancel-btn="t('review.cancel')"

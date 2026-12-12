@@ -36,7 +36,7 @@ describe("fixed conditional-format shortcut dialogs", () => {
   test("opens Greater than directly from the manager and saves once", async () => {
     const wrapper = mount(ConditionalFormatManagerDialog, {
       attachTo: document.body,
-      props: { visible: true, rules: [], selectionRanges: "A1:A8", createKind: "greaterThan" },
+      props: { rules: [], selectionRanges: "A1:A8", createKind: "greaterThan" },
       global: { plugins: [createAppI18n("en-US")] },
     });
     mounted.push(wrapper);

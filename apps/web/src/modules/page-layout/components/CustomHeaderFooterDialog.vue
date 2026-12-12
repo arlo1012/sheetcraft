@@ -38,12 +38,11 @@ import type { HeaderFooterFormat } from "../header-footer-text";
 import PageHeaderFooterToolbar from "./PageHeaderFooterToolbar.vue";
 import { getHeaderFooterTypographyStyle } from "../header-footer-font-presentation";
 const props = defineProps<{
-  visible: boolean;
+  close: () => void;
   setup: SheetPageSetup;
   target?: HeaderFooterEditTarget;
 }>();
 const emit = defineEmits<{
-  "update:visible": [value: boolean];
   confirm: [setup: SheetPageSetup];
 }>();
 const { t } = useAppI18n();
@@ -303,9 +302,6 @@ function confirm(): void {
     setupError.value = t("pageLayout.invalidPageSetup");
   }
 }
-function close(): void {
-  emit("update:visible", false);
-}
 function resetDraft(): void {
   draft.value = cloneHeaderFooterDraft(props.setup);
   setupError.value = "";
@@ -318,23 +314,17 @@ watch(headerFooterVariant, (variant) => {
   activeHeaderFooterContext.value = { ...context, variant, selectionStart: 0, selectionEnd: 0 };
   void nextTick(() => focusHeaderFooterInput(activeHeaderFooterContext.value!));
 });
-watch(
-  () => [props.visible, props.setup, props.target] as const,
-  ([visible]) => {
-    if (visible) resetDraft();
-  },
-  { deep: true, immediate: true },
-);
+watch(() => [props.setup, props.target] as const, resetDraft, { deep: true, immediate: true });
 </script>
 <template>
   <Dialog
-    :visible="visible"
+    visible
     :header="t(section === 'header' ? 'pageLayout.header' : 'pageLayout.footer')"
     width="min(560px, calc(100vw - 32px))"
     placement="center"
     :close-on-overlay-click="false"
     :confirm-on-enter="false"
-    @close="close"
+    @close="close()"
   >
     <div ref="fieldRoot" class="header-footer-custom-dialog">
       <TTabs
@@ -373,7 +363,7 @@ watch(
         <PageHeaderFooterToolbar
           :context="headerFooterToolbarContext"
           :disabled="false"
-          :active="visible"
+          active
           :sample-text="activeText"
           @action="handleHeaderFooterAction"
         />
@@ -402,7 +392,7 @@ watch(
     </div>
     <template #footer>
       <DialogFooter :status="setupError" theme="error">
-        <TButton theme="default" @click="close">{{ t("pageLayout.cancel") }}</TButton>
+        <TButton theme="default" @click="close()">{{ t("pageLayout.cancel") }}</TButton>
         <TButton theme="primary" @click="confirm">{{ t("pageLayout.confirm") }}</TButton>
       </DialogFooter>
     </template>
