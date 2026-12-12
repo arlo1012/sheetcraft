@@ -1,4 +1,5 @@
 import { ref, watch } from "vue";
+import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import { MessagePlugin } from "tdesign-vue-next/es/message";
 import {
   createClearSheetDuplicateRulesCommand,
@@ -46,17 +47,7 @@ export function useDuplicateToolsController(options: Options) {
     const workbook = options.getWorkbook();
     const sheet = getActiveSheet(workbook);
     if (mode !== "count" && sheet.properties.protected) return;
-    const selection = options.getSelection().range;
-    const range = {
-      start: {
-        row: Math.min(selection.start.row, selection.end.row),
-        column: Math.min(selection.start.column, selection.end.column),
-      },
-      end: {
-        row: Math.max(selection.start.row, selection.end.row),
-        column: Math.max(selection.start.column, selection.end.column),
-      },
-    };
+    const range = normalizeCellRange(options.getSelection().range);
     target = { workbook, generation: options.getGeneration(), sheetId: sheet.id };
     duplicateValuesMode.value = mode;
     duplicateValuesDraft.value = {

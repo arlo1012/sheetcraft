@@ -1,4 +1,5 @@
 import { computed, ref, watch } from "vue";
+import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import { MessagePlugin } from "tdesign-vue-next/es/message";
 import {
   assertFillDataValidation,
@@ -93,17 +94,7 @@ export function useFillToolsController(options: Options) {
     const workbook = options.getWorkbook();
     const sheet = getActiveSheet(workbook);
     if (sheet.properties.protected) return false;
-    const selection = options.getSelection().range;
-    const range = {
-      start: {
-        row: Math.min(selection.start.row, selection.end.row),
-        column: Math.min(selection.start.column, selection.end.column),
-      },
-      end: {
-        row: Math.max(selection.start.row, selection.end.row),
-        column: Math.max(selection.start.column, selection.end.column),
-      },
-    };
+    const range = normalizeCellRange(options.getSelection().range);
     target = { workbook, generation: options.getGeneration(), sheetId: sheet.id, range };
     fillRangeLabel.value = formatRangeReference(sheet.name, range);
     fillError.value = "";

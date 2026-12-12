@@ -1,4 +1,5 @@
 import { computed, ref, watch } from "vue";
+import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import {
   analyzeConsolidate,
   createConsolidateCommand,
@@ -80,17 +81,7 @@ export function useConsolidateController(options: Options) {
     if (options.isBusy() || !options.flush()) return;
     const workbook = options.getWorkbook();
     const sheet = getActiveSheet(workbook);
-    const selection = options.getSelection().range;
-    const range = {
-      start: {
-        row: Math.min(selection.start.row, selection.end.row),
-        column: Math.min(selection.start.column, selection.end.column),
-      },
-      end: {
-        row: Math.max(selection.start.row, selection.end.row),
-        column: Math.max(selection.start.column, selection.end.column),
-      },
-    };
+    const range = normalizeCellRange(options.getSelection().range);
     target = { workbook, generation: options.getGeneration(), sheetId: sheet.id };
     consolidateDraft.value = {
       ...emptyDraft(),

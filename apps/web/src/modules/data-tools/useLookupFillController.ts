@@ -1,4 +1,5 @@
 import { computed, ref, watch } from "vue";
+import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import {
   analyzeLookupFill,
   createLookupFillCommand,
@@ -77,21 +78,11 @@ export function useLookupFillController(options: Options) {
     targetColumns = columns("target");
   function openLookupFill() {
     if (options.isBusy() || !options.flush()) return;
-    const workbook = options.getWorkbook(),
-      sheet = getActiveSheet(workbook),
-      range = options.getSelection().range;
-    const normal = {
-      start: {
-        row: Math.min(range.start.row, range.end.row),
-        column: Math.min(range.start.column, range.end.column),
-      },
-      end: {
-        row: Math.max(range.start.row, range.end.row),
-        column: Math.max(range.start.column, range.end.column),
-      },
-    };
+    const workbook = options.getWorkbook();
+    const sheet = getActiveSheet(workbook);
+    const range = normalizeCellRange(options.getSelection().range);
     target = { workbook, generation: options.getGeneration(), sheetId: sheet.id };
-    lookupFillDraft.value = { ...empty(), targetRange: formatRangeReference(sheet.name, normal) };
+    lookupFillDraft.value = { ...empty(), targetRange: formatRangeReference(sheet.name, range) };
     lookupFillError.value = "";
     lookupFillPreview.value = undefined;
     lookupFillVisible.value = true;

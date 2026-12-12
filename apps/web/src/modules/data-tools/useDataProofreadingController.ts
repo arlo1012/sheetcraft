@@ -4,7 +4,7 @@ import {
   scanDataProofreading,
   type DataProofreadingIssue as CoreDataProofreadingIssue,
 } from "@sheetcraft/core/data-proofreading";
-import { formatCellAddress } from "@sheetcraft/core/coordinates";
+import { formatCellAddress, normalizeCellRange } from "@sheetcraft/core/coordinates";
 import type { WorkbookCommand } from "@sheetcraft/core/commands";
 import { WorkbookDomainError } from "@sheetcraft/core/errors";
 import {
@@ -12,7 +12,6 @@ import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
   type CellAddress,
-  type CellRange,
   type Workbook,
 } from "@sheetcraft/core/workbook";
 import { useAppI18n } from "../../shared/i18n";
@@ -48,16 +47,6 @@ type ScanTarget = {
 const emptyDraft = (): DataProofreadingDraft => ({ range: "" });
 const issueId = (issue: CoreDataProofreadingIssue): string =>
   `${issue.sheetId}:${issue.address.row}:${issue.address.column}:${issue.reason}`;
-const normalizeRange = (range: CellRange): CellRange => ({
-  start: {
-    row: Math.min(range.start.row, range.end.row),
-    column: Math.min(range.start.column, range.end.column),
-  },
-  end: {
-    row: Math.max(range.start.row, range.end.row),
-    column: Math.max(range.start.column, range.end.column),
-  },
-});
 
 /** Keeps the scan read-only and only builds core's atomic command for explicit safe proposals. */
 export function useDataProofreadingController(options: Options) {
@@ -163,7 +152,7 @@ export function useDataProofreadingController(options: Options) {
       const result = scanDataProofreading(
         options.getWorkbook(),
         source.sheetId,
-        normalizeRange(source.range),
+        normalizeCellRange(source.range),
       );
       rawIssues.value = result.issues;
       proofreadingHasScanned.value = true;
