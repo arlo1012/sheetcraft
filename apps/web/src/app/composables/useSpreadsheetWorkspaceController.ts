@@ -187,6 +187,54 @@ export type SpreadsheetWorkspaceControllerOptions = {
   events?: TypedEventBus<WorkspaceEvents>;
 };
 
+function singleNumericChange(command?: WorkbookCommand) {
+  if (
+    command?.type !== "setCellContents" ||
+    command.changes.length !== 1 ||
+    command.clearRange ||
+    command.tableColumnFill ||
+    command.conditionalFormats ||
+    command.reconcileBorders
+  )
+    return;
+  const change = command.changes[0]!;
+  if (
+    change.content?.kind === "literal" &&
+    Number.isFinite(change.content.value) &&
+    !(
+      "style" in change ||
+      "namedStyle" in change ||
+      "hyperlink" in change ||
+      "sparkline" in change ||
+      "note" in change
+    )
+  )
+    return change;
+}
+
+// Core records the actual target after resolving merges and table side effects.
+// Only reuse unrelated formula results when the inverse confirms a simple overwrite.
+function numericOverwrite(session: WorkbookSession, command: WorkbookCommand) {
+  const next = singleNumericChange(command);
+  if (!next || session.workbook.calculation.mode !== "automatic") return;
+  const previous = singleNumericChange(toRaw(session.history).undoStack.at(-1)?.command);
+  if (
+    previous?.sheetId !== next.sheetId ||
+    previous.address.row !== next.address.row ||
+    previous.address.column !== next.address.column
+  )
+    return;
+  const sheet = session.workbook.sheets.get(next.sheetId);
+  if (
+    sheet &&
+    !sheet.tables?.length &&
+    !sheet.filter &&
+    !sheet.mergedCells.length &&
+    !sheet.conditionalFormats?.length
+  )
+    return previous;
+}
+
 export function useSpreadsheetWorkspaceController(
   options: SpreadsheetWorkspaceControllerOptions = {},
 ) {
@@ -474,7 +522,9 @@ export function useSpreadsheetWorkspaceController(
     operation = getWorkbookOperation(command),
     replaced?: WorkbookCommand,
   ): void {
-    calculation.invalidate();
+    const overwrite = source === "execute" && numericOverwrite(session, command);
+    if (overwrite) calculation.invalidateCells([overwrite]);
+    else calculation.invalidate();
     workbookVersion.value += 1;
     pruneViewStates();
     if (!options.events) return;

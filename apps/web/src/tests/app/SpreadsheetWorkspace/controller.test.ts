@@ -1,12 +1,13 @@
 import {
   createSetCellContentCommand,
+  createSetWorkbookCalculationCommand,
   createSetFloatingImageCommand,
   createSetSheetFloatingImagesCommand,
   planFloatingPictureToCell,
 } from "@sheetcraft/core/commands";
 import { framedPicture } from "../../modules/sheet-images/framed-picture-fixture";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, toRaw } from "vue";
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
@@ -209,6 +210,53 @@ describe("spreadsheet workspace controller", () => {
       formula: { source: "=A1 * 2" },
     });
     expect(getCellComputedValue(sheet, { row: 0, column: 1 })).toBe(8);
+  });
+
+  test("a numeric overwrite keeps independent formulas and updates range dependents across sheets", () => {
+    const controller = mountController();
+    const source = controller.activeSheet.value;
+    const a1 = { row: 0, column: 0 };
+    const b1 = { row: 0, column: 1 };
+    setCellValue(source, a1, 2);
+    setCellValue(source, b1, 7);
+    controller.addSheet();
+    const read = () =>
+      [a1, b1].map((address) => controller.activeSheetEvaluator.value.getComputedValue(address));
+    controller.commitCell({ address: a1, input: `=SUM('${source.name}'!A1:A2)*2` });
+    controller.commitCell({ address: b1, input: `='${source.name}'!B1+1` });
+    expect(read()).toEqual([4, 8]);
+    expect(controller.commitCell({ sheetId: source.id, address: a1, input: "9" })).toBe(true);
+    const reads = vi.spyOn(toRaw(source.cells), "get");
+    try {
+      expect(read()).toEqual([18, 8]);
+      expect(reads).not.toHaveBeenCalledWith("0:1");
+    } finally {
+      reads.mockRestore();
+    }
+    expect(controller.undo()).toBe(true);
+    expect(read()).toEqual([4, 8]);
+    expect(controller.redo()).toBe(true);
+    expect(read()).toEqual([18, 8]);
+    controller.session.history.maxEntries = 0;
+    controller.commitCell({ sheetId: source.id, address: a1, input: "3" });
+    expect(read()).toEqual([6, 8]);
+  });
+
+  test("manual calculation freezes dependent cells until F9 after a numeric overwrite", () => {
+    const controller = mountController();
+    const address = { row: 0, column: 0 };
+    const dependent = { row: 1, column: 0 };
+    controller.commitCell({ address, input: "1" });
+    controller.commitCell({ address: dependent, input: "=A1+2" });
+    const read = () => controller.activeSheetEvaluator.value.getComputedValue(dependent);
+    expect(read()).toBe(3);
+    controller.executeCommand(
+      createSetWorkbookCalculationCommand(controller.session.workbook, { mode: "manual" }),
+    );
+    controller.commitCell({ address, input: "10" });
+    expect(read()).toBe(3);
+    controller.recalculate();
+    expect(read()).toBe(12);
   });
 
   test("keeps leading zeroes and formula-like input literal for a text-formatted cell", () => {
