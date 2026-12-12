@@ -1,4 +1,5 @@
 import {
+  createBatchSetCellContentsCommand,
   createSetCellContentCommand,
   createSetWorkbookCalculationCommand,
   createSetFloatingImageCommand,
@@ -240,6 +241,118 @@ describe("spreadsheet workspace controller", () => {
     controller.session.history.maxEntries = 0;
     controller.commitCell({ sheetId: source.id, address: a1, input: "3" });
     expect(read()).toEqual([6, 8]);
+  });
+
+  test("a 64-cell paste refreshes cross-sheet dependents and keeps no-op formulas cached", () => {
+    const events = createTypedEventBus<WorkspaceEvents>();
+    const controller = mountController(events);
+    const summary = controller.activeSheet.value;
+    controller.addSheet();
+    const sheet = controller.activeSheet.value;
+    const start = { row: 0, column: 0 };
+    const end = { row: 7, column: 7 };
+    const values = Array.from({ length: 8 }, (_, row) =>
+      Array.from({ length: 8 }, (_, column) => {
+        setCellValue(sheet, { row, column }, 1);
+        return row === 0 && column === 1 ? 1 : 5;
+      }),
+    );
+    setCellValue(sheet, { row: 0, column: 9 }, 10);
+    const ref = `'${sheet.name}'!`;
+    const formulas = [`=${ref}A1*2`, `=SUM(${ref}H7:H8)`, `=${ref}B1+${ref}J1`];
+    formulas.forEach((source, column) => {
+      setCellContent(summary, { row: 0, column }, { kind: "formula", formula: { source } });
+    });
+    const read = () => {
+      const evaluator = controller.activeSheetEvaluator.value.forSheet!(summary.id);
+      return formulas.map((_, column) => evaluator.getComputedValue({ row: 0, column }));
+    };
+    expect(read()).toEqual([2, 2, 11]);
+    const changes = vi.fn();
+    events.on("command:executed", changes);
+    const paste = () =>
+      controller.pasteCells({
+        kind: "values",
+        plan: { anchor: start, range: { start, end }, values },
+      });
+    expect(paste()).toEqual({ ok: true });
+    const reads = vi.spyOn(toRaw(sheet.cells), "get");
+    try {
+      expect(read()).toEqual([10, 10, 11]);
+      expect(reads).not.toHaveBeenCalledWith("0:1");
+      expect(reads).not.toHaveBeenCalledWith("0:9");
+    } finally {
+      reads.mockRestore();
+    }
+    expect(paste()).toEqual({ ok: true });
+    expect(changes).toHaveBeenCalledOnce();
+    expect(changes).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "cells.paste", targetSheetIds: [sheet.id] }),
+    );
+    expect(controller.undo()).toBe(true);
+    expect(read()).toEqual([2, 2, 11]);
+    expect(controller.redo()).toBe(true);
+    expect(read()).toEqual([10, 10, 11]);
+  });
+
+  test.each([
+    "65 cells",
+    "style",
+    "text input",
+    "blank target",
+    "previous formula",
+    "mixed sheets",
+    "disabled history",
+    "merged sheet",
+    "filtered sheet",
+    "conditional formatting",
+  ])("fully recalculates after a batch with %s", (reason) => {
+    const controller = mountController();
+    const other = controller.activeSheet.value;
+    controller.addSheet();
+    const sheet = controller.activeSheet.value;
+    const count = reason === "65 cells" ? 65 : 2;
+    const command = createBatchSetCellContentsCommand(
+      Array.from({ length: count }, (_, column) => {
+        const address = { row: 0, column };
+        const target = reason === "mixed sheets" && column === 1 ? other : sheet;
+        setCellValue(target, address, 1);
+        return { sheetId: target.id, address, content: { kind: "literal", value: 2 } };
+      }),
+    );
+    const first = command.changes[0]!;
+    if (reason === "style") first.style = { bold: true };
+    if (reason === "text input") first.content = { kind: "literal", value: "2" };
+    if (reason === "blank target") setCellContent(sheet, first.address, null);
+    if (reason === "previous formula")
+      setCellContent(sheet, first.address, { kind: "formula", formula: { source: "=1" } });
+    if (reason === "disabled history") controller.session.history.maxEntries = 0;
+    const range = { start: { row: 3, column: 0 }, end: { row: 4, column: 0 } };
+    if (reason === "merged sheet") sheet.mergedCells = [range];
+    if (reason === "filtered sheet") sheet.filter = { range, columns: [] };
+    if (reason === "conditional formatting")
+      sheet.conditionalFormats = [
+        {
+          id: "rule",
+          anchor: range.start,
+          ranges: [range],
+          condition: { kind: "cellValue", operator: "greaterThan", value: 1 },
+          style: { bold: true },
+        },
+      ];
+    const independent = { row: 1, column: 1 };
+    setCellValue(sheet, { row: 1, column: 0 }, 7);
+    setCellContent(sheet, independent, { kind: "formula", formula: { source: "=A2+1" } });
+    const read = () => controller.activeSheetEvaluator.value.getComputedValue(independent);
+    expect(read()).toBe(8);
+    expect(controller.executeCommand(command)).toBe(true);
+    const reads = vi.spyOn(toRaw(sheet.cells), "get");
+    try {
+      expect(read()).toBe(8);
+      expect(reads).toHaveBeenCalledWith("1:0");
+    } finally {
+      reads.mockRestore();
+    }
   });
 
   test("manual calculation freezes dependent cells until F9 after a numeric overwrite", () => {
