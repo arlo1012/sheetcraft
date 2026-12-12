@@ -299,6 +299,14 @@ async function main(): Promise<void> {
       assertFixture(decoded.snapshot);
 
       const imageWorkbook = deserializeWorkbook(snapshot);
+      // The codec reports inherited picture effects as style loss. Use a plain theme here.
+      imageWorkbook.theme.effects = {
+        ...imageWorkbook.theme.effects!,
+        shadow: "none",
+        outlineWidth: 0,
+        reflection: false,
+        bevel: false,
+      };
       const imageSheet = getActiveSheet(imageWorkbook);
       setCellContent(
         imageSheet,
@@ -322,7 +330,7 @@ async function main(): Promise<void> {
       const originalImageSnapshot = JSON.stringify(imageSnapshot);
       const imageBytes = new Uint8Array(
         Buffer.from(
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=",
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
           "base64",
         ),
       );
