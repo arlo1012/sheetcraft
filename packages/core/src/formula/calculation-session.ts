@@ -6,6 +6,7 @@ import {
   type FormulaDependencyRange,
   type SheetEvaluator,
 } from "./evaluator.js";
+import { RangeDependencyIndex } from "./range-dependency-index.js";
 import { isFormulaArray } from "./runtime.js";
 import type { FormulaRuntimeValue } from "./types.js";
 
@@ -29,20 +30,11 @@ function normalizeRanges(ranges: TargetedInvalidation["ranges"]) {
   return ranges?.map(({ sheetId, range }) => ({ sheetId, range: normalizeCellRange(range) })) ?? [];
 }
 
-function rangesOverlap(a: CellRange, b: CellRange): boolean {
-  return (
-    a.start.row <= b.end.row &&
-    a.end.row >= b.start.row &&
-    a.start.column <= b.end.column &&
-    a.end.column >= b.start.column
-  );
-}
-
 /** Tracks forward/reverse formula dependencies, range dependencies, spills, and volatile formulas. */
 export class DependencyGraph {
   private readonly forwardDeps = new Map<string, Set<string>>();
   private readonly reverseDeps = new Map<string, Set<string>>();
-  private readonly rangeDeps = new Map<string, readonly FormulaDependencyRange[]>();
+  private readonly rangeDeps = new RangeDependencyIndex();
   private readonly volatileFormulas = new Set<string>();
   private readonly spillTargets = new Map<string, readonly string[]>();
 
@@ -54,10 +46,10 @@ export class DependencyGraph {
     spillTargetKeys: readonly string[],
   ): void {
     this.removeFormula(formulaKey);
-    const next = new Set<string>();
-    for (const dep of dependencies) {
-      const depKey = keyFor(dep.sheetId, dep.address);
-      next.add(depKey);
+    // An edit to a projection also invalidates its root.
+    const next = new Set(spillTargetKeys);
+    for (const dep of dependencies) next.add(keyFor(dep.sheetId, dep.address));
+    for (const depKey of next) {
       let rev = this.reverseDeps.get(depKey);
       if (!rev) {
         rev = new Set();
@@ -66,7 +58,7 @@ export class DependencyGraph {
       rev.add(formulaKey);
     }
     this.forwardDeps.set(formulaKey, next);
-    if (ranges.length > 0) this.rangeDeps.set(formulaKey, ranges);
+    this.rangeDeps.add(formulaKey, ranges);
     if (volatile) this.volatileFormulas.add(formulaKey);
     if (spillTargetKeys.length > 0) this.spillTargets.set(formulaKey, spillTargetKeys);
   }
@@ -83,7 +75,7 @@ export class DependencyGraph {
       }
       this.forwardDeps.delete(formulaKey);
     }
-    this.rangeDeps.delete(formulaKey);
+    this.rangeDeps.remove(formulaKey);
     this.volatileFormulas.delete(formulaKey);
     this.spillTargets.delete(formulaKey);
   }
@@ -96,13 +88,8 @@ export class DependencyGraph {
     const smallBatch = 64;
     if (count <= smallBatch) return true;
     if (count > formulas) return false;
-    // Direct references use the reverse index. Only ranges scan the changed cells.
-    let comparisons = smallBatch * formulas;
-    for (const ranges of this.rangeDeps.values()) {
-      comparisons -= ranges.length * count;
-      if (comparisons < 0) return false;
-    }
-    return true;
+    // Each cell probes one block per active level on its sheet.
+    return count * this.rangeDeps.estimatedChecksPerCell <= smallBatch * formulas;
   }
 
   collectDirty(
@@ -110,18 +97,13 @@ export class DependencyGraph {
     changedRanges: ReadonlyArray<{ sheetId: string; range: CellRange }> = [],
   ): Set<string> {
     const dirty = new Set<string>();
-    const queue: string[] = [];
-    const enqueue = (nodeKey: string) => {
-      if (dirty.has(nodeKey)) return;
-      dirty.add(nodeKey);
-      queue.push(nodeKey);
-    };
-
-    for (const cell of changedCells) enqueue(keyFor(cell.sheetId, cell.address));
-    for (const volatileKey of this.volatileFormulas) enqueue(volatileKey);
+    const query = this.rangeDeps.createQuery(dirty);
+    for (const cell of changedCells) dirty.add(keyFor(cell.sheetId, cell.address));
+    for (const volatileKey of this.volatileFormulas) dirty.add(volatileKey);
 
     const edits = normalizeRanges(changedRanges);
     if (edits.length) {
+      for (const { sheetId, range } of edits) query?.(sheetId, range.start, range.end);
       // Seed from sparse dependency keys, including deleted cells and references to blanks.
       // A whole-column edit must not enumerate every address in the column.
       const enqueueIfEdited = (key: string) => {
@@ -129,51 +111,22 @@ export class DependencyGraph {
         const sheetId = key.slice(0, key.lastIndexOf("|"));
         const address = addressFromKey(key);
         if (edits.some((edit) => edit.sheetId === sheetId && isCellInRange(address, edit.range)))
-          enqueue(key);
+          dirty.add(key);
       };
       for (const key of this.reverseDeps.keys()) enqueueIfEdited(key);
       for (const key of this.forwardDeps.keys()) enqueueIfEdited(key);
-      for (const targets of this.spillTargets.values())
-        for (const target of targets) enqueueIfEdited(target);
-    }
-    for (const [formulaKey, ranges] of this.rangeDeps) {
-      if (dirty.has(formulaKey)) continue;
-      for (const dep of ranges) {
-        if (
-          changedCells.some(
-            (cell) => cell.sheetId === dep.sheetId && isCellInRange(cell.address, dep),
-          ) ||
-          edits.some((edit) => edit.sheetId === dep.sheetId && rangesOverlap(dep, edit.range))
-        ) {
-          enqueue(formulaKey);
-          break;
-        }
-      }
     }
 
-    // Include spill roots whose previously projected spill cells overlap changed cells/ranges
-    for (const [rootKey, targets] of this.spillTargets) {
-      if (dirty.has(rootKey)) {
-        for (const targetKey of targets) enqueue(targetKey);
-        continue;
-      }
-      for (const targetKey of targets) {
-        if (dirty.has(targetKey)) {
-          enqueue(rootKey);
-          break;
-        }
-      }
-    }
-
-    for (let cursor = 0; cursor < queue.length; cursor += 1) {
-      const current = queue[cursor]!;
+    // Set iteration visits newly added nodes once, including transitive range hits.
+    for (const current of dirty) {
+      query?.(current.slice(0, current.lastIndexOf("|")), addressFromKey(current));
       const dependents = this.reverseDeps.get(current);
       if (dependents) {
-        for (const dep of dependents) enqueue(dep);
+        for (const dep of dependents) dirty.add(dep);
       }
       const targets = this.spillTargets.get(current);
       if (targets) {
-        for (const targetKey of targets) enqueue(targetKey);
+        for (const targetKey of targets) dirty.add(targetKey);
       }
     }
 
