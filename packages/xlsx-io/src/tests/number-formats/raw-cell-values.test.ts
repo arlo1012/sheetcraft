@@ -1,9 +1,49 @@
 import { strToU8, zipSync } from "fflate/browser";
 import { describe, expect, test } from "vitest";
 import { decodeXlsx } from "../../index.js";
-import { readRawWorksheetFormulas, readRawWorksheetNumericValues } from "../../raw-cell-values.js";
+import {
+  readRawWorksheetFormulas,
+  readRawWorksheetNumericValues,
+  readRawWorksheetTextDirections,
+} from "../../raw-cell-values.js";
 
 describe("raw XLSX cell values", () => {
+  test.each(["/>", " />", "></c>"])(
+    "keeps blank cells ending in %s separate from adjacent formulas and numbers",
+    async (ending) => {
+      const bytes = zipSync({
+        "[Content_Types].xml": strToU8("<Types/>"),
+        "xl/workbook.xml": strToU8(
+          '<workbook xmlns:r="urn:r"><sheets><sheet name="Data" sheetId="1" r:id="sheet"/></sheets></workbook>',
+        ),
+        "xl/_rels/workbook.xml.rels": strToU8(
+          '<Relationships><Relationship Id="sheet" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+        ),
+        "xl/styles.xml": strToU8(
+          '<styleSheet><cellXfs count="2"><xf/><xf><alignment readingOrder="2"/></xf></cellXfs></styleSheet>',
+        ),
+        "xl/worksheets/sheet1.xml": strToU8(
+          `<worksheet><sheetData><row r="1"><c r="A1"${ending}<c r="B1" s="1"><f>1+1</f><v>2</v></c><c r="C1" s="1"${ending}<c r="D1"><v>60</v></c></row></sheetData></worksheet>`,
+        ),
+      });
+
+      const { workbook } = await decodeXlsx(bytes);
+      const cells = workbook.sheets.get(workbook.activeSheetId)!.cells;
+      expect(cells.get("0:0")?.content).toBeUndefined();
+      expect(cells.get("0:1")?.content).toEqual({ kind: "formula", formula: { source: "=1+1" } });
+      expect(cells.get("0:2")?.content).toBeUndefined();
+      expect(cells.get("0:3")?.content).toEqual({ kind: "literal", value: 60 });
+      expect(readRawWorksheetFormulas(bytes)[0]).toEqual(new Map([["B1", "=1+1"]]));
+      expect(readRawWorksheetNumericValues(bytes)[0]).toEqual(new Map([["D1", 60]]));
+      expect(readRawWorksheetTextDirections(bytes)[0]).toEqual(
+        new Map([
+          ["B1", "rtl"],
+          ["C1", "rtl"],
+        ]),
+      );
+    },
+  );
+
   test("follows workbook relationship order instead of worksheet filenames or sheet ids", () => {
     const bytes = zipSync({
       "xl/workbook.xml": strToU8(

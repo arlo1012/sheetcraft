@@ -1,5 +1,9 @@
 import { decodeXmlEntities, OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 
+// Leave the slash in "/>" for the first alternative so a blank cell cannot
+// consume its neighbour's body through the next closing tag.
+const WORKSHEET_CELL = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/gi;
+
 /**
  * Returns numeric worksheet values as they are stored in the XLSX XML.
  *
@@ -51,7 +55,7 @@ export function readRawWorksheetFormulas(
     const xml = pkg.getText(target);
     const formulas = new Map<string, string>();
     if (xml === undefined) return formulas;
-    for (const cell of xml.matchAll(/<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/gi)) {
+    for (const cell of xml.matchAll(WORKSHEET_CELL)) {
       const address = readAttribute(cell[1] ?? "", "r");
       const formula = /<f\b[^>]*>([\s\S]*?)<\/f>/i.exec(cell[2] ?? "")?.[1];
       if (address && formula !== undefined)
@@ -76,8 +80,7 @@ function readAttribute(attributes: string, name: string): string | undefined {
 
 function readRawNumericValues(xml: string): ReadonlyMap<string, number> {
   const values = new Map<string, number>();
-  const cells = /<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/gi;
-  for (const cell of xml.matchAll(cells)) {
+  for (const cell of xml.matchAll(WORKSHEET_CELL)) {
     const attributes = cell[1] ?? "";
     const address = /\br="([A-Z]+[1-9]\d*)"/i.exec(attributes)?.[1];
     const type = /\bt="([^"]+)"/i.exec(attributes)?.[1];
@@ -124,7 +127,7 @@ function readRawTextDirections(
   directionsByStyle: ReadonlyMap<number, "context" | "ltr" | "rtl">,
 ): ReadonlyMap<string, "context" | "ltr" | "rtl"> {
   const directions = new Map<string, "context" | "ltr" | "rtl">();
-  for (const cell of worksheetXml.matchAll(/<c\b([^>]*)(?:\/>|>[\s\S]*?<\/c>)/gi)) {
+  for (const cell of worksheetXml.matchAll(WORKSHEET_CELL)) {
     const attributes = cell[1] ?? "";
     const address = readAttribute(attributes, "r");
     const styleIndex = Number(readAttribute(attributes, "s") ?? "0");
