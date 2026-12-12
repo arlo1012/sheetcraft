@@ -212,60 +212,45 @@ export function findSmartSelectRegion(sheet: Sheet, origin: CellAddress): CellRa
     };
   }
 
-  const seeds: CellAddress[] = [];
-  for (let dr = -1; dr <= 1; dr += 1) {
-    for (let dc = -1; dc <= 1; dc += 1) {
-      const candidate = { row: origin.row + dr, column: origin.column + dc };
-      if (
-        candidate.row >= 0 &&
-        candidate.row < MAX_SHEET_ROWS &&
-        candidate.column >= 0 &&
-        candidate.column < MAX_SHEET_COLUMNS &&
-        isPopulatedSheetCell(sheet, candidate)
-      ) {
-        seeds.push(candidate);
-      }
-    }
-  }
-  if (seeds.length === 0) return null;
-
-  const visited = new Set<string>();
-  const queue: CellAddress[] = [];
+  const visited = new Set<number>();
+  const runs: { row: number; left: number; right: number }[] = [];
   let minRow = origin.row;
   let maxRow = origin.row;
   let minColumn = origin.column;
   let maxColumn = origin.column;
 
-  for (const seed of seeds) {
-    const key = `${seed.row}:${seed.column}`;
-    if (!visited.has(key)) {
-      visited.add(key);
-      queue.push(seed);
+  // Discover each horizontal run once. Only probe its immediate neighbors,
+  // including one extra column on each side for diagonal connections.
+  function scan(row: number, start: number, end: number): void {
+    if (row < 0 || row >= MAX_SHEET_ROWS) return;
+    const offset = row * MAX_SHEET_COLUMNS;
+    const available = (column: number) =>
+      !visited.has(offset + column) && isPopulatedSheetCell(sheet, { row, column });
+    const last = Math.min(end + 1, MAX_SHEET_COLUMNS - 1);
+    for (let column = Math.max(start - 1, 0); column <= last; column++) {
+      if (!available(column)) continue;
+      let left = column;
+      let right = column;
+      while (left > 0 && available(left - 1)) left--;
+      while (right + 1 < MAX_SHEET_COLUMNS && available(right + 1)) right++;
+      for (let index = left; index <= right; index++) visited.add(offset + index);
+      runs.push({ row, left, right });
+      minRow = Math.min(minRow, row);
+      maxRow = Math.max(maxRow, row);
+      minColumn = Math.min(minColumn, left);
+      maxColumn = Math.max(maxColumn, right);
+      column = right;
     }
   }
 
-  // Cap BFS at 25,000 cells so pathological huge sparse grids stay instant.
-  while (queue.length > 0 && visited.size < 25_000) {
-    const current = queue.shift()!;
-    minRow = Math.min(minRow, current.row);
-    maxRow = Math.max(maxRow, current.row);
-    minColumn = Math.min(minColumn, current.column);
-    maxColumn = Math.max(maxColumn, current.column);
-
-    for (let dr = -1; dr <= 1; dr += 1) {
-      for (let dc = -1; dc <= 1; dc += 1) {
-        if (dr === 0 && dc === 0) continue;
-        const r = current.row + dr;
-        const c = current.column + dc;
-        if (r < 0 || r >= MAX_SHEET_ROWS || c < 0 || c >= MAX_SHEET_COLUMNS) continue;
-        const key = `${r}:${c}`;
-        if (visited.has(key)) continue;
-        if (isPopulatedSheetCell(sheet, { row: r, column: c })) {
-          visited.add(key);
-          queue.push({ row: r, column: c });
-        }
-      }
-    }
+  for (let row = origin.row - 1; row <= origin.row + 1; row++) {
+    scan(row, origin.column, origin.column);
+  }
+  if (!runs.length) return null;
+  while (runs.length) {
+    const { row, left, right } = runs.pop()!;
+    scan(row - 1, left, right);
+    scan(row + 1, left, right);
   }
 
   return {

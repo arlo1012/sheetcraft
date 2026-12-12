@@ -1,6 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, test, vi } from "vitest";
-import { createSheet, setCellContent } from "@sheetcraft/core/workbook";
+import { createBuiltinTableStyles } from "@sheetcraft/core/table-styles";
+import { createSheet, setCellContent, type Sheet } from "@sheetcraft/core/workbook";
 import { createCellSelection, getSelectionRange } from "@sheetcraft/sheet-engine/selection";
 import { createSheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import {
@@ -61,22 +62,79 @@ describe("data-region-navigation & grid keyboard contracts", () => {
     });
   });
 
-  test("findSmartSelectRegion picks contiguous data region on 1st press and full sheet on 2nd", () => {
+  test("Ctrl+A selects the data region first and the full sheet on the second press", () => {
+    const sheet = createPopulatedSheet();
+    const { nav, selection } = createNavigation(sheet);
+    nav.smartSelectAll();
+    expect(getSelectionRange(selection.value)).toEqual({
+      start: { row: 1, column: 1 },
+      end: { row: 3, column: 3 },
+    });
+    nav.smartSelectAll();
+    expect(selection.value.mode).toBe("all");
+  });
+
+  test("Ctrl+End reaches the last populated column across an empty gap", () => {
     const sheet = createPopulatedSheet();
     const rows = createRowVisibilityIndex({ rowCount: 50, defaultRowHeight: 20 });
     const cols = createColumnVisibilityIndex({ columnCount: 20, defaultColumnWidth: 80 });
     const nav = createAxisVisibilityNavigator(rows, cols);
-    const region = findSmartSelectRegion(sheet, { row: 2, column: 2 });
-    expect(region).toEqual({
-      start: { row: 1, column: 1 },
-      end: { row: 3, column: 3 },
-    });
     expect(findUsedSheetEnd(sheet, nav)).toEqual({ row: 3, column: 5 });
   });
 
-  test("exits multi-cell merged ranges smoothly with moveSelection", () => {
-    const sheet = createSheet("Merged", "sheet-m");
-    sheet.mergedCells = [{ start: { row: 1, column: 1 }, end: { row: 2, column: 2 } }];
+  test.each([
+    [25_000, 1],
+    [500, 200],
+  ])("Ctrl+A includes every cell in a %i × %i block", (height, width) => {
+    const sheet = createSheet("Large", "large");
+    const cell = { content: { kind: "literal" as const, value: 0 } };
+    for (let row = 0; row < height; row++) {
+      for (let column = 0; column < width; column++) sheet.cells.set(`${row}:${column}`, cell);
+    }
+    expect(findSmartSelectRegion(sheet, { row: 0, column: 0 })).toEqual({
+      start: { row: 0, column: 0 },
+      end: { row: height - 1, column: width - 1 },
+    });
+  });
+
+  test("Ctrl+A follows separate diagonal neighbors of a blank origin without crossing gaps", () => {
+    const sheet = createSheet("Sparse", "sparse");
+    for (const key of ["0:0", "1:1", "2:2", "4:4", "5:5", "5:6", "5:8", "999999:0"]) {
+      sheet.cells.set(key, { content: { kind: "literal", value: false } });
+    }
+    sheet.cells.set("3:3", { content: { kind: "literal", value: "" } });
+    sheet.cells.set("5:7", { style: { bold: true } });
+    expect(findSmartSelectRegion(sheet, { row: 3, column: 3 })).toEqual({
+      start: { row: 0, column: 0 },
+      end: { row: 5, column: 6 },
+    });
+    expect(findSmartSelectRegion(sheet, { row: 500_000, column: 0 })).toBeNull();
+  });
+
+  test("Ctrl+A prefers a structured table even when adjacent cells are populated", () => {
+    const sheet = createPopulatedSheet();
+    const range = { start: { row: 1, column: 1 }, end: { row: 3, column: 1 } };
+    sheet.tables = [
+      {
+        id: "table",
+        name: "Table1",
+        range,
+        columns: [{ id: "amount", name: "Amount" }],
+        style: createBuiltinTableStyles()[0]!,
+        headerRow: true,
+        totalRow: false,
+        firstColumn: false,
+        lastColumn: false,
+        bandedRows: true,
+        bandedColumns: false,
+        filterButton: true,
+        filter: null,
+      },
+    ];
+    expect(findSmartSelectRegion(sheet, { row: 2, column: 1 })).toEqual(range);
+  });
+
+  function createNavigation(sheet: Sheet) {
     const selection = shallowRef(createCellSelection({ row: 1, column: 1 }));
     const activeCell = computed(() => selection.value.active);
     const geometry = computed(() =>
@@ -140,6 +198,13 @@ describe("data-region-navigation & grid keyboard contracts", () => {
       onCancelFormatPainter: vi.fn(),
     });
 
+    return { nav, selection };
+  }
+
+  test("exits multi-cell merged ranges smoothly with moveSelection", () => {
+    const sheet = createSheet("Merged", "sheet-m");
+    sheet.mergedCells = [{ start: { row: 1, column: 1 }, end: { row: 2, column: 2 } }];
+    const { nav, selection } = createNavigation(sheet);
     nav.moveSelection({ columns: 1 }, false);
     expect(selection.value.active).toEqual({ row: 1, column: 3 });
 
