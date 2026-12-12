@@ -165,6 +165,7 @@ import { useSheetContextActions } from "./composables/useSheetContextActions";
 import { useWorkspaceCellFormatting } from "./composables/useWorkspaceCellFormatting";
 import { useWorkspaceCharts } from "./composables/useWorkspaceCharts";
 import { useWorkspaceDataRangePickers } from "./composables/useWorkspaceDataRangePickers";
+import { bindRangePicker } from "./range-picker-binding";
 import { useWorkspaceEquationEditing } from "./composables/useWorkspaceEquationEditing";
 import { useWorkspaceFindAndGoTo } from "./composables/useWorkspaceFindAndGoTo";
 import { useWorkspaceInsertCapture } from "./composables/useWorkspaceInsertCapture";
@@ -512,7 +513,7 @@ const {
   modalOpen: tableModalOpen,
 } = tableActions;
 const tableRangePicker = useRangeReferencePicker(() => activeSheet.value.name);
-const { active: pickingTableRange, reference: pickedTableReference } = tableRangePicker;
+const { active: pickingTableRange } = tableRangePicker;
 watch(tableModalOpen, (open) => {
   if (!open) tableRangePicker.cancel();
 });
@@ -544,7 +545,6 @@ const {
   pageSetupVisible,
   pageSetupRangePicker,
   pickingPageSetupRange,
-  pickedPageSetupReference,
   pageSetupRangeField,
   selectPageSetupReference,
   showPageBreaks,
@@ -758,7 +758,6 @@ const {
   conditionalFormatRangePicker,
   conditionalFormatPickingValue,
   pickingConditionalFormatRange,
-  pickedConditionalFormatReference,
   openCellFormat,
   closeCellFormat,
   confirmCellFormat,
@@ -1007,14 +1006,12 @@ const {
   openPivotFieldSettings,
   pivotRangePicker,
   pickingPivotRange,
-  pickedPivotReference,
   tableSlicers,
   controlActions,
   controlDialog,
   editingControl,
   controlRangePicker,
   pickingControlRange,
-  pickedControlReference,
   attachmentActions,
   viewingAttachment,
   attachmentBusy,
@@ -1027,7 +1024,6 @@ const {
   editingCamera,
   cameraRangePicker,
   pickingCameraRange,
-  pickedCameraReference,
   sparklineActions,
   sparklineDialog,
   sparklineDraft,
@@ -1037,7 +1033,6 @@ const {
   sparklineDates,
   sparklineAxisLimit,
   pickingSparklineRange,
-  pickedSparklineReference,
   sparklinePicker,
   selectedChartId,
   selectedSlicerId,
@@ -1047,7 +1042,6 @@ const {
   creatingDashboard,
   editingDashboard,
   pickingDashboardRange,
-  dashboardReference,
 } = pivotAndObjectsController;
 const chartsController = useWorkspaceCharts({
   runtime: workspaceRuntime,
@@ -1083,7 +1077,6 @@ const {
   selectChartFormatElement,
   chartRangePicker,
   pickingChartRange,
-  pickedChartReference,
   chartPicker,
 } = chartsController;
 watch(
@@ -1269,7 +1262,6 @@ const {
   textBoxReferenceDialog,
   textBoxReferencePicker,
   pickingTextBoxReference,
-  pickedTextBoxReference,
   textBoxReferencePickerCallbacks,
   openShapeGroupFormat,
   selectedShapeGroupChanged,
@@ -1665,7 +1657,6 @@ const {
   findFormatDraft,
   findFormatPicker,
   pickingFindFormat,
-  pickedFindFormatReference,
   openFind,
   runFind,
   runFindAll,
@@ -1694,61 +1685,14 @@ const {
     Boolean(cellFormatSelection.value),
 });
 const {
-  simulationRangePicker,
-  pickingSimulationRange,
-  pickedSimulationReference,
-  selectSimulationReference,
-  proofreadingRangePicker,
-  pickingProofreadingRange,
-  pickedProofreadingReference,
-  selectProofreadingReference,
-  splitRangePicker,
-  pickingSplitRange,
-  pickedSplitReference,
-  selectSplitReference,
-  validationRangePicker,
-  pickingValidationRange,
-  pickedValidationReference,
-  validationPickingCell,
-  selectValidationReference,
-  dropdownRangePicker,
-  pickingDropdownRange,
-  pickedDropdownReference,
-  selectDropdownReference,
-  fillRankRangePicker,
-  pickingFillRankRange,
-  pickedFillRankReference,
-  fillRankPickingDestination,
-  selectFillRankSource,
-  selectFillRankDestination,
-  advancedRangePicker,
-  pickingAdvancedRange,
-  pickedAdvancedReference,
-  advancedRangeField,
-  pickAdvancedFilterRange,
-  duplicateRangePicker,
-  pickingDuplicateRange,
-  pickedDuplicateReference,
-  pickDuplicateRange,
-  comparisonRangePicker,
-  pickingComparisonRange,
-  pickedComparisonReference,
-  pickComparisonRange,
-  lookupFillRangePicker,
-  pickingLookupFillRange,
-  pickedLookupFillReference,
-  pickLookupFillRange,
-  consolidateRangePicker,
-  pickingConsolidateRange,
-  pickedConsolidateReference,
-  selectConsolidateSourceReference,
-  pickConsolidateRange,
+  pickers: dataRangePickers,
   dataToolsModalOpen,
   activeDataRangePicker,
 } = useWorkspaceDataRangePickers({
   getWorkbook: () => session.workbook,
   getActiveSheet: () => activeSheet.value,
   getWorkbookGeneration: () => workbookGeneration.value,
+  editSessionId: cellEditSession.id,
   selectSheet,
   dataTools,
   duplicateErrorOptionsVisible,
@@ -1843,8 +1787,7 @@ watch(workbookGeneration, () => {
 });
 
 const protectionRangePicker = useRangeReferencePicker(() => activeSheet.value.name);
-const { active: pickingProtectionRange, reference: pickedProtectionReference } =
-  protectionRangePicker;
+const { active: pickingProtectionRange } = protectionRangePicker;
 async function selectProtectionReference(current: string): Promise<string | undefined> {
   const workbook = session.workbook;
   const sheetId = activeSheet.value.id;
@@ -1864,113 +1807,45 @@ watch(protectionDialog, (dialog) => {
 });
 
 const nameRangePicker = useRangeReferencePicker(() => activeSheet.value.name);
-const { active: pickingNameRange, reference: pickedNameReference } = nameRangePicker;
+const { active: pickingNameRange } = nameRangePicker;
+// Resolve priority once for grid reference editing, keyboard actions and the dialog.
 const activeRangePicker = computed(() => {
-  if (pickingDashboardRange.value) return dashboards.picker;
-  if (pickingTextBoxReference.value) return textBoxReferencePicker;
-  if (pickingProtectionRange.value) return protectionRangePicker;
-  if (pickingTableRange.value) return tableRangePicker;
-  if (pickingPivotRange.value) return pivotRangePicker;
-  if (pickingControlRange.value) return controlRangePicker;
-  if (pickingCameraRange.value) return cameraRangePicker;
-  if (pickingChartRange.value) return chartRangePicker;
-  if (pickingSparklineRange.value) return sparklineRangePicker;
-  if (pickingPageSetupRange.value) return pageSetupRangePicker;
-  if (pickingFindFormat.value) return findFormatPicker;
-  if (activeDataRangePicker.value) return activeDataRangePicker.value;
-  if (pickingConditionalFormatRange.value) return conditionalFormatRangePicker;
-  if (pickingNameRange.value) return nameRangePicker;
-  return undefined;
-});
-const activeRangePickerView = computed(() => {
-  if (pickingDashboardRange.value) {
-    return {
-      key: "dashboard",
-      reference: dashboardReference.value,
+  const editSessionId = cellEditSession.id;
+  if (pickingDashboardRange.value)
+    return bindRangePicker("dashboard", dashboards.picker, {
       title: t("dashboard.pick"),
       hint: t("dashboard.pickHint"),
-      editSessionId: cellEditSession.id,
-      confirm: dashboards.picker.confirm,
-      cancel: dashboards.picker.cancel,
-    };
-  }
-  if (pickingTextBoxReference.value) {
-    return {
-      key: "textbox",
-      reference: pickedTextBoxReference.value,
+      editSessionId,
+    });
+  if (pickingTextBoxReference.value)
+    return bindRangePicker("textbox", textBoxReferencePicker, {
       title: t("drawing.textBoxReferenceSource"),
       hint: t("drawing.textBoxReferenceHint"),
-      confirm: textBoxReferencePickerCallbacks.value.confirm,
-      cancel: textBoxReferencePickerCallbacks.value.cancel,
-    };
-  }
-  if (pickingProtectionRange.value) {
-    return {
-      key: "protection",
-      reference: pickedProtectionReference.value,
-      confirm: protectionRangePicker.confirm,
-      cancel: protectionRangePicker.cancel,
-    };
-  }
-  if (pickingTableRange.value) {
-    return {
-      key: "table",
-      reference: pickedTableReference.value,
+      actions: textBoxReferencePickerCallbacks.value,
+    });
+  if (pickingProtectionRange.value) return bindRangePicker("protection", protectionRangePicker);
+  if (pickingTableRange.value)
+    return bindRangePicker("table", tableRangePicker, {
       title: t("tables.selectRange"),
-      editSessionId: cellEditSession.id,
-      confirm: tableRangePicker.confirm,
-      cancel: tableRangePicker.cancel,
-    };
-  }
-  if (pickingPivotRange.value) {
-    return {
-      key: "pivot",
-      reference: pickedPivotReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: pivotRangePicker.confirm,
-      cancel: pivotRangePicker.cancel,
-    };
-  }
-  if (pickingControlRange.value) {
-    return {
-      key: "control",
-      reference: pickedControlReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: controlRangePicker.confirm,
-      cancel: controlRangePicker.cancel,
-    };
-  }
-  if (pickingCameraRange.value) {
-    return {
-      key: "camera",
-      reference: pickedCameraReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: cameraRangePicker.confirm,
-      cancel: cameraRangePicker.cancel,
-    };
-  }
-  if (pickingChartRange.value && chartPicker.value) {
-    return {
-      key: `chart-${chartPicker.value.id}`,
-      reference: pickedChartReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: chartPicker.value.confirm,
-      cancel: chartPicker.value.cancel,
-    };
-  }
-  if (pickingSparklineRange.value && sparklinePicker.value) {
-    return {
-      key: `sparkline-${sparklinePicker.value.id}`,
-      reference: pickedSparklineReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: sparklinePicker.value.confirm,
-      cancel: sparklinePicker.value.cancel,
-    };
-  }
-  if (pickingPageSetupRange.value) {
-    return {
-      key: "page-setup",
-      reference: pickedPageSetupReference.value,
+      editSessionId,
+    });
+  if (pickingPivotRange.value) return bindRangePicker("pivot", pivotRangePicker, { editSessionId });
+  if (pickingControlRange.value)
+    return bindRangePicker("control", controlRangePicker, { editSessionId });
+  if (pickingCameraRange.value)
+    return bindRangePicker("camera", cameraRangePicker, { editSessionId });
+  if (pickingChartRange.value && chartPicker.value)
+    return bindRangePicker(`chart-${chartPicker.value.id}`, chartRangePicker, {
+      editSessionId,
+      actions: chartPicker.value,
+    });
+  if (pickingSparklineRange.value && sparklinePicker.value)
+    return bindRangePicker(`sparkline-${sparklinePicker.value.id}`, sparklineRangePicker, {
+      editSessionId,
+      actions: sparklinePicker.value,
+    });
+  if (pickingPageSetupRange.value)
+    return bindRangePicker("page-setup", pageSetupRangePicker, {
       title: t(
         pageSetupRangeField.value === "printArea"
           ? "pageLayout.printArea"
@@ -1980,152 +1855,25 @@ const activeRangePickerView = computed(() => {
               ? "pageLayout.bottomTitleRows"
               : "pageLayout.titleRows",
       ),
-      confirm: pageSetupRangePicker.confirm,
-      cancel: pageSetupRangePicker.cancel,
-    };
-  }
-  if (pickingFindFormat.value) {
-    return {
-      key: "find-format",
-      reference: pickedFindFormatReference.value,
+    });
+  if (pickingFindFormat.value)
+    return bindRangePicker("find-format", findFormatPicker, {
       title: t("navigation.findPickFormat"),
       hint: t("navigation.findPickFormatHint"),
-      editSessionId: cellEditSession.id,
-      confirm: findFormatPicker.confirm,
-      cancel: findFormatPicker.cancel,
-    };
-  }
-  if (pickingSplitRange.value) {
-    return {
-      key: "split",
-      reference: pickedSplitReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: splitRangePicker.confirm,
-      cancel: splitRangePicker.cancel,
-    };
-  }
-  if (pickingValidationRange.value) {
-    return {
-      key: "validation",
-      reference: pickedValidationReference.value,
-      title: validationPickingCell.value ? t("dataTools.validation.selectCell") : undefined,
-      hint: validationPickingCell.value ? t("dataTools.validation.selectCellHint") : undefined,
-      editSessionId: cellEditSession.id,
-      confirm: validationRangePicker.confirm,
-      cancel: validationRangePicker.cancel,
-    };
-  }
-  if (pickingConsolidateRange.value) {
-    return {
-      key: "consolidate",
-      reference: pickedConsolidateReference.value,
-      title: t("dataTools.consolidate.title"),
-      confirm: consolidateRangePicker.confirm,
-      cancel: consolidateRangePicker.cancel,
-    };
-  }
-  if (pickingFillRankRange.value) {
-    return {
-      key: "fill-rank",
-      reference: pickedFillRankReference.value,
-      title: t(
-        fillRankPickingDestination.value
-          ? "dataTools.fill.pickRankDestination"
-          : "dataTools.fill.pickRankSource",
-      ),
-      editSessionId: cellEditSession.id,
-      confirm: fillRankRangePicker.confirm,
-      cancel: fillRankRangePicker.cancel,
-    };
-  }
-  if (pickingDropdownRange.value) {
-    return {
-      key: "dropdown",
-      reference: pickedDropdownReference.value,
-      title: t("dataTools.dropdown.title"),
-      editSessionId: cellEditSession.id,
-      confirm: dropdownRangePicker.confirm,
-      cancel: dropdownRangePicker.cancel,
-    };
-  }
-  if (pickingLookupFillRange.value) {
-    return {
-      key: "lookup-fill",
-      reference: pickedLookupFillReference.value,
-      title: t("dataTools.lookupFill.title"),
-      confirm: lookupFillRangePicker.confirm,
-      cancel: lookupFillRangePicker.cancel,
-    };
-  }
-  if (pickingComparisonRange.value) {
-    return {
-      key: "comparison",
-      reference: pickedComparisonReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: comparisonRangePicker.confirm,
-      cancel: comparisonRangePicker.cancel,
-    };
-  }
-  if (pickingSimulationRange.value) {
-    return {
-      key: "simulation",
-      reference: pickedSimulationReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: simulationRangePicker.confirm,
-      cancel: simulationRangePicker.cancel,
-    };
-  }
-  if (pickingProofreadingRange.value) {
-    return {
-      key: "proofreading",
-      reference: pickedProofreadingReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: proofreadingRangePicker.confirm,
-      cancel: proofreadingRangePicker.cancel,
-    };
-  }
-  if (pickingDuplicateRange.value) {
-    return {
-      key: "duplicate",
-      reference: pickedDuplicateReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: duplicateRangePicker.confirm,
-      cancel: duplicateRangePicker.cancel,
-    };
-  }
-  if (pickingAdvancedRange.value) {
-    return {
-      key: "advanced-filter",
-      reference: pickedAdvancedReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: advancedRangePicker.confirm,
-      cancel: advancedRangePicker.cancel,
-    };
-  }
-  if (pickingConditionalFormatRange.value) {
-    return {
-      key: "conditional-format",
-      reference: pickedConditionalFormatReference.value,
+      editSessionId,
+    });
+  if (activeDataRangePicker.value) return activeDataRangePicker.value;
+  if (pickingConditionalFormatRange.value)
+    return bindRangePicker("conditional-format", conditionalFormatRangePicker, {
       title: t(
         conditionalFormatPickingValue.value
           ? "conditionalFormatting.value"
           : "conditionalFormatting.appliesTo",
       ),
-      editSessionId: cellEditSession.id,
-      confirm: conditionalFormatRangePicker.confirm,
-      cancel: conditionalFormatRangePicker.cancel,
-    };
-  }
-  if (pickingNameRange.value) {
-    return {
-      key: "named-range",
-      reference: pickedNameReference.value,
-      editSessionId: cellEditSession.id,
-      confirm: nameRangePicker.confirm,
-      cancel: nameRangePicker.cancel,
-    };
-  }
-  return undefined;
+      editSessionId,
+    });
+  if (pickingNameRange.value)
+    return bindRangePicker("named-range", nameRangePicker, { editSessionId });
 });
 const pickingReferenceRange = computed(() => activeRangePicker.value !== undefined);
 watch(namesVisible, (visible) => {
@@ -3228,32 +2976,7 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
       :on-choose-context-value="contextActions.choose"
       :on-confirm-context-filter="contextActions.confirmFilter"
       :on-close-context-panels="() => contextActions.closePanels()"
-      :pickers="{
-        pickingSplitRange,
-        selectSplitReference,
-        pickingValidationRange,
-        selectValidationReference,
-        pickingConsolidateRange,
-        selectConsolidateSourceReference,
-        pickConsolidateRange,
-        pickingFillRankRange,
-        selectFillRankSource,
-        selectFillRankDestination,
-        pickingDropdownRange,
-        selectDropdownReference,
-        pickingLookupFillRange,
-        pickLookupFillRange,
-        pickingComparisonRange,
-        pickComparisonRange,
-        pickingSimulationRange,
-        selectSimulationReference,
-        pickingProofreadingRange,
-        selectProofreadingReference,
-        pickingDuplicateRange,
-        pickDuplicateRange,
-        advancedRangeField,
-        pickAdvancedFilterRange,
-      }"
+      :pickers="dataRangePickers"
     />
     <WorkspaceFormattingAndPageDialogsHost
       :workbook="session.workbook"
@@ -3851,14 +3574,14 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
     "
   />
   <RangeReferencePicker
-    v-if="activeRangePickerView"
-    :key="activeRangePickerView.key"
-    :reference="activeRangePickerView.reference"
-    :title="activeRangePickerView.title"
-    :hint="activeRangePickerView.hint"
-    :edit-session-id="activeRangePickerView.editSessionId"
-    @confirm="activeRangePickerView.confirm"
-    @cancel="activeRangePickerView.cancel"
+    v-if="activeRangePicker"
+    :key="activeRangePicker.key"
+    :reference="activeRangePicker.reference"
+    :title="activeRangePicker.title"
+    :hint="activeRangePicker.hint"
+    :edit-session-id="activeRangePicker.editSessionId"
+    @confirm="activeRangePicker.confirm"
+    @cancel="activeRangePicker.cancel"
   />
 </template>
 

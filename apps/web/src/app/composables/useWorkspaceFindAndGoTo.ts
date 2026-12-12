@@ -50,7 +50,7 @@ export function useWorkspaceFindAndGoTo(options: WorkspaceFindAndGoToOptions) {
   const findFormatPicker = useRangeReferencePicker(() => options.getActiveSheet().name, {
     singleCell: true,
   });
-  const { active: pickingFindFormat, reference: pickedFindFormatReference } = findFormatPicker;
+  const { active: pickingFindFormat } = findFormatPicker;
 
   function openFind(mode: WorkbookFindMode = "find"): void {
     if (!options.cellEditSession.finish()) return;
@@ -194,7 +194,6 @@ export function useWorkspaceFindAndGoTo(options: WorkspaceFindAndGoToOptions) {
     findFormatDraft,
     findFormatPicker,
     pickingFindFormat,
-    pickedFindFormatReference,
     openFind,
     runFind,
     runFindAll,

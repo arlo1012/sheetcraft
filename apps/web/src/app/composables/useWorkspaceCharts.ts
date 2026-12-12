@@ -225,7 +225,7 @@ export function useWorkspaceCharts(options: WorkspaceChartsOptions) {
   }
 
   const chartRangePicker = useRangeReferencePicker(() => options.getActiveSheet().name);
-  const { active: pickingChartRange, reference: pickedChartReference } = chartRangePicker;
+  const { active: pickingChartRange } = chartRangePicker;
   let chartPickerId = 0;
   const chartPicker = shallowRef<{ id: number; confirm: () => void; cancel: () => void }>();
 
@@ -317,7 +317,6 @@ export function useWorkspaceCharts(options: WorkspaceChartsOptions) {
     selectChartFormatElement,
     chartRangePicker,
     pickingChartRange,
-    pickedChartReference,
     chartPicker,
     selectChartReference,
     selectChartSourceReference,

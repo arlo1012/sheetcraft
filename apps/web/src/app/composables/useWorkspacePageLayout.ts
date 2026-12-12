@@ -58,8 +58,7 @@ export function useWorkspacePageLayout(options: WorkspacePageLayoutOptions) {
   const pageViewModes = shallowReactive(new Map<string, SheetViewMode>());
   const pageSetupVisible = ref(false);
   const pageSetupRangePicker = useRangeReferencePicker(() => options.getActiveSheet().name);
-  const { active: pickingPageSetupRange, reference: pickedPageSetupReference } =
-    pageSetupRangePicker;
+  const { active: pickingPageSetupRange } = pageSetupRangePicker;
   const pageSetupRangeField = ref<PageSetupReferenceField>("printArea");
 
   async function selectPageSetupReference(
@@ -288,7 +287,6 @@ export function useWorkspacePageLayout(options: WorkspacePageLayoutOptions) {
     pageSetupVisible,
     pageSetupRangePicker,
     pickingPageSetupRange,
-    pickedPageSetupReference,
     pageSetupRangeField,
     selectPageSetupReference,
     showPageBreaks,

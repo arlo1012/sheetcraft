@@ -354,8 +354,7 @@ export function useWorkspaceShapeFormat(options: WorkspaceShapeFormatOptions) {
   const textBoxReferencePicker = useRangeReferencePicker(() => runtime.getActiveSheet().name, {
     singleCell: true,
   });
-  const { active: pickingTextBoxReference, reference: pickedTextBoxReference } =
-    textBoxReferencePicker;
+  const { active: pickingTextBoxReference } = textBoxReferencePicker;
   watch(textBoxReferenceDialog, () => textBoxReferencePicker.cancel(), { flush: "sync" });
   const selectTextBoxReference = computed(() => {
     const request = textBoxReferenceDialog.value;
@@ -920,7 +919,6 @@ export function useWorkspaceShapeFormat(options: WorkspaceShapeFormatOptions) {
     textBoxReferenceDialog,
     textBoxReferencePicker,
     pickingTextBoxReference,
-    pickedTextBoxReference,
     selectTextBoxReference,
     textBoxReferencePickerCallbacks,
     openShapeGroupFormat,

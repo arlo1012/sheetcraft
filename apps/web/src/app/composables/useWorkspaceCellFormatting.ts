@@ -59,8 +59,7 @@ export function useWorkspaceCellFormatting(options: WorkspaceCellFormattingOptio
   const conditionalFormatQuickRule = ref<ConditionalFormatQuickRule>();
   const conditionalFormatRangePicker = useRangeReferencePicker(() => options.getActiveSheet().name);
   const conditionalFormatPickingValue = ref(false);
-  const { active: pickingConditionalFormatRange, reference: pickedConditionalFormatReference } =
-    conditionalFormatRangePicker;
+  const { active: pickingConditionalFormatRange } = conditionalFormatRangePicker;
 
   watch(options.getWorkbookGeneration, () => {
     cellFormatSelection.value = undefined;
@@ -238,7 +237,6 @@ export function useWorkspaceCellFormatting(options: WorkspaceCellFormattingOptio
     conditionalFormatRangePicker,
     conditionalFormatPickingValue,
     pickingConditionalFormatRange,
-    pickedConditionalFormatReference,
     openCellFormat,
     closeCellFormat,
     confirmCellFormat,

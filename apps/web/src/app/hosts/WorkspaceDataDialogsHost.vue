@@ -7,7 +7,7 @@ import type { ErrorCheckSettings } from "../../modules/data-tools/duplicate-erro
 import type { FilterValueKey } from "../../modules/home-tools/components/data-tool-state";
 import type { SheetContextMenuState } from "../../modules/sheet-grid/context-menu-contracts";
 import type { DataValidationFeedback } from "../../modules/data-tools/useDataValidationInput";
-import type { RangeReferenceSelectionOptions } from "../../shared/range-reference/useRangeReferencePicker";
+import type { useWorkspaceDataRangePickers } from "../composables/useWorkspaceDataRangePickers";
 
 const DataToolsDialogs = defineAsyncComponent(
   () => import("../../modules/data-tools/components/DataToolsDialogs.vue"),
@@ -104,40 +104,7 @@ defineProps<{
   onChooseContextValue: (value: string) => void;
   onConfirmContextFilter: (keys: FilterValueKey[]) => void;
   onCloseContextPanels: () => void;
-  pickers: {
-    pickingSplitRange: boolean;
-    selectSplitReference: (
-      current: string,
-      options?: RangeReferenceSelectionOptions,
-    ) => Promise<string | undefined>;
-    pickingValidationRange: boolean;
-    selectValidationReference: (
-      current: string,
-      options?: RangeReferenceSelectionOptions,
-    ) => Promise<string | undefined>;
-    pickingConsolidateRange: boolean;
-    selectConsolidateSourceReference: (current: string) => Promise<string | undefined>;
-    pickConsolidateRange: () => Promise<void>;
-    pickingFillRankRange: boolean;
-    selectFillRankSource: (current: string) => Promise<string | undefined>;
-    selectFillRankDestination: (current: string) => Promise<string | undefined>;
-    pickingDropdownRange: boolean;
-    selectDropdownReference: (current: string) => Promise<string | undefined>;
-    pickingLookupFillRange: boolean;
-    pickLookupFillRange: (field: "sourceRange" | "targetRange") => Promise<void>;
-    pickingComparisonRange: boolean;
-    pickComparisonRange: (field: "firstRange" | "secondRange") => Promise<void>;
-    pickingSimulationRange: boolean;
-    selectSimulationReference: (current: string) => Promise<string | undefined>;
-    pickingProofreadingRange: boolean;
-    selectProofreadingReference: (current: string) => Promise<string | undefined>;
-    pickingDuplicateRange: boolean;
-    pickDuplicateRange: () => Promise<void>;
-    advancedRangeField?: "listRange" | "criteriaRange" | "destination";
-    pickAdvancedFilterRange: (
-      field: "listRange" | "criteriaRange" | "destination",
-    ) => Promise<void>;
-  };
+  pickers: ReturnType<typeof useWorkspaceDataRangePickers>["pickers"];
 }>();
 </script>
 

@@ -224,7 +224,7 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     hasPendingPivotFieldSettings = true;
   }
   const pivotRangePicker = useRangeReferencePicker(() => options.getActiveSheet().name);
-  const { active: pickingPivotRange, reference: pickedPivotReference } = pivotRangePicker;
+  const { active: pickingPivotRange } = pivotRangePicker;
   const selectPivotReference = computed(() => {
     const dialog = pivotDialog.value;
     return (current: string): Promise<string | undefined> =>
@@ -270,7 +270,7 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
   });
   const { dialog: controlDialog, editing: editingControl, error: controlError } = controlActions;
   const controlRangePicker = useRangeReferencePicker(() => options.getActiveSheet().name);
-  const { active: pickingControlRange, reference: pickedControlReference } = controlRangePicker;
+  const { active: pickingControlRange } = controlRangePicker;
   watch(controlDialog, () => controlRangePicker.cancel(), { flush: "sync" });
 
   const attachmentActions = useAttachmentActions({
@@ -326,7 +326,7 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
   });
   const { dialog: cameraDialog, editing: editingCamera, error: cameraError } = cameraActions;
   const cameraRangePicker = useRangeReferencePicker(() => options.getActiveSheet().name);
-  const { active: pickingCameraRange, reference: pickedCameraReference } = cameraRangePicker;
+  const { active: pickingCameraRange } = cameraRangePicker;
   watch(cameraDialog, () => cameraRangePicker.cancel(), { flush: "sync" });
 
   const sparklineActions = useSparklineActions({
@@ -371,8 +371,7 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     selectSheet: options.selectSheet,
   });
   const sparklineAxisLimit = useSparklineAxisLimit(sparklineSettings);
-  const { active: pickingSparklineRange, reference: pickedSparklineReference } =
-    sparklineRangePicker;
+  const { active: pickingSparklineRange } = sparklineRangePicker;
   let sparklinePickerSequence = 0;
   const sparklinePicker = shallowRef<{ id: number; confirm: () => void; cancel: () => void }>();
   const selectSparklineReference = computed(() => {
@@ -443,7 +442,7 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     editing: editingDashboard,
     error: dashboardError,
   } = dashboards;
-  const { active: pickingDashboardRange, reference: dashboardReference } = dashboards.picker;
+  const { active: pickingDashboardRange } = dashboards.picker;
   watch(workbookGeneration, dashboards.close);
 
   return {
@@ -466,7 +465,6 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     openPivotFieldSettings,
     pivotRangePicker,
     pickingPivotRange,
-    pickedPivotReference,
     selectPivotReference,
     tableSlicers,
     controlActions,
@@ -475,7 +473,6 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     controlError,
     controlRangePicker,
     pickingControlRange,
-    pickedControlReference,
     attachmentActions,
     viewingAttachment,
     attachmentBusy,
@@ -492,7 +489,6 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     cameraError,
     cameraRangePicker,
     pickingCameraRange,
-    pickedCameraReference,
     sparklineActions,
     sparklineDialog,
     sparklineDraft,
@@ -504,7 +500,6 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     sparklineDates,
     sparklineAxisLimit,
     pickingSparklineRange,
-    pickedSparklineReference,
     sparklinePicker,
     selectSparklineReference,
     selectedChartId,
@@ -516,6 +511,5 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     editingDashboard,
     dashboardError,
     pickingDashboardRange,
-    dashboardReference,
   };
 }
