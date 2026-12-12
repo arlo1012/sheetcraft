@@ -347,7 +347,6 @@ const {
   updateActiveSheetViewState,
   navigateToAddress,
   traverseFromFormulaBar,
-  fillSelectionRange,
   moveSelectionRange,
   toggleSelectionStyle,
   switchVisibleSheet,
@@ -3392,7 +3391,6 @@ const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspac
           @resize-dimension="resizeDimension"
           @cancel-format-painter="cancelFormatPainter"
           @flash-fill="dataTools.flashFill"
-          @fill-selection-range="fillSelectionRange"
           @move-selection-range="moveSelectionRange"
           @auto-sum="formulaTools.aggregate('SUM')"
           @toggle-style="toggleSelectionStyle"

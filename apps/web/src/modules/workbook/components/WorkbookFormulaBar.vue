@@ -89,7 +89,13 @@ function setFormulaInput(element: HTMLInputElement | HTMLTextAreaElement | null)
 const formulaAssistRef = ref<InstanceType<typeof FormulaInputAssist> | null>(null);
 const formulaFocused = ref(false);
 const editSession =
-  props.editSession ?? useCellEditSession({ onCommit: (payload) => emit("commitCell", payload) });
+  props.editSession ??
+  useCellEditSession({
+    onCommit: ({ fillSelection, ...payload }) => {
+      if (fillSelection) emit("fillSelection", payload);
+      else emit("commitCell", payload);
+    },
+  });
 const editingThisSheet = computed(
   () => editSession.state.active && editSession.state.owner?.sheetId === props.sheetId,
 );
@@ -299,24 +305,7 @@ function onFormulaKeydown(event: KeyboardEvent): void {
     !isComposing.value
   ) {
     event.preventDefault();
-    const owner = editSession.state.owner;
-    if (!owner) return;
-    const payload: CellEditCommit = {
-      address: { ...owner.address },
-      ...(owner.sheetId === undefined ? {} : { sheetId: owner.sheetId }),
-      input: editSession.state.draft,
-      ...(editSession.state.draftFontRuns?.length
-        ? { inputFontRuns: [...editSession.state.draftFontRuns] }
-        : {}),
-    };
-    if (
-      !editSession.finish({
-        complete: true,
-        confirmPendingWarning: true,
-      })
-    )
-      return;
-    emit("fillSelection", payload);
+    if (!editSession.finish({ complete: true, fillSelection: true })) return;
     formulaFocused.value = false;
     blurFormulaInput();
   } else if (event.key === "Enter" && event.altKey && !event.isComposing && !isComposing.value) {

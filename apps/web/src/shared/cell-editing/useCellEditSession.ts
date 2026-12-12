@@ -32,6 +32,8 @@ export type CellEditContext = CellEditTarget & {
 
 export type CellEditCommit = CellEditTarget & {
   input: string;
+  /** Apply this draft to the selection in one command, including the owner. */
+  fillSelection?: boolean;
   /** UTF-16 ranges over input, including any literal escape prefix. */
   inputFontRuns?: CellTextFontRun[];
   /** Native editor paste stays target-only even when committed later with Enter. */
@@ -42,6 +44,7 @@ export type CellEditCommit = CellEditTarget & {
 
 export type CellEditFinishOptions = {
   complete?: boolean;
+  fillSelection?: boolean;
   confirmPendingWarning?: boolean;
 };
 
@@ -142,6 +145,7 @@ export function useCellEditSession(options: {
   const undoDrafts: DraftSnapshot[] = [];
   const redoDrafts: DraftSnapshot[] = [];
   let pastedDraft = false;
+  let rejectedFillRevision: number | undefined;
   let nextInputPlain = false;
   let pendingInputPlain = false;
   let compositionPlain = false;
@@ -302,6 +306,7 @@ export function useCellEditSession(options: {
     mutableState.asText = false;
     mutableState.generation++;
     mutableState.revision = 0;
+    rejectedFillRevision = undefined;
     mutableState.surface = "grid";
     mutableState.selection = { start: 0, end: 0, direction: "none" };
     mutableState.composing = false;
@@ -569,21 +574,29 @@ export function useCellEditSession(options: {
         mutableState.selection.direction,
       );
     }
+    // Blur or save must not retry a rejected batch as a single-cell edit.
+    if (!flushOptions.fillSelection && rejectedFillRevision === mutableState.revision) return false;
     if (
       mutableState.draft !== mutableState.source ||
       !areCellTextFontRunsEqual(mutableState.draftFontRuns, mutableState.sourceFontRuns) ||
+      (flushOptions.fillSelection && mutableState.draft !== "") ||
       flushOptions.confirmPendingWarning
     ) {
       const accepted = options.onCommit({
         ...copyTarget(mutableState.owner),
         input: mutableState.draft,
+        ...(flushOptions.fillSelection ? { fillSelection: true } : {}),
         ...(mutableState.draftFontRuns?.length
           ? { inputFontRuns: cloneCellTextFontRuns(mutableState.draftFontRuns) }
           : {}),
         ...(pastedDraft ? { inputOrigin: "paste" as const } : {}),
         ...(flushOptions.confirmPendingWarning ? { confirmPendingWarning: true } : {}),
       });
-      if (accepted === false) return false;
+      if (accepted === false) {
+        if (flushOptions.fillSelection) rejectedFillRevision = mutableState.revision;
+        return false;
+      }
+      rejectedFillRevision = undefined;
       mutableState.source = mutableState.draft;
       mutableState.sourceFontRuns = cloneCellTextFontRuns(mutableState.draftFontRuns);
       undoDrafts.length = 0;

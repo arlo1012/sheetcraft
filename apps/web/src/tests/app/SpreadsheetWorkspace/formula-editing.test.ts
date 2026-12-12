@@ -92,6 +92,80 @@ describe("workspace formula authoring", () => {
     },
   );
 
+  test.each(["grid", "formula bar"])(
+    "Ctrl+Enter from the %s fills and undoes in one step",
+    async (source) => {
+      const wrapper = await mountWorkspace(createMemoryStore(createFormulaFixture()).store);
+      const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+      const surface = wrapper.getComponent(SheetSurface);
+      const read = () =>
+        [0, 1, 2].map((column) => surface.props("display").getComputedValue({ row: 0, column }));
+      const before = surface.props("display").revision!;
+      await editor.trigger("keydown", { key: "ArrowRight", shiftKey: true });
+      const input =
+        source === "grid" ? editor : wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
+      if (source === "grid") await editor.trigger("keydown", { key: "=" });
+      else {
+        input.element.focus();
+        await nextTick();
+      }
+      await input.setValue("=SUM(4,5");
+      await input.trigger("keydown", { key: "Enter", ctrlKey: true });
+      await flushPromises();
+      expect(read()).toEqual([9, 9, 2]);
+      expect(surface.props("display").revision).toBe(before + 1);
+      // A repeated shortcut has no draft. Re-entering the same formula is a
+      // successful no-op, and neither action should create a second undo step.
+      await editor.trigger("keydown", { key: "Enter", ctrlKey: true, repeat: true });
+      await editor.trigger("keydown", { key: "F2" });
+      await editor.trigger("keydown", { key: "Enter", ctrlKey: true });
+      await flushPromises();
+      expect(editor.classes()).not.toContain("is-editing");
+      expect(surface.props("display").revision).toBe(before + 1);
+      await editor.trigger("keydown", { key: "z", ctrlKey: true });
+      await flushPromises();
+      expect(read()).toEqual([null, 1, 2]);
+      await editor.trigger("keydown", { key: "y", ctrlKey: true });
+      await flushPromises();
+      expect(read()).toEqual([9, 9, 2]);
+    },
+  );
+
+  test("a blocked Ctrl+Enter keeps the draft without writing the first cell on blur", async () => {
+    const workbook = createWorkbook({ idFactory: createSequentialIdFactory() });
+    const sheet = getActiveSheet(workbook);
+    const b1 = { row: 0, column: 1 };
+    sheet.dataValidations = [
+      {
+        id: "small",
+        range: { start: b1, end: b1 },
+        type: "whole",
+        operator: "lessThan",
+        formula1: "5",
+        allowBlank: false,
+      },
+    ];
+    const wrapper = await mountWorkspace(createMemoryStore(serializeWorkbook(workbook)).store);
+    const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+    const surface = wrapper.getComponent(SheetSurface);
+    const before = surface.props("display").revision;
+    await editor.trigger("keydown", { key: "ArrowRight", shiftKey: true });
+    await editor.trigger("keydown", { key: "9" });
+    await editor.trigger("keydown", { key: "Enter", ctrlKey: true });
+    await flushPromises();
+    expect(editor.element.value).toBe("9");
+    expect(editor.classes()).toContain("is-editing");
+    await editor.trigger("blur");
+    expect(surface.props("display").revision).toBe(before);
+    expect(surface.props("display").getComputedValue({ row: 0, column: 0 })).toBeNull();
+    expect(surface.props("display").getComputedValue(b1)).toBeNull();
+    await editor.setValue("3");
+    await editor.trigger("keydown", { key: "Enter", ctrlKey: true });
+    await flushPromises();
+    expect(surface.props("display").getComputedValue({ row: 0, column: 0 })).toBe(3);
+    expect(surface.props("display").getComputedValue(b1)).toBe(3);
+  });
+
   test("uses blanks in an array IF through edit, paste, undo and redo", async () => {
     const wrapper = await mountWorkspace(createMemoryStore().store);
     const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");

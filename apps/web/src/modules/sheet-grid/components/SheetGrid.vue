@@ -974,7 +974,15 @@ const {
   getAsText: () =>
     isTextCellNumberFormat(getCellStyle(props.sheet, activeCell.value)?.numberFormat),
   onClearClipboard: () => clearPendingClipboard(),
-  onCommit: (payload) => emit("commitCell", payload),
+  onCommit: (payload) => {
+    if (payload.fillSelection)
+      emit("fillSelectionRange", {
+        range: selectedRange.value,
+        input: payload.input,
+        asText: editSession.state.asText,
+      });
+    else emit("commitCell", payload);
+  },
   onSelectionChange: (nextSelection) => setSelection(nextSelection),
 });
 const selectedRange = computed(() =>
@@ -2537,14 +2545,9 @@ const onEditorKeydown = createSheetGridEditorKeydownHandler({
   onClearCells: (range) => emit("clearCells", range),
   onEditNote: (address) => emit("editNote", address),
   onFillSelectionRange: () => {
-    const input = editingValue.value;
-    const asText = editSession.state.asText;
-    const targetRange = selectedRange.value;
-    const single = isSingleLogicalCellSelection(selection.value, props.sheet.mergedCells);
-    if (!finishEdit(selection.value, true)) return;
-    if (!single) {
-      emit("fillSelectionRange", { range: targetRange, input, asText });
-    }
+    finishEdit(selection.value, true, {
+      fillSelection: !isSingleLogicalCellSelection(selection.value, props.sheet.mergedCells),
+    });
   },
   onInsertDateTime: (kind) => {
     const text = formatShortcutDateTime(kind);

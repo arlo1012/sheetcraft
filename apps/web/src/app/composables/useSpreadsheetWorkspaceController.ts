@@ -30,6 +30,8 @@ import {
   createApplyCellFormatCommand,
   createApplyCellStyleCommand,
   createBatchSetCellContentsCommand,
+  createFillSelectionContentCommand,
+  DataFillError,
   createClearCellRangeCommand,
   createDeleteSheetAxisCommand,
   createInsertSheetAxisCommand,
@@ -94,12 +96,13 @@ import {
   type CellRange,
   type Workbook,
 } from "@sheetcraft/core/workbook";
-import { getMergedCellAnchor } from "@sheetcraft/core/merged-cells";
 import { resolveRangeReference } from "../../shared/range-reference/formatRangeReference";
 import {
+  areCellAddressesEqual,
   createCellSelection,
   getSelectionMode,
   getSelectionRange,
+  isSingleLogicalCellSelection,
   moveCellSelection,
   type SelectionMode,
 } from "@sheetcraft/sheet-engine/selection";
@@ -389,7 +392,11 @@ export function useSpreadsheetWorkspaceController(
   function execute(
     command: WorkbookCommand,
     operation?: WorkbookOperation,
-    executeOptions: { allowDuplicateEntry?: boolean; suppressRepeat?: boolean } = {},
+    executeOptions: {
+      allowDuplicateEntry?: boolean;
+      suppressRepeat?: boolean;
+      acceptUnchanged?: boolean;
+    } = {},
   ): boolean {
     let changed: boolean;
     try {
@@ -433,7 +440,7 @@ export function useSpreadsheetWorkspaceController(
       }
       publishMutation("execute", command, operation);
     }
-    return changed;
+    return changed || executeOptions.acceptUnchanged === true;
   }
 
   function executeReplaceableCommand(
@@ -533,25 +540,50 @@ export function useSpreadsheetWorkspaceController(
     const sheet = session.workbook.sheets.get(sheetId);
     if (!sheet || !canEditCell(sheet, payload.address)) return false;
     try {
+      const content = applyInputFontRuns(
+        payload.input,
+        payload.inputFontRuns,
+        parseCellContent(payload.input, {
+          asText: isTextCellNumberFormat(getCellStyle(sheet, payload.address)?.numberFormat),
+        }),
+      );
+      const view = activeSheetViewState.value;
+      if (
+        payload.fillSelection &&
+        view &&
+        sheetId === activeSheet.value.id &&
+        areCellAddressesEqual(payload.address, view.selection.active) &&
+        !isSingleLogicalCellSelection(view.selection, sheet.mergedCells)
+      ) {
+        const range = getSelectionRange(view.selection, view.gridExtent);
+        const command = createFillSelectionContentCommand(
+          toRaw(session.workbook),
+          sheetId,
+          range,
+          content,
+        );
+        if (!execute(command, "cells.edit", { acceptUnchanged: true })) return false;
+        clearWorkspaceStatus();
+        validationInput.dismiss();
+        return true;
+      }
       const accepted = validationInput.commit(
         {
           sheetId,
           address: payload.address,
           ...(payload.inputOrigin === "paste" ? {} : { inputIntent: "manual" as const }),
-          content: applyInputFontRuns(
-            payload.input,
-            payload.inputFontRuns,
-            parseCellContent(payload.input, {
-              asText: isTextCellNumberFormat(getCellStyle(sheet, payload.address)?.numberFormat),
-            }) ?? null,
-          ),
+          content,
         },
         { confirmPendingWarning: payload.confirmPendingWarning },
       );
       if (accepted) clearWorkspaceStatus();
       return accepted;
-    } catch {
-      showWorkspaceStatus({ key: "workspace.cellEditUnavailable" });
+    } catch (error) {
+      if (error instanceof DataFillError)
+        showWorkspaceStatus({ key: `dataTools.fill.errors.${error.reason}` });
+      else if (isDuplicateEntryError(error))
+        showWorkspaceStatus({ key: "dataTools.duplicates.duplicateRejected" });
+      else showWorkspaceStatus({ key: "workspace.cellEditUnavailable" });
       return false;
     }
   }
@@ -909,43 +941,6 @@ export function useSpreadsheetWorkspaceController(
       sheet.mergedCells,
     );
     gridRef.value?.navigateToCell(nextSelection.active);
-  }
-
-  function fillSelectionRange(payload: {
-    range: CellRange;
-    input: string;
-    asText?: boolean;
-  }): void {
-    const sheet = activeSheet.value;
-    const startRow = Math.min(payload.range.start.row, payload.range.end.row);
-    const endRow = Math.max(payload.range.start.row, payload.range.end.row);
-    const startCol = Math.min(payload.range.start.column, payload.range.end.column);
-    const endCol = Math.max(payload.range.start.column, payload.range.end.column);
-    const textMode =
-      payload.asText ||
-      isTextCellNumberFormat(getCellStyle(sheet, activeAddress.value)?.numberFormat);
-    const content = parseCellContent(payload.input, { asText: textMode });
-    const changes: { sheetId: string; address: CellAddress; content: typeof content }[] = [];
-    const seenMergedOrigins = new Set<string>();
-    for (let row = startRow; row <= endRow; row++) {
-      for (let column = startCol; column <= endCol; column++) {
-        const address = { row, column };
-        const origin = getMergedCellAnchor(sheet.mergedCells, address) ?? address;
-        if (origin.row !== row || origin.column !== column) {
-          const originKey = `${origin.row}:${origin.column}`;
-          if (seenMergedOrigins.has(originKey)) continue;
-          seenMergedOrigins.add(originKey);
-          if (!canEditCell(sheet, origin)) continue;
-          changes.push({ sheetId: sheet.id, address: origin, content });
-          continue;
-        }
-        if (!canEditCell(sheet, address)) continue;
-        changes.push({ sheetId: sheet.id, address, content });
-      }
-    }
-    if (changes.length > 0) {
-      execute(createBatchSetCellContentsCommand(changes), "cells.edit");
-    }
   }
 
   function moveSelectionRange(payload: {
@@ -1327,7 +1322,6 @@ export function useSpreadsheetWorkspaceController(
     updateActiveSheetViewState,
     navigateToAddress,
     traverseFromFormulaBar,
-    fillSelectionRange,
     moveSelectionRange,
     toggleSelectionStyle,
     switchVisibleSheet,
