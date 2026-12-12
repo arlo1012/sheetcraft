@@ -108,6 +108,27 @@ function getConnectorNode(
   return null;
 }
 
+/** Read createCellKey's decimal row:column in one pass without allocating two substrings. */
+function cellAddressFromKey(key: string): CellAddress {
+  let row: number | undefined;
+  let value = 0;
+  let i = 0;
+  for (; i < key.length; i++) {
+    const digit = key.charCodeAt(i) - 48;
+    if (digit >= 0 && digit <= 9) {
+      value = value * 10 + digit;
+    } else if (key[i] === ":" && row === undefined) {
+      row = value;
+      value = 0;
+    } else break;
+  }
+  if (i === key.length && row !== undefined) return { row, column: value };
+
+  // Keep the previous Number conversion for noncanonical keys.
+  const separator = key.indexOf(":");
+  return { row: Number(key.slice(0, separator)), column: Number(key.slice(separator + 1)) };
+}
+
 /** The allocated surface may shrink, but document content and metadata must remain reachable. */
 export function getSheetContentExtent(
   sheet: Sheet,
@@ -120,8 +141,8 @@ export function getSheetContentExtent(
     columnCount = Math.max(columnCount, address.column + 1);
   };
   for (const key of sheet.cells.keys()) {
-    const separator = key.indexOf(":");
-    include({ row: Number(key.slice(0, separator)), column: Number(key.slice(separator + 1)) });
+    include(cellAddressFromKey(key));
+    if (rowCount === MAX_SHEET_ROWS && columnCount === MAX_SHEET_COLUMNS) break;
   }
   for (const row of sheet.rowHeights.keys()) rowCount = Math.max(rowCount, row + 1);
   for (const column of sheet.columnWidths.keys()) columnCount = Math.max(columnCount, column + 1);

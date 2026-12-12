@@ -18,6 +18,28 @@ function createTestSheet() {
 }
 
 describe("sheet content extent", () => {
+  test("tracks independent sparse axis limits and shrinks after removing each extreme", () => {
+    const sheet = createTestSheet();
+    const bottom = { row: MAX_SHEET_ROWS - 1, column: 0 };
+    const right = { row: 0, column: MAX_SHEET_COLUMNS - 1 };
+    const style = { fillColor: "#123456" };
+    setCellStyle(sheet, bottom, style);
+    setCellStyle(sheet, right, style);
+    setCellStyle(sheet, { row: 100_009, column: 10_007 }, style);
+    expect(getSheetContentExtent(sheet)).toEqual({
+      rowCount: MAX_SHEET_ROWS,
+      columnCount: MAX_SHEET_COLUMNS,
+    });
+
+    setCellStyle(sheet, bottom, null);
+    expect(getSheetContentExtent(sheet)).toEqual({
+      rowCount: 100_010,
+      columnCount: MAX_SHEET_COLUMNS,
+    });
+    setCellStyle(sheet, right, null);
+    expect(getSheetContentExtent(sheet)).toEqual({ rowCount: 100_010, columnCount: 10_008 });
+  });
+
   test("a framed picture's rotated bounds and far fixed origin remain reachable", () => {
     const sheet = createTestSheet();
     const image: FramedFloatingImage = {
