@@ -35,7 +35,7 @@
     "lint:xlsx-io": "oxlint --deny-warnings packages/xlsx-io/src packages/xlsx-io/vitest.config.ts",
     "lint:web": "bun run --filter @sheetcraft/web lint && bun run check:web-ui",
     "lint:tools": "oxlint --deny-warnings scripts tools/compatibility-lab/src tools/compatibility-lab/scripts tools/compatibility-lab/tests tools/compatibility-lab/vitest.config.ts",
-    "check:boundaries": "bun scripts/check-boundaries.mts",
+    "check:boundaries": "bun scripts/check-boundaries.mts --strict-web-modules",
     "check:web-ui": "bun scripts/check-web-ui.mts && bun test scripts/check-web-ui.test.ts",
     "test:check-web-ui": "bun test scripts/check-web-ui.test.ts",
     "check:compatibility": "node scripts/compatibility/catalog/validate.mjs && node --test scripts/compatibility/catalog/catalog.test.mjs && bun run check:formula-regression",

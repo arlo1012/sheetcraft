@@ -19,6 +19,11 @@ translations. Import public package subpaths only. Workbook changes travel
 through a `@sheetcraft/core` command and history session; do not mutate workbook
 state from a Vue component.
 
+`bun run check:boundaries` rejects imports from `shared` into feature modules
+and cycles between features, including type-only imports. Grid, print and camera
+consume the same drawing primitives from `modules/sheet-rendering`. Keep pointer
+handling, viewport interaction and DOM overlays in their owning features.
+
 ## Build A Feature
 
 1. Search the owning module and `src/shared` before adding a component or
