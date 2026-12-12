@@ -51,6 +51,36 @@ afterEach(() => {
 });
 
 describe("owned picture controller atomic outcomes", () => {
+  test.each(["undo", "redo"] as const)(
+    "%s checks the actual picture command after a stale history entry",
+    (source) => {
+      const { controller } = fixture();
+      const { history, workbook } = controller.session;
+      const stack = source === "undo" ? history.undoStack : history.redoStack;
+      const sheet = controller.activeSheet.value;
+      const before = serializeWorkbook(workbook);
+      const revision = controller.workbookRevision.value;
+      const blocked = createSetFloatingImageCommand(sheet.id, {
+        ...framedPicture(),
+        transform: { appearance: { reflection: true } },
+      });
+      stack.push(
+        { command: blocked, operation: "cells.edit" },
+        {
+          command: createSetCellContentCommand(sheet.id, { row: 6, column: 0 }, null),
+          operation: "cells.edit",
+        },
+      );
+      expect(controller[source]()).toBe(false);
+      expect(stack.at(-1)?.command).toEqual(blocked);
+      expect(serializeWorkbook(workbook)).toEqual(before);
+      expect(controller.workbookRevision.value).toBe(revision);
+      expect(controller.workspaceStatusText.value).toBe(
+        controller.t("picture.groupReflectionUnsupported"),
+      );
+    },
+  );
+
   test("numeric edits recheck cell pictures even after changes outside the command history", () => {
     const { controller } = fixture();
     const sheet = controller.activeSheet.value;

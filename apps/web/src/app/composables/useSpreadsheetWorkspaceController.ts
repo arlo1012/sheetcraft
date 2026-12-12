@@ -1,15 +1,7 @@
-import {
-  assertWorkbookShapeSupport,
-  assertShapeCommandSupport,
-  UnsupportedShapeFrameDocumentError,
-} from "../../modules/sheet-drawings/shape-document-support";
+import { assertWorkbookShapeSupport } from "../../modules/sheet-drawings/shape-document-support";
+import { assertWorkbookPictureSupport } from "../../modules/sheet-images/picture-document-support";
 import { normalizeCellImage, type CellImage } from "@sheetcraft/core/cell-picture-frame";
 import type { ConvertFloatingImageToCellCommand } from "@sheetcraft/core/commands";
-import {
-  assertWorkbookPictureSupport,
-  assertPictureCommandSupport,
-} from "../../modules/sheet-images/picture-document-support";
-import { UnsupportedPicturePaintError } from "../../modules/sheet-images/picture-paint-effects";
 import { canEditCell, canEditRange } from "@sheetcraft/core";
 import type { FillDirection } from "@sheetcraft/sheet-engine/fill-selection";
 import {
@@ -24,26 +16,17 @@ import {
   type ComponentPublicInstance,
 } from "vue";
 import {
-  createAdjustCellIndentCommand,
-  createAdjustCellNumberFormatDecimalsCommand,
-  createApplyCellBordersCommand,
-  createApplyCellFormatCommand,
-  createApplyCellStyleCommand,
   createBatchSetCellContentsCommand,
   createFillSelectionContentCommand,
   DataFillError,
   createClearCellRangeCommand,
-  createDeleteSheetAxisCommand,
-  createInsertSheetAxisCommand,
   createMoveCellRangeCommand,
   createPasteCellContentsCommand,
   createSetCellContentCommand,
   createSetFloatingImageCommand,
   createDeleteFloatingImageCommand,
   createConvertFloatingImageToCellCommand,
-  planFloatingPictureToCell,
   createConvertCellImageToFloatingCommand,
-  getWorkbookOperation,
   type SetCellContentsCommand,
   type WorkbookCommand,
   type WorkbookOperation,
@@ -52,24 +35,18 @@ import { formatCellAddress, parseCellAddress } from "@sheetcraft/core/coordinate
 import {
   createWorkbookSession,
   createWorkbookHistory,
-  executeWorkbookCommand,
-  executeReplaceableWorkbookCommand,
-  redoWorkbookCommand,
-  undoWorkbookCommand,
   type WorkbookSession,
-  type ReplaceableWorkbookCommandToken,
 } from "@sheetcraft/core/history";
 import { formatCellContentForInput, parseCellContent } from "@sheetcraft/core/input";
 import { isTextCellNumberFormat } from "@sheetcraft/core/number-format";
 import type { CellEditCommit } from "../../shared/cell-editing/useCellEditSession";
 import { applyInputFontRuns } from "../../shared/cell-editing/input-font-runs";
-import { createAutoSumFormula, createWorkbookCalculationSession } from "@sheetcraft/core/formula";
+import { createAutoSumFormula } from "@sheetcraft/core/formula";
 import {
   getCellDataValidation,
   resolveDataValidationListValues,
   validateCellContentDataValidation,
 } from "@sheetcraft/core/data-validation";
-import { validateDuplicateEntries } from "@sheetcraft/core/duplicate-values";
 import { WorkbookDomainError } from "@sheetcraft/core/errors";
 import type { IdFactory } from "@sheetcraft/core/runtime";
 import { useWorkbookFindController } from "../../modules/workbook/composables/useWorkbookFindController";
@@ -125,7 +102,7 @@ import type { TypedEventBus } from "../../shared/runtime/typed-event-bus";
 import type { WorkspaceEvents } from "../../shared/runtime/workspace-runtime";
 import { useDeferredSelectionSnapshot } from "../../modules/workbook/composables/useDeferredSelectionSnapshot";
 import { useDataValidationInput } from "../../modules/data-tools/useDataValidationInput";
-import { inspectLiteralOverwrites } from "../literal-overwrites";
+import { useWorkspaceCommands } from "./useWorkspaceCommands";
 import { useWorkspaceControllerDataTools } from "./useWorkspaceControllerDataTools";
 import {
   useWorkspaceControllerFormatting,
@@ -169,17 +146,25 @@ export function useSpreadsheetWorkspaceController(
   const { t, locale } = useAppI18n();
   const idFactory = options.idFactory ?? createBrowserIdFactory();
   const session = reactive(createWorkbookSession({ idFactory })) as WorkbookSession;
-  let calculation = createWorkbookCalculationSession(toRaw(session.workbook));
   const viewStates = reactive(new Map<string, SheetGridViewState>());
   const gridRef = shallowRef<SheetGridNavigator>();
-  const workbookVersion = ref(0);
-  const structureRevision = ref(0);
-  const calculationVersion = ref(0);
-  const workbookGeneration = ref(0);
+  const {
+    workbookVersion,
+    structureRevision,
+    calculationVersion,
+    workbookGeneration,
+    execute,
+    executeReplaceableCommand,
+    undo,
+    redo,
+    recalculate,
+    getEvaluator,
+    repeatLastAction,
+    onWorkbookReplaced,
+  } = useWorkspaceCommands({ session, viewStates, events: options.events, showWorkspaceStatus });
   const selectionDragging = ref(false);
   const formatPainterSource = ref<FormatPainterSource>();
   const formatPainterSticky = ref(false);
-  let lastRepeatableAction: { command: WorkbookCommand; operation?: WorkbookOperation } | undefined;
   const workspaceStatus = ref<FeedbackState>();
   let workspaceStatusTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -202,7 +187,7 @@ export function useSpreadsheetWorkspaceController(
   const activeSheetEvaluator = computed(() => {
     void workbookVersion.value;
     void calculationVersion.value;
-    return calculation.getEvaluator(activeSheet.value.id);
+    return getEvaluator(activeSheet.value.id);
   });
   const activeSelectionRange = computed<CellRange>(() => {
     const selection = activeSheetViewState.value?.selection;
@@ -295,212 +280,6 @@ export function useSpreadsheetWorkspaceController(
           : undefined,
     };
   });
-
-  function collectCommandSheetIds(command: WorkbookCommand, sheetIds: Set<string>): void {
-    if (command.type === "setCellContents") {
-      for (const change of command.changes) {
-        sheetIds.add(change.sheetId);
-      }
-      if (command.clearRange) sheetIds.add(command.clearRange.sheetId);
-      if (command.tableColumnFill) sheetIds.add(command.tableColumnFill.sheetId);
-      for (const item of command.conditionalFormats ?? []) sheetIds.add(item.sheetId);
-    } else if (command.type === "addSheet") {
-      sheetIds.add(command.sheet.id);
-    } else if (command.type === "setSheetsWatermark") {
-      for (const sheetId of command.sheetIds) sheetIds.add(sheetId);
-    } else if (command.type === "restoreTableTransaction") {
-      for (const state of command.states) sheetIds.add(state.sheetId);
-    } else if (command.type === "replaceSheetDrawingCollections") {
-      for (const collection of command.collections) sheetIds.add(collection.sheetId);
-    } else if ("sheetId" in command) {
-      sheetIds.add(command.sheetId);
-    }
-  }
-
-  function pruneViewStates(): void {
-    // Only deleted sheets can leave view state whose lifetime depends on history.
-    if (!Array.from(viewStates.keys()).some((id) => !session.workbook.sheets.has(id))) return;
-    const retainedSheetIds = new Set(session.workbook.sheets.keys());
-    for (const entry of [...session.history.undoStack, ...session.history.redoStack]) {
-      collectCommandSheetIds(entry.command, retainedSheetIds);
-    }
-    for (const sheetId of viewStates.keys()) {
-      if (!retainedSheetIds.has(sheetId)) {
-        viewStates.delete(sheetId);
-      }
-    }
-  }
-
-  function publishMutation(
-    source: WorkspaceEvents["command:executed"]["source"],
-    command: WorkbookCommand,
-    operation = getWorkbookOperation(command),
-    replaced?: WorkbookCommand,
-  ): void {
-    const overwrites =
-      source === "execute" ? inspectLiteralOverwrites(toRaw(session), command) : undefined;
-    if (
-      overwrites?.numericChanges &&
-      calculation.shouldTargetCells(overwrites.numericChanges.length)
-    )
-      calculation.invalidateCells(overwrites.numericChanges);
-    else calculation.invalidate();
-    if (!overwrites?.stableLayout) structureRevision.value = workbookVersion.value + 1;
-    workbookVersion.value += 1;
-    pruneViewStates();
-    if (!options.events) return;
-    const targets = new Set<string>();
-    if (replaced) collectCommandSheetIds(replaced, targets);
-    collectCommandSheetIds(command, targets);
-    options.events.emit(
-      "command:executed",
-      Object.freeze({
-        source,
-        operation,
-        sheetId: session.workbook.activeSheetId,
-        activeSheetId: session.workbook.activeSheetId,
-        targetSheetIds: Object.freeze([...targets]),
-        generation: workbookGeneration.value,
-        revision: workbookVersion.value,
-      }),
-    );
-  }
-
-  function canApplyVisuals(command: WorkbookCommand, replaced?: WorkbookCommand): boolean {
-    try {
-      // Read the current document on every admission, without proxying every
-      // cell in a read-only scan. All writes still go through the reactive session.
-      const workbook = toRaw(session.workbook);
-      assertWorkbookShapeSupport(workbook);
-      assertShapeCommandSupport(command);
-      if (replaced) assertShapeCommandSupport(replaced);
-      assertWorkbookPictureSupport(workbook);
-      assertPictureCommandSupport(command, workbook);
-      return true;
-    } catch (error) {
-      if (error instanceof UnsupportedShapeFrameDocumentError) {
-        showWorkspaceStatus({ key: "persistence.unsupportedShapes" });
-      } else if (error instanceof UnsupportedPicturePaintError) {
-        showWorkspaceStatus({ key: "picture.groupReflectionUnsupported" });
-      } else {
-        throw error;
-      }
-      return false;
-    }
-  }
-
-  function execute(
-    command: WorkbookCommand,
-    operation?: WorkbookOperation,
-    executeOptions: {
-      allowDuplicateEntry?: boolean;
-      suppressRepeat?: boolean;
-      acceptUnchanged?: boolean;
-    } = {},
-  ): boolean {
-    let changed: boolean;
-    try {
-      if (!canApplyVisuals(command)) return false;
-      if (
-        !(
-          executeOptions.allowDuplicateEntry &&
-          command.type === "setCellContents" &&
-          command.changes.length === 1
-        )
-      )
-        assertDuplicateEntriesAreAllowed(command);
-      calculation.prepareMutation(
-        command.type === "setWorkbookCalculation" ? command.calculation.mode : undefined,
-      );
-      changed = executeWorkbookCommand(session, command, operation);
-    } catch (error) {
-      if (
-        error instanceof WorkbookDomainError &&
-        (error.data.code === "sheet_protected" ||
-          error.data.code === "workbook_protected" ||
-          error.data.code === "pivot_result_protected")
-      ) {
-        showWorkspaceStatus({
-          key:
-            error.data.code === "pivot_result_protected"
-              ? "pivot.resultProtected"
-              : error.data.code === "workbook_protected"
-                ? "review.workbookProtected"
-                : "review.cellsProtected",
-        });
-        return false;
-      }
-      throw error;
-    }
-    if (changed) {
-      if (executeOptions.suppressRepeat) {
-        lastRepeatableAction = undefined;
-      } else if (repeatableCommandTypes.has(command.type)) {
-        lastRepeatableAction = { command, operation };
-      }
-      publishMutation("execute", command, operation);
-    }
-    return changed || executeOptions.acceptUnchanged === true;
-  }
-
-  function executeReplaceableCommand(
-    command: WorkbookCommand,
-    token?: ReplaceableWorkbookCommandToken,
-  ) {
-    const previous = session.history.undoStack.at(-1);
-    const replaced =
-      token && previous?.replacementToken === token.id ? previous.command : undefined;
-    if (!canApplyVisuals(command, replaced)) return { changed: false, accepted: false };
-    assertDuplicateEntriesAreAllowed(command);
-    calculation.prepareMutation();
-    const result = executeReplaceableWorkbookCommand(session, token, command);
-    if (result.changed) publishMutation("replaceable", command, undefined, replaced);
-    return result;
-  }
-
-  const repeatableCommandTypes = new Set<WorkbookCommand["type"]>([
-    "applyCellStyle",
-    "applyCellBorders",
-    "applyCellFormat",
-    "adjustCellNumberFormatDecimals",
-    "adjustCellIndent",
-    "insertSheetAxis",
-    "deleteSheetAxis",
-    "setCellContents",
-  ]);
-  function assertDuplicateEntriesAreAllowed(command: WorkbookCommand): void {
-    const changes =
-      command.type === "setCellContents"
-        ? command.changes
-        : command.type === "convertFloatingImageToCell"
-          ? (() => {
-              const sheet = session.workbook.sheets.get(command.sheetId);
-              const plan = sheet
-                ? planFloatingPictureToCell(sheet, command.id, command.path)
-                : null;
-              return plan
-                ? [
-                    {
-                      sheetId: command.sheetId,
-                      address: plan.address,
-                      content: { kind: "image" as const, image: plan.image },
-                    },
-                  ]
-                : [];
-            })()
-          : [];
-    if (!changes.length) return;
-    const result = validateDuplicateEntries(session.workbook, changes);
-    if (!result.valid) {
-      throw new WorkbookDomainError(
-        {
-          code: "invalid_command_payload",
-          details: { field: "duplicate", sheetId: result.sheetId, ruleId: result.ruleId },
-        },
-        "A duplicate value is not allowed in this range.",
-      );
-    }
-  }
 
   function clearWorkspaceStatus(): void {
     if (workspaceStatusTimer !== undefined) {
@@ -851,18 +630,13 @@ export function useSpreadsheetWorkspaceController(
     assertWorkbookPictureSupport(workbook);
     gridRef.value?.clearClipboard?.();
     session.workbook = workbook;
-    calculation = createWorkbookCalculationSession(toRaw(session.workbook));
     session.history = createWorkbookHistory(session.history.maxEntries);
     viewStates.clear();
     workbookFind.reset();
     formatPainterSource.value = undefined;
     formatPainterSticky.value = false;
-    lastRepeatableAction = undefined;
     clearWorkspaceStatus();
-    workbookGeneration.value += 1;
-    structureRevision.value = workbookVersion.value + 1;
-    workbookVersion.value += 1;
-    options.events?.emit("workbook:replaced", { generation: workbookGeneration.value });
+    onWorkbookReplaced();
   }
 
   function flushPendingGridEdit(): boolean {
@@ -1020,72 +794,11 @@ export function useSpreadsheetWorkspaceController(
     selectSheet(next.id);
   }
 
-  function repeatLastAction(): void {
-    const last = lastRepeatableAction;
-    if (!last) return;
-    const sheetId = activeSheet.value.id;
-    const range = activeSelectionRange.value;
-    const address = activeAddress.value;
-    switch (last.command.type) {
-      case "applyCellStyle":
-        execute(createApplyCellStyleCommand(sheetId, range, last.command.patch), "format.cells");
-        break;
-      case "applyCellBorders":
-        execute(
-          createApplyCellBordersCommand(sheetId, range, last.command.action),
-          "format.borders",
-        );
-        break;
-      case "applyCellFormat":
-        execute(createApplyCellFormatCommand(sheetId, range, last.command.change), "format.cells");
-        break;
-      case "adjustCellNumberFormatDecimals":
-        execute(
-          createAdjustCellNumberFormatDecimalsCommand(sheetId, range, last.command.delta),
-          "format.cells",
-        );
-        break;
-      case "adjustCellIndent":
-        execute(createAdjustCellIndentCommand(sheetId, range, last.command.delta), "format.cells");
-        break;
-      case "insertSheetAxis":
-        execute(
-          createInsertSheetAxisCommand(
-            sheetId,
-            last.command.axis,
-            last.command.axis === "row" ? address.row : address.column,
-            last.command.count,
-          ),
-          "structure.insert",
-        );
-        break;
-      case "deleteSheetAxis":
-        execute(
-          createDeleteSheetAxisCommand(
-            sheetId,
-            last.command.axis,
-            last.command.axis === "row" ? address.row : address.column,
-            last.command.count,
-          ),
-          "structure.delete",
-        );
-        break;
-      case "setCellContents":
-        if (last.command.changes.length === 1 && canEditCell(activeSheet.value, address)) {
-          execute(
-            createSetCellContentCommand(sheetId, address, last.command.changes[0]!.content),
-            "cells.edit",
-          );
-        }
-        break;
-    }
-  }
-
   const workbookFind = useWorkbookFindController({
     getWorkbook: () => session.workbook,
     getRevision: () => [workbookVersion.value, calculationVersion.value],
     getAddress: () => activeAddress.value,
-    getEvaluator: (sheetId) => calculation.getEvaluator(sheetId),
+    getEvaluator,
     applyReplacements: (changes, replacementFormat) => {
       const changesWithFormat = changes.map((change) => {
         if (!replacementFormat) return change;
@@ -1142,7 +855,7 @@ export function useSpreadsheetWorkspaceController(
     getRevision: () => [workbookVersion.value, calculationVersion.value],
     getSelection: () => activeSelectionRange.value,
     getAddress: () => activeAddress.value,
-    getEvaluator: (sheetId) => calculation.getEvaluator(sheetId),
+    getEvaluator,
     navigate: (sheetId, target) => {
       const navigate = () => {
         if (gridRef.value?.navigateToRange) gridRef.value.navigateToRange(target.range);
@@ -1162,39 +875,6 @@ export function useSpreadsheetWorkspaceController(
   });
   const updateSearchQuery = workbookFind.updateQuery;
   const findCell = workbookFind.find;
-
-  function canApplyShapeHistoryCommand(command: WorkbookCommand | undefined): boolean {
-    try {
-      assertWorkbookShapeSupport(session.workbook);
-      if (command) assertShapeCommandSupport(command);
-      return true;
-    } catch (error) {
-      if (!(error instanceof UnsupportedShapeFrameDocumentError)) throw error;
-      showWorkspaceStatus({ key: "persistence.unsupportedShapes" });
-      return false;
-    }
-  }
-
-  function applyHistory(source: "undo" | "redo"): boolean {
-    const undoing = source === "undo";
-    const { undoStack, redoStack } = session.history;
-    const entry = (undoing ? undoStack : redoStack).at(-1);
-    if (!entry || !canApplyShapeHistoryCommand(entry.command)) return false;
-    const { command } = entry;
-    calculation.prepareMutation(
-      command.type === "setWorkbookCalculation" ? command.calculation.mode : undefined,
-    );
-    const changed = undoing ? undoWorkbookCommand(session) : redoWorkbookCommand(session);
-    if (changed) {
-      // Core can skip stale history entries before transferring the actual edit.
-      const applied = (undoing ? redoStack : undoStack).at(-1) ?? entry;
-      publishMutation(source, applied.command, applied.operation);
-    }
-    return changed;
-  }
-
-  const undo = () => applyHistory("undo");
-  const redo = () => applyHistory("redo");
 
   function setGridNavigator(navigator: Element | ComponentPublicInstance | null): void {
     gridRef.value =
@@ -1225,18 +905,7 @@ export function useSpreadsheetWorkspaceController(
     applyExtensionEdit: (command: SetCellContentsCommand) =>
       execute(command, "cells.edit", { suppressRepeat: true }),
     executeReplaceableCommand,
-    recalculate: () => {
-      calculation.recalculate();
-      calculationVersion.value += 1;
-      options.events?.emit(
-        "calculation:recalculated",
-        Object.freeze({
-          generation: workbookGeneration.value,
-          revision: workbookVersion.value,
-          calculationRevision: calculationVersion.value,
-        }),
-      );
-    },
+    recalculate,
     workbookRevision: readonly(workbookVersion),
     structureRevision: readonly(structureRevision),
     workbookGeneration: readonly(workbookGeneration),
@@ -1325,7 +994,8 @@ export function useSpreadsheetWorkspaceController(
     moveSelectionRange,
     toggleSelectionStyle,
     switchVisibleSheet,
-    repeatLastAction,
+    repeatLastAction: () =>
+      repeatLastAction(activeSheet.value, activeAddress.value, activeSelectionRange.value),
     updateSearchQuery,
     findCell,
     undo,
