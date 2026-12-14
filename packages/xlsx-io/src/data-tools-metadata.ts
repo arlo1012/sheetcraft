@@ -1,3 +1,8 @@
+import {
+  FORMULA_ERROR_TOKENS,
+  formulaErrorCodeFromToken,
+  isFormulaErrorCode,
+} from "@sheetcraft/core/formula";
 import { strFromU8, strToU8 } from "fflate/browser";
 import { OoxmlPackage } from "./ooxml-package.js";
 import { readXlsxDxfEntries, readXlsxDxfStyle, xlsxDxfXml } from "./conditional-formatting.js";
@@ -247,21 +252,8 @@ function readDataValidations(xml: string): { values: XlsxDataValidation[]; unsup
 }
 
 function filterValue(value: string): XlsxFilterValue {
-  const errors: Record<string, string> = {
-    "#NULL!": "NULL",
-    "#DIV/0!": "DIV0",
-    "#VALUE!": "VALUE",
-    "#REF!": "REF",
-    "#NAME?": "NAME",
-    "#NUM!": "NUM",
-    "#N/A": "NA",
-    "#SPILL!": "SPILL",
-    "#CALC!": "CALC",
-    "#GETTING_DATA": "GETTING_DATA",
-    "#PARSE!": "PARSE",
-    "#CYCLE!": "CYCLE",
-  };
-  if (errors[value]) return { kind: "error", code: errors[value]! };
+  const errorCode = formulaErrorCodeFromToken(value);
+  if (errorCode) return { kind: "error", code: errorCode };
   if (/^(true|false)$/i.test(value)) return { kind: "boolean", value: /^true$/i.test(value) };
   const numeric = Number(value);
   return value !== "" && Number.isFinite(numeric)
@@ -769,23 +761,11 @@ export function writeXlsxAutoFilter(
       const items = values
         .filter((value) => value.kind !== "blank")
         .map((value) => {
-          const errorTokens: Record<string, string> = {
-            NULL: "#NULL!",
-            DIV0: "#DIV/0!",
-            VALUE: "#VALUE!",
-            REF: "#REF!",
-            NAME: "#NAME?",
-            NUM: "#NUM!",
-            NA: "#N/A",
-            SPILL: "#SPILL!",
-            CALC: "#CALC!",
-            GETTING_DATA: "#GETTING_DATA",
-            PARSE: "#PARSE!",
-            CYCLE: "#CYCLE!",
-          };
           const text =
             value.kind === "error"
-              ? (errorTokens[value.code] ?? `#${value.code}`)
+              ? isFormulaErrorCode(value.code)
+                ? FORMULA_ERROR_TOKENS[value.code]
+                : `#${value.code}`
               : String(value.value);
           return `\n<filter val="${encodeXml(text)}"/>`;
         })

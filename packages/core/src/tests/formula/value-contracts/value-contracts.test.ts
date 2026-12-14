@@ -81,13 +81,13 @@ describe("formula value foundation", () => {
   });
 
   test("rejects malformed error values and does not treat prototype names as codes", () => {
-    for (const code of ["UNKNOWN", "toString", "__proto__", 0, null]) {
+    for (const code of ["BOGUS", "toString", "__proto__", 0, null]) {
       expect(isFormulaErrorCode(code)).toBe(false);
       expect(isFormulaError({ kind: "formula-error", code })).toBe(false);
     }
     expect(isFormulaError({ kind: "formula-error" })).toBe(false);
     expect(formulaErrorCodeFromToken("#NAME!")).toBeNull();
     expect(formulaErrorCodeFromToken("#N/A!")).toBeNull();
-    expect(() => createFormulaError("UNKNOWN" as FormulaErrorCode)).toThrow(TypeError);
+    expect(() => createFormulaError("BOGUS" as FormulaErrorCode)).toThrow(TypeError);
   });
 });

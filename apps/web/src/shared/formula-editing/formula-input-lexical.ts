@@ -168,8 +168,8 @@ export function getFormulaReferenceEditContext(
     previous === "^" ||
     previous === "<" ||
     previous === ">" ||
-    previous === "=" ||
-    previous === "&"
+    previous === "&" ||
+    previous === "@"
     ? { replaceStart: selection.start, replaceEnd: selection.end }
     : null;
 }
@@ -369,8 +369,8 @@ function isFunctionPosition(value: string, start: number): boolean {
     previous === "^" ||
     previous === "<" ||
     previous === ">" ||
-    previous === "=" ||
-    previous === "&"
+    previous === "&" ||
+    previous === "@"
   );
 }
 

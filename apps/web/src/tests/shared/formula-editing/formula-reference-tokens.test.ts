@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { completeFormulaForCommit } from "../../../shared/formula-editing/formula-commit";
+import {
+  cycleFormulaReferenceAbsoluteMarkers,
+  getFormulaCompletionContext,
+  getFormulaReferenceEditContext,
+} from "../../../shared/formula-editing/formula-input-lexical";
 import { getFormulaReferenceTokens } from "../../../shared/formula-editing/formula-reference-tokens";
 
 describe("formula reference tokens", () => {
@@ -69,6 +74,61 @@ describe("formula reference tokens", () => {
         { start: { row: 0, column: 2 }, end: { row: 1048575, column: 2 } },
       ],
     ]);
+  });
+
+  test("recognizes 3D sheet qualifiers across quoting styles while rejecting invalid 3D syntax", () => {
+    const tokens = getFormulaReferenceTokens(
+      "=SUM(Sheet1:Sheet3!A1,'S 1:S 3'!A1:B2,'S1':S2!A1,S1:'S 2'!A1,'S 1':'S 2'!A1,'S1:S2'!A1,Sheet1!A1,S1:S3!A:B,'S 1:S 3'!1:2)",
+    );
+    expect(
+      tokens.map((token) => [
+        token.text,
+        token.sheetName,
+        token.endSheetName,
+        token.rangeKind,
+        token.colorIndex,
+        token.key,
+      ]),
+    ).toEqual([
+      ["Sheet1:Sheet3!A1", "Sheet1", "Sheet3", "cells", 0, "sheet1:sheet3!0:0-0:0"],
+      ["'S 1:S 3'!A1:B2", "S 1", "S 3", "cells", 1, "s 1:s 3!0:0-1:1"],
+      ["'S1':S2!A1", "S1", "S2", "cells", 2, "s1:s2!0:0-0:0"],
+      ["S1:'S 2'!A1", "S1", "S 2", "cells", 3, "s1:s 2!0:0-0:0"],
+      ["'S 1':'S 2'!A1", "S 1", "S 2", "cells", 4, "s 1:s 2!0:0-0:0"],
+      ["'S1:S2'!A1", "S1", "S2", "cells", 2, "s1:s2!0:0-0:0"],
+      ["Sheet1!A1", "Sheet1", undefined, "cells", 5, "sheet1!0:0-0:0"],
+      ["S1:S3!A:B", "S1", "S3", "column-axis", 6, "s1:s3!column-axis:0:0-1048575:1"],
+      ["'S 1:S 3'!1:2", "S 1", "S 3", "row-axis", 7, "s 1:s 3!row-axis:0:0-1:16383"],
+    ]);
+
+    expect(
+      getFormulaReferenceTokens(
+        "=SUM('S1:S3'!A1#,S1:S3!A1#,'S1:'!A1,':S3'!A1,'S1:S2:S3'!A1,[Book]S1:S3!A1,'[Book]S1:S3'!A1)+B2",
+      ).map((token) => token.text),
+    ).toEqual(["B2"]);
+
+    expect(
+      cycleFormulaReferenceAbsoluteMarkers("='S 1:S 3'!A1:B2", { replaceStart: 1, replaceEnd: 16 }),
+    ).toMatchObject({ value: "='S 1:S 3'!$A$1:$B$2" });
+  });
+
+  test("highlights and edits references after @ implicit intersection, space intersection, and union", () => {
+    expect(
+      getFormulaReferenceTokens("=@A1:A3+@'S 1'!B2+SUM((C1:D2,E1:F2))+A1:B2 B1:C2").map(
+        (token) => token.text,
+      ),
+    ).toEqual(["A1:A3", "'S 1'!B2", "C1:D2", "E1:F2", "A1:B2", "B1:C2"]);
+
+    expect(getFormulaReferenceEditContext("=@", 2, 2)).toEqual({ replaceStart: 2, replaceEnd: 2 });
+    expect(getFormulaReferenceEditContext("=@A1:A3", 4, 4)).toEqual({
+      replaceStart: 2,
+      replaceEnd: 7,
+    });
+    expect(getFormulaCompletionContext("=@SU", 4, 4)).toMatchObject({
+      replaceStart: 2,
+      replaceEnd: 4,
+      query: "SU",
+    });
   });
 });
 

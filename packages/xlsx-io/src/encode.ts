@@ -127,6 +127,10 @@ function hasDynamicArrayAst(source: string): boolean {
     if (next.kind === "function") {
       if (DYNAMIC_ARRAY_FUNCTIONS.has(normalizeFormulaFunctionName(next.name))) return true;
       pending.push(...next.args);
+    } else if (next.kind === "call") {
+      pending.push(next.callee, ...next.args);
+    } else if (next.kind === "union") {
+      pending.push(...next.areas);
     } else if (next.kind === "unary") {
       pending.push(next.operand);
     } else if (next.kind === "binary") {
@@ -501,22 +505,7 @@ export async function encodeWithNativeXlsx(
           }
         }
       } else if (cell.content?.kind === "error")
-        outputCell.value = {
-          error: {
-            NULL: "#NULL!",
-            DIV0: "#DIV/0!",
-            VALUE: "#VALUE!",
-            REF: "#REF!",
-            NAME: "#NAME?",
-            NUM: "#NUM!",
-            NA: "#N/A",
-            SPILL: "#SPILL!",
-            CALC: "#CALC!",
-            GETTING_DATA: "#GETTING_DATA",
-            PARSE: "#PARSE!",
-            CYCLE: "#CYCLE!",
-          }[cell.content.error.code],
-        };
+        outputCell.value = { error: FORMULA_ERROR_TOKENS[cell.content.error.code] };
       else if (cell.content?.kind === "image") {
         // Keep a real cell in sheetData. The finalizer attaches its rich value.
         outputCell.value = { error: "#VALUE!" };

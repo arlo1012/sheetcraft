@@ -3,6 +3,8 @@ import {
   createFormulaError,
   isFormulaError,
   type FormulaError,
+  type FormulaRangeBounds,
+  type FormulaRuntimeValue,
   type FormulaValue,
 } from "../types.js";
 import type {
@@ -16,6 +18,7 @@ import {
   defineFunction,
   finiteNumber,
   formulaError,
+  isOmittedArgument,
   scalar,
 } from "./helpers.js";
 
@@ -38,6 +41,7 @@ type MatrixAccess = {
 function matrixAccess(
   argument: FormulaFunctionArgument,
 ): MatrixAccess | ReturnType<typeof formulaError> {
+  if (argument.kind === "areas") return formulaError("VALUE");
   if (argument.kind === "range") {
     if (!argument.bounds || !argument.getValue) {
       const items = [...argument.values];
@@ -194,12 +198,15 @@ function lookupWithHashIndex(
 function dimensions(
   argument: FormulaFunctionArgument,
 ): { rows: number; columns: number } | ReturnType<typeof formulaError> {
+  if (argument.kind === "areas") return formulaError("VALUE");
   if (argument.kind === "scalar") {
-    if (!isFormulaArray(argument.value)) return formulaError("VALUE");
-    return {
-      rows: argument.value.rows.length,
-      columns: argument.value.rows[0]?.length ?? 0,
-    };
+    if (isFormulaArray(argument.value)) {
+      return {
+        rows: argument.value.rows.length,
+        columns: argument.value.rows[0]?.length ?? 0,
+      };
+    }
+    return argument.source === "reference" ? { rows: 1, columns: 1 } : formulaError("VALUE");
   }
   if (!argument.bounds) return formulaError("VALUE");
   return {
@@ -260,68 +267,182 @@ function approximateIndex(
   return result < 0 ? formulaError("NA") : result;
 }
 
+export type IndexSelection =
+  | { error: FormulaError }
+  | {
+      error?: undefined;
+      source: FormulaFunctionArgument;
+      row: number;
+      column: number;
+      selectedBounds?: FormulaRangeBounds & { sheetName?: string };
+      getValue?: (row: number, column: number) => FormulaValue;
+    };
+
+/** Resolves INDEX coordinates and optional 4th area_num while preserving reference bounds. */
+export function resolveIndexSelection(
+  rawSource: FormulaFunctionArgument,
+  rowArg: FormulaFunctionArgument,
+  colArg?: FormulaFunctionArgument,
+  areaArg?: FormulaFunctionArgument,
+): IndexSelection {
+  const areaValue =
+    areaArg && !isOmittedArgument(areaArg) ? finiteNumber(scalar(areaArg)) : 1;
+  if (isFormulaError(areaValue)) return { error: areaValue };
+  if (!Number.isInteger(areaValue)) return { error: formulaError("VALUE") };
+
+  let source: FormulaFunctionArgument;
+  if (rawSource.kind === "areas") {
+    if (rawSource.is3D) return { error: formulaError("VALUE") };
+    if (areaValue < 1 || areaValue > rawSource.areas.length) return { error: formulaError("REF") };
+    source = { kind: "range", ...rawSource.areas[areaValue - 1]! };
+  } else {
+    if (areaValue !== 1) return { error: formulaError("REF") };
+    source = rawSource;
+  }
+
+  const shape = dimensions(source);
+  if (isFormulaError(shape)) return { error: shape };
+
+  const rawRow = isOmittedArgument(rowArg) ? 0 : finiteNumber(scalar(rowArg));
+  if (isFormulaError(rawRow)) return { error: rawRow };
+
+  let row = rawRow;
+  let column: number;
+  if (!colArg) {
+    if (shape.rows === 1 && shape.columns > 1) {
+      column = rawRow;
+      row = rawRow === 0 ? 0 : 1;
+    } else {
+      column = 1;
+    }
+  } else if (isOmittedArgument(colArg)) {
+    column = shape.columns === 1 ? 1 : 0;
+  } else {
+    const rawCol = finiteNumber(scalar(colArg));
+    if (isFormulaError(rawCol)) return { error: rawCol };
+    column = rawCol;
+  }
+
+  if (
+    !Number.isInteger(row) ||
+    !Number.isInteger(column) ||
+    row < 0 ||
+    column < 0 ||
+    row > shape.rows ||
+    column > shape.columns ||
+    (row === 0 && column === 0 && shape.rows === 0)
+  ) {
+    return { error: formulaError("REF") };
+  }
+
+  const origin =
+    source.kind === "range" && source.bounds
+      ? source.bounds
+      : source.kind === "scalar" && source.source === "reference" && source.address
+        ? {
+            start: source.address,
+            end: source.address,
+            ...(source.address.sheetName ? { sheetName: source.address.sheetName } : {}),
+          }
+        : undefined;
+  if (!origin) return { source, row, column };
+
+  const minRow = Math.min(origin.start.row, origin.end.row);
+  const maxRow = Math.max(origin.start.row, origin.end.row);
+  const minCol = Math.min(origin.start.column, origin.end.column);
+  const maxCol = Math.max(origin.start.column, origin.end.column);
+  const startRow = row > 0 ? minRow + row - 1 : minRow;
+  const endRow = row > 0 ? minRow + row - 1 : maxRow;
+  const startCol = column > 0 ? minCol + column - 1 : minCol;
+  const endCol = column > 0 ? minCol + column - 1 : maxCol;
+  const selectedBounds: FormulaRangeBounds & { sheetName?: string } = {
+    start: { row: startRow, column: startCol },
+    end: { row: endRow, column: endCol },
+    ...(origin.sheetName ? { sheetName: origin.sheetName } : {}),
+  };
+  return { source, row, column, selectedBounds, getValue: source.getValue };
+}
+
+/** Evaluates a pre-resolved INDEX selection to a scalar or dynamic array value. */
+export function evaluateIndexSelection(
+  selection: Exclude<IndexSelection, { error: FormulaError }>,
+): FormulaRuntimeValue {
+  const { source, row, column } = selection;
+  if (row > 0 && column > 0) {
+    if (source.kind === "range" && source.bounds && source.getValue)
+      return source.getValue(
+        Math.min(source.bounds.start.row, source.bounds.end.row) + row - 1,
+        Math.min(source.bounds.start.column, source.bounds.end.column) + column - 1,
+      );
+    if (source.kind === "scalar" && source.source === "reference") {
+      return source.getValue && source.address
+        ? source.getValue(source.address.row, source.address.column)
+        : source.value;
+    }
+    if (source.kind === "scalar" && isFormulaArray(source.value))
+      return source.value.rows[row - 1]?.[column - 1] ?? null;
+  }
+  const matrix =
+    source.kind === "scalar" && source.source === "reference"
+      ? {
+          rows: 1,
+          columns: 1,
+          usedRows: 1,
+          usedColumns: 1,
+          getAt: () =>
+            source.getValue && source.address
+              ? source.getValue(source.address.row, source.address.column)
+              : (source.value as FormulaValue),
+        }
+      : matrixAccess(source);
+  if (isFormulaError(matrix)) return matrix;
+  if (row === 0 && column === 0) {
+    if (matrix.rows * matrix.columns > MAX_MATERIALIZED_LOOKUP_CELLS)
+      return createFormulaError("CALC");
+    return formulaArray(
+      Array.from({ length: matrix.rows }, (_, r) =>
+        Array.from({ length: matrix.columns }, (_, c) => matrix.getAt(r, c)),
+      ),
+    );
+  }
+  if (row === 0) {
+    if (matrix.rows > MAX_MATERIALIZED_LOOKUP_CELLS) return createFormulaError("CALC");
+    return formulaArray(
+      Array.from({ length: matrix.rows }, (_, r) => [matrix.getAt(r, column - 1)]),
+    );
+  }
+  if (column === 0) {
+    if (matrix.columns > MAX_MATERIALIZED_LOOKUP_CELLS) return createFormulaError("CALC");
+    return formulaArray([
+      Array.from({ length: matrix.columns }, (_, c) => matrix.getAt(row - 1, c)),
+    ]);
+  }
+  return matrix.getAt(row - 1, column - 1);
+}
+
 export const LOOKUP_FUNCTIONS = [
   defineFunction(
     {
       name: "INDEX",
       category: "Lookup",
       minArgs: 2,
-      maxArgs: 3,
-      arguments: [{ name: "array" }, { name: "row_num" }, { name: "column_num", optional: true }],
+      maxArgs: 4,
+      arguments: [
+        { name: "array" },
+        { name: "row_num" },
+        { name: "column_num", optional: true },
+        { name: "area_num", optional: true },
+      ],
       lazy: false,
     },
     (context) => {
-      const source = context.evaluateArgument(0);
-      const shape = dimensions(source);
-      const row = finiteNumber(scalar(context.evaluateArgument(1)));
-      const column =
-        context.argumentCount === 3 ? finiteNumber(scalar(context.evaluateArgument(2))) : 1;
-      if (isFormulaError(shape)) return shape;
-      if (isFormulaError(row)) return row;
-      if (isFormulaError(column)) return column;
-      if (
-        !Number.isInteger(row) ||
-        !Number.isInteger(column) ||
-        row < 0 ||
-        column < 0 ||
-        row > shape.rows ||
-        column > shape.columns ||
-        (row === 0 && column === 0 && shape.rows === 0)
-      )
-        return formulaError("REF");
-      if (row > 0 && column > 0) {
-        if (source.kind === "range" && source.bounds && source.getValue)
-          return source.getValue(
-            source.bounds.start.row + row - 1,
-            source.bounds.start.column + column - 1,
-          );
-        if (source.kind === "scalar" && isFormulaArray(source.value))
-          return source.value.rows[row - 1]?.[column - 1] ?? null;
-      }
-      const matrix = matrixAccess(source);
-      if (isFormulaError(matrix)) return matrix;
-      if (row === 0 && column === 0) {
-        if (matrix.rows * matrix.columns > MAX_MATERIALIZED_LOOKUP_CELLS)
-          return createFormulaError("CALC");
-        return formulaArray(
-          Array.from({ length: matrix.rows }, (_, r) =>
-            Array.from({ length: matrix.columns }, (_, c) => matrix.getAt(r, c)),
-          ),
-        );
-      }
-      if (row === 0) {
-        if (matrix.rows > MAX_MATERIALIZED_LOOKUP_CELLS) return createFormulaError("CALC");
-        return formulaArray(
-          Array.from({ length: matrix.rows }, (_, r) => [matrix.getAt(r, column - 1)]),
-        );
-      }
-      if (column === 0) {
-        if (matrix.columns > MAX_MATERIALIZED_LOOKUP_CELLS) return createFormulaError("CALC");
-        return formulaArray([
-          Array.from({ length: matrix.columns }, (_, c) => matrix.getAt(row - 1, c)),
-        ]);
-      }
-      return matrix.getAt(row - 1, column - 1);
+      const selection = resolveIndexSelection(
+        context.evaluateArgument(0),
+        context.evaluateArgument(1),
+        context.argumentCount >= 3 ? context.evaluateArgument(2) : undefined,
+        context.argumentCount === 4 ? context.evaluateArgument(3) : undefined,
+      );
+      return selection.error ? selection.error : evaluateIndexSelection(selection);
     },
   ),
   defineFunction(
@@ -477,7 +598,15 @@ export const LOOKUP_FUNCTIONS = [
       arguments: [{ name: "reference" }],
       lazy: false,
     },
-    () => 1,
+    (context) => {
+      const argument = context.evaluateArgument(0);
+      if (argument.kind === "areas") {
+        return argument.is3D ? formulaError("VALUE") : argument.areas.length;
+      }
+      if (argument.kind === "range") return 1;
+      if (argument.kind === "scalar" && argument.source === "reference") return 1;
+      return formulaError("VALUE");
+    },
   ),
   defineFunction(
     {
@@ -654,6 +783,7 @@ function coordinate(
   if (context.argumentCount === 0)
     return context.address ? context.address[part] + 1 : formulaError("VALUE");
   const argument = context.evaluateArgument(0);
+  if (argument.kind === "areas") return formulaError("VALUE");
   const address = argument.kind === "range" ? argument.bounds?.start : argument.address;
   return address ? address[part] + 1 : formulaError("VALUE");
 }

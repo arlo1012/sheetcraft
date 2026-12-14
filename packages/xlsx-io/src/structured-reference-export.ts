@@ -143,6 +143,8 @@ export function qualifyXlsxStructuredReferences(
     } else if (expression.kind === "unary") pending.push(expression.operand);
     else if (expression.kind === "binary") pending.push(expression.left, expression.right);
     else if (expression.kind === "function") pending.push(...expression.args);
+    else if (expression.kind === "call") pending.push(expression.callee, ...expression.args);
+    else if (expression.kind === "union") pending.push(...expression.areas);
     else if (expression.kind === "array") for (const row of expression.rows) pending.push(...row);
   }
   if (!replacements.length) return source;

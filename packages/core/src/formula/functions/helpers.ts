@@ -47,7 +47,7 @@ export function condition(value: FormulaValue): boolean | ReturnType<typeof form
 }
 
 export function values(argument: FormulaFunctionArgument): Iterable<FormulaValue> {
-  if (argument.kind === "range") return argument.values;
+  if (argument.kind === "range" || argument.kind === "areas") return argument.values;
   const value = argument.value;
   return isFormulaArray(value) ? value.rows.flat() : [scalarize(value)];
 }

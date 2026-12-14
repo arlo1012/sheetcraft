@@ -94,6 +94,11 @@ function formulaTokens(expression: FormulaExpression): {
     if (node.kind === "function") {
       functions.add(node.name.toUpperCase());
       node.args.forEach(visit);
+    } else if (node.kind === "call") {
+      visit(node.callee);
+      node.args.forEach(visit);
+    } else if (node.kind === "union") {
+      node.areas.forEach(visit);
     } else if (node.kind === "identifier") identifiers.add(node.name.toUpperCase());
     else if (node.kind === "axis-range") axes.push(node);
     else if (node.kind === "unary") visit(node.operand);

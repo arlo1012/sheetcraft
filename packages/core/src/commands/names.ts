@@ -302,7 +302,19 @@ function renameFormulaIdentifiers(source: string, previousName: string, nextName
     switch (expression.kind) {
       case "identifier":
         if (expression.name.toUpperCase() === previousName) {
-          replacements.push({ start: expression.start, end: expression.end });
+          let spanStart = expression.start;
+          while (
+            spanStart < expression.end &&
+            (source[spanStart] === "(" || /\s/.test(source[spanStart]!))
+          ) {
+            spanStart += 1;
+          }
+          const spanEnd = spanStart + expression.name.length;
+          if (source.slice(spanStart, spanEnd).toUpperCase() === previousName) {
+            replacements.push({ start: spanStart, end: spanEnd });
+          } else {
+            replacements.push({ start: expression.start, end: expression.end });
+          }
         }
         return;
       case "unary":
@@ -314,6 +326,16 @@ function renameFormulaIdentifiers(source: string, previousName: string, nextName
         return;
       case "function":
         expression.args.forEach(visit);
+        return;
+      case "call":
+        visit(expression.callee);
+        expression.args.forEach(visit);
+        return;
+      case "union":
+        expression.areas.forEach(visit);
+        return;
+      case "array":
+        expression.rows.forEach((row) => row.forEach(visit));
         return;
       default:
         return;

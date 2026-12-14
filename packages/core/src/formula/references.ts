@@ -96,6 +96,11 @@ function walkExpression(
     for (const row of expression.rows) for (const item of row) walkExpression(item, visit);
   } else if (expression.kind === "function") {
     for (const argument of expression.args) walkExpression(argument, visit);
+  } else if (expression.kind === "call") {
+    walkExpression(expression.callee, visit);
+    for (const argument of expression.args) walkExpression(argument, visit);
+  } else if (expression.kind === "union") {
+    for (const area of expression.areas) walkExpression(area, visit);
   }
 }
 
@@ -287,6 +292,15 @@ export function collectFormulaEvaluationDependencies(sourceOrAst: string | Formu
     }
     if (expression.kind === "array") {
       for (const row of expression.rows) for (const item of row) visit(item);
+      return;
+    }
+    if (expression.kind === "call") {
+      visit(expression.callee);
+      for (const argument of expression.args) visit(argument);
+      return;
+    }
+    if (expression.kind === "union") {
+      for (const area of expression.areas) visit(area);
       return;
     }
     if (expression.kind !== "function") return;

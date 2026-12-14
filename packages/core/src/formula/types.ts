@@ -17,6 +17,10 @@ export const FORMULA_ERROR_TOKENS = {
   SPILL: "#SPILL!",
   CALC: "#CALC!",
   GETTING_DATA: "#GETTING_DATA",
+  FIELD: "#FIELD!",
+  CONNECT: "#CONNECT!",
+  BLOCKED: "#BLOCKED!",
+  UNKNOWN: "#UNKNOWN!",
   PARSE: "#PARSE!",
   CYCLE: "#CYCLE!",
 } as const;
@@ -45,6 +49,7 @@ export type FormulaAxisRange = Readonly<{
   startAbsolute: boolean;
   endAbsolute: boolean;
   sheetName?: string;
+  endSheetName?: string;
   startOffset: number;
   endOffset: number;
 }>;
@@ -99,6 +104,8 @@ export type FormulaAddress = {
 export type FormulaReference = FormulaAddress & {
   /** Written sheet qualifier, when the reference targets another sheet. */
   sheetName?: string;
+  /** End sheet qualifier for a 3D sheet span such as `'S1:S3'!A1`. */
+  endSheetName?: string;
   rowAbsolute: boolean;
   columnAbsolute: boolean;
   start: number;
@@ -168,14 +175,14 @@ export type FormulaExpression =
   | { kind: "identifier"; name: string; start: number; end: number }
   | {
       kind: "unary";
-      operator: "+" | "-";
+      operator: "+" | "-" | "@";
       operand: FormulaExpression;
       start: number;
       end: number;
     }
   | {
       kind: "binary";
-      operator: "+" | "-" | "*" | "/" | "^" | "&" | "=" | "<>" | "<" | "<=" | ">" | ">=";
+      operator: "+" | "-" | "*" | "/" | "^" | "&" | "=" | "<>" | "<" | "<=" | ">" | ">=" | " ";
       left: FormulaExpression;
       right: FormulaExpression;
       start: number;
@@ -185,6 +192,19 @@ export type FormulaExpression =
       kind: "function";
       name: string;
       args: FormulaExpression[];
+      start: number;
+      end: number;
+    }
+  | {
+      kind: "call";
+      callee: FormulaExpression;
+      args: FormulaExpression[];
+      start: number;
+      end: number;
+    }
+  | {
+      kind: "union";
+      areas: FormulaExpression[];
       start: number;
       end: number;
     };
@@ -231,6 +251,22 @@ export type FormulaEvaluationResolver = {
     reference: StructuredFormulaReference,
     address?: FormulaAddress,
   ) => FormulaStructuredReferenceResolution | undefined;
+  getCellFormula?: (address: FormulaAddress, sheetName?: string) => string | null | undefined;
+  getSheetIndex?: (sheetName?: string) => number | null;
+  getSheetCount?: () => number;
+  get3DSheetNames?: (startSheet: string, endSheet: string) => readonly string[] | null;
+  resolveDynamicReference?: (
+    refText: string,
+    a1: boolean,
+    baseAddress?: FormulaAddress,
+  ) => import("./functions/contracts.js").ResolvedReferenceArgument | FormulaError;
+  resolveOffsetReference?: (
+    origin: { sheetName?: string; start: FormulaAddress; end: FormulaAddress },
+    rows: number,
+    cols: number,
+    height?: number,
+    width?: number,
+  ) => import("./functions/contracts.js").ResolvedReferenceArgument | FormulaError;
 };
 
 export type FormulaAxis = "row" | "column";

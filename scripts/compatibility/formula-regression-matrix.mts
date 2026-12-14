@@ -41,6 +41,11 @@ function functionNames(expression: FormulaExpression): string[] {
     if (item.kind === "function") {
       result.push(item.name.toUpperCase());
       item.args.forEach(visit);
+    } else if (item.kind === "call") {
+      visit(item.callee);
+      item.args.forEach(visit);
+    } else if (item.kind === "union") {
+      item.areas.forEach(visit);
     } else if (item.kind === "binary") {
       visit(item.left);
       visit(item.right);
@@ -343,9 +348,10 @@ const functions = metadata.map((item) => {
       .split("\n").length;
     testLinks.push(`${registryTest}#L${line}`);
   }
+  const { volatile: _volatile, ...functionMetadata } = item;
   return {
     name: item.name,
-    metadata: item,
+    metadata: functionMetadata,
     entry: {
       categoryMenu: categoryOrder.includes(item.category) ? item.category : null,
       allFunctionsBrowser: true,

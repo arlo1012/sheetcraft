@@ -25,14 +25,17 @@ import {
 } from "./functions.js";
 import { buildRangeLookupIndex } from "./functions/lookup.js";
 import { calculateIterativeComponents } from "./iterative-calculation.js";
-import { getFormulaAst } from "./parser.js";
+import { getFormulaAst, parseFormula } from "./parser.js";
 import { formulaArray, isFormulaArray, scalarize } from "./runtime.js";
+import type { ResolvedReferenceArgument } from "./functions/contracts.js";
 import {
   createFormulaError,
   isFormulaError,
   type CellContent,
   type FormulaArray,
   type FormulaAst,
+  type FormulaError,
+  type FormulaEvaluationResolver,
   type FormulaExpression,
   type FormulaRangeBounds,
   type FormulaRuntimeValue,
@@ -70,6 +73,12 @@ export type WorkbookEvaluatorOptions = Readonly<{
     address: CellAddress,
     source: string,
   ) => FormulaRuntimeValue | undefined;
+  /** Supplies the prior converged/capped value for an iterative SCC cell across recalculations. */
+  getPriorIterativeValue?: (
+    sheetId: string,
+    address: CellAddress,
+    source: string,
+  ) => FormulaValue | undefined;
   /** Supplies one deterministic clock for volatile date functions in this calculation cycle. */
   now?: () => ExcelDateParts;
   /** Internal shared guard for shadow-evaluated What-If Data Table formulas. */
@@ -88,6 +97,7 @@ export type WorkbookEvaluatorOptions = Readonly<{
     /** The formula can read outside the explicitly referenced ranges. */
     implicitDependencies?: boolean;
     spillTargets: ReadonlyArray<CellAddress>;
+    iterative?: boolean;
   }) => void;
 }>;
 
@@ -108,6 +118,10 @@ function isVolatileAst(ast: FormulaAst): boolean {
         break;
       }
       for (const arg of node.args) stack.push(arg);
+    } else if (node.kind === "call") {
+      stack.push(node.callee, ...node.args);
+    } else if (node.kind === "union") {
+      stack.push(...node.areas);
     } else if (node.kind === "unary") {
       stack.push(node.operand);
     } else if (node.kind === "binary") {
@@ -130,7 +144,8 @@ function canSpill(expression: FormulaExpression): boolean {
       next.kind === "axis-range" ||
       next.kind === "structured-reference" ||
       next.kind === "spill" ||
-      next.kind === "identifier"
+      next.kind === "identifier" ||
+      next.kind === "call"
     )
       return true;
     if (next.kind === "function") {
@@ -138,10 +153,130 @@ function canSpill(expression: FormulaExpression): boolean {
       if (["IF", "IFERROR", "IFNA", "IFS", "SWITCH", "CHOOSE", "INDEX"].includes(name))
         pending.push(...next.args);
       else if (DEFAULT_FORMULA_FUNCTION_REGISTRY.get(name)?.metadata.arrayResult) return true;
-    } else if (next.kind === "unary") pending.push(next.operand);
-    else if (next.kind === "binary") pending.push(next.left, next.right);
+    } else if (next.kind === "unary") {
+      if (next.operator !== "@") pending.push(next.operand);
+    } else if (next.kind === "binary") pending.push(next.left, next.right);
   }
   return false;
+}
+
+type R1C1ParseResult = {
+  sheetName?: string;
+  start: CellAddress;
+  end: CellAddress;
+};
+
+function parseR1C1Axis(
+  token: string,
+  prefix: "R" | "C",
+  base: number,
+  maximum: number,
+): number | null {
+  const pattern = prefix === "R" ? /^R(?:\[([+-]?\d+)\]|([1-9]\d*))?$/i : /^C(?:\[([+-]?\d+)\]|([1-9]\d*))?$/i;
+  const match = pattern.exec(token);
+  if (!match) return null;
+  let value: number;
+  if (match[1] !== undefined) {
+    value = base + Number(match[1]);
+  } else if (match[2] !== undefined) {
+    value = Number(match[2]) - 1;
+  } else {
+    value = base;
+  }
+  return Number.isInteger(value) && value >= 0 && value < maximum ? value : null;
+}
+
+function parseR1C1Cell(token: string, baseAddress: CellAddress): CellAddress | null {
+  const match = /^(R(?:\[[+-]?\d+\]|[1-9]\d*)?)(C(?:\[[+-]?\d+\]|[1-9]\d*)?)$/i.exec(token);
+  if (!match) return null;
+  const row = parseR1C1Axis(match[1]!, "R", baseAddress.row, MAX_SHEET_ROWS);
+  const column = parseR1C1Axis(match[2]!, "C", baseAddress.column, MAX_SHEET_COLUMNS);
+  return row !== null && column !== null ? { row, column } : null;
+}
+
+function parseR1C1Reference(refText: string, baseAddress: CellAddress): R1C1ParseResult | null {
+  const trimmed = refText.trim();
+  if (!trimmed) return null;
+  let sheetName: string | undefined;
+  let body = trimmed;
+  const bang = trimmed.lastIndexOf("!");
+  if (bang >= 0) {
+    const rawSheet = trimmed.slice(0, bang);
+    if (!rawSheet) return null;
+    if (rawSheet.startsWith("'")) {
+      if (rawSheet.length < 2 || !rawSheet.endsWith("'")) return null;
+      let offset = 1;
+      let unquoted = "";
+      while (offset < rawSheet.length - 1) {
+        const ch = rawSheet[offset]!;
+        if (ch === "'") {
+          if (rawSheet[offset + 1] !== "'") return null;
+          unquoted += "'";
+          offset += 2;
+        } else {
+          unquoted += ch;
+          offset += 1;
+        }
+      }
+      if (!unquoted || unquoted.includes(":")) return null;
+      sheetName = unquoted;
+    } else {
+      if (!/^[\p{L}\p{N}_.]+$/u.test(rawSheet)) return null;
+      sheetName = rawSheet;
+    }
+    body = trimmed.slice(bang + 1).trim();
+  }
+  if (!body) return null;
+  const parts = body.split(":");
+  if (parts.length > 2) return null;
+  if (parts.length === 1) {
+    const single = parts[0]!.trim();
+    const cell = parseR1C1Cell(single, baseAddress);
+    if (cell) return { ...(sheetName ? { sheetName } : {}), start: cell, end: cell };
+    const row = parseR1C1Axis(single, "R", baseAddress.row, MAX_SHEET_ROWS);
+    if (row !== null) {
+      return {
+        ...(sheetName ? { sheetName } : {}),
+        start: { row, column: 0 },
+        end: { row, column: MAX_SHEET_COLUMNS - 1 },
+      };
+    }
+    const column = parseR1C1Axis(single, "C", baseAddress.column, MAX_SHEET_COLUMNS);
+    if (column !== null) {
+      return {
+        ...(sheetName ? { sheetName } : {}),
+        start: { row: 0, column },
+        end: { row: MAX_SHEET_ROWS - 1, column },
+      };
+    }
+    return null;
+  }
+  const left = parts[0]!.trim();
+  const right = parts[1]!.trim();
+  const leftCell = parseR1C1Cell(left, baseAddress);
+  const rightCell = parseR1C1Cell(right, baseAddress);
+  if (leftCell && rightCell) {
+    return { ...(sheetName ? { sheetName } : {}), start: leftCell, end: rightCell };
+  }
+  const leftRow = parseR1C1Axis(left, "R", baseAddress.row, MAX_SHEET_ROWS);
+  const rightRow = parseR1C1Axis(right, "R", baseAddress.row, MAX_SHEET_ROWS);
+  if (leftRow !== null && rightRow !== null) {
+    return {
+      ...(sheetName ? { sheetName } : {}),
+      start: { row: Math.min(leftRow, rightRow), column: 0 },
+      end: { row: Math.max(leftRow, rightRow), column: MAX_SHEET_COLUMNS - 1 },
+    };
+  }
+  const leftCol = parseR1C1Axis(left, "C", baseAddress.column, MAX_SHEET_COLUMNS);
+  const rightCol = parseR1C1Axis(right, "C", baseAddress.column, MAX_SHEET_COLUMNS);
+  if (leftCol !== null && rightCol !== null) {
+    return {
+      ...(sheetName ? { sheetName } : {}),
+      start: { row: 0, column: Math.min(leftCol, rightCol) },
+      end: { row: MAX_SHEET_ROWS - 1, column: Math.max(leftCol, rightCol) },
+    };
+  }
+  return null;
 }
 
 // Projected cells and What-If table inputs are not fully represented by direct dependencies.
@@ -289,8 +424,12 @@ export function createWorkbookEvaluator(
 
   const cycleNow = options?.now?.() ?? localDateParts(new Date());
 
+  const orderedSheets = [...workbook.sheets.values()];
+  const sheetIndexById = new Map<string, number>();
+  orderedSheets.forEach((sheet, index) => sheetIndexById.set(sheet.id, index + 1));
+
   const sheetNameIndex = new Map<string, string>();
-  for (const sheet of workbook.sheets.values()) {
+  for (const sheet of orderedSheets) {
     const lower = sheet.name.toLocaleLowerCase("en-US");
     if (!sheetNameIndex.has(lower)) sheetNameIndex.set(lower, sheet.id);
   }
@@ -340,8 +479,20 @@ export function createWorkbookEvaluator(
     `${targetSheetId}|${cellKey(address)}`;
 
   const sheetForName = (name: string | undefined, fallback: string): string | null => {
-    if (!name) return fallback;
+    if (name === undefined) return fallback;
+    if (name === "") return null;
     return sheetNameIndex.get(name.toLocaleLowerCase("en-US")) ?? null;
+  };
+
+  const get3DSheetIds = (startSheet: string, endSheet: string): string[] | null => {
+    const startId = sheetNameIndex.get(startSheet.toLocaleLowerCase("en-US"));
+    const endId = sheetNameIndex.get(endSheet.toLocaleLowerCase("en-US"));
+    if (!startId || !endId) return null;
+    const startIndex = sheetIndexById.get(startId)! - 1;
+    const endIndex = sheetIndexById.get(endId)! - 1;
+    const low = Math.min(startIndex, endIndex);
+    const high = Math.max(startIndex, endIndex);
+    return orderedSheets.slice(low, high + 1).map((sheet) => sheet.id);
   };
 
   const indexFor = (targetSheetId: string): SparseRangeIndex => {
@@ -696,56 +847,306 @@ export function createWorkbookEvaluator(
     };
   };
 
-  const resolverFor = (fromSheetId: string, read = valueFor) => ({
-    resolveSpill: (target: CellAddress & { sheetName?: string }): FormulaRuntimeValue => {
-      const targetSheetId = sheetForName(target.sheetName, fromSheetId);
-      if (!targetSheetId) return createFormulaError("REF");
-      const value = resolve(targetSheetId, target);
-      if (isFormulaError(value)) return value;
-      return arrayResults.get(keyFor(targetSheetId, target)) ?? createFormulaError("REF");
-    },
-    resolveCell: (target: CellAddress & { sheetName?: string }) => {
-      const targetSheetId = sheetForName(target.sheetName, fromSheetId);
-      return targetSheetId ? read(targetSheetId, target) : createFormulaError("REF");
-    },
-    resolveRange: (bounds: { start: CellAddress; end: CellAddress; sheetName?: string }) =>
-      resolveRange(
-        fromSheetId,
-        { ...bounds.start, ...(bounds.sheetName ? { sheetName: bounds.sheetName } : {}) },
-        bounds.end,
-        read,
-      ),
-    resolveRangeEntries: (bounds: { start: CellAddress; end: CellAddress; sheetName?: string }) =>
-      resolveRangeEntries(
-        fromSheetId,
-        { ...bounds.start, ...(bounds.sheetName ? { sheetName: bounds.sheetName } : {}) },
-        bounds.end,
-        read,
-      ),
-    getRangeUsedBounds: (bounds: FormulaRangeBounds & { sheetName?: string }) =>
-      getRangeUsedBounds(fromSheetId, bounds),
-    ...(read === valueFor
-      ? {
-          getRangeLookupIndex: (
-            bounds: FormulaRangeBounds & { sheetName?: string },
-            direction: "column" | "row",
-            reverse: boolean,
-          ) => getRangeLookupIndex(fromSheetId, bounds, direction, reverse),
-        }
-      : {}),
-    resolveName: (name: string) => {
-      const named = nameReference(name, fromSheetId);
-      return named
-        ? {
-            start: named.start,
-            end: named.end,
-            sheetName: workbook.sheets.get(named.sheetId)?.name,
+  const resolverFor = (
+    fromSheetId: string,
+    read = valueFor,
+    onImplicitRead?: () => void,
+  ): FormulaEvaluationResolver => {
+    const readDynamicCell = (targetSheetId: string, target: CellAddress): FormulaValue => {
+      if (read !== valueFor) return read(targetSheetId, target);
+      if (!isSheetAddressInBounds(target) || !workbook.sheets.has(targetSheetId)) {
+        return createFormulaError("REF");
+      }
+      const targetKey = keyFor(targetSheetId, target);
+      if (visiting.has(targetKey)) {
+        options?.onCircularReference?.();
+        return createFormulaError("CYCLE");
+      }
+      return resolve(targetSheetId, target);
+    };
+
+    const makeResolvedReference = (
+      targetSheetId: string,
+      start: CellAddress,
+      end: CellAddress,
+      readCell = readDynamicCell,
+    ): ResolvedReferenceArgument => {
+      const targetSheet = workbook.sheets.get(targetSheetId)!;
+      const minRow = Math.min(start.row, end.row);
+      const maxRow = Math.max(start.row, end.row);
+      const minCol = Math.min(start.column, end.column);
+      const maxCol = Math.max(start.column, end.column);
+      const sheetName = targetSheet.name;
+      if (minRow === maxRow && minCol === maxCol) {
+        const address = { row: minRow, column: minCol, sheetName };
+        let cachedCellValue: FormulaValue | undefined;
+        let hasCellValue = false;
+        const readSingle = () => {
+          if (!hasCellValue) {
+            hasCellValue = true;
+            cachedCellValue = readCell(targetSheetId, { row: minRow, column: minCol });
           }
-        : undefined;
-    },
-    resolveStructuredReference: (reference: StructuredFormulaReference, address?: CellAddress) =>
-      structuredReferenceResolution(fromSheetId, reference, address, read),
-  });
+          return cachedCellValue!;
+        };
+        return {
+          kind: "scalar",
+          get value() {
+            return readSingle();
+          },
+          source: "reference",
+          address,
+          entries: {
+            *[Symbol.iterator]() {
+              yield* resolveRangeEntries(
+                fromSheetId,
+                { row: minRow, column: minCol, sheetName },
+                { row: minRow, column: minCol },
+                readCell,
+              );
+            },
+          },
+          getValue: (row, column) => readCell(targetSheetId, { row, column }),
+        };
+      }
+      const normalizedStart = { row: minRow, column: minCol };
+      const normalizedEnd = { row: maxRow, column: maxCol };
+      const scopedStart = { ...normalizedStart, sheetName };
+      const scopedBounds = { start: normalizedStart, end: normalizedEnd, sheetName };
+      let cachedValues: FormulaValue[] | undefined;
+      let cachedEntries: ReturnType<typeof resolveRangeEntries> | undefined;
+      let cachedUsedBounds: FormulaRangeBounds | undefined;
+      let hasUsedBounds = false;
+      return {
+        kind: "range",
+        bounds: scopedBounds,
+        values: {
+          *[Symbol.iterator]() {
+            cachedValues ??= resolveRange(fromSheetId, scopedStart, normalizedEnd, readCell);
+            yield* cachedValues;
+          },
+        },
+        entries: {
+          *[Symbol.iterator]() {
+            cachedEntries ??= resolveRangeEntries(
+              fromSheetId,
+              scopedStart,
+              normalizedEnd,
+              readCell,
+            );
+            yield* cachedEntries;
+          },
+        },
+        get usedBounds() {
+          if (!hasUsedBounds) {
+            hasUsedBounds = true;
+            cachedUsedBounds = getRangeUsedBounds(fromSheetId, scopedBounds);
+          }
+          return cachedUsedBounds;
+        },
+        getValue: (row, column) => readCell(targetSheetId, { row, column }),
+      };
+    };
+
+    return {
+      resolveSpill: (target: CellAddress & { sheetName?: string }): FormulaRuntimeValue => {
+        const targetSheetId = sheetForName(target.sheetName, fromSheetId);
+        if (!targetSheetId) return createFormulaError("REF");
+        const value = resolve(targetSheetId, target);
+        if (isFormulaError(value)) return value;
+        return arrayResults.get(keyFor(targetSheetId, target)) ?? createFormulaError("REF");
+      },
+      resolveCell: (target: CellAddress & { sheetName?: string }) => {
+        const targetSheetId = sheetForName(target.sheetName, fromSheetId);
+        return targetSheetId ? read(targetSheetId, target) : createFormulaError("REF");
+      },
+      resolveRange: (bounds: { start: CellAddress; end: CellAddress; sheetName?: string }) =>
+        resolveRange(
+          fromSheetId,
+          { ...bounds.start, ...(bounds.sheetName ? { sheetName: bounds.sheetName } : {}) },
+          bounds.end,
+          read,
+        ),
+      resolveRangeEntries: (bounds: {
+        start: CellAddress;
+        end: CellAddress;
+        sheetName?: string;
+      }) =>
+        resolveRangeEntries(
+          fromSheetId,
+          { ...bounds.start, ...(bounds.sheetName ? { sheetName: bounds.sheetName } : {}) },
+          bounds.end,
+          read,
+        ),
+      getRangeUsedBounds: (bounds: FormulaRangeBounds & { sheetName?: string }) =>
+        getRangeUsedBounds(fromSheetId, bounds),
+      ...(read === valueFor
+        ? {
+            getRangeLookupIndex: (
+              bounds: FormulaRangeBounds & { sheetName?: string },
+              direction: "column" | "row",
+              reverse: boolean,
+            ) => getRangeLookupIndex(fromSheetId, bounds, direction, reverse),
+          }
+        : {}),
+      resolveName: (name: string) => {
+        const named = nameReference(name, fromSheetId);
+        return named
+          ? {
+              start: named.start,
+              end: named.end,
+              sheetName: workbook.sheets.get(named.sheetId)?.name,
+            }
+          : undefined;
+      },
+      resolveStructuredReference: (reference: StructuredFormulaReference, address?: CellAddress) =>
+        structuredReferenceResolution(fromSheetId, reference, address, read),
+      getCellFormula: (targetAddress: CellAddress, sheetName?: string) => {
+        const targetSheetId = sheetForName(sheetName, fromSheetId);
+        if (!targetSheetId || !isSheetAddressInBounds(targetAddress)) return undefined;
+        const content = contentFor(targetSheetId, targetAddress);
+        return content?.kind === "formula" ? content.formula.source : null;
+      },
+      getSheetIndex: (sheetName?: string) => {
+        const targetSheetId = sheetForName(sheetName, fromSheetId);
+        return targetSheetId ? (sheetIndexById.get(targetSheetId) ?? null) : null;
+      },
+      getSheetCount: () => orderedSheets.length,
+      get3DSheetNames: (startSheet: string, endSheet: string) => {
+        const ids = get3DSheetIds(startSheet, endSheet);
+        return ids ? ids.map((id) => workbook.sheets.get(id)!.name) : null;
+      },
+      resolveDynamicReference: (
+        refText: string,
+        a1: boolean,
+        baseAddress?: CellAddress,
+      ): ResolvedReferenceArgument | FormulaError => {
+        onImplicitRead?.();
+        if (typeof refText !== "string" || !refText.trim()) return createFormulaError("REF");
+        if (!a1) {
+          const parsedR1C1 = parseR1C1Reference(refText, baseAddress ?? { row: 0, column: 0 });
+          if (!parsedR1C1) return createFormulaError("REF");
+          const targetSheetId = sheetForName(parsedR1C1.sheetName, fromSheetId);
+          if (!targetSheetId) return createFormulaError("REF");
+          return makeResolvedReference(targetSheetId, parsedR1C1.start, parsedR1C1.end);
+        }
+        const parsed = parseFormula(`=${refText}`);
+        if (!parsed.ok) return createFormulaError("REF");
+        const expr = parsed.ast.expression;
+        if (expr.kind === "reference") {
+          if (expr.reference.endSheetName) return createFormulaError("REF");
+          const targetSheetId = sheetForName(expr.reference.sheetName, fromSheetId);
+          return targetSheetId
+            ? makeResolvedReference(targetSheetId, expr.reference, expr.reference)
+            : createFormulaError("REF");
+        }
+        if (expr.kind === "range") {
+          if (expr.range.start.endSheetName || expr.range.end.endSheetName) {
+            return createFormulaError("REF");
+          }
+          const targetSheetId = sheetForName(expr.range.start.sheetName, fromSheetId);
+          return targetSheetId
+            ? makeResolvedReference(targetSheetId, expr.range.start, expr.range.end)
+            : createFormulaError("REF");
+        }
+        if (expr.kind === "axis-range") {
+          if (expr.range.endSheetName) return createFormulaError("REF");
+          const targetSheetId = sheetForName(expr.range.sheetName, fromSheetId);
+          if (!targetSheetId) return createFormulaError("REF");
+          const start =
+            expr.range.axis === "column"
+              ? { row: 0, column: Math.min(expr.range.start, expr.range.end) }
+              : { row: Math.min(expr.range.start, expr.range.end), column: 0 };
+          const end =
+            expr.range.axis === "column"
+              ? { row: MAX_SHEET_ROWS - 1, column: Math.max(expr.range.start, expr.range.end) }
+              : { row: Math.max(expr.range.start, expr.range.end), column: MAX_SHEET_COLUMNS - 1 };
+          return makeResolvedReference(targetSheetId, start, end);
+        }
+        if (expr.kind === "identifier") {
+          const named = nameReference(expr.name, fromSheetId);
+          return named
+            ? makeResolvedReference(named.sheetId, named.start, named.end)
+            : createFormulaError("REF");
+        }
+        if (expr.kind === "structured-reference") {
+          const bounds = tableReferenceBounds(fromSheetId, expr.reference, baseAddress);
+          return bounds
+            ? makeResolvedReference(bounds.sheetId, bounds.start, bounds.end)
+            : createFormulaError("REF");
+        }
+        if (expr.kind === "spill") {
+          if (expr.reference.endSheetName) return createFormulaError("REF");
+          const targetSheetId = sheetForName(expr.reference.sheetName, fromSheetId);
+          if (!targetSheetId) return createFormulaError("REF");
+          const targetKey = keyFor(targetSheetId, expr.reference);
+          if (read === valueFor && visiting.has(targetKey)) {
+            options?.onCircularReference?.();
+            return createFormulaError("CYCLE");
+          }
+          const val = read === valueFor ? resolve(targetSheetId, expr.reference) : readDynamicCell(targetSheetId, expr.reference);
+          if (isFormulaError(val)) return val;
+          const arr = arrayResults.get(targetKey);
+          if (!arr) return createFormulaError("REF");
+          const end = {
+            row: expr.reference.row + arr.rows.length - 1,
+            column: expr.reference.column + (arr.rows[0]?.length ?? 1) - 1,
+          };
+          return makeResolvedReference(
+            targetSheetId,
+            expr.reference,
+            end,
+            (_sid, addr) =>
+              arr.rows[addr.row - expr.reference.row]?.[addr.column - expr.reference.column] ??
+              null,
+          );
+        }
+        return createFormulaError("REF");
+      },
+      resolveOffsetReference: (
+        origin: { sheetName?: string; start: CellAddress; end: CellAddress },
+        rows: number,
+        cols: number,
+        height?: number,
+        width?: number,
+      ): ResolvedReferenceArgument | FormulaError => {
+        onImplicitRead?.();
+        const targetSheetId = sheetForName(origin.sheetName, fromSheetId);
+        if (!targetSheetId) return createFormulaError("REF");
+        if (
+          !Number.isFinite(rows) ||
+          !Number.isFinite(cols) ||
+          (height !== undefined && !Number.isFinite(height)) ||
+          (width !== undefined && !Number.isFinite(width))
+        ) {
+          return createFormulaError("VALUE");
+        }
+        const minRow = Math.min(origin.start.row, origin.end.row);
+        const maxRow = Math.max(origin.start.row, origin.end.row);
+        const minCol = Math.min(origin.start.column, origin.end.column);
+        const maxCol = Math.max(origin.start.column, origin.end.column);
+        const h = height === undefined ? maxRow - minRow + 1 : Math.trunc(height);
+        const w = width === undefined ? maxCol - minCol + 1 : Math.trunc(width);
+        if (h === 0 || w === 0) return createFormulaError("REF");
+        const baseRow = minRow + Math.trunc(rows);
+        const baseCol = minCol + Math.trunc(cols);
+        const startRow = h > 0 ? baseRow : baseRow + h + 1;
+        const endRow = h > 0 ? baseRow + h - 1 : baseRow;
+        const startCol = w > 0 ? baseCol : baseCol + w + 1;
+        const endCol = w > 0 ? baseCol + w - 1 : baseCol;
+        if (
+          !isSheetAddressInBounds({ row: startRow, column: startCol }) ||
+          !isSheetAddressInBounds({ row: endRow, column: endCol })
+        ) {
+          return createFormulaError("REF");
+        }
+        return makeResolvedReference(
+          targetSheetId,
+          { row: startRow, column: startCol },
+          { row: endRow, column: endCol },
+        );
+      },
+    };
+  };
 
   const dependenciesFor = (
     fromSheetId: string,
@@ -816,17 +1217,134 @@ export function createWorkbookEvaluator(
           dependencies.push({ sheetId: targetSheetId, address: target });
         }
       };
+      const staticRects = (
+        expr: FormulaExpression,
+      ): Array<{ sheetId: string; start: CellAddress; end: CellAddress }> | null => {
+        if (expr.kind === "reference") {
+          if (expr.reference.endSheetName) return [];
+          const targetSheetId = sheetForName(expr.reference.sheetName, fromSheetId);
+          return targetSheetId
+            ? [{ sheetId: targetSheetId, start: expr.reference, end: expr.reference }]
+            : [];
+        }
+        if (expr.kind === "range") {
+          if (expr.range.start.endSheetName) return [];
+          const targetSheetId = sheetForName(expr.range.start.sheetName, fromSheetId);
+          if (!targetSheetId) return [];
+          return [
+            {
+              sheetId: targetSheetId,
+              start: {
+                row: Math.min(expr.range.start.row, expr.range.end.row),
+                column: Math.min(expr.range.start.column, expr.range.end.column),
+              },
+              end: {
+                row: Math.max(expr.range.start.row, expr.range.end.row),
+                column: Math.max(expr.range.start.column, expr.range.end.column),
+              },
+            },
+          ];
+        }
+        if (expr.kind === "axis-range") {
+          if (expr.range.endSheetName) return [];
+          const targetSheetId = sheetForName(expr.range.sheetName, fromSheetId);
+          if (!targetSheetId) return [];
+          const start =
+            expr.range.axis === "column"
+              ? { row: 0, column: Math.min(expr.range.start, expr.range.end) }
+              : { row: Math.min(expr.range.start, expr.range.end), column: 0 };
+          const end =
+            expr.range.axis === "column"
+              ? {
+                  row: MAX_SHEET_ROWS - 1,
+                  column: Math.max(expr.range.start, expr.range.end),
+                }
+              : {
+                  row: Math.max(expr.range.start, expr.range.end),
+                  column: MAX_SHEET_COLUMNS - 1,
+                };
+          return [{ sheetId: targetSheetId, start, end }];
+        }
+        if (expr.kind === "identifier") {
+          const named = nameReference(expr.name, fromSheetId);
+          return named
+            ? [
+                {
+                  sheetId: named.sheetId,
+                  start: {
+                    row: Math.min(named.start.row, named.end.row),
+                    column: Math.min(named.start.column, named.end.column),
+                  },
+                  end: {
+                    row: Math.max(named.start.row, named.end.row),
+                    column: Math.max(named.start.column, named.end.column),
+                  },
+                },
+              ]
+            : [];
+        }
+        if (expr.kind === "structured-reference") {
+          const bounds = tableReferenceBounds(fromSheetId, expr.reference, address);
+          return bounds
+            ? [{ sheetId: bounds.sheetId, start: bounds.start, end: bounds.end }]
+            : [];
+        }
+        if (expr.kind === "union") {
+          const areas: Array<{ sheetId: string; start: CellAddress; end: CellAddress }> = [];
+          for (const area of expr.areas) {
+            const resolved = staticRects(area);
+            if (!resolved) return null;
+            areas.push(...resolved);
+          }
+          return areas;
+        }
+        if (expr.kind === "binary" && expr.operator === " ") {
+          const left = staticRects(expr.left);
+          const right = staticRects(expr.right);
+          if (!left || !right) return null;
+          const intersected: Array<{ sheetId: string; start: CellAddress; end: CellAddress }> = [];
+          for (const a of left) {
+            for (const b of right) {
+              if (a.sheetId !== b.sheetId) continue;
+              const startRow = Math.max(a.start.row, b.start.row);
+              const endRow = Math.min(a.end.row, b.end.row);
+              const startCol = Math.max(a.start.column, b.start.column);
+              const endCol = Math.min(a.end.column, b.end.column);
+              if (startRow <= endRow && startCol <= endCol) {
+                intersected.push({
+                  sheetId: a.sheetId,
+                  start: { row: startRow, column: startCol },
+                  end: { row: endRow, column: endCol },
+                });
+              }
+            }
+          }
+          return intersected;
+        }
+        return null;
+      };
       const visit = (current: FormulaExpression, exclusions?: Exclusions): void => {
         // A scalar or fixed rectangle has a known shape even if its cells are cyclic.
         if (
           mode === "shape" &&
           current.kind !== "spill" &&
-          current.kind !== "unary" &&
+          !(current.kind === "unary" && current.operator !== "@") &&
           current.kind !== "binary" &&
+          current.kind !== "call" &&
           !(current.kind === "function" && canSpill(current))
         )
           return;
         if (current.kind === "reference" || current.kind === "spill") {
+          if (current.kind === "reference" && current.reference.endSheetName && current.reference.sheetName) {
+            for (const targetSheetId of get3DSheetIds(
+              current.reference.sheetName,
+              current.reference.endSheetName,
+            ) ?? []) {
+              if (exclusions) addRange(targetSheetId, current.reference, current.reference, exclusions);
+              else dependencies.push({ sheetId: targetSheetId, address: current.reference });
+            }
+            return;
+          }
           const targetSheetId = sheetForName(current.reference.sheetName, fromSheetId);
           if (targetSheetId) {
             if (exclusions && current.kind === "reference")
@@ -836,13 +1354,21 @@ export function createWorkbookEvaluator(
           return;
         }
         if (current.kind === "range") {
+          if (current.range.start.endSheetName && current.range.start.sheetName) {
+            for (const targetSheetId of get3DSheetIds(
+              current.range.start.sheetName,
+              current.range.start.endSheetName,
+            ) ?? []) {
+              addRange(targetSheetId, current.range.start, current.range.end, exclusions);
+            }
+            return;
+          }
           const targetSheetId = sheetForName(current.range.start.sheetName, fromSheetId);
           if (targetSheetId)
             addRange(targetSheetId, current.range.start, current.range.end, exclusions);
           return;
         }
         if (current.kind === "axis-range") {
-          const targetSheetId = sheetForName(current.range.sheetName, fromSheetId);
           const start =
             current.range.axis === "column"
               ? { row: 0, column: Math.min(current.range.start, current.range.end) }
@@ -857,6 +1383,16 @@ export function createWorkbookEvaluator(
                   row: Math.max(current.range.start, current.range.end),
                   column: MAX_SHEET_COLUMNS - 1,
                 };
+          if (current.range.endSheetName && current.range.sheetName) {
+            for (const targetSheetId of get3DSheetIds(
+              current.range.sheetName,
+              current.range.endSheetName,
+            ) ?? []) {
+              addRange(targetSheetId, start, end, exclusions);
+            }
+            return;
+          }
+          const targetSheetId = sheetForName(current.range.sheetName, fromSheetId);
           if (targetSheetId) addRange(targetSheetId, start, end, exclusions);
           return;
         }
@@ -869,18 +1405,59 @@ export function createWorkbookEvaluator(
           for (const row of current.rows) for (const item of row) visit(item);
           return;
         }
+        if (current.kind === "union") {
+          for (const area of current.areas) visit(area, exclusions);
+          return;
+        }
         if (current.kind === "identifier") {
           const named = nameReference(current.name, fromSheetId);
           if (named) addRange(named.sheetId, named.start, named.end, exclusions);
           return;
         }
         if (current.kind === "unary") {
-          visit(current.operand);
+          if (current.operator === "@") {
+            const rects = staticRects(current.operand);
+            if (rects !== null) {
+              if (rects.length === 1) {
+                const { sheetId, start, end } = rects[0]!;
+                let point: CellAddress | null = null;
+                if (start.row === end.row && start.column === end.column) {
+                  point = start;
+                } else if (start.column === end.column) {
+                  if (address.row >= start.row && address.row <= end.row) {
+                    point = { row: address.row, column: start.column };
+                  }
+                } else if (start.row === end.row) {
+                  if (address.column >= start.column && address.column <= end.column) {
+                    point = { row: start.row, column: address.column };
+                  }
+                }
+                if (point) {
+                  if (exclusions) addRange(sheetId, point, point, exclusions);
+                  else dependencies.push({ sheetId, address: point });
+                }
+              }
+              return;
+            }
+          }
+          visit(current.operand, exclusions);
           return;
         }
         if (current.kind === "binary") {
-          visit(current.left);
-          visit(current.right);
+          if (current.operator === " ") {
+            const rects = staticRects(current);
+            if (rects !== null) {
+              for (const rect of rects) addRange(rect.sheetId, rect.start, rect.end, exclusions);
+              return;
+            }
+          }
+          visit(current.left, exclusions);
+          visit(current.right, exclusions);
+          return;
+        }
+        if (current.kind === "call") {
+          visit(current.callee);
+          for (const argument of current.args) visit(argument);
           return;
         }
         if (current.kind !== "function") return;
@@ -891,15 +1468,21 @@ export function createWorkbookEvaluator(
           if (mode === "prepare" || dependencies.some(unresolvedFormula)) return;
           // The criteria can select formulas outside the written value range.
           // Discover only actual reads, so unmatched rows cannot create cycles.
-          const resolver = resolverFor(fromSheetId, (sheetId, address) => {
-            const value = valueFor(sheetId, address);
-            if (!isFormulaError(value) || value.code !== "CYCLE") return value;
-            const input = { sheetId, address };
-            if (!unresolvedFormula(input)) return value;
-            dependencies.push(input);
-            // Continue through all matches before scheduling the next pass.
-            return null;
-          });
+          const resolver = resolverFor(
+            fromSheetId,
+            (sheetId, address) => {
+              const value = valueFor(sheetId, address);
+              if (!isFormulaError(value) || value.code !== "CYCLE") return value;
+              const input = { sheetId, address };
+              if (!unresolvedFormula(input)) return value;
+              dependencies.push(input);
+              // Continue through all matches before scheduling the next pass.
+              return null;
+            },
+            () => {
+              implicit = true;
+            },
+          );
           evaluateFormulaRuntimeAst(
             { source: content.formula.source, expression: current },
             resolver,
@@ -921,7 +1504,9 @@ export function createWorkbookEvaluator(
               scalarize(
                 evaluateFormulaRuntimeAst(
                   { source: content.formula.source, expression: argument },
-                  resolverFor(fromSheetId),
+                  resolverFor(fromSheetId, valueFor, () => {
+                    implicit = true;
+                  }),
                   { dateSystem: workbook.dateSystem, address, now: () => cycleNow },
                 ),
               ),
@@ -953,7 +1538,9 @@ export function createWorkbookEvaluator(
         const context = createFunctionContext(
           name,
           current.args,
-          resolverFor(fromSheetId),
+          resolverFor(fromSheetId, valueFor, () => {
+            implicit = true;
+          }),
           DEFAULT_FORMULA_FUNCTION_REGISTRY,
           { dateSystem: workbook.dateSystem, address, now: () => cycleNow },
         );
@@ -1096,6 +1683,7 @@ export function createWorkbookEvaluator(
     address: CellAddress,
     source: string,
     value: FormulaRuntimeValue,
+    iterative?: boolean,
   ): void => {
     const key = keyFor(targetSheetId, address);
     const report = dependencyReports.get(key);
@@ -1116,6 +1704,7 @@ export function createWorkbookEvaluator(
       volatile: ast ? isVolatileAst(ast) : false,
       ...(report?.implicit ? { implicitDependencies: true } : {}),
       spillTargets: spillTargets ?? [],
+      ...(iterative ? { iterative: true } : {}),
     });
   };
 
@@ -1222,11 +1811,18 @@ export function createWorkbookEvaluator(
           continue;
         }
       }
-      const runtime = evaluateFormulaRuntime(content.formula.source, resolverFor(frame.sheetId), {
-        dateSystem: workbook.dateSystem,
-        address: frame.address,
-        now: () => cycleNow,
-      });
+      const runtime = evaluateFormulaRuntime(
+        content.formula.source,
+        resolverFor(frame.sheetId, valueFor, () => {
+          const report = dependencyReports.get(frameKey);
+          if (report) report.implicit = true;
+        }),
+        {
+          dateSystem: workbook.dateSystem,
+          address: frame.address,
+          now: () => cycleNow,
+        },
+      );
       memo.set(frameKey, registerSpill(frame.sheetId, frame.address, runtime));
       visiting.delete(frameKey);
       reportEvaluated(frame.sheetId, frame.address, content.formula.source, runtime);
@@ -1242,7 +1838,23 @@ export function createWorkbookEvaluator(
       dependencies: formulaDependencies,
       maxIterations: workbook.calculation.maxIterations,
       maxChange: workbook.calculation.maxChange,
-      initialValue: (key) => memo.get(key) ?? null,
+      initialValue: (key) => {
+        const current = memo.get(key);
+        if (current !== undefined && !isFormulaError(current)) return current;
+        const target = formulaAddresses.get(key);
+        if (target && options?.getPriorIterativeValue) {
+          const content = contentFor(target.sheetId, target.address);
+          if (content?.kind === "formula") {
+            const prior = options.getPriorIterativeValue(
+              target.sheetId,
+              target.address,
+              content.formula.source,
+            );
+            if (prior !== undefined) return prior;
+          }
+        }
+        return current ?? null;
+      },
       evaluate: (key, read) => {
         const target = formulaAddresses.get(key);
         if (!target) return memo.get(key) ?? null;
@@ -1277,7 +1889,7 @@ export function createWorkbookEvaluator(
       if (target) {
         const content = contentFor(target.sheetId, target.address);
         if (content?.kind === "formula") {
-          reportEvaluated(target.sheetId, target.address, content.formula.source, result);
+          reportEvaluated(target.sheetId, target.address, content.formula.source, result, true);
         }
       }
     }
@@ -1293,11 +1905,17 @@ export function createWorkbookEvaluator(
       getComputedValue: (address) => compute(targetSheetId, address),
       evaluateFormula: (source, address) =>
         scalarize(
-          evaluateFormulaRuntime(source, resolverFor(targetSheetId), {
-            dateSystem: workbook.dateSystem,
-            address,
-            now: () => cycleNow,
-          }),
+          evaluateFormulaRuntime(
+            source,
+            resolverFor(targetSheetId, (readSheetId, readAddress) =>
+              compute(readSheetId, readAddress),
+            ),
+            {
+              dateSystem: workbook.dateSystem,
+              address,
+              now: () => cycleNow,
+            },
+          ),
         ),
       getRuntimeValue: (address) => {
         const value = compute(targetSheetId, address);

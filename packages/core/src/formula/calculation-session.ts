@@ -7,8 +7,8 @@ import {
   type SheetEvaluator,
 } from "./evaluator.js";
 import { RangeDependencyIndex } from "./range-dependency-index.js";
-import { isFormulaArray } from "./runtime.js";
-import type { FormulaRuntimeValue } from "./types.js";
+import { isFormulaArray, scalarize } from "./runtime.js";
+import type { FormulaRuntimeValue, FormulaValue } from "./types.js";
 
 type CachedFormula = { source: string; value: FormulaRuntimeValue };
 type TargetedInvalidation = {
@@ -145,6 +145,7 @@ export class DependencyGraph {
 /** Owns one workbook's calculation cycles; persisted cells contain only source content. */
 export function createWorkbookCalculationSession(workbook: Workbook) {
   const cached = new Map<string, CachedFormula>();
+  const priorIterativeValues = new Map<string, { source: string; value: FormulaValue }>();
   const evaluators = new Map<string, SheetEvaluator>();
   const dependencyGraph = new DependencyGraph();
   let requiresFullCycle = false;
@@ -172,10 +173,21 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
           const previous = cached.get(keyFor(targetSheetId, address));
           return previous?.source === source ? previous.value : undefined;
         },
+        getPriorIterativeValue: (targetSheetId, address, source) => {
+          if (!isCurrent() || !workbook.calculation.iterative) return undefined;
+          const prior = priorIterativeValues.get(keyFor(targetSheetId, address));
+          return prior?.source === source ? prior.value : undefined;
+        },
         onFormulaEvaluated: (entry) => {
           if (!isCurrent()) return;
           const formulaKey = keyFor(entry.sheetId, entry.address);
           cached.set(formulaKey, { source: entry.source, value: entry.value });
+          if (entry.iterative === true) {
+            priorIterativeValues.set(formulaKey, {
+              source: entry.source,
+              value: scalarize(entry.value),
+            });
+          }
           // A blocked, single-cell, or unselected spill may expand on a later edit.
           requiresFullCycle ||= isFormulaArray(entry.value) || needsFullInvalidation(entry.source);
           if (requiresFullCycle) return;
@@ -223,6 +235,21 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
     dependencyGraph.clear();
   }
 
+  function prunePriorIterativeValues(): void {
+    if (!workbook.calculation.iterative) {
+      priorIterativeValues.clear();
+      return;
+    }
+    for (const [key, entry] of priorIterativeValues) {
+      const divider = key.lastIndexOf("|");
+      const sheetId = key.slice(0, divider);
+      const address = addressFromKey(key);
+      if (sourceAt(sheetId, address) !== entry.source) {
+        priorIterativeValues.delete(key);
+      }
+    }
+  }
+
   function hasNewDynamicFormula(target: TargetedInvalidation): boolean {
     for (const { sheetId, address } of target.cells ?? []) {
       const source = sourceAt(sheetId, address);
@@ -244,6 +271,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
 
   function invalidateCycle(target?: TargetedInvalidation): void {
     evaluators.clear();
+    prunePriorIterativeValues();
     if (workbook.calculation.mode === "manual") {
       // Keep frozen values until explicit recalculation unless the formula itself was edited.
       for (const { sheetId, address } of target?.cells ?? []) {
@@ -294,6 +322,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
   function recalculate(): void {
     evaluators.clear();
     clearCycle();
+    prunePriorIterativeValues();
     capture();
   }
 

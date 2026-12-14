@@ -83,6 +83,7 @@ export function rewriteQualifiedFormulaSource(
   const targetSheetId = "qualified-target";
   const replacements: Array<{ start: number; end: number; value: string }> = [];
   for (const candidate of qualifiedReferenceCandidates(source)) {
+    if (candidate.endSheetName) continue;
     if (candidate.kind === "axis") {
       if (candidate.sheetName.toLowerCase() !== targetSheetName.toLowerCase()) continue;
       if (!transform) {
@@ -155,6 +156,37 @@ function applySourceReplacements(
   return next;
 }
 
+function renameQualifiedCandidateReplacements(
+  source: string,
+  previousName: string,
+  nextName: string,
+): Array<{ start: number; end: number; value: string }> {
+  const previousLower = previousName.toLowerCase();
+  const replacements: Array<{ start: number; end: number; value: string }> = [];
+  for (const candidate of qualifiedReferenceCandidates(source)) {
+    const startMatches = candidate.sheetName.toLowerCase() === previousLower;
+    if (!candidate.endSheetName) {
+      if (!startMatches) continue;
+      replacements.push({
+        start: candidate.start,
+        end: candidate.end,
+        value: `${formatSheetName(nextName)}!${source.slice(candidate.referenceStart, candidate.end)}`,
+      });
+      continue;
+    }
+    const endMatches = candidate.endSheetName.toLowerCase() === previousLower;
+    if (!startMatches && !endMatches) continue;
+    const nextStart = startMatches ? nextName : candidate.sheetName;
+    const nextEnd = endMatches ? nextName : candidate.endSheetName;
+    replacements.push({
+      start: candidate.start,
+      end: candidate.end,
+      value: `${format3DSheetQualifier(nextStart, nextEnd)}!${source.slice(candidate.referenceStart, candidate.end)}`,
+    });
+  }
+  return replacements;
+}
+
 export function renameQualifiedFormulaSource(
   source: string,
   previousName: string,
@@ -162,14 +194,97 @@ export function renameQualifiedFormulaSource(
 ): string {
   return applySourceReplacements(
     source,
-    qualifiedReferenceCandidates(source)
-      .filter((candidate) => candidate.sheetName.toLowerCase() === previousName.toLowerCase())
-      .map((candidate) => ({
-        start: candidate.start,
-        end: candidate.end,
-        value: `${formatSheetName(nextName)}!${source.slice(candidate.referenceStart, candidate.end)}`,
-      })),
+    renameQualifiedCandidateReplacements(source, previousName, nextName),
   );
+}
+
+/** Rewrites 3D sheet-span references before `deletedSheetId` is removed from `workbook`. */
+export function rewrite3DFormulaSourceForDeletedSheet(
+  source: string,
+  sheetOrder: readonly Sheet[],
+  deletedSheetId: string,
+): string {
+  const deletedIndex = sheetOrder.findIndex((sheet) => sheet.id === deletedSheetId);
+  if (deletedIndex < 0) return source;
+  const sheetIndexByLower = new Map<string, number>();
+  sheetOrder.forEach((sheet, index) => sheetIndexByLower.set(sheet.name.toLowerCase(), index));
+  const deletedLower = sheetOrder[deletedIndex]!.name.toLowerCase();
+  const replacements: Array<{ start: number; end: number; value: string }> = [];
+  for (const candidate of qualifiedReferenceCandidates(source)) {
+    if (!candidate.endSheetName) continue;
+    const startIndex = sheetIndexByLower.get(candidate.sheetName.toLowerCase());
+    const endIndex = sheetIndexByLower.get(candidate.endSheetName.toLowerCase());
+    if (startIndex === undefined || endIndex === undefined) {
+      if (
+        candidate.sheetName.toLowerCase() === deletedLower &&
+        candidate.endSheetName.toLowerCase() === deletedLower
+      ) {
+        replacements.push({ start: candidate.start, end: candidate.end, value: "#REF!" });
+      }
+      continue;
+    }
+    if (deletedIndex !== startIndex && deletedIndex !== endIndex) continue;
+    if (startIndex === endIndex) {
+      replacements.push({ start: candidate.start, end: candidate.end, value: "#REF!" });
+      continue;
+    }
+    const nextStart =
+      deletedIndex === startIndex ? startIndex + (startIndex < endIndex ? 1 : -1) : startIndex;
+    const nextEnd =
+      deletedIndex === endIndex ? endIndex + (endIndex < startIndex ? 1 : -1) : endIndex;
+    const refBody = source.slice(candidate.referenceStart, candidate.end);
+    const nextQualifier =
+      nextStart === nextEnd
+        ? formatSheetName(sheetOrder[nextStart]!.name)
+        : format3DSheetQualifier(sheetOrder[nextStart]!.name, sheetOrder[nextEnd]!.name);
+    replacements.push({
+      start: candidate.start,
+      end: candidate.end,
+      value: `${nextQualifier}!${refBody}`,
+    });
+  }
+  return applySourceReplacements(source, replacements);
+}
+
+/** Shifts or collapses 3D references across cells, conditional formats, and calculated columns before sheet deletion. */
+export function rewrite3DReferencesForDeletedSheet(
+  workbook: Workbook,
+  deletedSheetId: string,
+): void {
+  const sheetOrder = [...workbook.sheets.values()];
+  if (!sheetOrder.some((sheet) => sheet.id === deletedSheetId)) return;
+  for (const sheet of sheetOrder) {
+    if (sheet.id === deletedSheetId) continue;
+    for (const [key, cell] of sheet.cells) {
+      if (cell.content?.kind !== "formula") continue;
+      const source = cell.content.formula.source;
+      const next = rewrite3DFormulaSourceForDeletedSheet(source, sheetOrder, deletedSheetId);
+      if (next !== source) {
+        sheet.cells.set(key, { ...cell, content: { kind: "formula", formula: { source: next } } });
+      }
+    }
+    for (const rule of sheet.conditionalFormats ?? []) {
+      for (const [formulaIndex, source] of conditionalFormatFormulaSources(rule).entries()) {
+        const next = rewrite3DFormulaSourceForDeletedSheet(source, sheetOrder, deletedSheetId);
+        if (next !== source) {
+          replaceConditionalFormatFormula(sheet, rule.id, formulaIndex, source, [
+            { start: 0, end: source.length, value: next },
+          ]);
+        }
+      }
+    }
+    for (const table of sheet.tables ?? []) {
+      for (const column of table.columns) {
+        if (column.calculatedColumnFormula === undefined) continue;
+        const next = rewrite3DFormulaSourceForDeletedSheet(
+          column.calculatedColumnFormula,
+          sheetOrder,
+          deletedSheetId,
+        );
+        if (next !== column.calculatedColumnFormula) column.calculatedColumnFormula = next;
+      }
+    }
+  }
 }
 
 /** Rewrites qualified references to one sheet while retaining sparse cell storage. */
@@ -206,6 +321,7 @@ export function rewriteConditionalFormatQualifiedReferencesForSheet(
       for (const [formulaIndex, source] of conditionalFormatFormulaSources(rule).entries()) {
         const replacements: Array<{ start: number; end: number; value: string }> = [];
         for (const candidate of qualifiedReferenceCandidates(source)) {
+          if (candidate.endSheetName) continue;
           if (candidate.kind === "axis") {
             if (sheetsByName().get(candidate.sheetName.toLowerCase()) !== targetSheetId) continue;
             if (!transform) {
@@ -269,20 +385,11 @@ export function renameQualifiedReferencesForSheet(
   nextName: string,
 ): FormulaSource[] {
   const formulaSources: FormulaSource[] = [];
-  const formatted = /^[\p{L}\p{N}_.]+$/u.test(nextName)
-    ? nextName
-    : `'${nextName.replaceAll("'", "''")}'`;
   for (const sheet of workbook.sheets.values()) {
     for (const [key, cell] of sheet.cells) {
       if (cell.content?.kind !== "formula") continue;
       const source = cell.content.formula.source;
-      const replacements = qualifiedReferenceCandidates(source)
-        .filter((candidate) => candidate.sheetName.toLowerCase() === previousName.toLowerCase())
-        .map((candidate) => ({
-          start: candidate.start,
-          end: candidate.end,
-          value: `${formatted}!${source.slice(candidate.referenceStart, candidate.end)}`,
-        }));
+      const replacements = renameQualifiedCandidateReplacements(source, previousName, nextName);
       if (replacements.length) {
         formulaSources.push({ sheetId: sheet.id, address: parseCellAddress(key), source });
         replaceFormulaReferences(sheet, key, source, replacements);
@@ -299,17 +406,10 @@ export function renameConditionalFormatQualifiedReferencesForSheet(
   nextName: string,
 ): ConditionalFormatFormulaSource[] {
   const sources: ConditionalFormatFormulaSource[] = [];
-  const formatted = formatSheetName(nextName);
   for (const sheet of workbook.sheets.values()) {
     for (const rule of sheet.conditionalFormats ?? []) {
       for (const [formulaIndex, source] of conditionalFormatFormulaSources(rule).entries()) {
-        const replacements = qualifiedReferenceCandidates(source)
-          .filter((candidate) => candidate.sheetName.toLowerCase() === previousName.toLowerCase())
-          .map((candidate) => ({
-            start: candidate.start,
-            end: candidate.end,
-            value: `${formatted}!${source.slice(candidate.referenceStart, candidate.end)}`,
-          }));
+        const replacements = renameQualifiedCandidateReplacements(source, previousName, nextName);
         if (!replacements.length) continue;
         sources.push({ sheetId: sheet.id, ruleId: rule.id, formulaIndex, source });
         replaceConditionalFormatFormula(sheet, rule.id, formulaIndex, source, replacements);
@@ -351,6 +451,7 @@ type QualifiedReferenceCandidate =
       end: number;
       referenceStart: number;
       sheetName: string;
+      endSheetName?: string;
     }
   | {
       kind: "axis";
@@ -358,6 +459,7 @@ type QualifiedReferenceCandidate =
       end: number;
       referenceStart: number;
       sheetName: string;
+      endSheetName?: string;
       axis: "row" | "column";
       rangeStart: number;
       rangeEnd: number;
@@ -389,6 +491,7 @@ function qualifiedReferenceCandidates(source: string): QualifiedReferenceCandida
           end: expression.range.endOffset,
           referenceStart: expression.range.startOffset,
           sheetName: expression.range.sheetName,
+          ...(expression.range.endSheetName ? { endSheetName: expression.range.endSheetName } : {}),
           axis: expression.range.axis,
           rangeStart: expression.range.start,
           rangeEnd: expression.range.end,
@@ -418,6 +521,15 @@ function qualifiedReferenceCandidates(source: string): QualifiedReferenceCandida
       for (const row of expression.rows) for (const item of row) visit(item);
       return;
     }
+    if (expression.kind === "call") {
+      visit(expression.callee);
+      for (const argument of expression.args) visit(argument);
+      return;
+    }
+    if (expression.kind === "union") {
+      for (const area of expression.areas) visit(area);
+      return;
+    }
     if (expression.kind === "function") for (const argument of expression.args) visit(argument);
   };
   const add = (reference: FormulaReference, end: number) => {
@@ -430,26 +542,28 @@ function qualifiedReferenceCandidates(source: string): QualifiedReferenceCandida
         end,
         referenceStart: reference.start,
         sheetName: reference.sheetName,
+        ...(reference.endSheetName ? { endSheetName: reference.endSheetName } : {}),
       });
   };
   visit(ast.expression);
   return candidates;
 }
 
-function qualifiedReferenceStart(source: string, referenceStart: number): number | null {
-  const bang = referenceStart - 1;
-  if (source[bang] !== "!") return null;
-  if (source[bang - 1] !== "'") {
-    let start = bang;
-    while (start > 0 && /[\p{L}\p{N}_.]/u.test(source[start - 1]!)) start -= 1;
-    return start < bang ? start : null;
-  }
-  // Sheet names are limited to 31 characters, so this is a bounded scan.
-  const lowerBound = Math.max(0, bang - 33);
-  for (let start = lowerBound; start < bang - 1; start += 1) {
-    if (source[start] !== "'") continue;
-    let offset = start + 1;
-    while (offset < bang - 1) {
+function findQuotedPartStart(source: string, endQuotePos: number): number | null {
+  let inString = false;
+  for (let index = 0; index < endQuotePos; index += 1) {
+    const character = source[index]!;
+    if (character === '"') {
+      if (inString && source[index + 1] === '"') {
+        index += 1;
+        continue;
+      }
+      inString = !inString;
+      continue;
+    }
+    if (inString || character !== "'") continue;
+    let offset = index + 1;
+    while (offset < endQuotePos) {
       if (source[offset] !== "'") {
         offset += 1;
         continue;
@@ -460,9 +574,29 @@ function qualifiedReferenceStart(source: string, referenceStart: number): number
       }
       break;
     }
-    if (offset === bang - 1) return start;
+    if (offset === endQuotePos) return index;
   }
   return null;
+}
+
+function findSheetPartStart(source: string, endPos: number): number | null {
+  if (endPos <= 0) return null;
+  if (source[endPos - 1] === "'") return findQuotedPartStart(source, endPos - 1);
+  let start = endPos;
+  while (start > 0 && /[\p{L}\p{N}_.]/u.test(source[start - 1]!)) start -= 1;
+  return start < endPos ? start : null;
+}
+
+function qualifiedReferenceStart(source: string, referenceStart: number): number | null {
+  const bang = referenceStart - 1;
+  if (source[bang] !== "!") return null;
+  const endPartStart = findSheetPartStart(source, bang);
+  if (endPartStart === null) return null;
+  if (endPartStart > 0 && source[endPartStart - 1] === ":") {
+    const startPartStart = findSheetPartStart(source, endPartStart - 1);
+    if (startPartStart !== null) return startPartStart;
+  }
+  return endPartStart;
 }
 
 function columnIndexToLabel(column: number): string {
@@ -478,6 +612,13 @@ function columnIndexToLabel(column: number): string {
 
 function formatSheetName(name: string): string {
   return /^[\p{L}\p{N}_.]+$/u.test(name) ? name : `'${name.replaceAll("'", "''")}'`;
+}
+
+function format3DSheetQualifier(startName: string, endName: string): string {
+  const needsQuotes =
+    !/^[\p{L}\p{N}_.]+$/u.test(startName) || !/^[\p{L}\p{N}_.]+$/u.test(endName);
+  if (!needsQuotes) return `${startName}:${endName}`;
+  return `'${startName.replaceAll("'", "''")}:${endName.replaceAll("'", "''")}'`;
 }
 
 function replaceFormulaReferences(

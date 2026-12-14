@@ -1,5 +1,6 @@
 import {
   DEFAULT_FORMULA_FUNCTION_REGISTRY,
+  FORMULA_ERROR_TOKENS,
   isFormulaError,
   normalizeFormulaFunctionName,
   parseFormula,
@@ -47,9 +48,15 @@ function canSpill(expression: FormulaExpression): boolean {
   while (pending.length) {
     const next = pending.pop()!;
     if (
-      ["array", "range", "axis-range", "structured-reference", "spill", "identifier"].includes(
-        next.kind,
-      )
+      [
+        "array",
+        "range",
+        "axis-range",
+        "structured-reference",
+        "spill",
+        "identifier",
+        "call",
+      ].includes(next.kind)
     )
       return true;
     if (next.kind === "function") {
@@ -57,8 +64,10 @@ function canSpill(expression: FormulaExpression): boolean {
       if (["IF", "IFERROR", "IFNA", "IFS", "SWITCH", "CHOOSE", "INDEX"].includes(name))
         pending.push(...next.args);
       else if (DEFAULT_FORMULA_FUNCTION_REGISTRY.get(name)?.metadata.arrayResult) return true;
-    } else if (next.kind === "unary") pending.push(next.operand);
-    else if (next.kind === "binary") pending.push(next.left, next.right);
+    } else if (next.kind === "unary") {
+      if (next.operator !== "@") pending.push(next.operand);
+    } else if (next.kind === "binary") pending.push(next.left, next.right);
+    else if (next.kind === "union") pending.push(...next.areas);
   }
   return false;
 }
@@ -67,10 +76,15 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
   const formulas = new Map<string, FormulaCell>();
   const indexes = new Map<string, CellIndex>();
   const sheetsByName = new Map<string, string>();
+  const orderedSheetIds: string[] = [];
+  const sheetIndexById = new Map<string, number>();
   const possibleSpills = new Map<string, FormulaCell[]>();
   const expressions = new Map<string, FormulaExpression>();
   for (const sheet of workbook.sheets.values()) {
-    sheetsByName.set(sheet.name.toLocaleLowerCase("en-US"), sheet.id);
+    const lower = sheet.name.toLocaleLowerCase("en-US");
+    if (!sheetsByName.has(lower)) sheetsByName.set(lower, sheet.id);
+    sheetIndexById.set(sheet.id, orderedSheetIds.length);
+    orderedSheetIds.push(sheet.id);
     const byRow = new Map<number, IndexedCell[]>();
     for (const [cellKey, cell] of sheet.cells) {
       const [row, column] = cellKey.split(":").map(Number);
@@ -188,6 +202,186 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
         }
       }
     };
+    const add3DRange = (
+      startSheet: string,
+      endSheet: string,
+      start: CellAddress,
+      end: CellAddress,
+    ) => {
+      const startId = sheetIdFor(startSheet);
+      const endId = sheetIdFor(endSheet);
+      if (startId === undefined || endId === undefined) {
+        if (iterative) safe = false;
+        return;
+      }
+      const startIndex = sheetIndexById.get(startId);
+      const endIndex = sheetIndexById.get(endId);
+      if (startIndex === undefined || endIndex === undefined) {
+        if (iterative) safe = false;
+        return;
+      }
+      const low = Math.min(startIndex, endIndex);
+      const high = Math.max(startIndex, endIndex);
+      for (let index = low; index <= high; index += 1) {
+        addRange(orderedSheetIds[index], start, end);
+      }
+    };
+    type StaticRect = {
+      sheetId: string;
+      start: CellAddress;
+      end: CellAddress;
+      fromAxis?: boolean;
+    };
+    const staticRects = (expr: FormulaExpression): StaticRect[] | null => {
+      if (expr.kind === "reference") {
+        if (expr.reference.endSheetName && expr.reference.sheetName) {
+          if (
+            iterative &&
+            (sheetIdFor(expr.reference.sheetName) === undefined ||
+              sheetIdFor(expr.reference.endSheetName) === undefined)
+          )
+            safe = false;
+          return [];
+        }
+        const targetSheetId = sheetIdFor(expr.reference.sheetName);
+        if (targetSheetId === undefined) {
+          if (iterative) safe = false;
+          return [];
+        }
+        return [{ sheetId: targetSheetId, start: expr.reference, end: expr.reference }];
+      }
+      if (expr.kind === "range") {
+        if (expr.range.start.endSheetName && expr.range.start.sheetName) {
+          if (
+            iterative &&
+            (sheetIdFor(expr.range.start.sheetName) === undefined ||
+              sheetIdFor(expr.range.start.endSheetName) === undefined)
+          )
+            safe = false;
+          return [];
+        }
+        const targetSheetId = sheetIdFor(expr.range.start.sheetName);
+        if (
+          iterative &&
+          expr.range.end.sheetName &&
+          sheetIdFor(expr.range.end.sheetName) !== targetSheetId
+        )
+          safe = false;
+        if (targetSheetId === undefined) {
+          if (iterative) safe = false;
+          return [];
+        }
+        return [
+          {
+            sheetId: targetSheetId,
+            start: {
+              row: Math.min(expr.range.start.row, expr.range.end.row),
+              column: Math.min(expr.range.start.column, expr.range.end.column),
+            },
+            end: {
+              row: Math.max(expr.range.start.row, expr.range.end.row),
+              column: Math.max(expr.range.start.column, expr.range.end.column),
+            },
+          },
+        ];
+      }
+      if (expr.kind === "axis-range") {
+        if (expr.range.endSheetName && expr.range.sheetName) {
+          if (
+            iterative &&
+            (sheetIdFor(expr.range.sheetName) === undefined ||
+              sheetIdFor(expr.range.endSheetName) === undefined)
+          )
+            safe = false;
+          return [];
+        }
+        const targetSheetId = sheetIdFor(expr.range.sheetName);
+        if (targetSheetId === undefined) {
+          if (iterative) safe = false;
+          return [];
+        }
+        const start =
+          expr.range.axis === "column"
+            ? { row: 0, column: Math.min(expr.range.start, expr.range.end) }
+            : { row: Math.min(expr.range.start, expr.range.end), column: 0 };
+        const end =
+          expr.range.axis === "column"
+            ? { row: MAX_SHEET_ROWS - 1, column: Math.max(expr.range.start, expr.range.end) }
+            : { row: Math.max(expr.range.start, expr.range.end), column: MAX_SHEET_COLUMNS - 1 };
+        return [{ sheetId: targetSheetId, start, end, fromAxis: true }];
+      }
+      if (expr.kind === "identifier") {
+        const named = getDefinedName(workbook, expr.name, formula.sheetId);
+        if (!named) {
+          safe = false;
+          return [];
+        }
+        return [
+          {
+            sheetId: named.reference.sheetId,
+            start: {
+              row: Math.min(named.reference.start.row, named.reference.end.row),
+              column: Math.min(named.reference.start.column, named.reference.end.column),
+            },
+            end: {
+              row: Math.max(named.reference.start.row, named.reference.end.row),
+              column: Math.max(named.reference.start.column, named.reference.end.column),
+            },
+          },
+        ];
+      }
+      if (expr.kind === "structured-reference") {
+        const bounds = resolveTableReferenceBounds(
+          workbook,
+          formula.sheetId,
+          expr.reference,
+          formula,
+        );
+        if (!bounds) {
+          safe = false;
+          return [];
+        }
+        return [{ sheetId: bounds.sheetId, start: bounds.start, end: bounds.end }];
+      }
+      if (expr.kind === "union") {
+        const areas: StaticRect[] = [];
+        for (const area of expr.areas) {
+          const resolved = staticRects(area);
+          if (!resolved) return null;
+          areas.push(...resolved);
+        }
+        return areas;
+      }
+      if (expr.kind === "binary" && expr.operator === " ") {
+        const left = staticRects(expr.left);
+        const right = staticRects(expr.right);
+        if (!left || !right) return null;
+        const intersected: StaticRect[] = [];
+        for (const a of left) {
+          for (const b of right) {
+            if (a.sheetId !== b.sheetId) continue;
+            const startRow = Math.max(a.start.row, b.start.row);
+            const endRow = Math.min(a.end.row, b.end.row);
+            const startColumn = Math.max(a.start.column, b.start.column);
+            const endColumn = Math.min(a.end.column, b.end.column);
+            if (startRow <= endRow && startColumn <= endColumn) {
+              const stillAxis =
+                Boolean(a.fromAxis || b.fromAxis) &&
+                ((startRow === 0 && endRow === MAX_SHEET_ROWS - 1) ||
+                  (startColumn === 0 && endColumn === MAX_SHEET_COLUMNS - 1));
+              intersected.push({
+                sheetId: a.sheetId,
+                start: { row: startRow, column: startColumn },
+                end: { row: endRow, column: endColumn },
+                ...(stillAxis ? { fromAxis: true } : {}),
+              });
+            }
+          }
+        }
+        return intersected;
+      }
+      return null;
+    };
     const pending = [expression];
     while (pending.length) {
       const next = pending.pop()!;
@@ -196,17 +390,37 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
       } else if (next.kind === "number" && iterative && !Number.isFinite(next.value)) safe = false;
       else if (next.kind === "axis-range") safe = false;
       else if (next.kind === "reference" || next.kind === "spill") {
-        if (iterative && next.kind === "spill") safe = false;
-        addRange(sheetIdFor(next.reference.sheetName), next.reference, next.reference);
+        if (iterative && (next.kind === "spill" || next.reference.endSheetName)) {
+          if (next.kind === "spill") safe = false;
+        }
+        if (next.kind === "reference" && next.reference.endSheetName && next.reference.sheetName) {
+          add3DRange(
+            next.reference.sheetName,
+            next.reference.endSheetName,
+            next.reference,
+            next.reference,
+          );
+        } else {
+          addRange(sheetIdFor(next.reference.sheetName), next.reference, next.reference);
+        }
       } else if (next.kind === "range") {
-        const sheetId = sheetIdFor(next.range.start.sheetName);
-        if (
-          iterative &&
-          next.range.end.sheetName &&
-          sheetIdFor(next.range.end.sheetName) !== sheetId
-        )
-          safe = false;
-        addRange(sheetId, next.range.start, next.range.end);
+        if (next.range.start.endSheetName && next.range.start.sheetName) {
+          add3DRange(
+            next.range.start.sheetName,
+            next.range.start.endSheetName,
+            next.range.start,
+            next.range.end,
+          );
+        } else {
+          const sheetId = sheetIdFor(next.range.start.sheetName);
+          if (
+            iterative &&
+            next.range.end.sheetName &&
+            sheetIdFor(next.range.end.sheetName) !== sheetId
+          )
+            safe = false;
+          addRange(sheetId, next.range.start, next.range.end);
+        }
       } else if (next.kind === "identifier") {
         const named = getDefinedName(workbook, next.name, formula.sheetId);
         if (!named) safe = false;
@@ -220,9 +434,48 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
         );
         if (!bounds) safe = false;
         else addRange(bounds.sheetId, bounds.start, bounds.end);
-      } else if (next.kind === "unary") pending.push(next.operand);
-      else if (next.kind === "binary") pending.push(next.left, next.right);
-      else if (next.kind === "array") {
+      } else if (next.kind === "unary") {
+        if (next.operator === "@") {
+          const rects = staticRects(next.operand);
+          if (rects !== null) {
+            if (rects.length === 1) {
+              const { sheetId, start, end } = rects[0]!;
+              let point: CellAddress | null = null;
+              if (start.row === end.row && start.column === end.column) {
+                point = start;
+              } else if (start.column === end.column) {
+                if (formula.row >= start.row && formula.row <= end.row) {
+                  point = { row: formula.row, column: start.column };
+                }
+              } else if (start.row === end.row) {
+                if (formula.column >= start.column && formula.column <= end.column) {
+                  point = { row: start.row, column: formula.column };
+                }
+              }
+              if (point) addRange(sheetId, point, point);
+            }
+            continue;
+          }
+        }
+        pending.push(next.operand);
+      } else if (next.kind === "binary") {
+        if (next.operator === " ") {
+          const rects = staticRects(next);
+          if (rects !== null) {
+            for (const rect of rects) {
+              if (rect.fromAxis) safe = false;
+              addRange(rect.sheetId, rect.start, rect.end);
+            }
+            continue;
+          }
+        }
+        pending.push(next.left, next.right);
+      } else if (next.kind === "union") {
+        pending.push(...next.areas);
+      } else if (next.kind === "call") {
+        safe = false;
+        pending.push(next.callee, ...next.args);
+      } else if (next.kind === "array") {
         if (iterative) safe = false;
         for (const row of next.rows) pending.push(...row);
       } else if (next.kind === "function") {
@@ -427,7 +680,12 @@ export function createIterativeFormulaCache(
       invalid.add(key);
     }
     for (const cell of analysis.get(key)!.cells) {
-      const dependency = views.get(cell.sheetId)!.getComputedValue(cell);
+      let cellView = views.get(cell.sheetId);
+      if (!cellView) {
+        cellView = evaluator.forSheet(cell.sheetId);
+        views.set(cell.sheetId, cellView);
+      }
+      const dependency = cellView.getComputedValue(cell);
       if (
         isFormulaError(dependency) ||
         (typeof dependency === "number" && !Number.isFinite(dependency))
@@ -447,13 +705,5 @@ export function createIterativeFormulaCache(
 export function formulaCacheValue(value: FormulaValue): unknown | undefined {
   if (!isFormulaError(value)) return value === null ? 0 : value;
   if (["NAME", "PARSE", "CYCLE"].includes(value.code)) return undefined;
-  if (value.code === "NULL") return { error: "#NULL!" };
-  if (value.code === "DIV0") return { error: "#DIV/0!" };
-  if (value.code === "VALUE") return { error: "#VALUE!" };
-  if (value.code === "REF") return { error: "#REF!" };
-  if (value.code === "NUM") return { error: "#NUM!" };
-  if (value.code === "NA") return { error: "#N/A" };
-  if (value.code === "SPILL") return { error: "#SPILL!" };
-  if (value.code === "CALC") return { error: "#CALC!" };
-  return { error: "#GETTING_DATA" };
+  return { error: FORMULA_ERROR_TOKENS[value.code] };
 }

@@ -38,6 +38,7 @@ export const formulaArgumentLabelsZhCN: Record<string, string> = {
   order: "排序方式",
   row_num: "行号",
   column_num: "列号",
+  area_num: "区域编号",
   lookup_value: "查找值",
   lookup_array: "查找数组",
   match_type: "匹配类型",

@@ -20,6 +20,7 @@ import {
   renameConditionalFormatQualifiedReferencesForSheet,
   renameQualifiedReferencesForSheet,
   restoreConditionalFormatFormulaSources,
+  rewrite3DReferencesForDeletedSheet,
   rewriteConditionalFormatQualifiedReferencesForSheet,
   restoreFormulaSources,
   rewriteQualifiedReferencesForSheet,
@@ -598,6 +599,7 @@ export function applyDeleteSheetCommand(
     }),
   );
   const removedSheetSnapshot = serializeSheet(workbook.sheets.get(command.sheetId)!);
+  rewrite3DReferencesForDeletedSheet(workbook, command.sheetId);
   rewriteQualifiedReferencesForSheet(workbook, command.sheetId, null);
   rewriteConditionalFormatQualifiedReferencesForSheet(workbook, command.sheetId, null);
   rewriteTableCalculatedColumnSheetReferences(workbook, command.sheetId, null);

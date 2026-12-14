@@ -71,7 +71,7 @@ describe("formula foundation history", () => {
         {
           sheetId: sheet.id,
           address: { row: 0, column: 1 },
-          content: { kind: "error", error: { kind: "formula-error", code: "UNKNOWN" } },
+          content: { kind: "error", error: { kind: "formula-error", code: "BOGUS" } },
         },
       ],
     } as unknown as WorkbookCommand;

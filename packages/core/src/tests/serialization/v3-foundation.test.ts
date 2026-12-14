@@ -76,7 +76,7 @@ describe("formula and image foundation snapshots", () => {
       );
     }
     for (const error of [
-      { kind: "formula-error", code: "UNKNOWN" },
+      { kind: "formula-error", code: "BOGUS" },
       { kind: "other", code: "NA" },
       null,
     ]) {

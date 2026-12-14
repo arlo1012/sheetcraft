@@ -13,14 +13,18 @@ export type FormulaReferenceToken = Readonly<{
   text: string;
   range: CellRange;
   sheetName?: string;
+  endSheetName?: string;
   colorIndex: number;
   key: string;
   /** Omitted only by legacy editor adapters; scanned tokens always provide it. */
   rangeKind?: FormulaReferenceRangeKind;
 }>;
 
-const REFERENCE_AT_START =
-  /^(?:(?<sheet>'(?:[^']|'')+'|[\p{L}\p{N}_.]+)!)?(?<range>(?:\$?[A-Za-z]+\$?[1-9]\d*(?:\s*:\s*\$?[A-Za-z]+\$?[1-9]\d*)?#?)|(?:\$?[A-Za-z]+\s*:\s*\$?[A-Za-z]+)|(?:\$?[1-9]\d*\s*:\s*\$?[1-9]\d*))/u;
+const SHEET_PART_PATTERN = String.raw`(?:'(?:[^']|'')+'|[\p{L}\p{N}_.]+)`;
+const REFERENCE_AT_START = new RegExp(
+  String.raw`^(?:(?<sheet>${SHEET_PART_PATTERN})(?::(?<endSheet>${SHEET_PART_PATTERN}))?!)?(?<range>(?:\$?[A-Za-z]+\$?[1-9]\d*(?:\s*:\s*\$?[A-Za-z]+\$?[1-9]\d*)?#?)|(?:\$?[A-Za-z]+\s*:\s*\$?[A-Za-z]+)|(?:\$?[1-9]\d*\s*:\s*\$?[1-9]\d*))`,
+  "u",
+);
 
 /** Finds A1 references without requiring the incomplete formula to parse. */
 export function getFormulaReferenceTokens(source: string): readonly FormulaReferenceToken[] {
@@ -54,14 +58,26 @@ export function getFormulaReferenceTokens(source: string): readonly FormulaRefer
     }
     const text = match[0];
     const end = start + text.length;
-    if (!hasReferenceBoundaryAfter(source, end) || /^\s*\(/.test(source.slice(end))) continue;
+    if (!hasReferenceBoundaryAfter(source, end) || /^\s*\(/.test(source.slice(end))) {
+      start = end - 1;
+      continue;
+    }
+    const qualifier = parseSheetQualifier(match.groups?.sheet, match.groups?.endSheet);
+    if (!qualifier || qualifier.sheetName?.includes("[") || qualifier.endSheetName?.includes("[")) {
+      start = end - 1;
+      continue;
+    }
     const parsed = parseLocalRange(match.groups!.range!);
-    if (!parsed) continue;
-    const sheet = match.groups?.sheet;
-    const sheetName = sheet?.startsWith("'") ? sheet.slice(1, -1).replaceAll("''", "'") : sheet;
-    if (sheetName?.includes("[")) continue;
+    if (!parsed || (qualifier.endSheetName && parsed.rangeKind === "spill")) {
+      start = end - 1;
+      continue;
+    }
+    const { sheetName, endSheetName } = qualifier;
     const geometry = normalizedRangeKey(parsed.range);
-    const key = `${sheetName ? `${sheetName.toLowerCase()}!` : ""}${parsed.rangeKind === "cells" ? "" : `${parsed.rangeKind}:`}${geometry}`;
+    const sheetKey = sheetName
+      ? `${sheetName.toLowerCase()}${endSheetName ? `:${endSheetName.toLowerCase()}` : ""}!`
+      : "";
+    const key = `${sheetKey}${parsed.rangeKind === "cells" ? "" : `${parsed.rangeKind}:`}${geometry}`;
     const colorIndex = colors.get(key) ?? colors.size;
     colors.set(key, colorIndex);
     tokens.push({
@@ -73,10 +89,41 @@ export function getFormulaReferenceTokens(source: string): readonly FormulaRefer
       colorIndex,
       key,
       ...(sheetName ? { sheetName } : {}),
+      ...(endSheetName ? { endSheetName } : {}),
     });
     start = end - 1;
   }
   return tokens;
+}
+
+function unquoteSheetPart(part: string): string | null {
+  if (!part.startsWith("'")) return part;
+  const inner = part.slice(1, -1).replaceAll("''", "'");
+  return inner.length > 0 ? inner : null;
+}
+
+function parseSheetQualifier(
+  rawSheet: string | undefined,
+  rawEndSheet: string | undefined,
+): { sheetName?: string; endSheetName?: string } | null {
+  if (rawSheet === undefined) return {};
+  if (rawEndSheet !== undefined) {
+    const start = unquoteSheetPart(rawSheet);
+    const end = unquoteSheetPart(rawEndSheet);
+    if (!start || !end || start.includes(":") || end.includes(":")) return null;
+    return { sheetName: start, endSheetName: end };
+  }
+  const unquoted = unquoteSheetPart(rawSheet);
+  if (!unquoted) return null;
+  const colonIndex = unquoted.indexOf(":");
+  if (colonIndex >= 0) {
+    if (colonIndex !== unquoted.lastIndexOf(":")) return null;
+    const start = unquoted.slice(0, colonIndex);
+    const end = unquoted.slice(colonIndex + 1);
+    if (!start || !end) return null;
+    return { sheetName: start, endSheetName: end };
+  }
+  return { sheetName: unquoted };
 }
 
 function parseLocalRange(

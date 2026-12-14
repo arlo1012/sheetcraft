@@ -19,10 +19,16 @@ const NUMBER_STICKY = /(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/iy;
 const IDENTIFIER_STICKY = /[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*/uy;
 const REFERENCE_STICKY = /\$?[A-Za-z]+\$?[1-9]\d*/y;
 const CELL_LIKE_STICKY = /\$?[A-Za-z]+\$?\d+/y;
-const QUALIFIED_REFERENCE_STICKY =
-  /(?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.]+)!)?\$?[A-Za-z]+\$?[1-9]\d*/uy;
-const AXIS_RANGE_STICKY =
-  /(?:(?:'(?:[^']|'')*'|[\p{L}\p{N}_.]+)!)?(\$?[A-Za-z]+|\$?[1-9]\d*)\s*:\s*(\$?[A-Za-z]+|\$?[1-9]\d*)/uy;
+const SHEET_PART_PATTERN = String.raw`(?:'(?:[^']|'')*'|[\p{L}\p{N}_.]+)`;
+const SHEET_QUALIFIER_PATTERN = String.raw`(?:${SHEET_PART_PATTERN}(?::${SHEET_PART_PATTERN})?!)`;
+const QUALIFIED_REFERENCE_STICKY = new RegExp(
+  String.raw`(?:${SHEET_QUALIFIER_PATTERN})?\$?[A-Za-z]+\$?[1-9]\d*`,
+  "uy",
+);
+const AXIS_RANGE_STICKY = new RegExp(
+  String.raw`(?:${SHEET_QUALIFIER_PATTERN})?(\$?[A-Za-z]+|\$?[1-9]\d*)\s*:\s*(\$?[A-Za-z]+|\$?[1-9]\d*)(?![\p{L}\p{N}_.!$])`,
+  "uy",
+);
 const ERROR_TOKEN_STICKY = /#[A-Za-z0-9_/?]+[!?]?/y;
 
 class FormulaParser {
@@ -220,20 +226,114 @@ class FormulaParser {
       const operand = this.parseUnary();
       return operand ? { kind: "unary", operator, operand, start, end: operand.end } : null;
     }
-    return this.parsePrimary();
+    return this.parseImplicitIntersection();
   }
 
-  private parsePrimary(): FormulaExpression | null {
+  private parseImplicitIntersection(): FormulaExpression | null {
+    this.skipWhitespace();
+    const start = this.offset;
+    if (this.peek() === "@") {
+      this.offset += 1;
+      const operand = this.parseImplicitIntersection();
+      return operand ? { kind: "unary", operator: "@", operand, start, end: operand.end } : null;
+    }
+    return this.parseIntersection();
+  }
+
+  private parseIntersection(): FormulaExpression | null {
+    let expression = this.parsePostfix();
+    if (!expression) return null;
+    while (true) {
+      const beforeWs = this.offset;
+      this.skipWhitespace();
+      if (this.offset === beforeWs || !canStartReferenceOperand(this.peek())) {
+        this.offset = beforeWs;
+        return expression;
+      }
+      const right = this.parsePostfix();
+      if (!right) return null;
+      expression = {
+        kind: "binary",
+        operator: " ",
+        left: expression,
+        right,
+        start: expression.start,
+        end: right.end,
+      };
+    }
+  }
+
+  private parsePostfix(): FormulaExpression | null {
+    const primary = this.parsePrimary();
+    if (!primary) return null;
+    let expression = primary.expression;
+    let callable =
+      expression.kind === "function" ||
+      expression.kind === "call" ||
+      (primary.parenthesized && expression.kind === "identifier");
+    while (callable && this.peek() === "(") {
+      this.offset += 1;
+      const args = this.parseArgumentList();
+      if (!args) return null;
+      expression = {
+        kind: "call",
+        callee: expression,
+        args,
+        start: expression.start,
+        end: this.offset,
+      };
+      callable = true;
+    }
+    return expression;
+  }
+
+  private parseArgumentList(): FormulaExpression[] | null {
+    const args: FormulaExpression[] = [];
+    this.skipWhitespace();
+    if (!this.consume(")")) {
+      while (true) {
+        this.skipWhitespace();
+        const omittedStart = this.offset;
+        const argument =
+          this.peek() === "," || this.peek() === ")"
+            ? { kind: "omitted" as const, start: omittedStart, end: omittedStart }
+            : this.parseComparison();
+        if (!argument) return null;
+        args.push(argument);
+        if (this.consume(")")) break;
+        if (!this.consume(",")) return null;
+      }
+    }
+    return args;
+  }
+
+  private parsePrimary(): { expression: FormulaExpression; parenthesized: boolean } | null {
     this.skipWhitespace();
     const start = this.offset;
     if (this.consume("(")) {
-      const expression = this.parseComparison();
-      if (!expression || !this.consume(")")) return null;
-      return { ...expression, start, end: this.offset };
+      const first = this.parseComparison();
+      if (!first) return null;
+      this.skipWhitespace();
+      if (this.peek() === ",") {
+        const areas: FormulaExpression[] = [first];
+        while (this.consume(",")) {
+          const next = this.parseComparison();
+          if (!next) return null;
+          areas.push(next);
+        }
+        if (!this.consume(")")) return null;
+        return {
+          expression: { kind: "union", areas, start, end: this.offset },
+          parenthesized: false,
+        };
+      }
+      if (!this.consume(")")) return null;
+      return { expression: { ...first, start, end: this.offset }, parenthesized: true };
     }
     const axisRangeText = this.matchSticky(AXIS_RANGE_STICKY);
     if (axisRangeText) {
       const qualifier = splitSheetQualifier(axisRangeText, this.offset);
+      if (!qualifier) return null;
       const body = qualifier.referenceText;
       const match = /^(\$?)([A-Za-z]+|[1-9]\d*)\s*:\s*(\$?)([A-Za-z]+|[1-9]\d*)$/.exec(body);
       if (!match || /[A-Za-z]/.test(match[2]!) !== /[A-Za-z]/.test(match[4]!)) return null;
@@ -256,19 +356,23 @@ class FormulaParser {
         startAbsolute: match[1] === "$",
         endAbsolute: match[3] === "$",
         ...(qualifier.sheetName ? { sheetName: qualifier.sheetName } : {}),
+        ...(qualifier.endSheetName ? { endSheetName: qualifier.endSheetName } : {}),
         startOffset: qualifier.offset,
         endOffset: this.offset + axisRangeText.length,
       };
       this.offset += axisRangeText.length;
-      return { kind: "axis-range", range, start, end: this.offset };
+      return { expression: { kind: "axis-range", range, start, end: this.offset }, parenthesized: false };
     }
-    if (this.peek() === "{") return this.parseArray();
+    if (this.peek() === "{") {
+      const array = this.parseArray();
+      return array ? { expression: array, parenthesized: false } : null;
+    }
     const errorToken = this.matchSticky(ERROR_TOKEN_STICKY);
     if (errorToken) {
       const code = formulaErrorCodeFromToken(errorToken);
       if (!code) return null;
       this.offset += errorToken.length;
-      return { kind: "error", code, start, end: this.offset };
+      return { expression: { kind: "error", code, start, end: this.offset }, parenthesized: false };
     }
     const numeric = this.matchSticky(NUMBER_STICKY);
     if (numeric) {
@@ -276,18 +380,25 @@ class FormulaParser {
       const value = Number(numeric);
       if (this.peek() === "%") {
         this.offset += 1;
-        return { kind: "number", value: value / 100, start, end: this.offset };
+        return {
+          expression: { kind: "number", value: value / 100, start, end: this.offset },
+          parenthesized: false,
+        };
       }
-      return { kind: "number", value, start, end: this.offset };
+      return { expression: { kind: "number", value, start, end: this.offset }, parenthesized: false };
     }
     if (this.peek() === '"') {
-      return this.parseString();
+      const text = this.parseString();
+      return text ? { expression: text, parenthesized: false } : null;
     }
 
     if (this.peek() === "[") {
       const reference = this.parseStructuredReference(undefined, start);
       return reference
-        ? { kind: "structured-reference", reference, start, end: reference.end }
+        ? {
+            expression: { kind: "structured-reference", reference, start, end: reference.end },
+            parenthesized: false,
+          }
         : null;
     }
 
@@ -300,12 +411,17 @@ class FormulaParser {
         start,
       );
       return reference
-        ? { kind: "structured-reference", reference, start, end: reference.end }
+        ? {
+            expression: { kind: "structured-reference", reference, start, end: reference.end },
+            parenthesized: false,
+          }
         : null;
     }
     const isFunction = Boolean(
       identifierCandidate &&
-      this.testSticky(WHITESPACE_PAREN_STICKY, this.offset + identifierCandidate.length),
+      this.testSticky(WHITESPACE_PAREN_STICKY, this.offset + identifierCandidate.length) &&
+      (!parseA1FormulaReference(identifierCandidate) ||
+        identifierCandidate.toUpperCase() === "LOG10"),
     );
     const qualifiedReferenceText = isFunction
       ? undefined
@@ -317,28 +433,41 @@ class FormulaParser {
         : this.matchSticky(REFERENCE_STICKY);
     if (referenceText) {
       const qualifier = splitSheetQualifier(referenceText, this.offset);
+      if (!qualifier) return null;
       const reference = parseA1FormulaReference(qualifier.referenceText, qualifier.offset);
       if (!reference) return null;
       this.offset += referenceText.length;
       if (qualifier.sheetName) reference.sheetName = qualifier.sheetName;
+      if (qualifier.endSheetName) reference.endSheetName = qualifier.endSheetName;
       this.skipWhitespace();
       if (!this.consume(":")) {
         if (this.peek() === "#") {
+          if (qualifier.endSheetName) return null;
           this.offset += 1;
-          return { kind: "spill", reference, start: reference.start, end: this.offset };
+          return {
+            expression: { kind: "spill", reference, start: reference.start, end: this.offset },
+            parenthesized: false,
+          };
         }
-        return { kind: "reference", reference, start: reference.start, end: reference.end };
+        return {
+          expression: { kind: "reference", reference, start: reference.start, end: reference.end },
+          parenthesized: false,
+        };
       }
       const rangeEnd = this.parseReference();
       if (!rangeEnd) return null;
       if (qualifier.sheetName) rangeEnd.sheetName = qualifier.sheetName;
+      if (qualifier.endSheetName) rangeEnd.endSheetName = qualifier.endSheetName;
       const range: FormulaRange = {
         start: reference,
         end: rangeEnd,
         startOffset: reference.start,
         endOffset: rangeEnd.end,
       };
-      return { kind: "range", range, start: range.startOffset, end: range.endOffset };
+      return {
+        expression: { kind: "range", range, start: range.startOffset, end: range.endOffset },
+        parenthesized: false,
+      };
     }
     if (!isFunction && this.testSticky(CELL_LIKE_STICKY)) return null;
 
@@ -353,32 +482,27 @@ class FormulaParser {
       this.peek() !== "("
     ) {
       return {
-        kind: "boolean",
-        value: normalizedIdentifier === "TRUE",
-        start,
-        end: identifierEnd,
+        expression: {
+          kind: "boolean",
+          value: normalizedIdentifier === "TRUE",
+          start,
+          end: identifierEnd,
+        },
+        parenthesized: false,
       };
     }
     if (!this.consume("(")) {
-      return { kind: "identifier", name: identifier, start, end: identifierEnd };
+      return {
+        expression: { kind: "identifier", name: identifier, start, end: identifierEnd },
+        parenthesized: false,
+      };
     }
-    const args: FormulaExpression[] = [];
-    this.skipWhitespace();
-    if (!this.consume(")")) {
-      while (true) {
-        this.skipWhitespace();
-        const omittedStart = this.offset;
-        const argument =
-          this.peek() === "," || this.peek() === ")"
-            ? { kind: "omitted" as const, start: omittedStart, end: omittedStart }
-            : this.parseComparison();
-        if (!argument) return null;
-        args.push(argument);
-        if (this.consume(")")) break;
-        if (!this.consume(",")) return null;
-      }
-    }
-    return { kind: "function", name: identifier, args, start, end: this.offset };
+    const args = this.parseArgumentList();
+    if (!args) return null;
+    return {
+      expression: { kind: "function", name: identifier, args, start, end: this.offset },
+      parenthesized: false,
+    };
   }
 
   private parseString(): FormulaExpression | null {
@@ -621,15 +745,76 @@ function isArrayConstantItem(expression: FormulaExpression): boolean {
   );
 }
 
+function canStartReferenceOperand(character: string | undefined): boolean {
+  if (!character) return false;
+  if (
+    character === "(" ||
+    character === "'" ||
+    character === "[" ||
+    character === "#" ||
+    character === "$"
+  ) {
+    return true;
+  }
+  return /[\p{L}_]/u.test(character);
+}
+
+function unquoteSheetPart(part: string): string | null {
+  if (!part) return null;
+  if (!part.startsWith("'")) return part;
+  if (part.length < 2 || !part.endsWith("'")) return null;
+  const inner = part.slice(1, -1).replaceAll("''", "'");
+  return inner.length > 0 ? inner : null;
+}
+
 function splitSheetQualifier(
   text: string,
   start: number,
-): { sheetName: string | null; referenceText: string; offset: number } {
+): {
+  sheetName: string | null;
+  endSheetName?: string;
+  referenceText: string;
+  offset: number;
+} | null {
   const separator = text.lastIndexOf("!");
   if (separator < 0) return { sheetName: null, referenceText: text, offset: start };
   const rawName = text.slice(0, separator);
-  const sheetName = rawName.startsWith("'") ? rawName.slice(1, -1).replaceAll("''", "'") : rawName;
-  return { sheetName, referenceText: text.slice(separator + 1), offset: start + separator + 1 };
+  if (!rawName) return null;
+  let inQuote = false;
+  let unquotedColon = -1;
+  for (let index = 0; index < rawName.length; index += 1) {
+    const character = rawName[index]!;
+    if (character === "'") {
+      if (inQuote && rawName[index + 1] === "'") {
+        index += 1;
+      } else {
+        inQuote = !inQuote;
+      }
+    } else if (!inQuote && character === ":") {
+      if (unquotedColon >= 0) return null;
+      unquotedColon = index;
+    }
+  }
+  if (inQuote) return null;
+  const referenceText = text.slice(separator + 1);
+  const offset = start + separator + 1;
+  if (unquotedColon >= 0) {
+    const left = unquoteSheetPart(rawName.slice(0, unquotedColon));
+    const right = unquoteSheetPart(rawName.slice(unquotedColon + 1));
+    if (!left || !right || left.includes(":") || right.includes(":")) return null;
+    return { sheetName: left, endSheetName: right, referenceText, offset };
+  }
+  const unquoted = unquoteSheetPart(rawName);
+  if (!unquoted) return null;
+  const colonIndex = unquoted.indexOf(":");
+  if (colonIndex >= 0) {
+    if (colonIndex !== unquoted.lastIndexOf(":")) return null;
+    const left = unquoted.slice(0, colonIndex);
+    const right = unquoted.slice(colonIndex + 1);
+    if (!left || !right) return null;
+    return { sheetName: left, endSheetName: right, referenceText, offset };
+  }
+  return { sheetName: unquoted, referenceText, offset };
 }
 
 const FORMULA_AST_CACHE_LIMIT = 2048;

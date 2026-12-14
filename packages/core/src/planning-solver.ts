@@ -372,10 +372,12 @@ function buildModel(workbook: Workbook, request: PlanningRequest): BuiltModel {
   const affineRange = (
     sheet: Sheet,
     range: {
-      start: CellAddress & { sheetName?: string };
-      end: CellAddress & { sheetName?: string };
+      start: CellAddress & { sheetName?: string; endSheetName?: string };
+      end: CellAddress & { sheetName?: string; endSheetName?: string };
     },
   ): Affine[] => {
+    if (range.start.endSheetName || range.end.endSheetName)
+      throw new PlanningFailure("unsupported", "Planning does not support 3D sheet references.");
     const target = resolveSheet(workbook, sheet, range.start.sheetName);
     const top = Math.min(range.start.row, range.end.row);
     const bottom = Math.max(range.start.row, range.end.row);
@@ -399,11 +401,20 @@ function buildModel(workbook: Workbook, request: PlanningRequest): BuiltModel {
       case "number":
         return constant(expression.value);
       case "reference":
+        if (expression.reference.endSheetName)
+          throw new PlanningFailure(
+            "unsupported",
+            "Planning does not support 3D sheet references.",
+          );
         return affineReference(sheet, expression.reference);
       case "unary":
-        return expression.operator === "+"
-          ? affineExpression(expression.operand, sheet, source)
-          : scale(affineExpression(expression.operand, sheet, source), -1);
+        if (expression.operator === "+") return affineExpression(expression.operand, sheet, source);
+        if (expression.operator === "-")
+          return scale(affineExpression(expression.operand, sheet, source), -1);
+        throw new PlanningFailure(
+          "unsupported",
+          "Planning does not support this formula construct.",
+        );
       case "binary": {
         const left = affineExpression(expression.left, sheet, source);
         const right = affineExpression(expression.right, sheet, source);

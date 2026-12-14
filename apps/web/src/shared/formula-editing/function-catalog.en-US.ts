@@ -38,6 +38,7 @@ export const formulaArgumentLabelsEnUS: Record<string, string> = {
   order: "order",
   row_num: "row number",
   column_num: "column number",
+  area_num: "area number",
   lookup_value: "lookup value",
   lookup_array: "lookup array",
   match_type: "match type",

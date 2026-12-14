@@ -21,11 +21,11 @@
   "counts": {
     "registered": 240,
     "categories": 11,
-    "existingCalculationScenarios": 142,
+    "existingCalculationScenarios": 150,
     "addedIndependentFunctionCases": 98,
-    "addedExistingExpectedReferenceCases": 95,
+    "addedExistingExpectedReferenceCases": 90,
     "referenceApplicableFunctions": 233,
-    "functionsWithReferenceEvidence": 233,
+    "functionsWithReferenceEvidence": 234,
     "functionsWithLinkedCalculationEvidence": 240
   },
   "actualMenuInventory": {
@@ -37,12 +37,12 @@
       "Logical",
       "Text",
       "Date",
-      "Statistical",
-      "Engineering",
-      "Information",
-      "Database",
       "Lookup",
       "Math",
+      "Statistical",
+      "Engineering",
+      "Database",
+      "Information",
       "Compatibility",
       "Name Manager",
       "Quick Create Names",
@@ -149,105 +149,6 @@
         ]
       },
       {
-        "category": "Statistical",
-        "entries": [
-          "AVERAGE",
-          "COUNT",
-          "COUNTA",
-          "COUNTBLANK",
-          "MIN",
-          "MAX",
-          "COUNTIF",
-          "COUNTIFS",
-          "SUMIF",
-          "SUMIFS",
-          "AVERAGEIF",
-          "AVERAGEIFS",
-          "MEDIAN",
-          "LARGE",
-          "SMALL",
-          "RANK",
-          "RANK.EQ",
-          "RANK.AVG",
-          "VAR.S",
-          "VAR.P",
-          "STDEV.S",
-          "STDEV.P",
-          "AVEDEV",
-          "DEVSQ",
-          "GEOMEAN",
-          "HARMEAN",
-          "PERCENTILE.INC",
-          "PERCENTILE.EXC",
-          "QUARTILE.INC",
-          "QUARTILE.EXC",
-          "PERCENTRANK.INC",
-          "PERCENTRANK.EXC",
-          "MODE.SNGL"
-        ]
-      },
-      {
-        "category": "Engineering",
-        "entries": [
-          "BIN2DEC",
-          "DEC2BIN",
-          "HEX2DEC",
-          "DEC2HEX",
-          "OCT2DEC",
-          "DEC2OCT",
-          "BIN2OCT",
-          "BIN2HEX",
-          "OCT2BIN",
-          "OCT2HEX",
-          "HEX2BIN",
-          "HEX2OCT",
-          "BITAND",
-          "BITOR",
-          "BITXOR",
-          "BITLSHIFT",
-          "BITRSHIFT",
-          "DELTA",
-          "GESTEP",
-          "CONVERT"
-        ]
-      },
-      {
-        "category": "Information",
-        "entries": [
-          "ISBLANK",
-          "ISNUMBER",
-          "ISTEXT",
-          "ISLOGICAL",
-          "ISERROR",
-          "ISERR",
-          "ISNA",
-          "NA",
-          "N",
-          "TYPE",
-          "ERROR.TYPE",
-          "ISNONTEXT",
-          "ISEVEN",
-          "ISODD"
-        ]
-      },
-      {
-        "category": "Database",
-        "entries": [
-          "DAVERAGE",
-          "DCOUNT",
-          "DCOUNTA",
-          "DGET",
-          "DMAX",
-          "DMIN",
-          "DPRODUCT",
-          "DSTDEV",
-          "DSTDEVP",
-          "DSUM",
-          "DVAR",
-          "DVARP"
-        ]
-      },
-      {
         "category": "Lookup",
         "entries": [
           "FILTER",
@@ -332,6 +233,105 @@
           "LOG",
           "SQRTPI",
           "SEQUENCE"
+        ]
+      },
+      {
+        "category": "Statistical",
+        "entries": [
+          "AVERAGE",
+          "COUNT",
+          "COUNTA",
+          "COUNTBLANK",
+          "MIN",
+          "MAX",
+          "COUNTIF",
+          "COUNTIFS",
+          "SUMIF",
+          "SUMIFS",
+          "AVERAGEIF",
+          "AVERAGEIFS",
+          "MEDIAN",
+          "LARGE",
+          "SMALL",
+          "RANK",
+          "RANK.EQ",
+          "RANK.AVG",
+          "VAR.S",
+          "VAR.P",
+          "STDEV.S",
+          "STDEV.P",
+          "AVEDEV",
+          "DEVSQ",
+          "GEOMEAN",
+          "HARMEAN",
+          "PERCENTILE.INC",
+          "PERCENTILE.EXC",
+          "QUARTILE.INC",
+          "QUARTILE.EXC",
+          "PERCENTRANK.INC",
+          "PERCENTRANK.EXC",
+          "MODE.SNGL"
+        ]
+      },
+      {
+        "category": "Engineering",
+        "entries": [
+          "BIN2DEC",
+          "DEC2BIN",
+          "HEX2DEC",
+          "DEC2HEX",
+          "OCT2DEC",
+          "DEC2OCT",
+          "BIN2OCT",
+          "BIN2HEX",
+          "OCT2BIN",
+          "OCT2HEX",
+          "HEX2BIN",
+          "HEX2OCT",
+          "BITAND",
+          "BITOR",
+          "BITXOR",
+          "BITLSHIFT",
+          "BITRSHIFT",
+          "DELTA",
+          "GESTEP",
+          "CONVERT"
+        ]
+      },
+      {
+        "category": "Database",
+        "entries": [
+          "DAVERAGE",
+          "DCOUNT",
+          "DCOUNTA",
+          "DGET",
+          "DMAX",
+          "DMIN",
+          "DPRODUCT",
+          "DSTDEV",
+          "DSTDEVP",
+          "DSUM",
+          "DVAR",
+          "DVARP"
+        ]
+      },
+      {
+        "category": "Information",
+        "entries": [
+          "ISBLANK",
+          "ISNUMBER",
+          "ISTEXT",
+          "ISLOGICAL",
+          "ISERROR",
+          "ISERR",
+          "ISNA",
+          "NA",
+          "N",
+          "TYPE",
+          "ERROR.TYPE",
+          "ISNONTEXT",
+          "ISEVEN",
+          "ISODD"
         ]
       },
       {
@@ -589,12 +589,12 @@
         "Logical",
         "Text",
         "Date",
-        "Statistical",
-        "Engineering",
-        "Information",
-        "Database",
         "Lookup",
         "Math",
+        "Statistical",
+        "Engineering",
+        "Database",
+        "Information",
         "Compatibility"
       ]
     },
@@ -648,7 +648,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 46,
+        "line": 47,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -660,7 +660,7 @@
         "aboveMaximumTest": "n/a: variadic registry contract"
       },
       "coercion": {
-        "observedInputs": ["numeric", "omitted", "array", "text"],
+        "observedInputs": ["numeric", "logical", "omitted", "array", "text"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -673,6 +673,11 @@
             "file": "packages/core/src/tests/formula/math-statistical-database.test.ts",
             "line": 86,
             "formula": "=SUM(SEQUENCE(2),{3;#N/A})"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 934,
+            "formula": "=SUM(#REF!)"
           }
         ],
         "strictNumericTypedErrorTest": null
@@ -694,6 +699,126 @@
             "file": "packages/core/src/tests/formula/autosum.test.ts",
             "line": 46,
             "formula": "=SUM(A5:A5)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 28,
+            "formula": "=SUM(IF(A1:A2,B1,C1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 30,
+            "formula": "=SUM(IF(A1:A2,B1:B2,C1:C2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 31,
+            "formula": "=SUM(IF(A1:A2,IF(B1>0,B1,C1),C1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 52,
+            "formula": "=SUM(IF(A1:A2,B1,C1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 69,
+            "formula": "=SUM(IF(A1:A2>0,B1,SEQUENCE(C1)))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 70,
+            "formula": "=SUM(IF(A1:A2,B1,E1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 71,
+            "formula": "=SUM(IF(A1>0,B1,SEQUENCE(C1)))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 86,
+            "formula": "=IFERROR(SUM(IF(A1:A2,5,C1)),B1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 99,
+            "formula": "=SUM(IF(A1:A2,B1,SEQUENCE(C1)+D1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 100,
+            "formula": "=SUM(IF(A1:A2,B1,IF(C1=3,SEQUENCE(C1),E1)))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 101,
+            "formula": "=SUM(IF(A1:A2,B1,F1:F2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 102,
+            "formula": "=SUM(IF(A1:A2,B1,INDEX(G1:G2,1)))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 126,
+            "formula": "=SUM(IFERROR(SourceValue,B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 127,
+            "formula": "=SUM(IFERROR(IFS(SourceValue,D1,TRUE,1),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 128,
+            "formula": "=SUM(IFERROR(SWITCH(SourceValue,1,E1,3),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 129,
+            "formula": "=SUM(IF(SourceValue,B1,F1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 130,
+            "formula": "=SUM(IFERROR(MultiSource,B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 131,
+            "formula": "=SUM(IFERROR(IFS(MultiSource,B1,TRUE,1),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 132,
+            "formula": "=SUM(IFERROR(SWITCH(MultiSource,1,B1,3),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 225,
+            "formula": "=SUM(C1:C2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/incremental.test.ts",
+            "line": 36,
+            "formula": "=SUM(C1:C3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
+            "line": 35,
+            "formula": "=SUM(A1:A3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
+            "line": 83,
+            "formula": "=SUM(A1:A2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
+            "line": 128,
+            "formula": "=SUM(B2:B3)"
           },
           {
             "file": "packages/core/src/tests/formula/evaluate.test.ts",
@@ -722,12 +847,12 @@
           },
           {
             "file": "packages/core/src/tests/formula/evaluate.test.ts",
-            "line": 145,
+            "line": 143,
             "formula": "=SUM(B2 + 1)"
           },
           {
             "file": "packages/core/src/tests/formula/evaluate.test.ts",
-            "line": 147,
+            "line": 145,
             "formula": "=SUM(A1)"
           },
           {
@@ -751,18 +876,163 @@
             "formula": "=SUM(Sales!A2:A3)"
           },
           {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 369,
+            "formula": "=SUM (A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 436,
+            "formula": "=SUM(Jan:Dec!A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 437,
+            "formula": "=SUM(First:S2!A1:B2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 548,
+            "formula": "=SUM(A1:C3 B2:D4)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 562,
+            "formula": "=SUM((A1:B2, C1:D2) B2:D2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 575,
+            "formula": "=SUM(A1:A5 A2:B3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 654,
+            "formula": "=SUM('S1:S3'!A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 664,
+            "formula": "=SUM(S1:'Missing'!A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 837,
+            "formula": "=SUM(INDIRECT(\"A1:A3\"))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 839,
+            "formula": "=SUM(OFFSET(INDIRECT(\"A1\"), 0, 0, 3, 1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 871,
+            "formula": "=SUM(Main:'Second Sheet'!A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 891,
+            "formula": "=SUM(Sheet1:S3!A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 896,
+            "formula": "=SUM('Sheet1':'S2'!A1:B2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 901,
+            "formula": "=SUM(S2:S2!A:A)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 906,
+            "formula": "=SUM(S3:Sheet1!B2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 922,
+            "formula": "=SUM(First:S3!A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 928,
+            "formula": "=SUM(First:S3!A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 931,
+            "formula": "=SUM(First!A1:B2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 940,
+            "formula": "=SUM(First:S2!A1:B2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 943,
+            "formula": "=SUM(S2:S2!A:A)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 949,
+            "formula": "=SUM(S2:S3!A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 952,
+            "formula": "=SUM(S3:S2!B2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 958,
+            "formula": "=CHOOSE(1, f, g)(A1) + SUM((B1:B2, C1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 962,
+            "formula": "=SUM((A1:A2, B1:B2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 972,
+            "formula": "=(MyFn)(5) + SUM((MyFn, A2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 979,
+            "formula": "=(NextFn)(5) + SUM((NextFn, A2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 996,
+            "formula": "=SUM((A1, RAND()))"
+          },
+          {
             "file": "packages/core/src/tests/formula/workbook-cross-sheet.test.ts",
             "line": 31,
             "formula": "=SUM('Data Set'!A1:A2)^2+'Data Set'!A1%"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 48,
+            "line": 21,
+            "formula": "=IF(B1,SUM(A1:B1)+A1,C1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
+            "line": 23,
+            "formula": "=SUM(D1#)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
+            "line": 80,
             "formula": "=SUM(A1:K900001)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 246,
+            "line": 278,
             "formula": "=SUM(A1:A1)"
           },
           {
@@ -801,6 +1071,31 @@
           "=SUM(C2:C4)",
           "=SUM(A6:C6)",
           "=SUM(A5:A5)",
+          "=SUM(IF(A1:A2,B1,C1))",
+          "=SUM(IF(A1:A2,B1:B2,C1:C2))",
+          "=SUM(IF(A1:A2,IF(B1>0,B1,C1),C1))",
+          "=SUM(IF(A1:A2,B1,C1))",
+          "=SUM(IF(A1:A2>0,B1,SEQUENCE(C1)))",
+          "=SUM(IF(A1:A2,B1,E1))",
+          "=SUM(IF(A1>0,B1,SEQUENCE(C1)))",
+          "=IFERROR(SUM(IF(A1:A2,5,C1)),B1)",
+          "=SUM(IF(A1:A2,B1,SEQUENCE(C1)+D1))",
+          "=SUM(IF(A1:A2,B1,IF(C1=3,SEQUENCE(C1),E1)))",
+          "=SUM(IF(A1:A2,B1,F1:F2))",
+          "=SUM(IF(A1:A2,B1,INDEX(G1:G2,1)))",
+          "=SUM(IFERROR(SourceValue,B1))",
+          "=SUM(IFERROR(IFS(SourceValue,D1,TRUE,1),B1))",
+          "=SUM(IFERROR(SWITCH(SourceValue,1,E1,3),B1))",
+          "=SUM(IF(SourceValue,B1,F1))",
+          "=SUM(IFERROR(MultiSource,B1))",
+          "=SUM(IFERROR(IFS(MultiSource,B1,TRUE,1),B1))",
+          "=SUM(IFERROR(SWITCH(MultiSource,1,B1,3),B1))",
+          "=SUM(C1:C2)",
+          "=SUM(C1:C3)",
+          "=SUM(A1:A3)",
+          "=SUM(A1:A2)",
+          "=SUM(SourceValues)",
+          "=SUM(B2:B3)",
           "=SUM(SEQUENCE(3))",
           "=SUM(A1:B2) + (A1 * 2) - B1 / 5",
           "=SUM(B2:A1)",
@@ -830,6 +1125,34 @@
           "=SUM(Sales!A2:A3)",
           "=SUM(OtherTable[Amount])",
           "=SUM(OtherTable[Amount])",
+          "=SUM (A1)",
+          "=SUM(Jan:Dec!A1)",
+          "=SUM(First:S2!A1:B2)",
+          "=SUM(A1:C3 B2:D4)",
+          "=SUM((A1:B2, C1:D2) B2:D2)",
+          "=SUM(A1:A5 A2:B3)",
+          "=SUM('S1:S3'!A1)",
+          "=SUM(S1:'Missing'!A1)",
+          "=SUM(INDIRECT(\"A1:A3\"))",
+          "=SUM(OFFSET(INDIRECT(\"A1\"), 0, 0, 3, 1))",
+          "=SUM(Main:'Second Sheet'!A1)",
+          "=SUM(Sheet1:S3!A1)",
+          "=SUM('Sheet1':'S2'!A1:B2)",
+          "=SUM(S2:S2!A:A)",
+          "=SUM(S3:Sheet1!B2)",
+          "=SUM(First:S3!A1)",
+          "=SUM(First:S3!A1)",
+          "=SUM(First!A1:B2)",
+          "=SUM(#REF!)",
+          "=SUM(First:S2!A1:B2)",
+          "=SUM(S2:S2!A:A)",
+          "=SUM(S2:S3!A1)",
+          "=SUM(S3:S2!B2)",
+          "=CHOOSE(1, f, g)(A1) + SUM((B1:B2, C1))",
+          "=SUM((A1:A2, B1:B2))",
+          "=(MyFn)(5) + SUM((MyFn, A2))",
+          "=(NextFn)(5) + SUM((NextFn, A2))",
+          "=SUM((A1, RAND()))",
           "=SUM('Data Set'!A1:A2)^2+'Data Set'!A1%",
           "=SUM(Anchor)",
           "=SUM(Sales)",
@@ -839,6 +1162,8 @@
           "=SUM(Plan)",
           "=SUM(Budget)",
           "=SUM(Revenue)",
+          "=IF(B1,SUM(A1:B1)+A1,C1)",
+          "=SUM(D1#)",
           "=SUM(A1:K900001)",
           "=SUM(A:A)",
           "=SUM(A1:A1)",
@@ -863,6 +1188,31 @@
         "packages/core/src/tests/formula/autosum.test.ts#L26",
         "packages/core/src/tests/formula/autosum.test.ts#L35",
         "packages/core/src/tests/formula/autosum.test.ts#L46",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L28",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L30",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L31",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L52",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L69",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L70",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L71",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L86",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L99",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L100",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L101",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L102",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L126",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L127",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L128",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L129",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L130",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L131",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L132",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L225",
+        "packages/core/src/tests/formula/calculation-session/incremental.test.ts#L36",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L35",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L83",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L102",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L128",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L90",
         "packages/core/src/tests/formula/evaluate.test.ts#L32",
         "packages/core/src/tests/formula/evaluate.test.ts#L45",
@@ -872,9 +1222,9 @@
         "packages/core/src/tests/formula/evaluate.test.ts#L64",
         "packages/core/src/tests/formula/evaluate.test.ts#L73",
         "packages/core/src/tests/formula/evaluate.test.ts#L95",
-        "packages/core/src/tests/formula/evaluate.test.ts#L137",
+        "packages/core/src/tests/formula/evaluate.test.ts#L135",
+        "packages/core/src/tests/formula/evaluate.test.ts#L143",
         "packages/core/src/tests/formula/evaluate.test.ts#L145",
-        "packages/core/src/tests/formula/evaluate.test.ts#L147",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L81",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L85",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L86",
@@ -892,6 +1242,34 @@
         "packages/core/src/tests/formula/structured-tables.test.ts#L245",
         "packages/core/src/tests/formula/structured-tables.test.ts#L285",
         "packages/core/src/tests/formula/structured-tables.test.ts#L292",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L369",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L436",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L437",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L548",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L562",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L575",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L654",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L664",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L837",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L839",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L871",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L891",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L896",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L901",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L906",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L922",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L928",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L931",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L934",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L940",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L943",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L949",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L952",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L958",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L962",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L972",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L979",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L996",
         "packages/core/src/tests/formula/workbook-cross-sheet.test.ts#L31",
         "packages/core/src/tests/formula/workbook-cross-sheet.test.ts#L141",
         "packages/core/src/tests/formula/workbook-cross-sheet.test.ts#L186",
@@ -901,9 +1279,11 @@
         "packages/core/src/tests/formula/workbook-cross-sheet.test.ts#L309",
         "packages/core/src/tests/formula/workbook-cross-sheet.test.ts#L327",
         "packages/core/src/tests/formula/workbook-cross-sheet.test.ts#L398",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L48",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L94",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L246",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L21",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L23",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L80",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L126",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L278",
         "packages/core/src/tests/formula/workbook-iteration.test.ts#L55",
         "packages/core/src/tests/formula/workbook-references.test.ts#L158",
         "packages/core/src/tests/formula/workbook-references.test.ts#L168",
@@ -916,7 +1296,7 @@
         "packages/core/src/tests/formula/workbook-spill.test.ts#L42",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L63"
       ],
-      "existingScenarioCount": 55,
+      "existingScenarioCount": 110,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -957,7 +1337,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 57,
+        "line": 58,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -985,7 +1365,7 @@
         "scenarios": [
           {
             "file": "packages/core/src/tests/formula/registry-coverage.test.ts",
-            "line": 169,
+            "line": 170,
             "formula": "=PRODUCT(AE1:AE2,2)"
           },
           {
@@ -1008,8 +1388,8 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L168",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L169",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L170",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L27",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -1054,7 +1434,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 68,
+        "line": 69,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -1066,7 +1446,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": ["numeric"],
+        "observedInputs": ["text", "numeric"],
         "strictNumericTypedErrorTests": "packages/core/src/tests/formula/registry-coverage.test.ts",
         "typedReferenceVariant": "packages/core/src/tests/formula/registry-coverage.test.ts: references preserve typed values",
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -1086,17 +1466,18 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=ABS(-3.5)"],
+        "formulaCases": ["=ABS(\"1\")", "=ABS(-3.5)"],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L75",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L28",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
-      "existingScenarioCount": 0,
+      "existingScenarioCount": 1,
       "addedIndependentCase": {
         "name": "ABS",
         "formula": "=ABS(-3.5)",
@@ -1137,7 +1518,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 82,
+        "line": 83,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -1224,7 +1605,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 96,
+        "line": 97,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -1314,7 +1695,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 118,
+        "line": 119,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -1326,7 +1707,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": ["numeric", "text"],
+        "observedInputs": ["text", "numeric"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -1347,6 +1728,7 @@
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
+          "=ROUND(\"12\",1)",
           "=ROUND(12.345,2)",
           "=ROUND(-12.345,2)",
           "=ROUND(1.005,2)",
@@ -1363,6 +1745,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L76",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L89",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L90",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L91",
@@ -1373,14 +1756,17 @@
         "packages/core/src/tests/formula/runtime-functions.test.ts#L96",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L51"
       ],
-      "existingScenarioCount": 8,
+      "existingScenarioCount": 9,
       "addedIndependentCase": null,
       "addedReferenceCase": {
         "name": "ROUND",
-        "formula": "=ROUND(12.345,2)",
-        "expected": 12.35,
-        "sourceTest": "packages/core/src/tests/formula/runtime-functions.test.ts#L89",
-        "sourceExpectedExpression": "12.35"
+        "formula": "=ROUND(\"12\",1)",
+        "expected": {
+          "kind": "formula-error",
+          "code": "VALUE"
+        },
+        "sourceTest": "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L76",
+        "sourceExpectedExpression": "createFormulaError(\"VALUE\")"
       },
       "sourceDocumentation": {
         "excel": "https://support.microsoft.com/en-us/excel/functions/round-function",
@@ -1419,7 +1805,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 133,
+        "line": 134,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -1509,7 +1895,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 144,
+        "line": 145,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -1599,7 +1985,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 155,
+        "line": 156,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -1690,7 +2076,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 175,
+        "line": 176,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -1775,7 +2161,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 193,
+        "line": 194,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -1814,7 +2200,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L136",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L137",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L31",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -1859,7 +2245,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 207,
+        "line": 208,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -1945,7 +2331,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 221,
+        "line": 222,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2035,7 +2421,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 232,
+        "line": 233,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2126,7 +2512,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 243,
+        "line": 244,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2138,7 +2524,7 @@
         "aboveMaximumTest": "n/a: variadic registry contract"
       },
       "coercion": {
-        "observedInputs": [],
+        "observedInputs": ["text"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -2153,9 +2539,29 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 118,
+            "formula": "=SUMPRODUCT(--(B1:B5=\"x\"),C1:C5)"
+          },
+          {
             "file": "packages/core/src/tests/formula/expanded-functions.test.ts",
             "line": 45,
             "formula": "=SUMPRODUCT(A1:B2,A1:B2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/function-regressions.test.ts",
+            "line": 137,
+            "formula": "=SUMPRODUCT(A1:B2,C1:C4)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/function-regressions.test.ts",
+            "line": 142,
+            "formula": "=SUMPRODUCT(B1:B3,B1:B3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 616,
+            "formula": "=SUMPRODUCT((A1, C1))"
           }
         ],
         "typedReferenceVariant": null,
@@ -2164,16 +2570,27 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=SUMPRODUCT(A1:B2,A1:B2)"],
+        "formulaCases": [
+          "=SUMPRODUCT(--(B1:B5=\"x\"),C1:C5)",
+          "=SUMPRODUCT(A1:B2,A1:B2)",
+          "=SUMPRODUCT(A1:B2,C1:C4)",
+          "=SUMPRODUCT(B1:B3,B1:B3)",
+          "=SUMPRODUCT((A1, C1))"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
         "No inline typed-error-input scenario recorded by literal discovery; arity error boundaries are tested. Referenced errors and template-driven error cases may exist in linked tests.",
-        "No dedicated mixed-type coercion scenario; numeric/array calculation cases and typed references where listed are tested.",
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
-      "tests": ["packages/core/src/tests/formula/expanded-functions.test.ts#L45"],
-      "existingScenarioCount": 1,
+      "tests": [
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L118",
+        "packages/core/src/tests/formula/expanded-functions.test.ts#L45",
+        "packages/core/src/tests/formula/function-regressions.test.ts#L137",
+        "packages/core/src/tests/formula/function-regressions.test.ts#L142",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L616"
+      ],
+      "existingScenarioCount": 5,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -2206,7 +2623,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 254,
+        "line": 255,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2281,7 +2698,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 265,
+        "line": 266,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2293,7 +2710,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": [],
+        "observedInputs": ["numeric"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -2306,24 +2723,40 @@
       },
       "references": {
         "applicable": false,
-        "scenarios": [],
+        "scenarios": [
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 996,
+            "formula": "=SUM((A1, RAND()))"
+          }
+        ],
         "typedReferenceVariant": null,
         "existingExpectedReferenceVariant": null,
         "scope": "Cell/range cases plus generated typed cell or matrix replacements for literal arguments; not every reference syntax for every function."
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=RAND()"],
+        "formulaCases": [
+          "=RAND()",
+          "=CHOOSE(1, RAND(), SUM)(1)",
+          "=CHOOSE(1, f, g)(RAND())",
+          "=SUM((A1, RAND()))",
+          "=RAND()"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/incremental.test.ts#L43",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L986",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L991",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L996",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L33",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
-      "existingScenarioCount": 0,
+      "existingScenarioCount": 4,
       "addedIndependentCase": {
         "name": "RAND",
         "formula": "=RAND()",
@@ -2367,7 +2800,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 276,
+        "line": 278,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2408,7 +2841,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L144",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L145",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L34",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -2457,7 +2890,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 295,
+        "line": 298,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2498,7 +2931,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L142",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L143",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L35",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -2551,7 +2984,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 314,
+        "line": 317,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2644,7 +3077,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 329,
+        "line": 332,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2733,7 +3166,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 344,
+        "line": 347,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2821,7 +3254,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 355,
+        "line": 358,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2862,7 +3295,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L143",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L144",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L39",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -2907,7 +3340,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 370,
+        "line": 373,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -2992,7 +3425,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 370,
+        "line": 373,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -3081,7 +3514,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 385,
+        "line": 388,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -3169,7 +3602,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 396,
+        "line": 399,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -3262,7 +3695,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 407,
+        "line": 410,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -3350,7 +3783,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 419,
+        "line": 422,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -3440,7 +3873,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 441,
+        "line": 444,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -3535,7 +3968,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 464,
+        "line": 467,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -3562,6 +3995,26 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 256,
+            "formula": "=SUBTOTAL(9,B2:B2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 322,
+            "formula": "=SUBTOTAL(109,A1:A3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/function-regressions.test.ts",
+            "line": 173,
+            "formula": "=SUBTOTAL(4,A1:A130000)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/function-regressions.test.ts",
+            "line": 178,
+            "formula": "=SUBTOTAL(5,A1:A130000)"
+          },
+          {
             "file": "packages/core/src/tests/formula/math-statistical-database.test.ts",
             "line": 91,
             "formula": "=SUBTOTAL(9,A1:A4)"
@@ -3580,6 +4033,16 @@
             "file": "packages/core/src/tests/formula/math-statistical-database.test.ts",
             "line": 125,
             "formula": "=SUBTOTAL(109,A1:A3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 627,
+            "formula": "=SUBTOTAL(9, A1:A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 631,
+            "formula": "=SUBTOTAL(109, (A1:A2, B1:B2))"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-subtotal.test.ts",
@@ -3614,10 +4077,16 @@
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
+          "=SUBTOTAL(9,B2:B2)",
+          "=SUBTOTAL(109,A1:A3)",
+          "=SUBTOTAL(4,A1:A130000)",
+          "=SUBTOTAL(5,A1:A130000)",
           "=SUBTOTAL(9,A1:A4)",
           "=SUBTOTAL(1,A1:A4)",
           "=SUBTOTAL(9,A1:A3)",
           "=SUBTOTAL(109,A1:A3)",
+          "=SUBTOTAL(9, A1:A1)",
+          "=SUBTOTAL(109, (A1:A2, B1:B2))",
           "=SUBTOTAL(9,A2:A4)",
           "=SUBTOTAL(9,A1)",
           "=SUBTOTAL(109,A1:A3)",
@@ -3632,17 +4101,23 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L256",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L322",
+        "packages/core/src/tests/formula/function-regressions.test.ts#L173",
+        "packages/core/src/tests/formula/function-regressions.test.ts#L178",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L91",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L92",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L124",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L125",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L627",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L631",
         "packages/core/src/tests/formula/workbook-subtotal.test.ts#L29",
         "packages/core/src/tests/formula/workbook-subtotal.test.ts#L50",
         "packages/core/src/tests/formula/workbook-subtotal.test.ts#L55",
         "packages/core/src/tests/formula/workbook-subtotal.test.ts#L60",
         "packages/core/src/tests/formula/workbook-subtotal.test.ts#L75"
       ],
-      "existingScenarioCount": 9,
+      "existingScenarioCount": 15,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -3689,7 +4164,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 475,
+        "line": 478,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -3727,9 +4202,24 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 257,
+            "formula": "=AGGREGATE(9,0,B2:B2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 321,
+            "formula": "=AGGREGATE(109,0,A1:A3)"
+          },
+          {
             "file": "packages/core/src/tests/formula/math-statistical-database.test.ts",
             "line": 126,
             "formula": "=AGGREGATE(9,5,A1:A3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 635,
+            "formula": "=AGGREGATE(9, 1, (A1:A2, B1:B2))"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-subtotal.test.ts",
@@ -3749,9 +4239,12 @@
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
+          "=AGGREGATE(9,0,B2:B2)",
+          "=AGGREGATE(109,0,A1:A3)",
           "=AGGREGATE(9,6,{1;#N/A;3})",
           "=AGGREGATE(4,6,{1;#N/A;3})",
           "=AGGREGATE(9,5,A1:A3)",
+          "=AGGREGATE(9, 1, (A1:A2, B1:B2))",
           "=AGGREGATE(9,0,A2:A4)",
           "=AGGREGATE(9,6,A1:A3)"
         ],
@@ -3762,13 +4255,16 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L257",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L321",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L93",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L94",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L126",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L635",
         "packages/core/src/tests/formula/workbook-subtotal.test.ts#L34",
         "packages/core/src/tests/formula/workbook-subtotal.test.ts#L80"
       ],
-      "existingScenarioCount": 5,
+      "existingScenarioCount": 8,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -3805,7 +4301,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 490,
+        "line": 493,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -3893,7 +4389,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 491,
+        "line": 494,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -3980,7 +4476,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 492,
+        "line": 495,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4063,7 +4559,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 493,
+        "line": 496,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4153,7 +4649,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 494,
+        "line": 497,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4192,7 +4688,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L137",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L138",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L43",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -4237,7 +4733,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 495,
+        "line": 498,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4320,7 +4816,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 496,
+        "line": 499,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4403,7 +4899,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 497,
+        "line": 500,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4486,7 +4982,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 498,
+        "line": 501,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4569,7 +5065,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 499,
+        "line": 502,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4652,7 +5148,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 500,
+        "line": 503,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4691,7 +5187,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L138",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L139",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L49",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -4736,7 +5232,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 501,
+        "line": 504,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4775,7 +5271,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L139",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L140",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L50",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -4820,7 +5316,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 502,
+        "line": 505,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4908,7 +5404,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 503,
+        "line": 506,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -4996,7 +5492,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 504,
+        "line": 507,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -5023,8 +5519,13 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 368,
+            "formula": "=LOG10(10)"
+          },
+          {
             "file": "packages/core/src/tests/formula/registry-coverage.test.ts",
-            "line": 140,
+            "line": 141,
             "formula": "=LOG10(0)"
           },
           {
@@ -5039,18 +5540,19 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=LOG10(0)", "=LOG10(1000)"],
+        "formulaCases": ["=LOG10(10)", "=LOG10(0)", "=LOG10(1000)"],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L140",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L368",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L141",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L51",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
-      "existingScenarioCount": 0,
+      "existingScenarioCount": 1,
       "addedIndependentCase": {
         "name": "LOG10",
         "formula": "=LOG10(1000)",
@@ -5091,7 +5593,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 505,
+        "line": 508,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -5176,7 +5678,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 506,
+        "line": 509,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -5267,7 +5769,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 522,
+        "line": 525,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -5359,7 +5861,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 539,
+        "line": 542,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -5447,7 +5949,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/math.ts",
-        "line": 557,
+        "line": 560,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -5486,7 +5988,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L141",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L142",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L52",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -5539,7 +6041,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/logical.ts",
-        "line": 29,
+        "line": 398,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -5551,7 +6053,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": ["numeric", "logical", "array"],
+        "observedInputs": ["numeric", "logical", "text", "array"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -5572,58 +6074,153 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 28,
+            "formula": "=SUM(IF(A1:A2,B1,C1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 29,
+            "formula": "=IFERROR(MAX(IF(A1:A2,B1+1,C1+1)),999)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 30,
+            "formula": "=SUM(IF(A1:A2,B1:B2,C1:C2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 31,
+            "formula": "=SUM(IF(A1:A2,IF(B1>0,B1,C1),C1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 52,
+            "formula": "=SUM(IF(A1:A2,B1,C1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 69,
+            "formula": "=SUM(IF(A1:A2>0,B1,SEQUENCE(C1)))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 70,
+            "formula": "=SUM(IF(A1:A2,B1,E1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 71,
+            "formula": "=SUM(IF(A1>0,B1,SEQUENCE(C1)))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 86,
+            "formula": "=IFERROR(SUM(IF(A1:A2,5,C1)),B1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 99,
+            "formula": "=SUM(IF(A1:A2,B1,SEQUENCE(C1)+D1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 100,
+            "formula": "=SUM(IF(A1:A2,B1,IF(C1=3,SEQUENCE(C1),E1)))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 101,
+            "formula": "=SUM(IF(A1:A2,B1,F1:F2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 102,
+            "formula": "=SUM(IF(A1:A2,B1,INDEX(G1:G2,1)))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 129,
+            "formula": "=SUM(IF(SourceValue,B1,F1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
+            "line": 57,
+            "formula": "=IF(A2,B1,10)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
+            "line": 163,
+            "formula": "=IF(A1,SEQUENCE(3),0)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 845,
+            "formula": "=ROW(IF(TRUE, A2:A3, B1:B2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 846,
+            "formula": "=ISREF(IF(TRUE, INDIRECT(\"B1\"), A1))"
+          },
+          {
             "file": "packages/core/src/tests/formula/workbook-cross-sheet.test.ts",
             "line": 101,
             "formula": "=IF(TRUE,Data!A1,0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 113,
+            "line": 21,
+            "formula": "=IF(B1,SUM(A1:B1)+A1,C1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
+            "line": 145,
             "formula": "=IF(FALSE,A1,42)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 135,
+            "line": 167,
             "formula": "=1+IF(FALSE,A1,42)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 142,
+            "line": 174,
             "formula": "=IF(IFERROR(42,A1),1,0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 149,
+            "line": 181,
             "formula": "=IF(TRUE,IF(FALSE,A1,42),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 157,
+            "line": 189,
             "formula": "=IF(TRUE,IFERROR(B1,A1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 175,
+            "line": 207,
             "formula": "=IFERROR(IF(TRUE,B1+B1,0),A1)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 182,
+            "line": 214,
             "formula": "=IFERROR(IF(FALSE,A1,B1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 189,
+            "line": 221,
             "formula": "=IFERROR(IF(FALSE,B1,A1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 201,
+            "line": 233,
             "formula": "=IF(B1>0,A1,42)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 216,
+            "line": 248,
             "formula": "=IF(B1>0,A1,42)"
           },
           {
@@ -5644,11 +6241,30 @@
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
+          "=SUM(IF(A1:A2,B1,C1))",
+          "=IFERROR(MAX(IF(A1:A2,B1+1,C1+1)),999)",
+          "=SUM(IF(A1:A2,B1:B2,C1:C2))",
+          "=SUM(IF(A1:A2,IF(B1>0,B1,C1),C1))",
+          "=SUM(IF(A1:A2,B1,C1))",
+          "=SUM(IF(A1:A2>0,B1,SEQUENCE(C1)))",
+          "=SUM(IF(A1:A2,B1,E1))",
+          "=SUM(IF(A1>0,B1,SEQUENCE(C1)))",
+          "=IFERROR(SUM(IF(A1:A2,5,C1)),B1)",
+          "=SUM(IF(A1:A2,B1,SEQUENCE(C1)+D1))",
+          "=SUM(IF(A1:A2,B1,IF(C1=3,SEQUENCE(C1),E1)))",
+          "=SUM(IF(A1:A2,B1,F1:F2))",
+          "=SUM(IF(A1:A2,B1,INDEX(G1:G2,1)))",
+          "=SUM(IF(SourceValue,B1,F1))",
+          "=IF(A2,B1,10)",
+          "=IF(A1,SEQUENCE(3),0)",
           "=IF(SEQUENCE(3)>1,SEQUENCE(3)*10,0)",
           "=IF(FALSE,#REF!,42)",
           "=IF(FALSE,1/0,42)",
           "=IF(TRUE,42,1/0)",
+          "=ROW(IF(TRUE, A2:A3, B1:B2))",
+          "=ISREF(IF(TRUE, INDIRECT(\"B1\"), A1))",
           "=IF(TRUE,Data!A1,0)",
+          "=IF(B1,SUM(A1:B1)+A1,C1)",
           "=IF(FALSE,A1,42)",
           "=1+IF(FALSE,A1,42)",
           "=IF(IFERROR(42,A1),1,0)",
@@ -5668,25 +6284,44 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L28",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L29",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L30",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L31",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L52",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L69",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L70",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L71",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L86",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L99",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L100",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L101",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L102",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L129",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L57",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L163",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L85",
         "packages/core/src/tests/formula/evaluate.test.ts#L113",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L34",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L35",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L845",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L846",
         "packages/core/src/tests/formula/workbook-cross-sheet.test.ts#L101",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L113",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L135",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L142",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L149",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L157",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L175",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L182",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L21",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L145",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L167",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L174",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L181",
         "packages/core/src/tests/formula/workbook-evaluate.test.ts#L189",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L201",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L216",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L207",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L214",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L221",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L233",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L248",
         "packages/core/src/tests/formula/workbook-iteration.test.ts#L66",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L53"
       ],
-      "existingScenarioCount": 17,
+      "existingScenarioCount": 36,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -5727,7 +6362,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/logical.ts",
-        "line": 51,
+        "line": 420,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -5739,7 +6374,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": ["text", "numeric", "logical"],
+        "observedInputs": ["numeric", "logical", "array", "text"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -5747,45 +6382,146 @@
       },
       "errors": {
         "arityValueError": true,
-        "typedErrorInputCases": [],
+        "typedErrorInputCases": [
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 168,
+            "formula": "=IFERROR({1,#DIV/0!,#N/A},{10;20})"
+          }
+        ],
         "strictNumericTypedErrorTest": null
       },
       "references": {
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 29,
+            "formula": "=IFERROR(MAX(IF(A1:A2,B1+1,C1+1)),999)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 72,
+            "formula": "=IFERROR(D1,99)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 86,
+            "formula": "=IFERROR(SUM(IF(A1:A2,5,C1)),B1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 126,
+            "formula": "=SUM(IFERROR(SourceValue,B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 127,
+            "formula": "=SUM(IFERROR(IFS(SourceValue,D1,TRUE,1),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 128,
+            "formula": "=SUM(IFERROR(SWITCH(SourceValue,1,E1,3),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 130,
+            "formula": "=SUM(IFERROR(MultiSource,B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 131,
+            "formula": "=SUM(IFERROR(IFS(MultiSource,B1,TRUE,1),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 132,
+            "formula": "=SUM(IFERROR(SWITCH(MultiSource,1,B1,3),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 170,
+            "formula": "=IFS(FALSE,99,IFERROR(B1,1),C1,TRUE,30)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 170,
+            "formula": "=SWITCH(1,IFERROR(B1,1),C1,30)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 188,
+            "formula": "=IFERROR(IFS(A1,B1),12)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 189,
+            "formula": "=IFERROR(SWITCH(1,A1,C1),13)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 190,
+            "formula": "=IFERROR(IFS(A1,1,1/0,D1),14)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
+            "line": 58,
+            "formula": "=IFERROR(A1,5)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
+            "line": 59,
+            "formula": "=IFERROR(A1,6)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 220,
+            "formula": "=IFERROR({1,2},A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 282,
+            "formula": "=IFERROR(A1:A2,B1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 609,
+            "formula": "=IFERROR((A1, C1), 99)"
+          },
+          {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 124,
+            "line": 156,
             "formula": "=IFERROR(42,A1)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 142,
+            "line": 174,
             "formula": "=IF(IFERROR(42,A1),1,0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 157,
+            "line": 189,
             "formula": "=IF(TRUE,IFERROR(B1,A1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 175,
+            "line": 207,
             "formula": "=IFERROR(IF(TRUE,B1+B1,0),A1)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 182,
+            "line": 214,
             "formula": "=IFERROR(IF(FALSE,A1,B1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 189,
+            "line": 221,
             "formula": "=IFERROR(IF(FALSE,B1,A1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 209,
+            "line": 241,
             "formula": "=IFERROR(B1,A1)"
           }
         ],
@@ -5796,8 +6532,29 @@
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
+          "=IFERROR(MAX(IF(A1:A2,B1+1,C1+1)),999)",
+          "=IFERROR(D1,99)",
+          "=IFERROR(SUM(IF(A1:A2,5,C1)),B1)",
+          "=SUM(IFERROR(SourceValue,B1))",
+          "=SUM(IFERROR(IFS(SourceValue,D1,TRUE,1),B1))",
+          "=SUM(IFERROR(SWITCH(SourceValue,1,E1,3),B1))",
+          "=SUM(IFERROR(MultiSource,B1))",
+          "=SUM(IFERROR(IFS(MultiSource,B1,TRUE,1),B1))",
+          "=SUM(IFERROR(SWITCH(MultiSource,1,B1,3),B1))",
+          "=IFS(FALSE,99,IFERROR(B1,1),C1,TRUE,30)",
+          "=SWITCH(1,IFERROR(B1,1),C1,30)",
+          "=IFERROR(IFS(A1,B1),12)",
+          "=IFERROR(SWITCH(1,A1,C1),13)",
+          "=IFERROR(IFS(A1,1,1/0,D1),14)",
+          "=IFERROR(A1,5)",
+          "=IFERROR(A1,6)",
+          "=IFERROR(1/0,{10;20})",
+          "=IFERROR({1,#DIV/0!,#N/A},{10;20})",
+          "=IFERROR({1,2},A1)",
+          "=IFERROR(A1:A2,B1)",
           "=IFERROR(1/0,\"fallback\")",
           "=IFERROR(42,1/0)",
+          "=IFERROR((A1, C1), 99)",
           "=IFERROR(42,A1)",
           "=IF(IFERROR(42,A1),1,0)",
           "=IF(TRUE,IFERROR(B1,A1),0)",
@@ -5809,21 +6566,40 @@
         "exhaustive": false
       },
       "remainingCoverageGaps": [
-        "No inline typed-error-input scenario recorded by literal discovery; arity error boundaries are tested. Referenced errors and template-driven error cases may exist in linked tests.",
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L29",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L72",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L86",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L126",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L127",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L128",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L130",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L131",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L132",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L170",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L188",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L189",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L190",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L58",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L59",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L164",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L168",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L220",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L282",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L36",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L37",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L124",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L142",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L157",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L175",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L182",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L609",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L156",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L174",
         "packages/core/src/tests/formula/workbook-evaluate.test.ts#L189",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L209"
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L207",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L214",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L221",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L241"
       ],
-      "existingScenarioCount": 9,
+      "existingScenarioCount": 30,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -5864,7 +6640,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/logical.ts",
-        "line": 66,
+        "line": 432,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -5876,7 +6652,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": ["numeric"],
+        "observedInputs": ["numeric", "array"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -5885,6 +6661,16 @@
       "errors": {
         "arityValueError": true,
         "typedErrorInputCases": [
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 175,
+            "formula": "=IFNA({1,#N/A},{10,20})"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 225,
+            "formula": "=IFNA({1,#DIV/0!},C1)"
+          },
           {
             "file": "packages/core/src/tests/formula/expanded-functions.test.ts",
             "line": 29,
@@ -5895,14 +6681,20 @@
       },
       "references": {
         "applicable": true,
-        "scenarios": [],
+        "scenarios": [
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 225,
+            "formula": "=IFNA({1,#DIV/0!},C1)"
+          }
+        ],
         "typedReferenceVariant": null,
-        "existingExpectedReferenceVariant": "packages/core/src/tests/formula/registry-coverage.test.ts",
+        "existingExpectedReferenceVariant": null,
         "scope": "Cell/range cases plus generated typed cell or matrix replacements for literal arguments; not every reference syntax for every function."
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=IFNA(#N/A,7)"],
+        "formulaCases": ["=IFNA({1,#N/A},{10,20})", "=IFNA({1,#DIV/0!},C1)", "=IFNA(#N/A,7)"],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -5910,18 +6702,13 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/expanded-functions.test.ts#L29",
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L51"
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L175",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L225",
+        "packages/core/src/tests/formula/expanded-functions.test.ts#L29"
       ],
-      "existingScenarioCount": 1,
+      "existingScenarioCount": 3,
       "addedIndependentCase": null,
-      "addedReferenceCase": {
-        "name": "IFNA",
-        "formula": "=IFNA(#N/A,7)",
-        "expected": 7,
-        "sourceTest": "packages/core/src/tests/formula/expanded-functions.test.ts#L29",
-        "sourceExpectedExpression": "7"
-      },
+      "addedReferenceCase": null,
       "sourceDocumentation": {
         "excel": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
         "provenance": "Existing official function inventory link; not proof of a cross-app execution result."
@@ -5960,7 +6747,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/logical.ts",
-        "line": 86,
+        "line": 444,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -6050,7 +6837,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/logical.ts",
-        "line": 97,
+        "line": 455,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -6138,7 +6925,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/logical.ts",
-        "line": 108,
+        "line": 466,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -6224,7 +7011,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/logical.ts",
-        "line": 119,
+        "line": 477,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -6305,7 +7092,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/logical.ts",
-        "line": 133,
+        "line": 491,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -6384,7 +7171,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/logical.ts",
-        "line": 144,
+        "line": 502,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -6471,7 +7258,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/logical.ts",
-        "line": 155,
+        "line": 513,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -6483,7 +7270,7 @@
         "aboveMaximumTest": "n/a: variadic registry contract"
       },
       "coercion": {
-        "observedInputs": ["logical", "numeric"],
+        "observedInputs": ["logical", "numeric", "array"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -6496,14 +7283,80 @@
       },
       "references": {
         "applicable": true,
-        "scenarios": [],
+        "scenarios": [
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 127,
+            "formula": "=SUM(IFERROR(IFS(SourceValue,D1,TRUE,1),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 131,
+            "formula": "=SUM(IFERROR(IFS(MultiSource,B1,TRUE,1),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 159,
+            "formula": "=IFS(FALSE,B1,A1=1,2,TRUE,3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 170,
+            "formula": "=IFS(FALSE,99,IFERROR(B1,1),C1,TRUE,30)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 188,
+            "formula": "=IFERROR(IFS(A1,B1),12)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 190,
+            "formula": "=IFERROR(IFS(A1,1,1/0,D1),14)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 230,
+            "formula": "=IFS({TRUE;TRUE},10,TRUE,E1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 235,
+            "formula": "=IFS({FALSE;FALSE},G1,{TRUE;TRUE},5)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 245,
+            "formula": "=IFS(TRUE,{10;20},FALSE,K1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 293,
+            "formula": "=IFS(E1:E2,F1,G1:G2,H1)"
+          }
+        ],
         "typedReferenceVariant": null,
-        "existingExpectedReferenceVariant": "packages/core/src/tests/formula/registry-coverage.test.ts",
+        "existingExpectedReferenceVariant": null,
         "scope": "Cell/range cases plus generated typed cell or matrix replacements for literal arguments; not every reference syntax for every function."
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=IFS(FALSE,1,TRUE,2,TRUE,1/0)", "=IFS(FALSE,1,FALSE)"],
+        "formulaCases": [
+          "=SUM(IFERROR(IFS(SourceValue,D1,TRUE,1),B1))",
+          "=SUM(IFERROR(IFS(MultiSource,B1,TRUE,1),B1))",
+          "=IFS(FALSE,B1,A1=1,2,TRUE,3)",
+          "=IFS(FALSE,99,IFERROR(B1,1),C1,TRUE,30)",
+          "=IFERROR(IFS(A1,B1),12)",
+          "=IFERROR(IFS(A1,1,1/0,D1),14)",
+          "=IFS({TRUE;FALSE},10,{FALSE;TRUE},{20,30})",
+          "=IFS({TRUE;FALSE},10)",
+          "=IFS({TRUE;TRUE},10,TRUE,E1)",
+          "=IFS({FALSE;FALSE},G1,{TRUE;TRUE},5)",
+          "=IFS(TRUE,{10;20},FALSE,K1)",
+          "=IFS(E1:E2,F1,G1:G2,H1)",
+          "=IFS(FALSE,1,TRUE,2,TRUE,1/0)",
+          "=IFS(FALSE,1,FALSE)"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -6511,19 +7364,24 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L127",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L131",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L159",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L170",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L188",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L190",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L179",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L186",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L230",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L235",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L245",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L293",
         "packages/core/src/tests/formula/expanded-functions.test.ts#L28",
-        "packages/core/src/tests/formula/function-regressions.test.ts#L86",
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L51"
+        "packages/core/src/tests/formula/function-regressions.test.ts#L86"
       ],
-      "existingScenarioCount": 2,
+      "existingScenarioCount": 14,
       "addedIndependentCase": null,
-      "addedReferenceCase": {
-        "name": "IFS",
-        "formula": "=IFS(FALSE,1,TRUE,2,TRUE,1/0)",
-        "expected": 2,
-        "sourceTest": "packages/core/src/tests/formula/expanded-functions.test.ts#L28",
-        "sourceExpectedExpression": "2"
-      },
+      "addedReferenceCase": null,
       "sourceDocumentation": {
         "excel": "https://support.microsoft.com/en-us/excel/functions/ifs-function",
         "provenance": "Existing official function inventory link; not proof of a cross-app execution result."
@@ -6569,7 +7427,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/logical.ts",
-        "line": 183,
+        "line": 525,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -6581,7 +7439,7 @@
         "aboveMaximumTest": "n/a: variadic registry contract"
       },
       "coercion": {
-        "observedInputs": ["text", "numeric", "logical"],
+        "observedInputs": ["numeric", "text", "logical", "array"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -6596,6 +7454,51 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 128,
+            "formula": "=SUM(IFERROR(SWITCH(SourceValue,1,E1,3),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 132,
+            "formula": "=SUM(IFERROR(SWITCH(MultiSource,1,B1,3),B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 160,
+            "formula": "=SWITCH(1,A1,10,20)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 161,
+            "formula": "=SWITCH(1,A1,10,1,30,D1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 170,
+            "formula": "=SWITCH(1,IFERROR(B1,1),C1,30)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 189,
+            "formula": "=IFERROR(SWITCH(1,A1,C1),13)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 194,
+            "formula": "=SWITCH(A1,\"null\",\"str\",0,\"zero\")"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 240,
+            "formula": "=SWITCH({1;2},1,\"a\",2,\"b\",I1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 298,
+            "formula": "=SWITCH(E1:E2,1,F1,0,H1,K1)"
+          },
+          {
             "file": "packages/core/src/tests/formula/function-regressions.test.ts",
             "line": 93,
             "formula": "=SWITCH(TRUE,TRUE,42,A1)"
@@ -6607,7 +7510,25 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=SWITCH(\"b\",\"a\",1,\"b\",2,0)", "=SWITCH(TRUE,TRUE,42,A1)"],
+        "formulaCases": [
+          "=SUM(IFERROR(SWITCH(SourceValue,1,E1,3),B1))",
+          "=SUM(IFERROR(SWITCH(MultiSource,1,B1,3),B1))",
+          "=SWITCH(1,A1,10,20)",
+          "=SWITCH(1,A1,10,1,30,D1)",
+          "=SWITCH(1,IFERROR(B1,1),C1,30)",
+          "=IFERROR(SWITCH(1,A1,C1),13)",
+          "=SWITCH(1,\"1\",\"str\",1,\"num\")",
+          "=SWITCH(TRUE,\"TRUE\",\"str\",TRUE,\"bool\")",
+          "=SWITCH(A1,\"null\",\"str\",0,\"zero\")",
+          "=SWITCH(\"abc\",\"ABC\",\"match\")",
+          "=SWITCH({1;2;\"1\"},1,\"one\",\"1\",\"str-one\",2,\"two\")",
+          "=SWITCH(1,{1;2},\"hit\",\"miss\")",
+          "=SWITCH({1;2},1,{10,20},2,{30,40})",
+          "=SWITCH({1;2},1,\"a\",2,\"b\",I1)",
+          "=SWITCH(E1:E2,1,F1,0,H1,K1)",
+          "=SWITCH(\"b\",\"a\",1,\"b\",2,0)",
+          "=SWITCH(TRUE,TRUE,42,A1)"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -6615,10 +7536,25 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L128",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L132",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L160",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L161",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L170",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L189",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L192",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L193",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L194",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L195",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L197",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L202",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L206",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L240",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L298",
         "packages/core/src/tests/formula/expanded-functions.test.ts#L30",
         "packages/core/src/tests/formula/function-regressions.test.ts#L93"
       ],
-      "existingScenarioCount": 2,
+      "existingScenarioCount": 17,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -6659,7 +7595,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 163,
+        "line": 298,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -6689,6 +7625,11 @@
             "file": "packages/core/src/tests/formula/runtime-functions.test.ts",
             "line": 49,
             "formula": "=AVERAGE(A1:B2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 659,
+            "formula": "=AVERAGE(S3:S1!A1)"
           }
         ],
         "typedReferenceVariant": null,
@@ -6697,7 +7638,12 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=AVERAGE(1e308,1e308)", "=AVERAGE(SEQUENCE(2,2))", "=AVERAGE(A1:B2)"],
+        "formulaCases": [
+          "=AVERAGE(1e308,1e308)",
+          "=AVERAGE(SEQUENCE(2,2))",
+          "=AVERAGE(A1:B2)",
+          "=AVERAGE(S3:S1!A1)"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -6708,9 +7654,10 @@
       "tests": [
         "packages/core/src/tests/formula/function-regressions.test.ts#L30",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L82",
-        "packages/core/src/tests/formula/runtime-functions.test.ts#L49"
+        "packages/core/src/tests/formula/runtime-functions.test.ts#L49",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L659"
       ],
-      "existingScenarioCount": 3,
+      "existingScenarioCount": 4,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -6751,7 +7698,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 174,
+        "line": 309,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -6883,7 +7830,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 185,
+        "line": 320,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -6911,7 +7858,7 @@
         "scenarios": [
           {
             "file": "packages/core/src/tests/formula/registry-coverage.test.ts",
-            "line": 171,
+            "line": 172,
             "formula": "=COUNTA(D1:D4)"
           },
           {
@@ -6935,7 +7882,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L171",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L172",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L57",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -6980,7 +7927,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 202,
+        "line": 337,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -7007,8 +7954,18 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/function-regressions.test.ts",
+            "line": 122,
+            "formula": "=COUNTBLANK(A1:A5)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 611,
+            "formula": "=COUNTBLANK((A1, C1))"
+          },
+          {
             "file": "packages/core/src/tests/formula/registry-coverage.test.ts",
-            "line": 170,
+            "line": 171,
             "formula": "=COUNTBLANK(D1:D4)"
           },
           {
@@ -7023,7 +7980,12 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=COUNTBLANK(D1:D4)", "=COUNTBLANK(D1:D4)"],
+        "formulaCases": [
+          "=COUNTBLANK(A1:A5)",
+          "=COUNTBLANK((A1, C1))",
+          "=COUNTBLANK(D1:D4)",
+          "=COUNTBLANK(D1:D4)"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -7032,11 +7994,13 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L170",
+        "packages/core/src/tests/formula/function-regressions.test.ts#L122",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L611",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L171",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L58",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
-      "existingScenarioCount": 0,
+      "existingScenarioCount": 2,
       "addedIndependentCase": {
         "name": "COUNTBLANK",
         "formula": "=COUNTBLANK(D1:D4)",
@@ -7081,7 +8045,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 215,
+        "line": 366,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -7108,6 +8072,11 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/function-regressions.test.ts",
+            "line": 163,
+            "formula": "=MIN(A1:A130000)"
+          },
+          {
             "file": "packages/core/src/tests/formula/runtime-functions.test.ts",
             "line": 51,
             "formula": "=MIN(A1:B2)"
@@ -7125,6 +8094,7 @@
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
+          "=MIN(A1:A130000)",
           "=MIN(SEQUENCE(2,2))",
           "=MIN(A1:B2)",
           "=MIN(TRUE,\"2\")",
@@ -7138,13 +8108,14 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/function-regressions.test.ts#L163",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L84",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L51",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L64",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L71",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L84"
       ],
-      "existingScenarioCount": 5,
+      "existingScenarioCount": 6,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -7185,7 +8156,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 226,
+        "line": 377,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -7197,7 +8168,7 @@
         "aboveMaximumTest": "n/a: variadic registry contract"
       },
       "coercion": {
-        "observedInputs": ["text", "logical", "numeric"],
+        "observedInputs": ["numeric", "text", "logical"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -7212,6 +8183,16 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 29,
+            "formula": "=IFERROR(MAX(IF(A1:A2,B1+1,C1+1)),999)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/function-regressions.test.ts",
+            "line": 168,
+            "formula": "=MAX(A1:A130000)"
+          },
+          {
             "file": "packages/core/src/tests/formula/runtime-functions.test.ts",
             "line": 52,
             "formula": "=MAX(A1:B2)"
@@ -7223,7 +8204,13 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=MAX(A1:B2)", "=MAX(TRUE,\"2\")", "=MAX(1e308,1e308)"],
+        "formulaCases": [
+          "=IFERROR(MAX(IF(A1:A2,B1+1,C1+1)),999)",
+          "=MAX(A1:A130000)",
+          "=MAX(A1:B2)",
+          "=MAX(TRUE,\"2\")",
+          "=MAX(1e308,1e308)"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -7231,11 +8218,13 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L29",
+        "packages/core/src/tests/formula/function-regressions.test.ts#L168",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L52",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L65",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L85"
       ],
-      "existingScenarioCount": 3,
+      "existingScenarioCount": 5,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -7275,7 +8264,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 237,
+        "line": 388,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -7287,7 +8276,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": ["text"],
+        "observedInputs": ["text", "numeric"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -7310,6 +8299,16 @@
             "file": "packages/core/src/tests/formula/function-regressions.test.ts",
             "line": 69,
             "formula": "=COUNTIF(A1:A3,\"<>ap*\")"
+          },
+          {
+            "file": "packages/core/src/tests/formula/function-regressions.test.ts",
+            "line": 132,
+            "formula": "=COUNTIF(A1:A4,\"\")"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 610,
+            "formula": "=COUNTIF((A1, C1), 1)"
           }
         ],
         "typedReferenceVariant": null,
@@ -7318,7 +8317,12 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=COUNTIF(A1:A3,\"ap*\")", "=COUNTIF(A1:A3,\"<>ap*\")"],
+        "formulaCases": [
+          "=COUNTIF(A1:A3,\"ap*\")",
+          "=COUNTIF(A1:A3,\"<>ap*\")",
+          "=COUNTIF(A1:A4,\"\")",
+          "=COUNTIF((A1, C1), 1)"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -7327,9 +8331,11 @@
       ],
       "tests": [
         "packages/core/src/tests/formula/expanded-functions.test.ts#L60",
-        "packages/core/src/tests/formula/function-regressions.test.ts#L69"
+        "packages/core/src/tests/formula/function-regressions.test.ts#L69",
+        "packages/core/src/tests/formula/function-regressions.test.ts#L132",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L610"
       ],
-      "existingScenarioCount": 2,
+      "existingScenarioCount": 4,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -7369,7 +8375,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 248,
+        "line": 399,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -7466,7 +8472,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 260,
+        "line": 411,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -7478,7 +8484,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": ["text", "numeric"],
+        "observedInputs": ["numeric", "text"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -7493,6 +8499,26 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 205,
+            "formula": "=SUMIF(A1:A2,1,B1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 209,
+            "formula": "=SUMIF(A1:A2,1,F1:F2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 224,
+            "formula": "=SUMIF(A1:A2,1,B1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 238,
+            "formula": "=SUMIF(A1:A2,1,B1)"
+          },
+          {
             "file": "packages/core/src/tests/formula/expanded-functions.test.ts",
             "line": 61,
             "formula": "=SUMIF(A1:A3,\"ap*\",B1:B3)"
@@ -7506,6 +8532,11 @@
             "file": "packages/core/src/tests/formula/function-regressions.test.ts",
             "line": 81,
             "formula": "=SUMIF(A1:A2,\">0\",B1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/function-regressions.test.ts",
+            "line": 127,
+            "formula": "=SUMIF(A1:A3,\"banana\",B1:B3)"
           }
         ],
         "typedReferenceVariant": null,
@@ -7515,9 +8546,14 @@
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
+          "=SUMIF(A1:A2,1,B1)",
+          "=SUMIF(A1:A2,1,F1:F2)",
+          "=SUMIF(A1:A2,1,B1)",
+          "=SUMIF(A1:A2,1,B1)",
           "=SUMIF(A1:A3,\"ap*\",B1:B3)",
           "=SUMIF(A1:A2,\">0\",B1:B2)",
-          "=SUMIF(A1:A2,\">0\",B1)"
+          "=SUMIF(A1:A2,\">0\",B1)",
+          "=SUMIF(A1:A3,\"banana\",B1:B3)"
         ],
         "exhaustive": false
       },
@@ -7526,11 +8562,16 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L205",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L209",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L224",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L238",
         "packages/core/src/tests/formula/expanded-functions.test.ts#L61",
         "packages/core/src/tests/formula/function-regressions.test.ts#L34",
-        "packages/core/src/tests/formula/function-regressions.test.ts#L81"
+        "packages/core/src/tests/formula/function-regressions.test.ts#L81",
+        "packages/core/src/tests/formula/function-regressions.test.ts#L127"
       ],
-      "existingScenarioCount": 3,
+      "existingScenarioCount": 8,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -7573,7 +8614,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 284,
+        "line": 435,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -7663,7 +8704,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 307,
+        "line": 458,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -7675,7 +8716,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": ["text", "numeric"],
+        "observedInputs": ["numeric", "text"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -7689,6 +8730,16 @@
       "references": {
         "applicable": true,
         "scenarios": [
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 206,
+            "formula": "=AVERAGEIF(A1:A2,1,B1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 226,
+            "formula": "=AVERAGEIF(A2:A1,1,B1:B1)"
+          },
           {
             "file": "packages/core/src/tests/formula/expanded-functions.test.ts",
             "line": 63,
@@ -7706,7 +8757,12 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=AVERAGEIF(B1:B3,\">2\")", "=AVERAGEIF(A1:A2,\">0\",B1)"],
+        "formulaCases": [
+          "=AVERAGEIF(A1:A2,1,B1)",
+          "=AVERAGEIF(A2:A1,1,B1:B1)",
+          "=AVERAGEIF(B1:B3,\">2\")",
+          "=AVERAGEIF(A1:A2,\">0\",B1)"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -7714,10 +8770,12 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L206",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L226",
         "packages/core/src/tests/formula/expanded-functions.test.ts#L63",
         "packages/core/src/tests/formula/function-regressions.test.ts#L82"
       ],
-      "existingScenarioCount": 2,
+      "existingScenarioCount": 4,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -7760,7 +8818,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 335,
+        "line": 486,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -7854,7 +8912,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 358,
+        "line": 509,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -7944,7 +9002,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 376,
+        "line": 527,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -8031,7 +9089,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 387,
+        "line": 538,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -8122,7 +9180,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 398,
+        "line": 549,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -8227,7 +9285,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 409,
+        "line": 560,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -8319,7 +9377,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 420,
+        "line": 571,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -8408,7 +9466,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 429,
+        "line": 580,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -8503,7 +9561,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 429,
+        "line": 580,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -8598,7 +9656,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 429,
+        "line": 580,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -8693,7 +9751,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 429,
+        "line": 580,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -8788,7 +9846,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 429,
+        "line": 580,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -8876,7 +9934,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 429,
+        "line": 580,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -8971,7 +10029,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 429,
+        "line": 580,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -9012,7 +10070,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L145",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L146",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L68",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -9061,7 +10119,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 429,
+        "line": 580,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -9102,7 +10160,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L146",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L147",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L69",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -9150,7 +10208,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 442,
+        "line": 593,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -9244,7 +10302,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 442,
+        "line": 593,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -9272,7 +10330,7 @@
         "scenarios": [
           {
             "file": "packages/core/src/tests/formula/registry-coverage.test.ts",
-            "line": 147,
+            "line": 148,
             "formula": "=PERCENTILE.EXC(A1:A4,0)"
           },
           {
@@ -9296,7 +10354,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L147",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L148",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L71",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -9344,7 +10402,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 442,
+        "line": 593,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -9431,7 +10489,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 442,
+        "line": 593,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -9459,7 +10517,7 @@
         "scenarios": [
           {
             "file": "packages/core/src/tests/formula/registry-coverage.test.ts",
-            "line": 148,
+            "line": 149,
             "formula": "=QUARTILE.EXC(A1:A4,4)"
           },
           {
@@ -9483,7 +10541,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L148",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L149",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L72",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -9535,7 +10593,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 455,
+        "line": 606,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -9633,7 +10691,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 455,
+        "line": 606,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -9728,7 +10786,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 470,
+        "line": 621,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -9769,7 +10827,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L149",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L150",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L75",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -9818,7 +10876,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 481,
+        "line": 632,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -9913,7 +10971,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 492,
+        "line": 643,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -10008,7 +11066,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 503,
+        "line": 654,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -10096,7 +11154,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 514,
+        "line": 665,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -10190,7 +11248,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 525,
+        "line": 676,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -10277,7 +11335,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 449,
+        "line": 600,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -10368,7 +11426,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/statistical.ts",
-        "line": 547,
+        "line": 698,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -11714,9 +12772,49 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 69,
+            "formula": "=SUM(IF(A1:A2>0,B1,SEQUENCE(C1)))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 71,
+            "formula": "=SUM(IF(A1>0,B1,SEQUENCE(C1)))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 99,
+            "formula": "=SUM(IF(A1:A2,B1,SEQUENCE(C1)+D1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 100,
+            "formula": "=SUM(IF(A1:A2,B1,IF(C1=3,SEQUENCE(C1),E1)))"
+          },
+          {
             "file": "packages/core/src/tests/formula/calculation-session/manual.test.ts",
             "line": 85,
             "formula": "=SEQUENCE(A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
+            "line": 126,
+            "formula": "=SEQUENCE(A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
+            "line": 163,
+            "formula": "=IF(A1,SEQUENCE(3),0)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
+            "line": 22,
+            "formula": "=SEQUENCE(2,1,C1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
+            "line": 24,
+            "formula": "=SEQUENCE(2,1,F2+1)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-spill.test.ts",
@@ -11731,20 +12829,33 @@
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
+          "=SUM(IF(A1:A2>0,B1,SEQUENCE(C1)))",
+          "=SUM(IF(A1>0,B1,SEQUENCE(C1)))",
+          "=SUM(IF(A1:A2,B1,SEQUENCE(C1)+D1))",
+          "=SUM(IF(A1:A2,B1,IF(C1=3,SEQUENCE(C1),E1)))",
           "=SEQUENCE(A1)",
+          "=SEQUENCE(A1)",
+          "=SEQUENCE(3)",
+          "=IF(A1,SEQUENCE(3),0)",
           "=SEQUENCE(2,3,4,2)",
           "=SEQUENCE(3,,2)",
           "=SEQUENCE(3)*2",
           "=IF(SEQUENCE(3)>1,SEQUENCE(3)*10,0)",
           "=SUM(SEQUENCE(3))",
           "=INDEX(SEQUENCE(3,2),0,2)",
+          "=SEQUENCE(400,1)+SEQUENCE(1,400)",
           "=SUM(SEQUENCE(3))",
           "=AVERAGE(SEQUENCE(2,2))",
           "=COUNT(SEQUENCE(2,2),\"x\")",
           "=MIN(SEQUENCE(2,2))",
           "=SUM(SEQUENCE(2),{3;4})",
           "=SUM(SEQUENCE(2),{3;#N/A})",
+          "=@SEQUENCE(3,1,5)",
+          "=SEQUENCE(3,1,11)",
+          "=SEQUENCE(3,1,7)",
           "=SEQUENCE(2)",
+          "=SEQUENCE(2,1,C1)",
+          "=SEQUENCE(2,1,F2+1)",
           "=SEQUENCE(2,2)",
           "=SEQUENCE(2)",
           "=SEQUENCE(2)+A2",
@@ -11759,29 +12870,42 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L69",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L71",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L99",
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L100",
         "packages/core/src/tests/formula/calculation-session/manual.test.ts#L85",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L126",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L145",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L163",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L17",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L31",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L70",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L85",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L90",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L97",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L157",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L81",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L82",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L83",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L84",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L85",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L86",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L492",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L498",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L710",
         "packages/core/src/tests/formula/workbook-cross-sheet.test.ts#L72",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L59",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L81",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L22",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L24",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L91",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L113",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L17",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L26",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L39",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L40",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L62"
       ],
-      "existingScenarioCount": 21,
+      "existingScenarioCount": 34,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -11838,7 +12962,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": ["logical", "numeric", "array"],
+        "observedInputs": ["logical", "numeric", "array", "text"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -11851,14 +12975,23 @@
       },
       "references": {
         "applicable": true,
-        "scenarios": [],
+        "scenarios": [
+          {
+            "file": "packages/core/src/tests/formula/excel-spec-conformance.test.ts",
+            "line": 114,
+            "formula": "=FILTER(A1:A5,(B1:B5=\"x\")*(C1:C5>0))"
+          }
+        ],
         "typedReferenceVariant": null,
-        "existingExpectedReferenceVariant": "packages/core/src/tests/formula/registry-coverage.test.ts",
+        "existingExpectedReferenceVariant": null,
         "scope": "Cell/range cases plus generated typed cell or matrix replacements for literal arguments; not every reference syntax for every function."
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=FILTER({1,10;2,20;3,30},{TRUE;FALSE;TRUE})"],
+        "formulaCases": [
+          "=FILTER({1,10;2,20;3,30},{TRUE;FALSE;TRUE})",
+          "=FILTER(A1:A5,(B1:B5=\"x\")*(C1:C5>0))"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -11867,21 +13000,11 @@
       ],
       "tests": [
         "packages/core/src/tests/formula/dynamic-array.test.ts#L49",
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L51"
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L114"
       ],
-      "existingScenarioCount": 1,
+      "existingScenarioCount": 2,
       "addedIndependentCase": null,
-      "addedReferenceCase": {
-        "name": "FILTER",
-        "formula": "=FILTER({1,10;2,20;3,30},{TRUE;FALSE;TRUE})",
-        "expected": {
-          "kind": "formula-array",
-          "rows": [
-            [1, 10],
-            [3, 30]
-          ]
-        }
-      },
+      "addedReferenceCase": null,
       "sourceDocumentation": {
         "excel": "https://support.microsoft.com/en-us/excel/functions/filter-function",
         "provenance": "Existing official function inventory link; not proof of a cross-app execution result."
@@ -12061,7 +13184,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L151",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L152",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L89",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -12346,7 +13469,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L152",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L153",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L105",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -12442,7 +13565,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L153",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L154",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L116",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -12916,7 +14039,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L176",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L177",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L132",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -13152,7 +14275,7 @@
         "typedErrorInputCases": [
           {
             "file": "packages/core/src/tests/formula/registry-coverage.test.ts",
-            "line": 174,
+            "line": 175,
             "formula": "=ISERROR(#DIV/0!)"
           },
           {
@@ -13180,7 +14303,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L174",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L175",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L135",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -13340,7 +14463,7 @@
         "typedErrorInputCases": [
           {
             "file": "packages/core/src/tests/formula/registry-coverage.test.ts",
-            "line": 175,
+            "line": 176,
             "formula": "=ISNA(#DIV/0!)"
           },
           {
@@ -13368,7 +14491,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L175",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L176",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L136",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -13508,7 +14631,7 @@
         "typedErrorInputCases": [
           {
             "file": "packages/core/src/tests/formula/registry-coverage.test.ts",
-            "line": 173,
+            "line": 174,
             "formula": "=N(#N/A)"
           }
         ],
@@ -13530,8 +14653,8 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L172",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L173",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L174",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L137",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -13998,7 +15121,7 @@
         "name": "INDEX",
         "category": "Lookup",
         "minArgs": 2,
-        "maxArgs": 3,
+        "maxArgs": 4,
         "arguments": [
           {
             "name": "array"
@@ -14008,6 +15131,10 @@
           },
           {
             "name": "column_num",
+            "optional": true
+          },
+          {
+            "name": "area_num",
             "optional": true
           }
         ],
@@ -14023,19 +15150,19 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 85,
+        "line": 426,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
       "arguments": {
-        "signature": "INDEX(array, row_num, [column_num])",
+        "signature": "INDEX(array, row_num, [column_num], [area_num])",
         "min": 2,
-        "max": 3,
+        "max": 4,
         "belowMinimumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: below minimum arity returns VALUE",
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": ["numeric"],
+        "observedInputs": ["numeric", "array"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -14049,6 +15176,11 @@
       "references": {
         "applicable": true,
         "scenarios": [
+          {
+            "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
+            "line": 102,
+            "formula": "=SUM(IF(A1:A2,B1,INDEX(G1:G2,1)))"
+          },
           {
             "file": "packages/core/src/tests/formula/expanded-functions.test.ts",
             "line": 79,
@@ -14068,6 +15200,46 @@
             "file": "packages/core/src/tests/formula/lookup-functions.test.ts",
             "line": 100,
             "formula": "=INDEX(A1:A3,3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 597,
+            "formula": "=INDEX((A1:B2, C1:D2), 2, 1, 2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 598,
+            "formula": "=INDEX((A1:B2, C1:D2), 0, 2, 2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 602,
+            "formula": "=INDEX((A1:B2, C1:D2), 1, 1, 3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 605,
+            "formula": "=ROW(INDEX((A1:B2, C1:D2), 2, 2, 2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 606,
+            "formula": "=COLUMN(INDEX((A1:B2, C1:D2), 2, 2, 2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 674,
+            "formula": "=INDEX(S1:S3!A1:A1, 1, 1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 843,
+            "formula": "=ISFORMULA(INDEX(A1:B2, 1, 2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 844,
+            "formula": "=FORMULATEXT(INDEX(A1:B2, 1, 2))"
           }
         ],
         "typedReferenceVariant": null,
@@ -14077,11 +15249,21 @@
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
+          "=SUM(IF(A1:A2,B1,INDEX(G1:G2,1)))",
           "=INDEX(SEQUENCE(3,2),0,2)",
           "=INDEX(B2:C3,2,1)",
           "=INDEX(A1:B2,0,2)",
           "=INDEX(A1:B2,2,0)",
-          "=INDEX(A1:A3,3)"
+          "=INDEX(A1:A3,3)",
+          "=INDEX((A1:B2, C1:D2), 2, 1, 2)",
+          "=INDEX((A1:B2, C1:D2), 0, 2, 2)",
+          "=INDEX((A1:B2, C1:D2), 1, 1, 3)",
+          "=ROW(INDEX((A1:B2, C1:D2), 2, 2, 2))",
+          "=COLUMN(INDEX((A1:B2, C1:D2), 2, 2, 2))",
+          "=INDEX(S1:S3!A1:A1, 1, 1)",
+          "=ISFORMULA(INDEX(A1:B2, 1, 2))",
+          "=FORMULATEXT(INDEX(A1:B2, 1, 2))",
+          "=ISREF(INDEX({1,2},1,1))"
         ],
         "exhaustive": false
       },
@@ -14091,13 +15273,23 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L102",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L97",
         "packages/core/src/tests/formula/expanded-functions.test.ts#L79",
         "packages/core/src/tests/formula/lookup-functions.test.ts#L54",
         "packages/core/src/tests/formula/lookup-functions.test.ts#L55",
-        "packages/core/src/tests/formula/lookup-functions.test.ts#L100"
+        "packages/core/src/tests/formula/lookup-functions.test.ts#L100",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L597",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L598",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L602",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L605",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L606",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L674",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L843",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L844",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L855"
       ],
-      "existingScenarioCount": 5,
+      "existingScenarioCount": 15,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -14141,7 +15333,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 137,
+        "line": 450,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -14198,6 +15390,7 @@
           "=MATCH(\"b\",A2:A3,0)",
           "=MATCH(\"ap*\",A1:A3,0)",
           "=MATCH(\"a~*\",A1:A3,0)",
+          "=MATCH(\"banana\",A:A,0)",
           "=MATCH(3,A1:A3,0)"
         ],
         "exhaustive": false
@@ -14210,9 +15403,10 @@
         "packages/core/src/tests/formula/expanded-functions.test.ts#L80",
         "packages/core/src/tests/formula/function-regressions.test.ts#L66",
         "packages/core/src/tests/formula/function-regressions.test.ts#L67",
+        "packages/core/src/tests/formula/function-regressions.test.ts#L112",
         "packages/core/src/tests/formula/lookup-functions.test.ts#L101"
       ],
-      "existingScenarioCount": 4,
+      "existingScenarioCount": 5,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -14259,7 +15453,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 164,
+        "line": 496,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -14299,6 +15493,11 @@
             "file": "packages/core/src/tests/formula/lookup-functions.test.ts",
             "line": 102,
             "formula": "=VLOOKUP(3,B1:D3,3,FALSE)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 612,
+            "formula": "=VLOOKUP(1, (A1:B2, C1:D2), 2)"
           }
         ],
         "typedReferenceVariant": null,
@@ -14309,8 +15508,10 @@
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
           "=VLOOKUP(\"b\",A2:C3,3,FALSE)",
+          "=VLOOKUP(\"banana\",A:B,2,FALSE)",
           "=VLOOKUP(1,A1:B2,2,0)",
-          "=VLOOKUP(3,B1:D3,3,FALSE)"
+          "=VLOOKUP(3,B1:D3,3,FALSE)",
+          "=VLOOKUP(1, (A1:B2, C1:D2), 2)"
         ],
         "exhaustive": false
       },
@@ -14320,10 +15521,12 @@
       ],
       "tests": [
         "packages/core/src/tests/formula/expanded-functions.test.ts#L81",
+        "packages/core/src/tests/formula/function-regressions.test.ts#L107",
         "packages/core/src/tests/formula/lookup-functions.test.ts#L70",
-        "packages/core/src/tests/formula/lookup-functions.test.ts#L102"
+        "packages/core/src/tests/formula/lookup-functions.test.ts#L102",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L612"
       ],
-      "existingScenarioCount": 3,
+      "existingScenarioCount": 5,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -14370,7 +15573,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 180,
+        "line": 512,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -14479,7 +15682,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 196,
+        "line": 528,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -14542,7 +15745,8 @@
           "=XLOOKUP(\"z\",A2:A3,B2:B3,\"none\")",
           "=XLOOKUP(\"ap*\",A1:A3,B1:B3,\"missing\",2)",
           "=XLOOKUP(4,D1:D3,E1:E3,\"missing\",-1,2)",
-          "=XLOOKUP(4,F1:F3,G1:G3,\"missing\",1,-2)"
+          "=XLOOKUP(4,F1:F3,G1:G3,\"missing\",1,-2)",
+          "=XLOOKUP(\"apple\",A:A,B:B)"
         ],
         "exhaustive": false
       },
@@ -14555,9 +15759,10 @@
         "packages/core/src/tests/formula/expanded-functions.test.ts#L84",
         "packages/core/src/tests/formula/function-regressions.test.ts#L68",
         "packages/core/src/tests/formula/function-regressions.test.ts#L70",
-        "packages/core/src/tests/formula/function-regressions.test.ts#L71"
+        "packages/core/src/tests/formula/function-regressions.test.ts#L71",
+        "packages/core/src/tests/formula/function-regressions.test.ts#L117"
       ],
-      "existingScenarioCount": 5,
+      "existingScenarioCount": 6,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -14605,7 +15810,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 214,
+        "line": 546,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -14695,7 +15900,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 230,
+        "line": 562,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -14795,7 +16000,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 245,
+        "line": 577,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -14820,14 +16025,33 @@
       },
       "references": {
         "applicable": true,
-        "scenarios": [],
+        "scenarios": [
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 847,
+            "formula": "=FORMULATEXT(CHOOSE(2, A1, B1))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 958,
+            "formula": "=CHOOSE(1, f, g)(A1) + SUM((B1:B2, C1))"
+          }
+        ],
         "typedReferenceVariant": "packages/core/src/tests/formula/registry-coverage.test.ts",
         "existingExpectedReferenceVariant": null,
         "scope": "Cell/range cases plus generated typed cell or matrix replacements for literal arguments; not every reference syntax for every function."
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=CHOOSE(0,1,2)", "=CHOOSE(2,\"first\",\"second\")"],
+        "formulaCases": [
+          "=CHOOSE(1, f, g)(5)",
+          "=FORMULATEXT(CHOOSE(2, A1, B1))",
+          "=CHOOSE(1, f, g)(A1) + SUM((B1:B2, C1))",
+          "=CHOOSE(1, RAND(), SUM)(1)",
+          "=CHOOSE(1, f, g)(RAND())",
+          "=CHOOSE(0,1,2)",
+          "=CHOOSE(2,\"first\",\"second\")"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -14835,11 +16059,16 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L150",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L358",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L847",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L958",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L986",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L991",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L151",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L141",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
-      "existingScenarioCount": 0,
+      "existingScenarioCount": 5,
       "addedIndependentCase": {
         "name": "CHOOSE",
         "formula": "=CHOOSE(2,\"first\",\"second\")",
@@ -14880,7 +16109,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 262,
+        "line": 594,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -14892,7 +16121,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": [],
+        "observedInputs": ["numeric"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": "packages/core/src/tests/formula/registry-coverage.test.ts: references preserve typed values",
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -14907,6 +16136,31 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 561,
+            "formula": "=AREAS((A1:B2, C1:D2) B1:D2)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 593,
+            "formula": "=AREAS((A1:B2, C1:D2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 594,
+            "formula": "=AREAS(((A1, B1), C1:D2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 595,
+            "formula": "=AREAS(A1)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 669,
+            "formula": "=AREAS(S1:S3!A1)"
+          },
+          {
             "file": "packages/core/src/tests/formula/registry-coverage-cases.ts",
             "line": 142,
             "formula": "=AREAS(A1:B4)"
@@ -14918,7 +16172,15 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=AREAS(A1:B4)"],
+        "formulaCases": [
+          "=AREAS((A1:B2, C1:D2) B1:D2)",
+          "=AREAS((A1:B2, C1:D2))",
+          "=AREAS(((A1, B1), C1:D2))",
+          "=AREAS(A1)",
+          "=AREAS(5)",
+          "=AREAS(S1:S3!A1)",
+          "=AREAS(A1:B4)"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -14927,10 +16189,16 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L561",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L593",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L594",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L595",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L596",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L669",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L142",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
-      "existingScenarioCount": 0,
+      "existingScenarioCount": 6,
       "addedIndependentCase": {
         "name": "AREAS",
         "formula": "=AREAS(A1:B4)",
@@ -14971,7 +16239,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 273,
+        "line": 613,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -14998,6 +16266,11 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 615,
+            "formula": "=ROWS((A1, C1))"
+          },
+          {
             "file": "packages/core/src/tests/formula/registry-coverage-cases.ts",
             "line": 143,
             "formula": "=ROWS(A1:B4)"
@@ -15009,7 +16282,7 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=ROWS(A1:B4)"],
+        "formulaCases": ["=ROWS((A1, C1))", "=ROWS(A1:B4)"],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -15018,10 +16291,11 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L615",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L143",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
-      "existingScenarioCount": 0,
+      "existingScenarioCount": 1,
       "addedIndependentCase": {
         "name": "ROWS",
         "formula": "=ROWS(A1:B4)",
@@ -15062,7 +16336,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 287,
+        "line": 627,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -15154,7 +16428,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 301,
+        "line": 641,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -15166,7 +16440,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": [],
+        "observedInputs": ["numeric", "logical"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -15179,32 +16453,64 @@
       },
       "references": {
         "applicable": true,
-        "scenarios": [],
+        "scenarios": [
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 545,
+            "formula": "=ROW(A1:B2 B2:C3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 605,
+            "formula": "=ROW(INDEX((A1:B2, C1:D2), 2, 2, 2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 838,
+            "formula": "=ROW(OFFSET(A1, 1, 0))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 845,
+            "formula": "=ROW(IF(TRUE, A2:A3, B1:B2))"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 849,
+            "formula": "=ROW(@A1:A3)"
+          }
+        ],
         "typedReferenceVariant": null,
-        "existingExpectedReferenceVariant": "packages/core/src/tests/formula/registry-coverage.test.ts",
+        "existingExpectedReferenceVariant": null,
         "scope": "Cell/range cases plus generated typed cell or matrix replacements for literal arguments; not every reference syntax for every function."
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=ROW()"],
+        "formulaCases": [
+          "=ROW()",
+          "=ROW(A1:B2 B2:C3)",
+          "=ROW(INDEX((A1:B2, C1:D2), 2, 2, 2))",
+          "=ROW(OFFSET(A1, 1, 0))",
+          "=ROW(IF(TRUE, A2:A3, B1:B2))",
+          "=ROW(@A1:A3)"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
         "No inline typed-error-input scenario recorded by literal discovery; arity error boundaries are tested. Referenced errors and template-driven error cases may exist in linked tests.",
-        "No dedicated mixed-type coercion scenario; numeric/array calculation cases and typed references where listed are tested.",
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
         "packages/core/src/tests/formula/lookup-functions.test.ts#L82",
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L51"
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L545",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L605",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L838",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L845",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L849"
       ],
-      "existingScenarioCount": 1,
+      "existingScenarioCount": 6,
       "addedIndependentCase": null,
-      "addedReferenceCase": {
-        "name": "ROW",
-        "formula": "=ROW(A11)",
-        "expected": 11
-      },
+      "addedReferenceCase": null,
       "sourceDocumentation": {
         "excel": "https://support.microsoft.com/en-us/excel/functions/row-function",
         "provenance": "Existing official function inventory link; not proof of a cross-app execution result."
@@ -15240,7 +16546,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 312,
+        "line": 652,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -15252,7 +16558,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": [],
+        "observedInputs": ["numeric"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": null,
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -15265,14 +16571,29 @@
       },
       "references": {
         "applicable": true,
-        "scenarios": [],
+        "scenarios": [
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 546,
+            "formula": "=COLUMN(A1:B2 B2:C3)"
+          },
+          {
+            "file": "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts",
+            "line": 606,
+            "formula": "=COLUMN(INDEX((A1:B2, C1:D2), 2, 2, 2))"
+          }
+        ],
         "typedReferenceVariant": null,
-        "existingExpectedReferenceVariant": "packages/core/src/tests/formula/registry-coverage.test.ts",
+        "existingExpectedReferenceVariant": null,
         "scope": "Cell/range cases plus generated typed cell or matrix replacements for literal arguments; not every reference syntax for every function."
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=COLUMN()"],
+        "formulaCases": [
+          "=COLUMN()",
+          "=COLUMN(A1:B2 B2:C3)",
+          "=COLUMN(INDEX((A1:B2, C1:D2), 2, 2, 2))"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -15282,15 +16603,12 @@
       ],
       "tests": [
         "packages/core/src/tests/formula/lookup-functions.test.ts#L83",
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L51"
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L546",
+        "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L606"
       ],
-      "existingScenarioCount": 1,
+      "existingScenarioCount": 3,
       "addedIndependentCase": null,
-      "addedReferenceCase": {
-        "name": "COLUMN",
-        "formula": "=COLUMN(AE1)",
-        "expected": 31
-      },
+      "addedReferenceCase": null,
       "sourceDocumentation": {
         "excel": "https://support.microsoft.com/en-us/excel/functions/column-function",
         "provenance": "Existing official function inventory link; not proof of a cross-app execution result."
@@ -15340,7 +16658,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/lookup.ts",
-        "line": 323,
+        "line": 663,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -17801,7 +19119,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L154",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L155",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L152",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -17970,7 +19288,14 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=TEXT(12.3,\"0.00\")"],
+        "formulaCases": [
+          "=TEXT(-1,\"yyyy-mm-dd\")",
+          "=TEXT(-0.5,\"[h]\")",
+          "=TEXT(-0.5,\"h:mm:ss\")",
+          "=TEXT(99999999,\"yyyy-mm-dd\")",
+          "=TEXT(-1,\"0.00\")",
+          "=TEXT(12.3,\"0.00\")"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
@@ -17978,17 +19303,25 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L350",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L351",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L352",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L353",
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L356",
         "packages/core/src/tests/formula/function-categories.test.ts#L40",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L51"
       ],
-      "existingScenarioCount": 1,
+      "existingScenarioCount": 6,
       "addedIndependentCase": null,
       "addedReferenceCase": {
         "name": "TEXT",
-        "formula": "=TEXT(12.3,\"0.00\")",
-        "expected": "12.30",
-        "sourceTest": "packages/core/src/tests/formula/function-categories.test.ts#L40",
-        "sourceExpectedExpression": "\"12.30\""
+        "formula": "=TEXT(-1,\"yyyy-mm-dd\")",
+        "expected": {
+          "kind": "formula-error",
+          "code": "VALUE"
+        },
+        "sourceTest": "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L350",
+        "sourceExpectedExpression": "createFormulaError(\"VALUE\")"
       },
       "sourceDocumentation": {
         "excel": "https://support.microsoft.com/en-us/excel/functions/text-function",
@@ -18605,7 +19938,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L155",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L156",
         "packages/core/src/tests/formula/time-part-functions.test.ts#L66",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L153",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
@@ -18836,7 +20169,7 @@
         "aboveMaximumTest": "packages/core/src/tests/formula/registry-coverage.test.ts: above maximum arity returns VALUE"
       },
       "coercion": {
-        "observedInputs": ["numeric"],
+        "observedInputs": ["text", "numeric"],
         "strictNumericTypedErrorTests": null,
         "typedReferenceVariant": "packages/core/src/tests/formula/registry-coverage.test.ts: references preserve typed values",
         "scope": "Only linked input types are evidenced. No complete Excel/WPS coercion claim.",
@@ -18862,15 +20195,22 @@
       },
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
-        "formulaCases": ["=HOUR(0.5)", "=HOUR(0.75)", "=HOUR(1)", "=HOUR($A$1)", "=HOUR(0.5)"],
+        "formulaCases": [
+          "=HOUR(\"0.5\")",
+          "=HOUR(0.5)",
+          "=HOUR(0.75)",
+          "=HOUR(1)",
+          "=HOUR($A$1)",
+          "=HOUR(0.5)"
+        ],
         "exhaustive": false
       },
       "remainingCoverageGaps": [
         "No inline typed-error-input scenario recorded by literal discovery; arity error boundaries are tested. Referenced errors and template-driven error cases may exist in linked tests.",
-        "No dedicated mixed-type coercion scenario; numeric/array calculation cases and typed references where listed are tested.",
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L77",
         "packages/core/src/tests/formula/time-part-functions.test.ts#L17",
         "packages/core/src/tests/formula/time-part-functions.test.ts#L18",
         "packages/core/src/tests/formula/time-part-functions.test.ts#L21",
@@ -18878,7 +20218,7 @@
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L156",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
-      "existingScenarioCount": 0,
+      "existingScenarioCount": 1,
       "addedIndependentCase": {
         "name": "HOUR",
         "formula": "=HOUR(0.5)",
@@ -19957,7 +21297,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/date.ts",
-        "line": 655,
+        "line": 656,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -20032,7 +21372,7 @@
       },
       "implementation": {
         "file": "packages/core/src/formula/functions/date.ts",
-        "line": 664,
+        "line": 673,
         "registry": "packages/core/src/formula/functions.ts",
         "runtime": "first-party Core"
       },
@@ -22155,7 +23495,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L156",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L157",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L160",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -22425,7 +23765,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L157",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L158",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L161",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -22514,7 +23854,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L158",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L159",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L162",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
@@ -22783,7 +24123,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
-        "packages/core/src/tests/formula/registry-coverage.test.ts#L159",
+        "packages/core/src/tests/formula/registry-coverage.test.ts#L160",
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L163",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],

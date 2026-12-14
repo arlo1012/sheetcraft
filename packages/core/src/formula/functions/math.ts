@@ -878,6 +878,8 @@ function sumProduct(context: Parameters<FormulaFunctionDefinition["evaluate"]>[0
         usedCols: 1,
         getAt: () => value,
       });
+    } else if (argument.kind === "areas") {
+      return formulaError("VALUE");
     } else {
       const items = [...values(argument)];
       readers.push({

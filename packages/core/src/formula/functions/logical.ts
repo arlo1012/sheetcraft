@@ -14,6 +14,7 @@ function validateScalar(value: FormulaValue): FormulaValue {
 }
 
 export function materializeRuntime(argument: FormulaFunctionArgument): FormulaRuntimeValue {
+  if (argument.kind === "areas") return formulaError("VALUE");
   if (argument.kind === "scalar") return argument.value;
   const bounds = argument.bounds;
   if (!bounds) {

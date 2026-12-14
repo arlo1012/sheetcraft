@@ -121,7 +121,10 @@ type ConditionalMatrixReader = {
   getAt: (row: number, column: number) => FormulaValue;
 };
 
-function toConditionalReader(argument: FormulaFunctionArgument): ConditionalMatrixReader {
+function toConditionalReader(
+  argument: FormulaFunctionArgument,
+): ConditionalMatrixReader | ReturnType<typeof formulaError> {
+  if (argument.kind === "areas") return formulaError("VALUE");
   if (argument.kind === "range" && argument.bounds && argument.getValue) {
     const startRow = argument.bounds.start.row;
     const startCol = argument.bounds.start.column;
@@ -175,6 +178,7 @@ function conditional(
 ): FormulaValue {
   const anchorArg = context.evaluateArgument(0);
   const anchor = toConditionalReader(anchorArg);
+  if (isFormulaError(anchor)) return anchor;
   const criteriaPairs = mode === "count" ? context.argumentCount - 1 : context.argumentCount - 2;
   const valueArg =
     mode === "count" ? undefined : context.evaluateArgument(context.argumentCount - 1);
@@ -185,6 +189,7 @@ function conditional(
   for (let pair = 0; pair < criteriaPairs; pair += 2) {
     const rangeArg = context.evaluateArgument(pair);
     const reader = pair === 0 ? anchor : toConditionalReader(rangeArg);
+    if (isFormulaError(reader)) return reader;
     if (reader.rows !== anchor.rows || reader.cols !== anchor.cols) return formulaError("VALUE");
     const compiled = compileCriterion(scalar(context.evaluateArgument(pair + 1)));
     pairs.push({ reader, compiled });
@@ -196,12 +201,14 @@ function conditional(
   if (valueArg) {
     if (!anchorValueRange) {
       const valueReader = toConditionalReader(valueArg);
+      if (isFormulaError(valueReader)) return valueReader;
       if (valueReader.rows !== anchor.rows || valueReader.cols !== anchor.cols)
         return formulaError("VALUE");
       valueGetAt = valueReader.getAt;
       if (valueReader.usedRows > scanRows) scanRows = valueReader.usedRows;
       if (valueReader.usedCols > scanCols) scanCols = valueReader.usedCols;
     } else {
+      if (valueArg.kind === "areas") return formulaError("VALUE");
       const origin = valueArg.kind === "range" ? valueArg.bounds?.start : valueArg.address;
       if (origin && valueArg.getValue) {
         const read = valueArg.getValue;
@@ -223,6 +230,7 @@ function conditional(
         }
       } else {
         const valueReader = toConditionalReader(valueArg);
+        if (isFormulaError(valueReader)) return valueReader;
         valueGetAt = (row, column) =>
           row < valueReader.rows && column < valueReader.cols
             ? valueReader.getAt(row, column)
@@ -335,6 +343,7 @@ export const STATISTICAL_FUNCTIONS = [
     },
     (context) => {
       const argument = context.evaluateArgument(0);
+      if (argument.kind === "areas") return formulaError("VALUE");
       if (argument.kind === "range" && argument.bounds) {
         const total =
           (argument.bounds.end.row - argument.bounds.start.row + 1) *

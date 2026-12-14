@@ -39,6 +39,29 @@ export type FormulaFunctionMetadata = Readonly<{
   volatile?: boolean;
 }>;
 
+/** A range area is enumerated in row-major order. getValue uses sheet coordinates. */
+export type FormulaRangeAreaArgument = Readonly<{
+  values: Iterable<FormulaValue>;
+  entries?: Iterable<FormulaRangeEntry>;
+  bounds?: FormulaRangeBounds & { sheetName?: string };
+  usedBounds?: FormulaRangeBounds;
+  getValue?: (row: number, column: number) => FormulaValue;
+  getExactLookupIndex?: (
+    direction: "column" | "row",
+    reverse: boolean,
+  ) => FormulaRangeLookupIndex | undefined;
+}>;
+
+export type FormulaScalarReferenceArgument = Readonly<{
+  kind: "scalar";
+  value: FormulaRuntimeValue;
+  source: "reference";
+  /** Present for a direct cell reference when a function needs its anchor. */
+  address?: FormulaAddress & { sheetName?: string };
+  getValue?: (row: number, column: number) => FormulaValue;
+  entries?: Iterable<FormulaRangeEntry>;
+}>;
+
 /** A range is enumerated in row-major order. getValue uses sheet coordinates. */
 export type FormulaFunctionArgument =
   | Readonly<{
@@ -51,21 +74,34 @@ export type FormulaFunctionArgument =
       value: FormulaRuntimeValue;
       source: "literal" | "reference" | "expression" | "omitted";
       /** Present for a direct cell reference when a function needs its anchor. */
-      address?: FormulaAddress;
+      address?: FormulaAddress & { sheetName?: string };
       getValue?: (row: number, column: number) => FormulaValue;
       entries?: Iterable<FormulaRangeEntry>;
     }>
+  | (Readonly<{ kind: "range" }> & FormulaRangeAreaArgument)
   | Readonly<{
-      kind: "range";
+      kind: "areas";
+      areas: readonly FormulaRangeAreaArgument[];
+      is3D?: boolean;
+      sheetSpanCount?: number;
       values: Iterable<FormulaValue>;
       entries?: Iterable<FormulaRangeEntry>;
-      bounds?: FormulaRangeBounds;
-      usedBounds?: FormulaRangeBounds;
-      getValue?: (row: number, column: number) => FormulaValue;
-      getExactLookupIndex?: (
-        direction: "column" | "row",
-        reverse: boolean,
-      ) => FormulaRangeLookupIndex | undefined;
+      bounds?: undefined;
+      getValue?: undefined;
+    }>;
+
+export type ResolvedReferenceArgument =
+  | FormulaScalarReferenceArgument
+  | (Readonly<{ kind: "range" }> & FormulaRangeAreaArgument)
+  | Readonly<{
+      kind: "areas";
+      areas: readonly FormulaRangeAreaArgument[];
+      is3D?: boolean;
+      sheetSpanCount?: number;
+      values: Iterable<FormulaValue>;
+      entries?: Iterable<FormulaRangeEntry>;
+      bounds?: undefined;
+      getValue?: undefined;
     }>;
 
 /** Arguments are evaluated only when the function requests them. */
@@ -77,6 +113,22 @@ export type FormulaFunctionContext = Readonly<{
   /** Clock injection keeps volatile functions deterministic for callers that need it. */
   now?: () => ExcelDateParts;
   address?: FormulaAddress;
+  getCellFormula?: (address: FormulaAddress, sheetName?: string) => string | null | undefined;
+  getSheetIndex?: (sheetName?: string) => number | null;
+  getSheetCount?: () => number;
+  get3DSheetNames?: (startSheet: string, endSheet: string) => readonly string[] | null;
+  resolveDynamicReference?: (
+    refText: string,
+    a1: boolean,
+    baseAddress?: FormulaAddress,
+  ) => ResolvedReferenceArgument | FormulaError;
+  resolveOffsetReference?: (
+    origin: { sheetName?: string; start: FormulaAddress; end: FormulaAddress },
+    rows: number,
+    cols: number,
+    height?: number,
+    width?: number,
+  ) => ResolvedReferenceArgument | FormulaError;
 }>;
 
 export type FormulaFunctionDefinition = Readonly<{
