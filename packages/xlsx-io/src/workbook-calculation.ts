@@ -15,7 +15,7 @@ function isEnabled(value: string | undefined): boolean {
   return value === "1" || value?.toLowerCase() === "true";
 }
 
-/** Reads Excel's workbook-wide calculation policy without relying on ExcelJS's partial model. */
+/** Reads Excel's workbook-wide calculation policy directly from xl/workbook.xml. */
 export function readWorkbookCalculationSettings(
   source: OoxmlPackage | Uint8Array,
 ): WorkbookCalculationSettings {
@@ -43,7 +43,7 @@ export function readWorkbookCalculationSettings(
   }
 }
 
-/** Replaces ExcelJS's generated calcPr so the persisted Core policy survives export. */
+/** Writes the persisted Core calculation policy into calcPr on export. */
 export function writeWorkbookCalculationSettings(
   entries: ArchiveEntries,
   calculation: WorkbookCalculationSettings,

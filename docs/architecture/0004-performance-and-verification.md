@@ -104,26 +104,15 @@ JavaScript to 960/280 KB. Entry CSS becomes 82/12.5 KB; total CSS retains its
 240 KB raw limit and sets gzip to 32 KB. No dependency was added, and deferred
 image tools and previews remain included in the total gates.
 
-Shared cell-edit sessions, eight runtime functions and XLSX IO v1 add a pinned
-ExcelJS browser artifact behind a dedicated, dynamically loaded Worker. The
-first measured production build is 423,082 B entry JavaScript (118,674 B gzip),
-1,947,418 B total JavaScript (553,267 B gzip), and 240,094 B total CSS. Of this,
-the deferred codec is 944,989 B / 260,266 B gzip and its Worker bootstrap is
-29,430 B / 8,750 B gzip. Neither appears in HTML startup scripts or preloads.
-Entry limits become 435/122 KB and total JavaScript 2,000/570 KB; a separate
-1,020/280 KB deferred-Worker cap also applies. Total CSS becomes 242/32.5 KB;
-entry CSS limits remain unchanged. All Worker chunks remain included in totals.
-The gate now also browser-bundles the actual XLSX Worker, round-trips a workbook,
-and checks malformed-file rejection, in addition to the existing Core consumer.
-
-Native in-cell XLSX images add `fflate@0.8.3` through its tree-shakeable browser
-entry because the pinned ExcelJS API exposes drawings, not rich-data cell images.
-It finalizes the freshly generated ZIP without changing the import gate or
-adding codec code to startup imports. The measured deferred assets together are
-1,014,638 B raw / 283,540 B gzip, versus the 1,020,000 / 280,000 B cap. Only the
-deferred gzip limit changes to 288,000 B; its raw cap, entry budgets and total
-JavaScript budgets remain unchanged. The exact dependency license accompanies
-the deployed XLSX notices; generated media is stored without recompression.
+XLSX IO runs a first-party native OOXML codec (`packages/xlsx-io/src/native/`,
+using `fflate`, `fast-xml-parser`, `cfb`, `@noble/*`, and `@scure/base`) behind
+a dedicated, dynamically loaded Web Worker (`workbookXlsx.worker.ts`), superseding
+the historical v1 milestone that wrapped a pinned ExcelJS browser artifact. The
+Worker and codec stay out of HTML startup scripts and preloads. The CI gate
+browser-bundles the actual XLSX Worker, round-trips a workbook, and checks
+malformed-file rejection, in addition to the existing Core consumer. Media bytes
+continue to be stored without recompression, and helper dependency notices live
+under `/third-party/xlsx/`.
 
 The compact workbook footer adds searchable sheet navigation, overflow controls,
 and active-tab visibility while removing unavailable view/zoom buttons. Its
@@ -203,13 +192,11 @@ CSS. Deferred Workers grow from 1,016,241 B / 284,073 B gzip to 1,072,359 B /
 this records existing UI growth separately from the new formatter, and chunk
 splitting does not hide either cost from the total-asset gate.
 
-The formula workbench expands the runtime to 96 functions and adds workbook
-references, scoped names, localized tool menus and function help. An isolated
-`f97d71c7` checkout with its own workspace dependencies measures 721,375 B /
-207,521 B gzip entry JavaScript, 139,148 B / 19,588 B entry CSS, 2,399,420 B /
-693,398 B total JavaScript and 306,956 B / 40,326 B total CSS. These UI gates were
-already exceeded before this change. Its deferred Workers measure 1,098,074 B /
-313,732 B and still fit the old Worker cap.
+The formula workbench and runtime currently provide 240 registered functions
+across 11 categories, workbook references, scoped names, localized tool menus,
+and function help. (Earlier baseline `f97d71c7` measured 721,375 B / 207,521 B
+gzip entry JavaScript, 139,148 B / 19,588 B gzip entry CSS, 2,399,420 B /
+693,398 B total JavaScript, and 306,956 B / 40,326 B total CSS.)
 
 The formula build measures approximately 2,538 KB / 730 KB total JavaScript,
 316.3 KB / 41.3 KB total CSS and 1,143 KB / 325.1 KB deferred Workers. The actual
@@ -218,11 +205,14 @@ feature increment is approximately 138.4 KB JavaScript (36.3 KB gzip), 9.3 KB CS
 The grid and XLSX formula caches both need the same runtime; no new runtime
 dependency is introduced. The 624.5 KB JavaScript entry also imports a shared
 188.4 KB application chunk, so its smaller file alone is not a startup reduction.
-All chunks remain included in total budgets. Limits are now 152/22 KB entry CSS,
-2,600/750 KB total JavaScript, 322/43 KB total CSS and 1,170/335 KB deferred
-Workers. The existing 650/190 KB entry JavaScript gate stays enabled. The Worker
-smoke now round-trips a scoped-range definition and computes its cross-sheet
-formula after structured cloning, in addition to command undo and redo.
+All chunks remain included in total budgets. Current configured budgets in
+`config/bundle-budgets.json` are 650 KB / 190 KB gzip entry JavaScript, 152 KB /
+22 KB gzip entry CSS, 13.6 MB / 4.35 MB gzip total JavaScript, 910 KB / 185 KB
+gzip total CSS, and 3.6 MB / 1.32 MB gzip deferred Workers (covering the XLSX
+Worker, offline dictionary/proofreading workers, lazy chart/equation/docx-preview
+modules, and the full formula engine). The Worker smoke now round-trips a
+scoped-range definition and computes its cross-sheet formula after structured
+cloning, in addition to command undo and redo.
 
 High-risk visible interaction changes additionally require a real-browser
 regression. The regression covers selection, editing and IME, clipboard,

@@ -55,8 +55,8 @@ Label desktop and web editions separately; a web edition's limitations do not
 define the ceiling for desktop parity. Implement from this evidence rather than
 guessing behavior from a button or dialog screenshot.
 
-Continue work on `refactor/native-xlsx-20261009`. Commit verified self-contained
-small requirements; push completed rounds with truthful acceptance notes. Merge
-into the UI branch only after the whole requested round is complete. This plan
-does not authorize npm publication, repository visibility changes or public
-deployment.
+The initial native XLSX and formula migration from `refactor/native-xlsx-20261009`
+is complete and integrated into the workspace; ongoing work continues on the
+active repository branch under these ownership boundaries and acceptance gates.
+This plan does not authorize npm publication, repository visibility changes or
+public deployment.

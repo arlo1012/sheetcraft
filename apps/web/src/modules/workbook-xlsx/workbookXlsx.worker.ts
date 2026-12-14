@@ -15,7 +15,7 @@ worker.addEventListener("message", (event: MessageEvent<XlsxWorkerRequest>) => {
 
 async function handleRequest(request: XlsxWorkerRequest): Promise<void> {
   try {
-    // The codec stays behind this worker-only dynamic import so ExcelJS never enters the app bundle.
+    // The native OOXML codec stays behind this worker-only dynamic import so it never enters the initial app bundle.
     const codec = await import("@sheetcraft/xlsx-io");
     if (request.type === "decode") {
       const input = new Uint8Array(request.bytes);

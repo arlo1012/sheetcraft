@@ -8,10 +8,10 @@ const WORKSHEET_CELL = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/gi;
 /**
  * Returns numeric worksheet values as they are stored in the XLSX XML.
  *
- * ExcelJS eagerly converts date-formatted numeric cells to JavaScript Dates.
- * That loses Excel's two 1900-system sentinel serials (0 and 60) and rounds
- * sub-millisecond times. The codec uses this small, deliberately narrow XML
- * view only to restore a raw number when ExcelJS produced a Date.
+ * The native worksheet reader eagerly converts date-formatted numeric cells to
+ * JavaScript Dates. That loses Excel's two 1900-system sentinel serials (0 and
+ * 60) and rounds sub-millisecond times. The codec uses this small, deliberately
+ * narrow XML view only to restore a raw number when the worksheet reader produced a Date.
  */
 export function readRawWorksheetNumericValues(
   source: OoxmlPackage | Uint8Array,
@@ -26,10 +26,10 @@ export function readRawWorksheetNumericValues(
 /**
  * Returns explicitly stored cell text directions from the XLSX style table.
  *
- * ExcelJS's public alignment model maps both readingOrder="0" and
- * readingOrder="1" to "ltr" when importing. Reading-order zero means
- * context-dependent direction, so retain this narrow raw XML view to restore
- * the distinction without replacing the normal style parser.
+ * The worksheet style reader maps both readingOrder="0" and readingOrder="1"
+ * to "ltr" when importing. Reading-order zero means context-dependent
+ * direction, so retain this narrow raw XML view to restore the distinction
+ * without replacing the normal style parser.
  */
 export function readRawWorksheetTextDirections(
   source: OoxmlPackage | Uint8Array,
@@ -47,7 +47,7 @@ export function readRawWorksheetTextDirections(
   });
 }
 
-/** ExcelJS exposes a hyperlink cell as a link object and can hide its formula. */
+/** Reads raw cell formulas directly from worksheet XML so hyperlink cells retain their formula source. */
 export function readRawWorksheetFormulas(
   source: OoxmlPackage | Uint8Array,
 ): readonly ReadonlyMap<string, string>[] {

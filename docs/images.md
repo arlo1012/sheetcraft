@@ -1,7 +1,7 @@
 # Images
 
-The Home ribbon's Image menu offers **Image in cell** and **Floating image**.
-PNG, JPEG, WebP, and GIF files up to 10 MiB are accepted after browser decoding.
+The Home and Insert ribbons' Image menus offer **Image in cell** and **Floating image**.
+PNG, JPEG, WebP, GIF, bounded BMP, and self-contained static SVG files up to 10 MiB are accepted after browser decoding.
 The Web image-assets module owns binary data and temporary object URLs. Core
 stores only asset references and document placement.
 
@@ -31,11 +31,22 @@ filtered out.
 
 ## Saving
 
-Local autosave stores image references in a V4 workbook snapshot and retains
+Local autosave stores image references in a `V116` workbook snapshot (`CURRENT_SNAPSHOT_VERSION`) and retains
 image blobs in IndexedDB. JSON export includes every referenced blob so the file
 can be imported in another browser. Import validates image bytes and creates
 safe local asset references before replacing the document. Missing local assets
 have a placeholder and prevent exporting an incomplete image bundle.
 
-This version does not provide image/text mixtures, crop/rotate controls, external
-image URL loading, or Excel file import/export.
+Image editing supports rectangular and 147-item shape cropping, quarter-turn
+and arbitrary rotation, horizontal/vertical flipping, color/transparency/effect
+adjustments (brightness, contrast, saturation, presets, opacity, RGB transparent
+color, fill/line, shadow, reflection, glow, soft edges, 3D), annotations,
+grouping/arrangement, format pane editing, and crop/size/picture resets; see
+[Picture Tools](insert/pictures.md) and [Picture Scope](insert/picture-current-scope.md).
+XLSX export supports floating pictures (within the supported native capability
+slice), in-cell images (via Excel rich-data local-image encoding), and worksheet
+backgrounds; XLSX import decodes floating pictures within the supported native
+capability slice and worksheet backgrounds. This version still does not provide
+single-cell image/text mixtures, external image URL loading, Excel rich-data
+in-cell image import, or XLSX export of picture groups, shape-cropped pictures,
+or framed in-cell images.

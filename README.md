@@ -41,16 +41,19 @@ reviewable function/feature inventories, typed error and empty-string content,
 per-workbook date systems, shared reference contracts, and an isolated library
 qualification lab. Product runtime progress and XLSX IO are documented separately.
 
-Core writes feature-dependent snapshots up to V93 and validates V1 through V93
-input. The Web application restores
+Core writes `CURRENT_SNAPSHOT_VERSION` (`V116`, defined in
+`packages/core/src/serialization/schema.ts`) and strictly validates `V116`
+input (rejecting mismatched versions with `unsupported_snapshot_version`). The
+Web application restores
 the current workbook from IndexedDB, automatically saves document edits,
 keeps up to five local recovery versions and offers JSON import/export with
 validation and replacement confirmation. See
 [Saving And Recovery](docs/workbook-persistence.md) for the local-only storage
 scope, multi-tab conflicts, and recovery guarantees.
 
-[XLSX IO v1](docs/xlsx-io.md) adds browser-Worker import/export with import overwrite
-confirmation, direct export downloads, internal compatibility diagnostics, and bounded archive checks.
+[XLSX IO](docs/xlsx-io.md) adds browser-Worker import/export with import overwrite
+confirmation, direct export downloads, internal compatibility diagnostics,
+Office Agile file encryption/decryption, and bounded archive checks.
 XLSX is a supported-subset interchange format; JSON bundles remain the complete
 backup format for images and product-specific metadata.
 
@@ -61,7 +64,9 @@ Ribbon categories, and view/zoom controls have implemented functionality.
 Sheetcraft remains an active-development beta: feature coverage and Excel/WPS
 compatibility vary. Known limits and scoped validation results are recorded in
 the [acceptance reports](docs/acceptance/); scoped passes do not imply a
-full-suite-green or complete-compatibility claim.
+full-suite-green or complete-compatibility claim. Browse the
+[Documentation Index](docs/README.md) for architecture decisions, formula and IO
+contracts, UI standards, and feature archives.
 
 ## Engine ownership
 
@@ -92,9 +97,9 @@ bun run ci
 The Web test tree mirrors source ownership. For example,
 `apps/web/src/modules/workbook/components/` maps to
 `apps/web/src/tests/modules/workbook/components/`. Run the matching directory
-as the aggregate entry instead of adding a package script per scenario. Core
-and Sheet Engine tests run in Node through `bun run test:core` and
-`bun run test:sheet-engine`.
+as the aggregate entry instead of adding a package script per scenario. Core,
+Sheet Engine, and XLSX IO tests run in Node through `bun run test:core`,
+`bun run test:sheet-engine`, and `bun run test:xlsx-io`.
 
 `bun run ci` is the complete non-browser gate. It checks formatting, lint,
 strict types, all unit tests, package boundaries and public imports, a
@@ -127,38 +132,44 @@ component-specific layout and interaction states.
 
 ## Source Modules
 
-- `apps/web/src/app`: Web application bootstrap and top-level composition.
-- `apps/web/src/modules/home-tools`: concrete Home Ribbon tool groups and their
-  formatting and data menus.
-- `apps/web/src/modules/workbook`: formula bar, Sheet tabs, status, and other
-  workbook-facing Vue controls.
-- `apps/web/src/modules/workbook-persistence`: local storage adapter, save/load
-  coordination, file transfer, confirmation, and recovery feedback.
-- `apps/web/src/modules/workbook-xlsx`: browser Worker lifecycle, XLSX file
-  actions and compatibility-report confirmation.
-- `apps/web/src/modules/sheet-grid`: concrete Grid components, clipboard
-  adapter, editor lifecycle, viewport, resize, and drag interactions.
+See the [Documentation Index](docs/README.md) for full architecture, feature, and
+verification docs.
+
+- `apps/web/src/app`: Web application bootstrap, workspace controller, dialog/side-pane
+  hosts, i18n composition, and workspace extensions.
 - `apps/web/src/shared`: proven cross-module Web primitives, utilities, and
-  style tokens.
+  product-owned style tokens.
+- `apps/web/src/modules/` (32 feature modules organized by domain):
+  - **Core grid & rendering**: `sheet-grid`, `sheet-rendering`
+  - **Workbook & persistence**: `workbook`, `workbook-persistence`, `workbook-xlsx`
+  - **Ribbon & tools**: `home-tools`, `insert-tools`, `formula-tools`, `data-tools`,
+    `review-tools`, `view-tools`, `page-layout`, `page-decorations`
+  - **Formatting & styles**: `cell-format`, `cell-styles`, `conditional-formatting`,
+    `table-styles`
+  - **Objects & visuals**: `charts`, `dashboards`, `pivot-tables`, `slicers`,
+    `sparklines`, `sheet-images`, `image-assets`, `sheet-drawings`, `camera`,
+    `flowcharts`, `mind-maps`, `form-controls`, `attachments`
+  - **Utilities**: `hyperlinks`, `text-proofreading`
 - `packages/core`: runtime-neutral workbook model, commands, inverse history,
-  serialization, styles, input rules, queries, and domain errors.
+  serialization, formula engine, styles, input rules, queries, and domain errors.
 - `packages/sheet-engine`: runtime-neutral geometry, selection, extent,
-  viewport state, and automatic row-height calculations.
-- `packages/xlsx-io`: runtime-neutral XLSX byte conversion and compatibility
-  reporting, using a pinned browser artifact behind the Web Worker.
+  viewport state, layout, and automatic row-height calculations.
+- `packages/xlsx-io`: runtime-neutral first-party native OOXML codec, Office
+  encryption/decryption, and compatibility reporting behind the Web Worker.
 
 Do not create a shared abstraction for code used by only one module.
 
 ## Package APIs
 
 Consumers import only the explicit package exports. Deep imports into `src` or
-`dist` are unsupported and rejected by the quality gates.
+`dist` are unsupported and rejected by the quality gates. Each package's
+`package.json` `exports` map is the canonical list of public entrypoints:
 
-| Package                    | Public subpaths                                                                                                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@sheetcraft/core`         | `commands`, `history`, `serialization`, `workbook`, `errors`, `runtime`, `clipboard`, `coordinates`, `formula`, `input`, `search`, `selection-summary`, `style`, `style-state` |
-| `@sheetcraft/sheet-engine` | `extent`, `frozen-layout`, `geometry`, `row-height`, `selection`, `view-state`, `viewport-layout`, `visibility`                                                                |
-| `@sheetcraft/xlsx-io`      | root export: `decodeXlsx`, `encodeXlsx`, typed compatibility reports and errors                                                                                                |
+| Package                    | Public exports (`package.json` `exports`)                                                                                                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@sheetcraft/core`         | Root `.` plus 99 focused subpaths across workbook, commands, history, serialization, formula, styles, tables, pivots, charts, shapes, pictures, and protection (`packages/core/package.json`)       |
+| `@sheetcraft/sheet-engine` | Root `.` plus 23 focused subpaths across geometry, layout, viewport, row height, page layout, text layout, and object layout (`packages/sheet-engine/package.json`)                                 |
+| `@sheetcraft/xlsx-io`      | Root `.` (`decodeXlsx`, `encodeXlsx`, Office encryption helpers, typed compatibility reports and errors) plus `./picture-capabilities` and `./chart-capabilities` (`packages/xlsx-io/package.json`) |
 
 See [Portable Core Consumers](docs/portable-core.md) for deterministic runtime
 ports, serializable commands and snapshots, and Worker/server integration.

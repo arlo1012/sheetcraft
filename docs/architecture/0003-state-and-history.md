@@ -27,10 +27,16 @@ operation and error codes to translated messages when they are displayed.
 
 ### Persistence And Navigation
 
-Cell contents, styles, dimensions, Sheet order and names, frozen panes, filter
-criteria, and merged ranges are document state. User edits to these fields
-are reversible Core commands. Snapshots serialize this state; formula results
-and visibility indexes are derived again after loading.
+Cell contents (literals, raw formulas, errors, cell images), styles, named styles,
+dimensions, hidden axes, Sheet order/names/properties, frozen panes, filter
+criteria, merged ranges, floating images, drawings (charts, shapes, textboxes,
+WordArt, icons, equations), tables, PivotTables, dashboards, conditional
+formatting, data validation, outline groups, subtotal and duplicate rules,
+sparklines, cell notes, hyperlinks, page setup/decorations, defined names,
+workbook theme, calculation settings, date system, and protection metadata are
+document state. User edits to these fields are reversible Core commands.
+Snapshots (`V116`) serialize this state; formula results and visibility indexes
+are derived again after loading.
 
 `activeSheetId` remains in the workbook and snapshot as a reopen preference.
 Ordinary Sheet switching does not enter undo history. Adding or deleting a

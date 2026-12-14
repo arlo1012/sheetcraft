@@ -55,12 +55,17 @@ does not create an undo entry.
 
 ## Snapshots
 
-`serializeWorkbook` writes the versioned `WorkbookSnapshotV2` DTO.
-`deserializeWorkbook` accepts V1 and V2, upgrades V1 literal values to the V2
-content model, and validates formula sources, styles, dimensions, frozen panes,
-filters, and merged ranges. Computed formula caches are not persisted. The
-snapshot contains arrays and plain records rather than internal Maps, so it
-can be serialized as JSON or transferred with structured clone.
+`serializeWorkbook` writes the versioned `WorkbookSnapshot` DTO
+(`CURRENT_SNAPSHOT_VERSION`, currently `V116`).
+`deserializeWorkbook` strictly validates `V116` input across workbook and sheet
+state (cells, formula sources, styles, named styles, dimensions, hidden axes,
+frozen panes, filters, merged ranges, floating images, drawings/charts/shapes/textboxes,
+tables, PivotTables, dashboards, conditional formatting, data validation, outline
+groups, subtotals, duplicate rules, sparklines, notes, hyperlinks, page setup/decorations,
+defined names, theme, calculation settings, and protection). Computed formula
+caches are not persisted. The snapshot contains arrays and plain records rather
+than internal Maps, so it can be serialized as JSON or transferred with
+structured clone.
 
 ```ts
 import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/serialization";
@@ -69,9 +74,10 @@ const payload = structuredClone(serializeWorkbook(session.workbook));
 const restored = deserializeWorkbook(payload);
 ```
 
-`deserializeWorkbook` validates the complete payload and rejects unsupported
-versions with a stable domain error. Consumers must not persist internal
-Workbook, Sheet, Map, or history objects directly.
+`deserializeWorkbook` validates the complete payload and rejects mismatched
+snapshot versions with `unsupported_snapshot_version` (no automatic legacy
+migration). Consumers must not persist internal Workbook, Sheet, Map, or history
+objects directly.
 
 Storage and file/network transports belong to the consuming application.
 Validate a complete incoming snapshot before replacing the current workbook;
@@ -88,8 +94,10 @@ Import from package roots or declared subpaths only:
 ```ts
 import { createWorkbook } from "@sheetcraft/core/workbook";
 import { createSheetGeometry } from "@sheetcraft/sheet-engine/geometry";
+import { decodeXlsx, encodeXlsx } from "@sheetcraft/xlsx-io";
 ```
 
 Paths under `@sheetcraft/core/src`, `@sheetcraft/core/dist`,
-`@sheetcraft/sheet-engine/src`, and `@sheetcraft/sheet-engine/dist` are implementation
+`@sheetcraft/sheet-engine/src`, `@sheetcraft/sheet-engine/dist`,
+`@sheetcraft/xlsx-io/src`, and `@sheetcraft/xlsx-io/dist` are implementation
 details and are rejected by repository checks.

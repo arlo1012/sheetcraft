@@ -1106,7 +1106,7 @@ function writeOutlineGroups(xml: string, groups: readonly XlsxOutlineGroup[]): s
 
 /**
  * `outlinePr` is worksheet-wide.  We only write it when subtotal metadata
- * explicitly selected a placement, preserving the existing ExcelJS default for
+ * explicitly selected a placement, preserving the default worksheet layout for
  * workbooks that have no subtotal layout option.
  */
 function writeOutlineSummaryBelow(xml: string, summaryBelow: boolean | undefined): string {

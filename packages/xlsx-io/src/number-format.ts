@@ -323,8 +323,7 @@ function normalizeCanonicalCurrencyCode(code: string): string {
 }
 
 function normalizeSemanticCode(code: string): string {
-  // ExcelJS serializes escaped accounting parentheses without the optional
-  // backslashes. In a number format section both forms are literal parens.
+  // Escaped and unescaped parentheses in number format sections are both literal parens.
   return normalizeCanonicalCurrencyCode(code).replace(/\\([()])/g, "$1");
 }
 

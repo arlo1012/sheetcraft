@@ -12,7 +12,9 @@ one-to-one wrapper just to rename a TDesign prop.
 
 Create or reuse a product component when the UI has a repeated product
 behavior, stable styling, or accessibility contract. Examples are the shared
-menu primitives and the ribbon's `RibbonIconAction`. A feature can use native
+menu primitives, the ribbon action components (`RibbonButton`, `RibbonMenuButton`,
+and `RibbonSplitButton` in `src/shared/ribbon/`), and the `vIconAction`
+directive (`src/shared/focus/icon-action.ts`). A feature can use native
 HTML controls when their semantics are sufficient.
 
 Feature styles use `--sheetcraft-*` semantic tokens. The token definitions and the
@@ -42,21 +44,26 @@ Use it with `MenuItem` and `MenuSeparator` for ordinary action menus.
 `disabled`, `danger`, and menu-item role variants. Supply the menu's translated
 label and translated item text; do not add literal user-facing strings.
 
-`VerticalAlignmentMenu` is a deliberate local exception: its compact icon radio
-panel needs selected-item entry and Tab transfer within the ribbon. Border
-menus may also retain local panel logic for their nested controls. Reuse the
-shared floating and focus behavior where it fits, and extract a new shared
-contract only after another consumer needs the same special interaction.
+`VerticalAlignmentControls.vue` (backed by `TextAlignmentToggleGroup` and
+`useRovingButtonGroup`) is an example of an inline alignment control group, while
+`BorderLineStylePanel` (`src/shared/borders/BorderLineStylePanel.vue`) is a
+deliberate shared exception whose grid has specialized `menuitemradio`
+interaction. Reuse the shared floating and focus behavior where it fits, and
+extract a new shared contract only after another consumer needs the same special
+interaction.
 
 ## Floating Panels And Focus
 
-Follow the [Web UI standards](standards/web-ui.md) for operation-popover spacing.
+Follow the [Web UI standards](standards/web-ui.md) for operation-popover spacing,
+overlay layers, and `check:web-ui` rules.
 
-Use `useDismissibleFloatingPanel(reference, floating, open, options)` for a
-teleported popover, menu, or non-modal dialog. It applies fixed floating
-placement and handles Escape, outside pointer, outside focus, and trigger
-focus restoration. Use `additionalInside` when an open child panel belongs to
-the same interaction.
+Use `FloatingPanelSurface` for plain popovers/panels and `useMenu` /
+`useContextMenu` / `useSubmenu` with `MenuSurface` (`src/shared/menu/` and
+`src/shared/floating/`) for command menus, context menus, and submenus. Under the
+hood, `useDismissibleFloatingPanel(reference, floating, open, options)` applies
+fixed floating placement and handles Escape, outside pointer, outside focus, and
+trigger focus restoration. Use `additionalInside` when an open child panel belongs
+to the same interaction.
 
 ```ts
 const { floatingStyles, dismiss } = useDismissibleFloatingPanel(triggerRef, menuRef, open, {

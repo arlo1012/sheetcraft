@@ -2,40 +2,58 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-type CellSnapshot = {
-  address: { row: number; column: number };
-  content: { kind: "literal"; value: string | number };
-  style?: Record<string, unknown>;
-};
+import {
+  applyWorkbookCommand,
+  createMergeCellsCommand,
+  createSetSheetFreezePanesCommand,
+} from "@sheetcraft/core/commands";
+import { serializeWorkbook, type WorkbookSnapshot } from "@sheetcraft/core/serialization";
+import type { CellStyle } from "@sheetcraft/core/style";
+import {
+  createWorkbook,
+  getActiveSheet,
+  setCellContent,
+  setCellStyle,
+  setColumnWidth,
+  setRowHeight,
+} from "@sheetcraft/core/workbook";
 
 /**
  * Produces the shared 100k-cell fixture used by the DOM and Canvas browser
  * benchmarks.  It deliberately includes formatting, borders, a merge and
  * frozen panes, so a result cannot be attributed to an empty-grid fast path.
  */
-function createFixture(): object {
+function createFixture(): WorkbookSnapshot {
   const rows = 500;
   const columns = 200;
-  const cells: CellSnapshot[] = [];
-  const thinBorder = { style: "thin", color: "#94a3b8" };
+  const thinBorder = { style: "thin", color: "#94a3b8" } as const;
+  const workbook = createWorkbook({
+    id: "sheet-canvas-benchmark",
+    sheetId: "benchmark-sheet",
+    sheetName: "100k cells",
+    dateSystem: "1900",
+  });
+  const sheet = getActiveSheet(workbook);
 
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < columns; column += 1) {
+      const address = { row, column };
       const index = row * columns + column;
-      const cell: CellSnapshot = {
-        address: { row, column },
-        content: { kind: "literal", value: row === 0 ? `Column ${column + 1}` : index },
-      };
+      setCellContent(sheet, address, {
+        kind: "literal",
+        value: row === 0 ? `Column ${column + 1}` : index,
+      });
 
+      let style: CellStyle | undefined;
       if (row === 0) {
-        cell.style = {
+        style = {
           bold: true,
           fillColor: "#dbeafe",
           horizontalAlign: "center",
           borderBottom: { style: "medium", color: "#2563eb" },
         };
       } else if (index % 17 === 0) {
-        cell.style = {
+        style = {
           fillColor: index % 34 === 0 ? "#f8fafc" : "#fef3c7",
           textColor: "#1e293b",
           borderTop: thinBorder,
@@ -43,32 +61,27 @@ function createFixture(): object {
           numberFormat: { kind: "number", fractionDigits: 0, useGrouping: true },
         };
       } else if (index % 29 === 0) {
-        cell.style = { wrapText: true, borderLeft: thinBorder, borderBottom: thinBorder };
+        style = { wrapText: true, borderLeft: thinBorder, borderBottom: thinBorder };
       }
-      cells.push(cell);
+
+      if (style) {
+        setCellStyle(sheet, address, style);
+      }
     }
   }
 
-  return {
-    version: 7,
-    dateSystem: "1900",
-    id: "sheet-canvas-benchmark",
-    activeSheetId: "benchmark-sheet",
-    sheets: [
-      {
-        id: "benchmark-sheet",
-        name: "100k cells",
-        properties: { pinned: false, hidden: false, protected: false },
-        cells,
-        rowHeights: [{ index: 0, size: 28 }],
-        columnWidths: [{ index: 0, size: 128 }],
-        freezePanes: { rows: 1, columns: 1 },
-        filter: null,
-        mergedCells: [{ start: { row: 2, column: 2 }, end: { row: 3, column: 4 } }],
-        floatingImages: [],
-      },
-    ],
-  };
+  setRowHeight(sheet, 0, 28);
+  setColumnWidth(sheet, 0, 128);
+  applyWorkbookCommand(
+    workbook,
+    createSetSheetFreezePanesCommand(sheet.id, { rows: 1, columns: 1 }),
+  );
+  applyWorkbookCommand(
+    workbook,
+    createMergeCellsCommand(sheet.id, { start: { row: 2, column: 2 }, end: { row: 3, column: 4 } }),
+  );
+
+  return serializeWorkbook(workbook);
 }
 
 async function main(): Promise<void> {

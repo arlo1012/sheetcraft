@@ -91,7 +91,7 @@ function patchFill(xml: string, reference: ThemeColorReference): string {
   return xml.replace(pattern[0], () => pattern[0].replace(body, () => next));
 }
 
-/** Recover semantic theme references which ExcelJS otherwise materializes to RGB. */
+/** Recover semantic theme references directly from styles.xml before RGB materialization. */
 export function readXlsxThemeStyleBindings(
   stylesXml: Uint8Array | undefined,
 ): Map<number, Partial<CellStyle>> {

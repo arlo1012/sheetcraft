@@ -81,7 +81,7 @@ function attributes(source: string): Record<string, string> {
   return result;
 }
 
-/** Reads the supported one-range subset directly from OOXML, because ExcelJS does not expose local names consistently. */
+/** Reads the supported one-range workbook and sheet-local defined-name subset directly from OOXML. */
 export function readDefinedNames(
   source: OoxmlPackage | Uint8Array,
   sheets: readonly Sheet[],

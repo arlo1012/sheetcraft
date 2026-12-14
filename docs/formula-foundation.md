@@ -14,7 +14,7 @@
 
 - [函数清单](compatibility/function-inventory.json)：Microsoft 目录快照中 521 个去重函数，逐项保留分类、来源、执行范围和六方向状态。目录刷新不覆盖人工审核的状态。
 - [特性清单](compatibility/feature-inventory.json)：41 项公式与 Excel 特性；函数数量不能代替语法、引用、重算和文件保真的验收。
-- Core：错误值、空白与空字符串区分；工作簿日期系统；共享 A1 解析与带 Sheet ID 的引用契约；可撤销日期设置；V3 快照及 V1/V2 迁移。
+- Core：错误值、空白与空字符串区分；工作簿日期系统；共享 A1 解析与带 Sheet ID 的引用契约；可撤销日期设置；当前已统一使用 `V116` 严格校验快照（早期基础阶段曾使用 V3 快照及 V1/V2 迁移）。
 - [回归实验室](../tools/compatibility-lab/README.md)：通过公开 Core / XLSX 包验证代表计算、合成文件往返和 Worker 构建/Node 运行；保留依赖元数据、缓存来源和未验证边界。
 
 清单的 `verified` 需要明确的 Excel 基准与对照样本。本阶段不把合成样本或库自身行为升级为 Excel 兼容结论，也不缩减整体函数范围。
@@ -67,15 +67,13 @@
 这是后续解析器与文件适配器的共同契约，不是跨表计算支持。外部工作簿、3D、结构化引用会明确拒绝，命名区域和动态引用留在清单中。
 
 ```text
-V1 / V2 snapshot --validate + default 1900--> Workbook
-V3 / V4 snapshot --validate explicit system--> Workbook
-Workbook ----------serialize raw state-----> V4 snapshot
+V116 snapshot ----strict version check----> Workbook
+Workbook ----------serialize raw state-----> V116 snapshot
 Workbook ----------derive------------------> formula results (not persisted)
 ```
 
-V3 起接受新的错误常量和显式空字符串；V1/V2 仍按历史规则校验，不借旧版本声明混入新值类型。
-Web 保存接口使用当前 `WorkbookSnapshot` 类型；旧版本类型仅用于迁移。独立 Sheet 快照仍由内容字段区分旧值格式和当前格式，支持复制 Sheet 与历史恢复。
-图片功能在此基础上使用 V4 保存图片引用与浮动位置；V3 仍作为公式基础的迁移输入。旧构建不能读取 V4 文件，升级时应保留原备份；不生成有损降级文件。
+当前序列化契约写入 `CURRENT_SNAPSHOT_VERSION`（`V116`，定义于 `packages/core/src/serialization/schema.ts`），并在反序列化时严格要求版本完全匹配（版本不匹配会抛出 `unsupported_snapshot_version`，不再执行自动旧版迁移）。
+早期基础阶段曾通过 V1/V2 默认 1900 日期系统与 V3/V4 迁移保存错误常量、显式空字符串及图片引用；这些历史版本仅保留为设计背景记录，不再被当前序列化器接受。Web 保存接口使用当前 `WorkbookSnapshot` 类型；独立 Sheet 快照仍支持复制 Sheet 与历史恢复，旧构建无法读取更高版本的快照文件。
 
 ## 验证与后续边界
 

@@ -60,7 +60,7 @@ function relationshipTargets(xml: string | undefined): Map<string, string> {
   return result;
 }
 
-/** Read worksheet hyperlinks independently of ExcelJS's materialized cell value. */
+/** Read worksheet hyperlinks directly from OOXML independently of materialized cell values. */
 export function readXlsxHyperlinks(
   source: OoxmlPackage | ArchiveEntries,
   onUnsupportedRange?: (sheetIndex: number, reference: string) => void,
@@ -94,7 +94,7 @@ export function readXlsxHyperlinks(
   });
 }
 
-/** Raw style indexes retain cellXf provenance that ExcelJS materializes away. */
+/** Raw style indexes retain cellXf provenance before style materialization. */
 export function readXlsxWorksheetStyleIds(
   source: OoxmlPackage | ArchiveEntries,
 ): Array<Map<string, number>> {
@@ -133,7 +133,7 @@ function addRelationships(
   return existing.replace(/<\/Relationships>\s*$/i, () => `${entries}</Relationships>`);
 }
 
-/** Add real hyperlink relationships after ExcelJS has generated the workbook. */
+/** Add worksheet hyperlink relationships to the generated workbook package. */
 export function writeXlsxHyperlinks(entries: Zippable, sheets: readonly Sheet[]): void {
   const worksheetParts = sheetPartNames(OoxmlPackage.fromEntries(entries as ArchiveEntries));
   for (const [sheetIndex, sheet] of sheets.entries()) {

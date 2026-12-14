@@ -138,7 +138,7 @@ function styleFromXf(
   } as CellStyleDefinition["style"];
 }
 
-/** Read named cell styles directly because ExcelJS only exposes materialized cell XFs. */
+/** Read named cell styles directly from styles.xml rather than materialized cell XFs. */
 export function readXlsxCellStyles(
   stylesXml: Uint8Array | undefined,
   themeXml?: Uint8Array,
@@ -188,9 +188,9 @@ export function readXlsxCellStyles(
 }
 
 /**
- * Excel keeps the named-style reference on cellXfs (`xfId`) while ExcelJS only
- * exposes its materialized result. Recover that provenance for Core so edits to
- * a named style continue to update imported cells.
+ * Excel keeps the named-style reference on cellXfs (`xfId`) rather than only
+ * its materialized result. Recover that provenance for Core so edits to a named
+ * style continue to update imported cells.
  */
 export function readXlsxNamedCellStyleBindings(
   stylesXml: Uint8Array | undefined,

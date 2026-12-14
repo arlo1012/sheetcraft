@@ -10,6 +10,7 @@ these boundaries.
 | -------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------- |
 | Workbook data, commands, history, serialization, domain errors | `packages/core`                  | Create and execute public commands; display translated results.        |
 | Sheet geometry, selection, view state, interaction contracts   | `packages/sheet-engine`          | Adapt contracts to DOM input and rendering.                            |
+| First-party XLSX OOXML conversion, diagnostics, encryption     | `packages/xlsx-io`               | Run encode/decode and Office encryption in the Worker; manage dialogs. |
 | Bootstrap and top-level composition                            | `apps/web/src/app`               | Compose product modules and own application adapters.                  |
 | Product capability                                             | `apps/web/src/modules/<feature>` | Own components, local state, command intents, tests, and local styles. |
 | Proven cross-module browser primitive                          | `apps/web/src/shared`            | Keep a narrow, stable contract with focused tests.                     |
@@ -70,12 +71,12 @@ Start normal development from the workspace root:
 bun run dev
 ```
 
-The root command builds Core and Sheet Engine, starts TypeScript's project
-watcher, and launches Vite. It keeps Web imports on public built exports while
-propagating package changes to the browser. Compiler diagnostics stay visible;
-fix them before expecting current package output. Ctrl-C stops the processes
-started by this command. An occupied server port fails rather than selecting
-another port silently.
+The root command builds Core, Sheet Engine, and XLSX IO, starts TypeScript's
+project watcher, and launches Vite. It keeps Web imports on public built exports
+while propagating package changes to the browser. Compiler diagnostics stay
+visible; fix them before expecting current package output. Ctrl-C stops the
+processes started by this command. An occupied server port fails rather than
+selecting another port silently.
 
 To run an independent development server on another port, pass Vite arguments
 through the root command:
@@ -85,8 +86,9 @@ bun run dev -- --port 7201
 ```
 
 Mirror source ownership in `apps/web/src/tests`. Run the affected test
-directory first. Use Node tests for `core` and `sheet-engine`; browser/DOM
-tests belong to Web.
+directory first. Use Node tests for `core` (`bun run test:core`), `sheet-engine`
+(`bun run test:sheet-engine`), and `xlsx-io` (`bun run test:xlsx-io`);
+browser/DOM tests belong to Web.
 
 Run typecheck, lint, format, build, or the full `bun run ci` gate when a shared
 contract, package boundary, build configuration, or multiple modules change.

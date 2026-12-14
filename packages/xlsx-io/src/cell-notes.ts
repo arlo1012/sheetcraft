@@ -217,7 +217,7 @@ function cellAddress(key: string): string | undefined {
   return `${label}${row + 1}`;
 }
 
-/** Replaces ExcelJS's fixed \"Author\" table with the Core note authors it cannot serialize itself. */
+/** Replaces the default comment author table with the Core note authors. */
 export function writeXlsxCellNotes(entries: ArchiveEntries, sheets: readonly Sheet[]): void {
   const worksheetParts = readXlsxWorksheetPartTargets(entries);
   for (const [sheetIndex, sheet] of sheets.entries()) {
