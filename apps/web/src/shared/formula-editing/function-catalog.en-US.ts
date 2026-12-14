@@ -147,6 +147,41 @@ export const formulaArgumentLabelsEnUS: Record<string, string> = {
   end_period: "end period",
   weekend: "weekend",
   match_end: "match end",
+  max_range: "max range",
+  min_range: "min range",
+  unit: "unit",
+  date_text: "date text",
+  time_text: "time text",
+  known_y: "known y values",
+  known_x: "known x values",
+  data_array: "data array",
+  bins_array: "bins array",
+  by_array1: "by array 1",
+  sort_order1: "sort order 1",
+  col_delimiter: "column delimiter",
+  row_delimiter: "row delimiter",
+  pad_with: "pad with",
+  ignore: "ignore",
+  scan_by_column: "scan by column",
+  vector: "vector",
+  wrap_count: "wrap count",
+  min: "minimum",
+  max: "maximum",
+  whole_number: "whole number",
+  num_bytes: "number of bytes",
+  ref_text: "reference text",
+  cols: "columns",
+  height: "height",
+  width: "width",
+  link_location: "link location",
+  friendly_name: "friendly name",
+  name1: "name 1",
+  name_value1: "name value 1",
+  calculation: "calculation",
+  parameter: "parameter",
+  argument: "argument",
+  lambda: "lambda",
+  initial_value: "initial value",
 };
 
 export const formulaFunctionCopyEnUS = createFormulaFunctionCopy(
@@ -1080,6 +1115,203 @@ export const formulaFunctionCopyEnUS = createFormulaFunctionCopy(
     TEXTAFTER: {
       description: "Returns text after a delimiter.",
       example: '=TEXTAFTER("a-b","-")',
+    },
+    NPV: {
+      description:
+        "Returns the net present value of an investment from a discount rate and cash flows.",
+      example: "=NPV(0.1,-1000,400,500,600)",
+    },
+    MAXIFS: {
+      description: "Returns the maximum value among cells specified by one or more conditions.",
+      example: '=MAXIFS(B1:B10,A1:A10,">0")',
+    },
+    MINIFS: {
+      description: "Returns the minimum value among cells specified by one or more conditions.",
+      example: '=MINIFS(B1:B10,A1:A10,">0")',
+    },
+    DATEDIF: {
+      description: "Calculates the days, months, or years between two dates.",
+      example: '=DATEDIF(DATE(2026,1,1),DATE(2026,9,12),"M")',
+    },
+    DATEVALUE: {
+      description: "Converts a date stored as text to a serial number.",
+      example: '=DATEVALUE("2026-09-12")',
+    },
+    TIMEVALUE: {
+      description: "Converts a time stored as text to a serial number.",
+      example: '=TIMEVALUE("12:30:00")',
+    },
+    PROPER: {
+      description: "Capitalizes the first letter in each word of text.",
+      example: '=PROPER("hello world")',
+    },
+    ISFORMULA: {
+      description: "Checks whether a reference points to a cell containing a formula.",
+      example: "=ISFORMULA(A1)",
+    },
+    ISREF: {
+      description: "Checks whether a value is a reference.",
+      example: "=ISREF(A1)",
+    },
+    FORMULATEXT: {
+      description: "Returns a formula as a text string.",
+      example: "=FORMULATEXT(A1)",
+    },
+    SHEET: {
+      description: "Returns the sheet number of a referenced sheet.",
+      example: "=SHEET(A1)",
+    },
+    SHEETS: {
+      description: "Returns the number of sheets in a reference or workbook.",
+      example: "=SHEETS()",
+    },
+    SORTBY: {
+      description: "Sorts the contents of an array based on values in corresponding arrays.",
+      example: "=SORTBY(A1:A5,B1:B5,-1)",
+    },
+    TEXTSPLIT: {
+      description: "Splits text across columns or rows using delimiters.",
+      example: '=TEXTSPLIT("a,b,c",",")',
+    },
+    TOROW: {
+      description: "Returns an array reshaped into a single row.",
+      example: "=TOROW(A1:B2)",
+    },
+    TOCOL: {
+      description: "Returns an array reshaped into a single column.",
+      example: "=TOCOL(A1:B2)",
+    },
+    WRAPROWS: {
+      description: "Wraps a 1D vector into rows after a specified number of elements.",
+      example: "=WRAPROWS(A1:A6,2)",
+    },
+    WRAPCOLS: {
+      description: "Wraps a 1D vector into columns after a specified number of elements.",
+      example: "=WRAPCOLS(A1:A6,2)",
+    },
+    EXPAND: {
+      description: "Expands or pads an array to specified row and column dimensions.",
+      example: "=EXPAND(A1:B2,3,3,0)",
+    },
+    RANDARRAY: {
+      description: "Returns an array of random numbers.",
+      example: "=RANDARRAY(2,3)",
+    },
+    INDIRECT: {
+      description: "Returns the reference specified by a text string.",
+      example: '=INDIRECT("A1")',
+    },
+    OFFSET: {
+      description: "Returns a reference offset from a starting reference by rows and columns.",
+      example: "=OFFSET(A1,1,2)",
+    },
+    HYPERLINK: {
+      description: "Creates a clickable link to a target location.",
+      example: '=HYPERLINK("https://example.com","Example")',
+    },
+    CORREL: {
+      description: "Returns the correlation coefficient between two data sets.",
+      example: "=CORREL(A1:A5,B1:B5)",
+    },
+    SLOPE: {
+      description: "Returns the slope of the linear regression line.",
+      example: "=SLOPE(B1:B5,A1:A5)",
+    },
+    INTERCEPT: {
+      description: "Returns the y-intercept of the linear regression line.",
+      example: "=INTERCEPT(B1:B5,A1:A5)",
+    },
+    FORECAST: {
+      description: "Predicts a future value along a linear trend.",
+      example: "=FORECAST(5,B1:B4,A1:A4)",
+    },
+    FREQUENCY: {
+      description: "Calculates how often values occur within a range of intervals.",
+      example: "=FREQUENCY(A1:A5,B1:B3)",
+    },
+    MMULT: {
+      description: "Returns the matrix product of two arrays.",
+      example: "=MMULT(A1:B2,C1:D2)",
+    },
+    MINVERSE: {
+      description: "Returns the inverse matrix of a square array.",
+      example: "=MINVERSE(A1:B2)",
+    },
+    MDETERM: {
+      description: "Returns the matrix determinant of a square array.",
+      example: "=MDETERM(A1:B2)",
+    },
+    LENB: {
+      description: "Returns the number of bytes used to represent characters in text.",
+      example: '=LENB("text")',
+    },
+    LEFTB: {
+      description: "Returns bytes from the start of a text string.",
+      example: '=LEFTB("text",2)',
+    },
+    RIGHTB: {
+      description: "Returns bytes from the end of a text string.",
+      example: '=RIGHTB("text",2)',
+    },
+    MIDB: {
+      description: "Returns bytes from the middle of a text string.",
+      example: '=MIDB("text",2,2)',
+    },
+    FINDB: {
+      description: "Finds the starting byte position of text, matching case.",
+      example: '=FINDB("e","text")',
+    },
+    SEARCHB: {
+      description: "Finds the starting byte position of text without matching case.",
+      example: '=SEARCHB("E","text")',
+    },
+    REPLACEB: {
+      description: "Replaces bytes within text at a specified position.",
+      example: '=REPLACEB("text",2,1,"E")',
+    },
+    ASC: {
+      description: "Converts full-width characters in text to half-width characters.",
+      example: '=ASC("ＡＢＣ")',
+    },
+    DBCS: {
+      description: "Converts half-width characters in text to full-width characters.",
+      example: '=DBCS("ABC")',
+    },
+    LET: {
+      description: "Assigns names to calculation results for reuse within a formula.",
+      example: "=LET(x,2,x*3)",
+    },
+    LAMBDA: {
+      description: "Creates a custom reusable function that can be called with arguments.",
+      example: "=LAMBDA(x,x+1)(5)",
+    },
+    ISOMITTED: {
+      description: "Checks whether an optional LAMBDA parameter was omitted.",
+      example: "=LAMBDA(x,IF(ISOMITTED(x),0,x))()",
+    },
+    MAP: {
+      description: "Transforms each element of arrays by applying a LAMBDA function.",
+      example: "=MAP(A1:A3,LAMBDA(x,x*2))",
+    },
+    REDUCE: {
+      description: "Reduces an array to an accumulated value by applying a LAMBDA function.",
+      example: "=REDUCE(0,A1:A3,LAMBDA(acc,x,acc+x))",
+    },
+    SCAN: {
+      description: "Scans an array and returns intermediate accumulated values from a LAMBDA.",
+      example: "=SCAN(0,A1:A3,LAMBDA(acc,x,acc+x))",
+    },
+    BYROW: {
+      description: "Applies a LAMBDA function to each row of an array.",
+      example: "=BYROW(A1:B2,LAMBDA(r,SUM(r)))",
+    },
+    BYCOL: {
+      description: "Applies a LAMBDA function to each column of an array.",
+      example: "=BYCOL(A1:B2,LAMBDA(c,SUM(c)))",
+    },
+    MAKEARRAY: {
+      description: "Creates an array of specified dimensions using a LAMBDA function.",
+      example: "=MAKEARRAY(2,3,LAMBDA(r,c,r*c))",
     },
   },
   formulaArgumentLabelsEnUS,

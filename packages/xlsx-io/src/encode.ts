@@ -40,6 +40,7 @@ import { finalizeXlsxExport } from "./export-finalizer.js";
 import {
   createFormulaCacheEligibility,
   createIterativeFormulaCache,
+  DYNAMIC_ARRAY_FUNCTIONS,
   formulaCacheValue,
 } from "./formula-cache.js";
 import {
@@ -102,20 +103,6 @@ function isSimulationTableFormula(source: string): boolean {
     parsed.ast.expression.name.toUpperCase() === "SIMTABLE"
   );
 }
-
-const DYNAMIC_ARRAY_FUNCTIONS = new Set([
-  "SEQUENCE",
-  "FILTER",
-  "SORT",
-  "UNIQUE",
-  "TAKE",
-  "DROP",
-  "HSTACK",
-  "VSTACK",
-  "CHOOSECOLS",
-  "CHOOSEROWS",
-  "TRANSPOSE",
-]);
 
 function hasDynamicArrayAst(source: string): boolean {
   const parsed = parseFormula(source);

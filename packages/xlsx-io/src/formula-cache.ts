@@ -5,6 +5,7 @@ import {
   normalizeFormulaFunctionName,
   parseFormula,
   type FormulaExpression,
+  type FormulaFunctionRegistry,
   type FormulaValue,
 } from "@sheetcraft/core/formula";
 import { resolveTableReferenceBounds } from "@sheetcraft/core/commands";
@@ -41,9 +42,79 @@ function lowerBound(values: readonly number[], target: number): number {
   return start;
 }
 
+export const DYNAMIC_ARRAY_FUNCTIONS = new Set([
+  "SEQUENCE",
+  "FILTER",
+  "SORT",
+  "UNIQUE",
+  "TAKE",
+  "DROP",
+  "HSTACK",
+  "VSTACK",
+  "CHOOSECOLS",
+  "CHOOSEROWS",
+  "TRANSPOSE",
+  "SORTBY",
+  "TEXTSPLIT",
+  "TOROW",
+  "TOCOL",
+  "WRAPROWS",
+  "WRAPCOLS",
+  "EXPAND",
+  "RANDARRAY",
+  "FREQUENCY",
+  "MMULT",
+  "MINVERSE",
+  "MAP",
+  "SCAN",
+  "BYROW",
+  "BYCOL",
+  "MAKEARRAY",
+  "LET",
+  "REDUCE",
+]);
+
+const ITERATIVE_EXCLUDED_FUNCTIONS = new Set([
+  "RAND",
+  "RANDBETWEEN",
+  "NOW",
+  "TODAY",
+  "SUMIF",
+  "RANDARRAY",
+  "INDIRECT",
+  "OFFSET",
+  "LAMBDA",
+]);
+
+function bareVariableName(name: string): string {
+  return name.replace(/^_xlpm\./i, "").toUpperCase();
+}
+
+function isBoundVariable(name: string, scope: ReadonlySet<string>): boolean {
+  return !/^_xlfn\./i.test(name) && scope.has(bareVariableName(name));
+}
+
+function isLambdaCallee(callee: FormulaExpression, scope: ReadonlySet<string>): boolean {
+  if (callee.kind === "call") return isLambdaCallee(callee.callee, scope);
+  if (callee.kind === "identifier") return isBoundVariable(callee.name, scope);
+  if (callee.kind === "function") {
+    if (isBoundVariable(callee.name, scope)) return true;
+    const name = normalizeFormulaFunctionName(callee.name);
+    return (
+      name === "LAMBDA" ||
+      name === "LET" ||
+      ["IF", "IFERROR", "IFNA", "IFS", "SWITCH", "CHOOSE"].includes(name)
+    );
+  }
+  return false;
+}
+
 // Mirrors the evaluator's conservative spill discovery boundary. An absent
 // referenced cell can otherwise silently acquire an unindexed formula source.
-function canSpill(expression: FormulaExpression): boolean {
+function canSpill(
+  expression: FormulaExpression,
+  registry: FormulaFunctionRegistry = DEFAULT_FORMULA_FUNCTION_REGISTRY,
+): boolean {
   const pending = [expression];
   while (pending.length) {
     const next = pending.pop()!;
@@ -63,7 +134,8 @@ function canSpill(expression: FormulaExpression): boolean {
       const name = normalizeFormulaFunctionName(next.name);
       if (["IF", "IFERROR", "IFNA", "IFS", "SWITCH", "CHOOSE", "INDEX"].includes(name))
         pending.push(...next.args);
-      else if (DEFAULT_FORMULA_FUNCTION_REGISTRY.get(name)?.metadata.arrayResult) return true;
+      else if (DYNAMIC_ARRAY_FUNCTIONS.has(name) || registry.get(name)?.metadata.arrayResult)
+        return true;
     } else if (next.kind === "unary") {
       if (next.operator !== "@") pending.push(next.operand);
     } else if (next.kind === "binary") pending.push(next.left, next.right);
@@ -72,7 +144,11 @@ function canSpill(expression: FormulaExpression): boolean {
   return false;
 }
 
-function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean) {
+function createFormulaDependencyAnalysis(
+  workbook: Workbook,
+  iterative: boolean,
+  registry: FormulaFunctionRegistry = DEFAULT_FORMULA_FUNCTION_REGISTRY,
+) {
   const formulas = new Map<string, FormulaCell>();
   const indexes = new Map<string, CellIndex>();
   const sheetsByName = new Map<string, string>();
@@ -98,7 +174,7 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
           const parsed = parseFormula(formula.source);
           if (parsed.ok) {
             expressions.set(key, parsed.ast.expression);
-            if (canSpill(parsed.ast.expression)) {
+            if (canSpill(parsed.ast.expression, registry)) {
               const roots = possibleSpills.get(sheet.id) ?? [];
               roots.push(formula);
               possibleSpills.set(sheet.id, roots);
@@ -132,7 +208,7 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
     if (!expression) return { safe: false, formulas: [], cells: [] };
     // This extension handles definite scalar sources only; scalar aggregates
     // over ranges/names/tables are fine, uncertain range-returning shapes are not.
-    let safe = !iterative || (inBounds(formula) && !canSpill(expression));
+    let safe = !iterative || (inBounds(formula) && !canSpill(expression, registry));
     const dependencies = new Set<string>();
     const cells = new Map<string, IndexedCell>();
     const sheetIdFor = (sheetName: string | undefined) => {
@@ -232,7 +308,10 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
       end: CellAddress;
       fromAxis?: boolean;
     };
-    const staticRects = (expr: FormulaExpression): StaticRect[] | null => {
+    const staticRects = (
+      expr: FormulaExpression,
+      scope: ReadonlySet<string>,
+    ): StaticRect[] | null => {
       if (expr.kind === "reference") {
         if (expr.reference.endSheetName && expr.reference.sheetName) {
           if (
@@ -311,6 +390,7 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
         return [{ sheetId: targetSheetId, start, end, fromAxis: true }];
       }
       if (expr.kind === "identifier") {
+        if (isBoundVariable(expr.name, scope)) return null;
         const named = getDefinedName(workbook, expr.name, formula.sheetId);
         if (!named) {
           safe = false;
@@ -346,15 +426,15 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
       if (expr.kind === "union") {
         const areas: StaticRect[] = [];
         for (const area of expr.areas) {
-          const resolved = staticRects(area);
+          const resolved = staticRects(area, scope);
           if (!resolved) return null;
           areas.push(...resolved);
         }
         return areas;
       }
       if (expr.kind === "binary" && expr.operator === " ") {
-        const left = staticRects(expr.left);
-        const right = staticRects(expr.right);
+        const left = staticRects(expr.left, scope);
+        const right = staticRects(expr.right, scope);
         if (!left || !right) return null;
         const intersected: StaticRect[] = [];
         for (const a of left) {
@@ -382,9 +462,11 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
       }
       return null;
     };
-    const pending = [expression];
+    const pending: Array<{ expr: FormulaExpression; scope: ReadonlySet<string> }> = [
+      { expr: expression, scope: new Set() },
+    ];
     while (pending.length) {
-      const next = pending.pop()!;
+      const { expr: next, scope } = pending.pop()!;
       if (next.kind === "error") {
         if (iterative || ["NAME", "PARSE", "CYCLE"].includes(next.code)) safe = false;
       } else if (next.kind === "number" && iterative && !Number.isFinite(next.value)) safe = false;
@@ -422,6 +504,7 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
           addRange(sheetId, next.range.start, next.range.end);
         }
       } else if (next.kind === "identifier") {
+        if (isBoundVariable(next.name, scope)) continue;
         const named = getDefinedName(workbook, next.name, formula.sheetId);
         if (!named) safe = false;
         else addRange(named.reference.sheetId, named.reference.start, named.reference.end);
@@ -436,7 +519,7 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
         else addRange(bounds.sheetId, bounds.start, bounds.end);
       } else if (next.kind === "unary") {
         if (next.operator === "@") {
-          const rects = staticRects(next.operand);
+          const rects = staticRects(next.operand, scope);
           if (rects !== null) {
             if (rects.length === 1) {
               const { sheetId, start, end } = rects[0]!;
@@ -457,10 +540,10 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
             continue;
           }
         }
-        pending.push(next.operand);
+        pending.push({ expr: next.operand, scope });
       } else if (next.kind === "binary") {
         if (next.operator === " ") {
-          const rects = staticRects(next);
+          const rects = staticRects(next, scope);
           if (rects !== null) {
             for (const rect of rects) {
               if (rect.fromAxis) safe = false;
@@ -469,26 +552,59 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
             continue;
           }
         }
-        pending.push(next.left, next.right);
+        pending.push({ expr: next.left, scope }, { expr: next.right, scope });
       } else if (next.kind === "union") {
-        pending.push(...next.areas);
+        for (const area of next.areas) pending.push({ expr: area, scope });
       } else if (next.kind === "call") {
-        safe = false;
-        pending.push(next.callee, ...next.args);
+        if (iterative || !isLambdaCallee(next.callee, scope)) safe = false;
+        pending.push({ expr: next.callee, scope });
+        for (const arg of next.args) pending.push({ expr: arg, scope });
       } else if (next.kind === "array") {
         if (iterative) safe = false;
-        for (const row of next.rows) pending.push(...row);
+        for (const row of next.rows) for (const item of row) pending.push({ expr: item, scope });
       } else if (next.kind === "function") {
+        if (isBoundVariable(next.name, scope)) {
+          for (const arg of next.args) pending.push({ expr: arg, scope });
+          continue;
+        }
         const name = normalizeFormulaFunctionName(next.name);
-        const definition = DEFAULT_FORMULA_FUNCTION_REGISTRY.get(name);
+        const definition = registry.get(name);
         if (
           !definition ||
           (iterative &&
-            ((definition.metadata.arrayResult && canSpill(next)) ||
-              ["RAND", "RANDBETWEEN", "NOW", "TODAY", "SUMIF"].includes(name)))
+            ((definition.metadata.arrayResult && canSpill(next, registry)) ||
+              ITERATIVE_EXCLUDED_FUNCTIONS.has(name)))
         )
           safe = false;
-        pending.push(...next.args);
+        if (name === "LET" && next.args.length >= 3 && next.args.length % 2 === 1) {
+          const letScope = new Set(scope);
+          for (let index = 0; index < next.args.length - 1; index += 2) {
+            const nameArg = next.args[index]!;
+            const valueArg = next.args[index + 1]!;
+            pending.push({ expr: valueArg, scope: new Set(letScope) });
+            if (nameArg.kind === "identifier") {
+              letScope.add(bareVariableName(nameArg.name));
+            } else {
+              safe = false;
+              pending.push({ expr: nameArg, scope: new Set(letScope) });
+            }
+          }
+          pending.push({ expr: next.args[next.args.length - 1]!, scope: letScope });
+        } else if (name === "LAMBDA" && next.args.length >= 1) {
+          const lambdaScope = new Set(scope);
+          for (let index = 0; index < next.args.length - 1; index += 1) {
+            const paramArg = next.args[index]!;
+            if (paramArg.kind === "identifier") {
+              lambdaScope.add(bareVariableName(paramArg.name));
+            } else {
+              safe = false;
+              pending.push({ expr: paramArg, scope });
+            }
+          }
+          pending.push({ expr: next.args[next.args.length - 1]!, scope: lambdaScope });
+        } else {
+          for (const arg of next.args) pending.push({ expr: arg, scope });
+        }
       }
     }
     return { safe, formulas: [...dependencies], cells: [...cells.values()] };
@@ -498,8 +614,9 @@ function createFormulaDependencyAnalysis(workbook: Workbook, iterative: boolean)
 
 export function createFormulaCacheEligibility(
   workbook: Workbook,
+  registry: FormulaFunctionRegistry = DEFAULT_FORMULA_FUNCTION_REGISTRY,
 ): (sheetId: string, row: number, column: number) => boolean {
-  const { dependenciesFor } = createFormulaDependencyAnalysis(workbook, false);
+  const { dependenciesFor } = createFormulaDependencyAnalysis(workbook, false, registry);
   const safe = new Map<string, boolean>();
   return (sheetId, row, column) => {
     const root = keyFor(sheetId, row, column);
@@ -609,11 +726,12 @@ function reverseClosure(
 export function createIterativeFormulaCache(
   workbook: Workbook,
   evaluator: SheetEvaluator,
+  registry: FormulaFunctionRegistry = DEFAULT_FORMULA_FUNCTION_REGISTRY,
 ): (sheetId: string, row: number, column: number) => number | undefined {
   const empty = () => undefined;
   if (!workbook.calculation.iterative || !evaluator.forSheet || !evaluator.evaluateFormula)
     return empty;
-  const { formulas, dependenciesFor } = createFormulaDependencyAnalysis(workbook, true);
+  const { formulas, dependenciesFor } = createFormulaDependencyAnalysis(workbook, true, registry);
   const analysis = new Map<string, FormulaDependencies>();
   const forward = new Map<string, string[]>();
   const reverse = new Map<string, string[]>();

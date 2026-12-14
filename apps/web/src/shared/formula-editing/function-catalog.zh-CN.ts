@@ -147,6 +147,41 @@ export const formulaArgumentLabelsZhCN: Record<string, string> = {
   end_period: "结束期次",
   weekend: "周末",
   match_end: "匹配末端",
+  max_range: "最大值区域",
+  min_range: "最小值区域",
+  unit: "单位",
+  date_text: "日期文本",
+  time_text: "时间文本",
+  known_y: "已知 y 值",
+  known_x: "已知 x 值",
+  data_array: "数据数组",
+  bins_array: "区间数组",
+  by_array1: "排序依据数组 1",
+  sort_order1: "排序顺序 1",
+  col_delimiter: "列分隔符",
+  row_delimiter: "行分隔符",
+  pad_with: "填充值",
+  ignore: "忽略选项",
+  scan_by_column: "按列扫描",
+  vector: "向量",
+  wrap_count: "换行计数",
+  min: "最小值",
+  max: "最大值",
+  whole_number: "整数",
+  num_bytes: "字节数",
+  ref_text: "引用文本",
+  cols: "列数",
+  height: "高度",
+  width: "宽度",
+  link_location: "链接位置",
+  friendly_name: "显示名称",
+  name1: "名称 1",
+  name_value1: "名称值 1",
+  calculation: "计算表达式",
+  parameter: "参数",
+  argument: "参数",
+  lambda: "LAMBDA 函数",
+  initial_value: "初始值",
 };
 
 export const formulaFunctionCopyZhCN = createFormulaFunctionCopy(
@@ -864,6 +899,202 @@ export const formulaFunctionCopyZhCN = createFormulaFunctionCopy(
     TEXTAFTER: {
       description: "返回分隔符之后的文本。",
       example: '=TEXTAFTER("a-b","-")',
+    },
+    NPV: {
+      description: "根据贴现率和一系列现金流返回投资的净现值。",
+      example: "=NPV(0.1,-1000,400,500,600)",
+    },
+    MAXIFS: {
+      description: "返回满足一组或多组条件的最大值。",
+      example: '=MAXIFS(B1:B10,A1:A10,">0")',
+    },
+    MINIFS: {
+      description: "返回满足一组或多组条件的最小值。",
+      example: '=MINIFS(B1:B10,A1:A10,">0")',
+    },
+    DATEDIF: {
+      description: "计算两个日期之间的天数、月数或年数。",
+      example: '=DATEDIF(DATE(2026,1,1),DATE(2026,9,12),"M")',
+    },
+    DATEVALUE: {
+      description: "将文本表示的日期转换为日期序列号。",
+      example: '=DATEVALUE("2026-09-12")',
+    },
+    TIMEVALUE: {
+      description: "将文本表示的时间转换为时间序列号。",
+      example: '=TIMEVALUE("12:30:00")',
+    },
+    PROPER: {
+      description: "将文本中每个单词的首字母转换为大写。",
+      example: '=PROPER("hello world")',
+    },
+    ISFORMULA: {
+      description: "检查引用是否指向包含公式的单元格。",
+      example: "=ISFORMULA(A1)",
+    },
+    ISREF: {
+      description: "检查值是否为引用。",
+      example: "=ISREF(A1)",
+    },
+    FORMULATEXT: {
+      description: "以文本形式返回引用单元格中的公式。",
+      example: "=FORMULATEXT(A1)",
+    },
+    SHEET: {
+      description: "返回引用工作表的工作表编号。",
+      example: "=SHEET(A1)",
+    },
+    SHEETS: {
+      description: "返回引用或工作簿中的工作表数量。",
+      example: "=SHEETS()",
+    },
+    SORTBY: {
+      description: "根据相应数组中的值对数组内容进行排序。",
+      example: "=SORTBY(A1:A5,B1:B5,-1)",
+    },
+    TEXTSPLIT: {
+      description: "使用分隔符将文本拆分为多列或多行。",
+      example: '=TEXTSPLIT("a,b,c",",")',
+    },
+    TOROW: {
+      description: "将数组重塑为单行。",
+      example: "=TOROW(A1:B2)",
+    },
+    TOCOL: {
+      description: "将数组重塑为单列。",
+      example: "=TOCOL(A1:B2)",
+    },
+    WRAPROWS: {
+      description: "按指定元素数量将一维向量按行换行。",
+      example: "=WRAPROWS(A1:A6,2)",
+    },
+    WRAPCOLS: {
+      description: "按指定元素数量将一维向量按列换列。",
+      example: "=WRAPCOLS(A1:A6,2)",
+    },
+    EXPAND: {
+      description: "将数组扩展或填充到指定的行数和列数。",
+      example: "=EXPAND(A1:B2,3,3,0)",
+    },
+    RANDARRAY: {
+      description: "返回由随机数组成的数组。",
+      example: "=RANDARRAY(2,3)",
+    },
+    INDIRECT: {
+      description: "返回由文本字符串指定的引用。",
+      example: '=INDIRECT("A1")',
+    },
+    OFFSET: {
+      description: "返回从起始引用偏移指定行数的列数的新引用。",
+      example: "=OFFSET(A1,1,2)",
+    },
+    HYPERLINK: {
+      description: "创建跳转到指定目标位置的超链接。",
+      example: '=HYPERLINK("https://example.com","示例")',
+    },
+    CORREL: {
+      description: "返回两组数据集之间的相关系数。",
+      example: "=CORREL(A1:A5,B1:B5)",
+    },
+    SLOPE: {
+      description: "返回线性回归线的斜率。",
+      example: "=SLOPE(B1:B5,A1:A5)",
+    },
+    INTERCEPT: {
+      description: "返回线性回归线的截距。",
+      example: "=INTERCEPT(B1:B5,A1:A5)",
+    },
+    FORECAST: {
+      description: "根据现有值沿线性趋势预测未来值。",
+      example: "=FORECAST(5,B1:B4,A1:A4)",
+    },
+    FREQUENCY: {
+      description: "计算数值在各个区间内的出现频率。",
+      example: "=FREQUENCY(A1:A5,B1:B3)",
+    },
+    MMULT: {
+      description: "返回两个数组的矩阵乘积。",
+      example: "=MMULT(A1:B2,C1:D2)",
+    },
+    MINVERSE: {
+      description: "返回方阵的逆矩阵。",
+      example: "=MINVERSE(A1:B2)",
+    },
+    MDETERM: {
+      description: "返回方阵的矩阵行列式。",
+      example: "=MDETERM(A1:B2)",
+    },
+    LENB: {
+      description: "返回用于表示文本字符的字节数。",
+      example: '=LENB("text")',
+    },
+    LEFTB: {
+      description: "从文本左侧返回指定字节数的字符。",
+      example: '=LEFTB("text",2)',
+    },
+    RIGHTB: {
+      description: "从文本右侧返回指定字节数的字符。",
+      example: '=RIGHTB("text",2)',
+    },
+    MIDB: {
+      description: "从文本指定起始位置返回指定字节数的字符。",
+      example: '=MIDB("text",2,2)',
+    },
+    FINDB: {
+      description: "返回文本在另一文本中的起始字节位置，区分大小写。",
+      example: '=FINDB("e","text")',
+    },
+    SEARCHB: {
+      description: "返回文本在另一文本中的起始字节位置，不区分大小写。",
+      example: '=SEARCHB("E","text")',
+    },
+    REPLACEB: {
+      description: "按字节位置替换文本中的部分内容。",
+      example: '=REPLACEB("text",2,1,"E")',
+    },
+    ASC: {
+      description: "将文本中的全角字符转换为半角字符。",
+      example: '=ASC("ＡＢＣ")',
+    },
+    DBCS: {
+      description: "将文本中的半角字符转换为全角字符。",
+      example: '=DBCS("ABC")',
+    },
+    LET: {
+      description: "为计算结果分配名称，以便在公式中重复使用。",
+      example: "=LET(x,2,x*3)",
+    },
+    LAMBDA: {
+      description: "创建可传入参数调用的自定义可复用函数。",
+      example: "=LAMBDA(x,x+1)(5)",
+    },
+    ISOMITTED: {
+      description: "检查 LAMBDA 中的可选参数是否被省略。",
+      example: "=LAMBDA(x,IF(ISOMITTED(x),0,x))()",
+    },
+    MAP: {
+      description: "对数组中的每个元素应用 LAMBDA 函数进行转换。",
+      example: "=MAP(A1:A3,LAMBDA(x,x*2))",
+    },
+    REDUCE: {
+      description: "使用 LAMBDA 函数将数组归约为累计结果。",
+      example: "=REDUCE(0,A1:A3,LAMBDA(acc,x,acc+x))",
+    },
+    SCAN: {
+      description: "扫描数组并返回 LAMBDA 计算过程中每一步的累计值。",
+      example: "=SCAN(0,A1:A3,LAMBDA(acc,x,acc+x))",
+    },
+    BYROW: {
+      description: "对数组的每一行应用 LAMBDA 函数。",
+      example: "=BYROW(A1:B2,LAMBDA(r,SUM(r)))",
+    },
+    BYCOL: {
+      description: "对数组的每一列应用 LAMBDA 函数。",
+      example: "=BYCOL(A1:B2,LAMBDA(c,SUM(c)))",
+    },
+    MAKEARRAY: {
+      description: "使用 LAMBDA 函数生成指定行列大小的数组。",
+      example: "=MAKEARRAY(2,3,LAMBDA(r,c,r*c))",
     },
   },
   formulaArgumentLabelsZhCN,
