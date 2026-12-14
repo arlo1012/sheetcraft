@@ -165,6 +165,7 @@ describe("Workspace shape startup", () => {
     expect(state.shapeCreation.start(choice, false)).toBe(false);
     rejectBytes(new Error("Synthetic read cancelled"));
     await xlsxPending;
+    state.xlsxActions.dismissFeedback();
     expect(state.shapeCreation.start(choice, false)).toBe(true);
     state.shapeInteractionBlocked = true;
     expect(state.shapeCreation.request.value).toBeUndefined();

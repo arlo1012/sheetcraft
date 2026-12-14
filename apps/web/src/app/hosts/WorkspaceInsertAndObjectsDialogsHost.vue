@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import DialogSession from "../../shared/dialog/DialogSession.vue";
-import { defineAsyncComponent } from "vue";
+import { computed, defineAsyncComponent } from "vue";
 import { canEditCell, canUseSheetPermission } from "@sheetcraft/core";
 import { DEFAULT_CELL_FONT_FAMILY } from "@sheetcraft/core/style";
 import type { CellStyle } from "@sheetcraft/core/style";
@@ -109,7 +109,7 @@ const DashboardWidgetDialog = defineAsyncComponent(
 
 type ScreenCaptureSession = { shape?: CaptureShape; file?: File };
 
-defineProps<{
+const props = defineProps<{
   gridId: string;
   workbook: Workbook;
   activeSheet: Sheet;
@@ -156,6 +156,50 @@ defineProps<{
   pivotAndObjects: ReturnType<typeof useWorkspacePivotAndObjects>;
   onChooseCloudAttachment: () => void;
 }>();
+
+const workbookTheme = computed(() => {
+  void props.workbookRevision;
+  return props.workbook.theme;
+});
+const workbookDateSystem = computed(() => {
+  void props.workbookRevision;
+  return props.workbook.dateSystem;
+});
+const canEditObjects = computed(() => {
+  void props.workbookRevision;
+  return canUseSheetPermission(props.activeSheet, "editObjects");
+});
+const canInsertHyperlinks = computed(() => {
+  void props.workbookRevision;
+  return canUseSheetPermission(props.activeSheet, "insertHyperlinks");
+});
+const canFormatCells = computed(() => {
+  void props.workbookRevision;
+  return canUseSheetPermission(props.activeSheet, "formatCells");
+});
+const canInsertDrawingObjects = computed(() => {
+  void props.workbookRevision;
+  return !props.activeSheet.dashboard && canEditObjects.value;
+});
+const canEditActiveCell = computed(() => {
+  void props.workbookRevision;
+  return canEditCell(props.activeSheet, props.activeAddress);
+});
+
+function getRevisionSheetName(workbook: Workbook, sheetId: string | undefined): string | undefined {
+  void props.workbookRevision;
+  return sheetId ? workbook.sheets.get(sheetId)?.name : undefined;
+}
+
+function canEditSheetTargetCell(address: CellAddress): boolean {
+  void props.workbookRevision;
+  return canEditCell(props.activeSheet, address);
+}
+
+function canUseTargetSheetObjects(sheet: Sheet): boolean {
+  void props.workbookRevision;
+  return canUseSheetPermission(sheet, "editObjects");
+}
 </script>
 
 <template>
@@ -164,7 +208,7 @@ defineProps<{
       :image="session.image"
       :source="imageAssetUrls.get(session.image.assetId) ?? ''"
       :frame-source="session.frameSource"
-      :theme="workbook.theme"
+      :theme="workbookTheme"
       :asset-urls="imageAssetUrls"
       :confirm-handler="session.confirm"
       :error="session.error.value ? t(session.error.value as never) : ''"
@@ -212,7 +256,7 @@ defineProps<{
   </DialogSession>
   <ScreenRecordingTool
     v-if="capture.recordingToolOpen"
-    :can-insert="!activeSheet.dashboard && canUseSheetPermission(activeSheet, 'editObjects')"
+    :can-insert="canInsertDrawingObjects"
     @modal="capture.onRecordingModal($event)"
     @insert="capture.onInsertRecording($event)"
     @close="capture.onCloseRecorder()"
@@ -257,7 +301,7 @@ defineProps<{
       :drawing="session.initial"
       :normalize-drawing="shapeFormat.drawingActions.normalizeDialogDrawing.value"
       :text-box-reference-resolver="shapeFormat.textBoxReferenceResolver.value"
-      :theme="workbook.theme"
+      :theme="workbookTheme"
       :image-asset-urls="imageAssetUrls"
       :request-text-box="drawingTextBoxHandler"
       :confirm-drawing="drawingConfirmHandler"
@@ -268,7 +312,7 @@ defineProps<{
   </DialogSession>
   <DialogSession :session="symbolDialog" v-slot="{ session: symbol }">
     <SymbolDialog
-      :disabled="busy || !canEditCell(activeSheet, activeAddress)"
+      :disabled="busy || !canEditActiveCell"
       :edit-session-id="editSessionId"
       :insert-text="symbol.insert"
       :default-font-family="activeCellStyle?.fontFamily ?? DEFAULT_CELL_FONT_FAMILY"
@@ -284,7 +328,7 @@ defineProps<{
       :sheet="session.sheet"
       :evaluator="activeSheetEvaluator"
       :revision="workbookRevision"
-      :disabled="busy || !canUseSheetPermission(activeSheet, 'editObjects')"
+      :disabled="busy || !canEditObjects"
       :error="charts.chartError.value"
       :suspended="charts.pickingChartRange.value"
       :select-reference="charts.selectChartReference.value"
@@ -300,7 +344,7 @@ defineProps<{
       :sheet="session.sheet"
       :evaluator="activeSheetEvaluator.forSheet?.(session.sheet.id) ?? activeSheetEvaluator"
       :revision="workbookRevision"
-      :disabled="busy || !canUseSheetPermission(session.sheet, 'editObjects')"
+      :disabled="busy || !canUseTargetSheetObjects(session.sheet)"
       :owner-valid="session.isCurrent"
       :error="charts.chartSourceError.value"
       :suspended="charts.pickingChartRange.value"
@@ -341,10 +385,10 @@ defineProps<{
     :key="pivotAndObjects.insertingAttachment.value.id"
     :display="pivotAndObjects.insertingAttachment.value.display"
     :file-name="pivotAndObjects.insertingAttachment.value.file?.name"
-    :file-disabled="!canUseSheetPermission(activeSheet, 'editObjects')"
+    :file-disabled="!canEditObjects"
     :cloud-disabled="
-      !canUseSheetPermission(activeSheet, 'insertHyperlinks') ||
-      !canEditCell(activeSheet, pivotAndObjects.insertingAttachment.value.address)
+      !canInsertHyperlinks ||
+      !canEditSheetTargetCell(pivotAndObjects.insertingAttachment.value.address)
     "
     @choose-cloud="onChooseCloudAttachment()"
     :busy="pivotAndObjects.attachmentBusy.value"
@@ -362,7 +406,7 @@ defineProps<{
   <PivotGroupingDialog
     v-if="pivotAndObjects.pivotGroupingDraft.value"
     :draft="pivotAndObjects.pivotGroupingDraft.value"
-    :date-system="workbook.dateSystem"
+    :date-system="workbookDateSystem"
     :disabled="pivotAndObjects.pivotDisabled.value"
     @apply="pivotAndObjects.pivotGrouping.apply"
     @close="pivotAndObjects.pivotGrouping.close"
@@ -402,16 +446,12 @@ defineProps<{
       :drawing="session.initial"
       :sheet-name="session.sheet.name"
       :linked-sheet-name="
-        session.initial.control.linkedSheetId
-          ? session.workbook.sheets.get(session.initial.control.linkedSheetId)?.name
-          : undefined
+        getRevisionSheetName(session.workbook, session.initial.control.linkedSheetId)
       "
       :source-sheet-name="
-        session.initial.control.sourceSheetId
-          ? session.workbook.sheets.get(session.initial.control.sourceSheetId)?.name
-          : undefined
+        getRevisionSheetName(session.workbook, session.initial.control.sourceSheetId)
       "
-      :disabled="busy || !canUseSheetPermission(activeSheet, 'editObjects')"
+      :disabled="busy || !canEditObjects"
       :error="pivotAndObjects.controlError.value"
       :suspended="pivotAndObjects.pickingControlRange.value"
       :select-reference="
@@ -428,9 +468,9 @@ defineProps<{
     <CameraEditorDialog
       :drawing="session.initial"
       :sheet-name="
-        workbook.sheets.get(session.initial.camera.sheetId ?? activeSheet.id)?.name ?? '#REF!'
+        getRevisionSheetName(workbook, session.initial.camera.sheetId ?? activeSheet.id) ?? '#REF!'
       "
-      :disabled="busy || !canUseSheetPermission(activeSheet, 'editObjects')"
+      :disabled="busy || !canEditObjects"
       :error="pivotAndObjects.cameraError.value"
       :suspended="pivotAndObjects.pickingCameraRange.value"
       :select-reference="pivotAndObjects.cameraRangePicker.selectReference"
@@ -472,7 +512,7 @@ defineProps<{
     <SparklineDialog
       :initial="session.initial"
       :editing="session.editing"
-      :disabled="busy || !canUseSheetPermission(activeSheet, 'formatCells')"
+      :disabled="busy || !canFormatCells"
       :error="pivotAndObjects.sparklineError.value"
       :failed="pivotAndObjects.sparklineFailed.value"
       :suspended="pivotAndObjects.pickingSparklineRange.value"

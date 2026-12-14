@@ -128,6 +128,7 @@ export function useWorkspaceControllerDataTools({
     };
   });
   const mergeState = computed<MergeCellsState>(() => {
+    void workbookVersion.value;
     const sheet = activeSheet.value;
     const selection = toolbarSelection.value;
     const range = selection.range;

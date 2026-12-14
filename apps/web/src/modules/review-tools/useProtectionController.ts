@@ -34,12 +34,14 @@ export function useProtectionController(options: {
   const error = ref("");
   const unlockRangeName = ref("");
   let target: { sheetId: string; revision: number } | undefined;
-  const canLockCells = computed(
-    () =>
+  const canLockCells = computed(() => {
+    void options.getRevision();
+    return (
       !options.isBusy() &&
       !options.getSheet().properties.protected &&
-      isCellStyleRangeSupported(options.getRange()),
-  );
+      isCellStyleRangeSupported(options.getRange())
+    );
+  });
   const lockedState = computed<boolean | "mixed">(() => {
     void options.getRevision();
     const input = options.getRange();

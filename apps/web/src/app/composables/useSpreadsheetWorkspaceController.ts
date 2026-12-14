@@ -6,11 +6,13 @@ import { canEditCell, canEditRange } from "@sheetcraft/core";
 import type { FillDirection } from "@sheetcraft/sheet-engine/fill-selection";
 import {
   computed,
+  markRaw,
   nextTick,
   onScopeDispose,
   reactive,
   readonly,
   ref,
+  shallowReactive,
   shallowRef,
   toRaw,
   type ComponentPublicInstance,
@@ -145,7 +147,9 @@ export function useSpreadsheetWorkspaceController(
 ) {
   const { t, locale } = useAppI18n();
   const idFactory = options.idFactory ?? createBrowserIdFactory();
-  const session = reactive(createWorkbookSession({ idFactory })) as WorkbookSession;
+  const initialSession = createWorkbookSession({ idFactory });
+  initialSession.workbook = markRaw(initialSession.workbook);
+  const session = shallowReactive(initialSession) as WorkbookSession;
   const viewStates = reactive(new Map<string, SheetGridViewState>());
   const gridRef = shallowRef<SheetGridNavigator>();
   const {
@@ -153,6 +157,8 @@ export function useSpreadsheetWorkspaceController(
     structureRevision,
     calculationVersion,
     workbookGeneration,
+    historyRevision,
+    getSheetMutationDelta,
     execute,
     executeReplaceableCommand,
     undo,
@@ -162,6 +168,14 @@ export function useSpreadsheetWorkspaceController(
     repeatLastAction,
     onWorkbookReplaced,
   } = useWorkspaceCommands({ session, viewStates, events: options.events, showWorkspaceStatus });
+  const canUndo = computed(() => {
+    void historyRevision.value;
+    return session.history.undoStack.length > 0;
+  });
+  const canRedo = computed(() => {
+    void historyRevision.value;
+    return session.history.redoStack.length > 0;
+  });
   const selectionDragging = ref(false);
   const formatPainterSource = ref<FormatPainterSource>();
   const formatPainterSticky = ref(false);
@@ -181,9 +195,10 @@ export function useSpreadsheetWorkspaceController(
     () => activeSheetViewState.value?.selection.active ?? { row: 0, column: 0 },
   );
   const activeAddressLabel = computed(() => formatCellAddress(activeAddress.value));
-  const activeCellInput = computed(() =>
-    formatCellContentForInput(getCellContent(activeSheet.value, activeAddress.value)),
-  );
+  const activeCellInput = computed(() => {
+    void workbookVersion.value;
+    return formatCellContentForInput(getCellContent(activeSheet.value, activeAddress.value));
+  });
   const activeSheetEvaluator = computed(() => {
     void workbookVersion.value;
     void calculationVersion.value;
@@ -215,13 +230,14 @@ export function useSpreadsheetWorkspaceController(
       end: address,
     });
   });
-  const activeSelectionSummary = computed(() =>
-    getSelectionSummary(
+  const activeSelectionSummary = computed(() => {
+    void workbookVersion.value;
+    return getSelectionSummary(
       activeSheet.value,
       toolbarSelection.value.range,
       activeSheetEvaluator.value,
-    ),
-  );
+    );
+  });
   const {
     dataToolState,
     mergeState,
@@ -629,7 +645,7 @@ export function useSpreadsheetWorkspaceController(
     assertWorkbookShapeSupport(workbook);
     assertWorkbookPictureSupport(workbook);
     gridRef.value?.clearClipboard?.();
-    session.workbook = workbook;
+    session.workbook = markRaw(workbook);
     session.history = createWorkbookHistory(session.history.maxEntries);
     viewStates.clear();
     workbookFind.reset();
@@ -909,6 +925,10 @@ export function useSpreadsheetWorkspaceController(
     workbookRevision: readonly(workbookVersion),
     structureRevision: readonly(structureRevision),
     workbookGeneration: readonly(workbookGeneration),
+    historyRevision: readonly(historyRevision),
+    canUndo,
+    canRedo,
+    getSheetMutationDelta,
     replaceWorkbook,
     flushPendingGridEdit,
     hasPendingGridEdit,

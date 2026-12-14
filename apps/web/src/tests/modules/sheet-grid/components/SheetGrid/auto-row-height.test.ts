@@ -1,4 +1,5 @@
-import { nextTick } from "vue";
+import { defineComponent, h, markRaw, nextTick } from "vue";
+import { mount } from "@vue/test-utils";
 import { describe, expect, test } from "vitest";
 import {
   DEFAULT_ROW_HEIGHT,
@@ -7,7 +8,12 @@ import {
   setColumnWidth,
   setRowHeight,
 } from "@sheetcraft/core/workbook";
-import { mountSheetGrid } from "./fixture";
+import { useSpreadsheetWorkspaceController } from "../../../../../app/composables/useSpreadsheetWorkspaceController";
+import { createAppI18n } from "../../../../../shared/i18n";
+import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
+import SheetGrid from "../../../../../modules/sheet-grid/components/SheetGrid.vue";
+import { createGridTestActions } from "./grid-actions";
+import { mountSheetGrid, triggerAxisResize } from "./fixture";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
 
 function renderedRowHeight(
@@ -87,5 +93,96 @@ describe("SheetGrid automatic row height", () => {
     await editor.trigger("keydown", { key: "Enter" });
     expect(renderedRowHeight(wrapper, 0)).toBeGreaterThan(DEFAULT_ROW_HEIGHT);
     expect(session.history.undoStack).toHaveLength(1);
+  });
+
+  test("reconciles auto row heights incrementally with markRaw sheet and commits after column resize drag", async () => {
+    let ctrl!: ReturnType<typeof useSpreadsheetWorkspaceController>;
+    const Host = defineComponent({
+      setup() {
+        ctrl = useSpreadsheetWorkspaceController({ idFactory: createSequentialIdFactory() });
+        const actions = createGridTestActions();
+        actions.cells.commitCell.mockImplementation((payload) => ctrl.commitCell(payload));
+        actions.cells.resizeDimension.mockImplementation((payload) =>
+          ctrl.resizeDimension({
+            axis: payload.axis,
+            index: payload.index,
+            size: payload.size,
+          }),
+        );
+        return () =>
+          h(SheetGrid, {
+            sheet: markRaw(ctrl.activeSheet.value),
+            workbook: ctrl.session.workbook,
+            evaluator: ctrl.activeSheetEvaluator.value,
+            workbookRevision: ctrl.workbookRevision.value,
+            structureRevision: ctrl.structureRevision.value,
+            getSheetMutationDelta: ctrl.getSheetMutationDelta,
+            viewState: ctrl.activeSheetViewState.value,
+            actions,
+            onViewStateChange: (state) => ctrl.updateActiveSheetViewState(state),
+          });
+      },
+    });
+    const gridWrapper = mount(Host, {
+      attachTo: document.body,
+      global: { plugins: [createAppI18n()] },
+    });
+    try {
+      const sheetGrid = gridWrapper.getComponent(SheetGrid);
+      const getRow0Height = () => {
+        const frame = sheetGrid.getComponent(SheetSurface).props("frame") as {
+          rowHeaders: readonly { items: readonly { index: number; size: number }[] }[];
+        };
+        return (
+          frame.rowHeaders.flatMap((pane) => pane.items).find((item) => item.index === 0)?.size ?? 0
+        );
+      };
+
+      ctrl.applyCellStyle({ wrapText: true });
+      expect(
+        ctrl.commitCell({
+          address: { row: 0, column: 0 },
+          input: "A long wrapped text string that should exceed one line in default column width.",
+        }),
+      ).toBe(true);
+      await nextTick();
+      const wrappedHeight = getRow0Height();
+      expect(wrappedHeight).toBeGreaterThan(DEFAULT_ROW_HEIGHT);
+
+      // Drag-resize column 0 much wider via pointer sequence so dimensionResize holds then commits
+      const surface = sheetGrid.getComponent(SheetSurface);
+      const frame = surface.props("frame") as {
+        scale: number;
+        columnHeaders: readonly {
+          items: readonly { index: number; offset: number; size: number }[];
+        }[];
+      };
+      const col0 = frame.columnHeaders
+        .flatMap((pane) => pane.items)
+        .find((item) => item.index === 0)!;
+      const bounds = surface
+        .get<HTMLCanvasElement>("[data-sheet-surface]")
+        .element.getBoundingClientRect();
+      const startX = bounds.left + (col0.offset + col0.size - 1) * frame.scale;
+
+      await triggerAxisResize(sheetGrid as never, "column", 0, { button: 0, pointerId: 11 });
+      const move = new MouseEvent("pointermove", {
+        buttons: 1,
+        clientX: startX + 520,
+      }) as PointerEvent;
+      Object.defineProperty(move, "pointerId", { value: 11 });
+      window.dispatchEvent(move);
+      await nextTick();
+      // Still cached height during drag preview
+      expect(getRow0Height()).toBe(wrappedHeight);
+
+      const up = new MouseEvent("pointerup", { clientX: startX + 520 }) as PointerEvent;
+      Object.defineProperty(up, "pointerId", { value: 11 });
+      window.dispatchEvent(up);
+      await nextTick();
+      expect(getRow0Height()).toBe(DEFAULT_ROW_HEIGHT);
+    } finally {
+      gridWrapper.unmount();
+    }
   });
 });

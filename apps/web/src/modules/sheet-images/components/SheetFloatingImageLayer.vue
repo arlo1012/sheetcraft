@@ -126,6 +126,7 @@ const props = withDefaults(
     canGroup?: boolean;
     previewOnDoubleClick?: boolean;
     scale?: number;
+    revision?: number;
     cropHandler?: () => boolean;
     restoreOriginalHandler?: () => boolean;
     canRestoreOriginal?: boolean;
@@ -135,7 +136,10 @@ const props = withDefaults(
 );
 
 // The prepared standalone layer refuses the whole container collection before paint or gestures.
-const currentImages = computed(() => requireStandalonePictures(props.images));
+const currentImages = computed(() => {
+  void props.revision;
+  return requireStandalonePictures(props.images);
+});
 
 const emit = defineEmits<{
   select: [id: string | null, additive?: boolean];

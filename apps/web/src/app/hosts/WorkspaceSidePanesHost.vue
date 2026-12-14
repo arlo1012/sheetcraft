@@ -125,6 +125,11 @@ const pictureFormatOptions = computed(() => ({
   ],
 }));
 
+const activeFloatingImages = computed(() => {
+  void props.workbookRevision;
+  return props.activeSheet.floatingImages;
+});
+
 export type {
   PivotFieldsPaneType,
   PictureFormatPaneType,
@@ -213,7 +218,7 @@ export type {
   />
   <PictureSelectionPane
     v-if="pictureTools.paneVisible.value"
-    :images="activeSheet.floatingImages"
+    :images="activeFloatingImages"
     :selected-ids="selectedPictureIds"
     :disabled="busy || imageBusy"
     :can-edit-image="picturePaneImageAvailable"

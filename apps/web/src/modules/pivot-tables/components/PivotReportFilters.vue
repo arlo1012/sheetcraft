@@ -169,6 +169,7 @@ watch(
       :key="`${selected.id}-${selected.area}-${selected.index}`"
       :table="current"
       :workbook="workbook"
+      :revision="revision"
       :area="selected.area"
       :index="selected.index"
       :trigger="triggerRef"

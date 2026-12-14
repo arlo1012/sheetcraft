@@ -290,6 +290,10 @@ const {
   workbookRevision,
   structureRevision,
   workbookGeneration,
+  historyRevision,
+  canUndo,
+  canRedo,
+  getSheetMutationDelta,
   replaceWorkbook,
   focusCellEditor,
   fitSelectionToViewport,
@@ -450,18 +454,22 @@ const {
   lockedState,
   structureProtected,
 } = protectionActions;
-const protectedFormatting = computed(
-  () => activeSheet.value.properties.protected && !activeSheet.value.protection?.formatCells,
-);
-const hyperlinkInsertDisabled = computed(
-  () =>
+const protectedFormatting = computed(() => {
+  void workbookRevision.value;
+  return activeSheet.value.properties.protected && !activeSheet.value.protection?.formatCells;
+});
+const hyperlinkInsertDisabled = computed(() => {
+  void workbookRevision.value;
+  return (
     isWorkspaceBusy() ||
     !canUseSheetPermission(activeSheet.value, "insertHyperlinks") ||
-    !canEditCell(activeSheet.value, activeAddress.value),
-);
-const objectEditDisabled = computed(
-  () => isWorkspaceBusy() || !canUseSheetPermission(activeSheet.value, "editObjects"),
-);
+    !canEditCell(activeSheet.value, activeAddress.value)
+  );
+});
+const objectEditDisabled = computed(() => {
+  void workbookRevision.value;
+  return isWorkspaceBusy() || !canUseSheetPermission(activeSheet.value, "editObjects");
+});
 const reviewActions = useReviewController({
   getWorkbook: () => session.workbook,
   getSheet: () => activeSheet.value,
@@ -552,6 +560,7 @@ const selectedPictureIds = ref<string[]>([]);
 const pictureAlignmentReference = ref<PictureAlignmentReference>("selection");
 const selectedOwnedPicturePath = shallowRef<PictureGroupPath | null>(null);
 const selectedPicture = computed(() => {
+  void workbookRevision.value;
   const image = activeSheet.value.floatingImages.find(
     (image) => image.id === selectedPictureId.value,
   );
@@ -610,6 +619,7 @@ const {
   getWorkbook: () => session.workbook,
   getActiveSheet: () => activeSheet.value,
   getWorkbookGeneration: () => workbookGeneration.value,
+  getWorkbookRevision: () => workbookRevision.value,
   getSelectionRange: () => activeSelectionRange.value,
   getActiveAddress: () => activeAddress.value,
   getSelectionMode: () => activeSelectionMode.value,
@@ -680,6 +690,7 @@ const activeSheetDisplay = useSheetDisplaySnapshot({
   getEvaluator: () => activeSheetEvaluator.value,
   getRevision: () => workbookRevision.value,
   getStructureRevision: () => structureRevision.value,
+  getMutationDelta: getSheetMutationDelta,
   getDateSystem: () => session.workbook.dateSystem,
   getTheme: () => session.workbook.theme,
 });
@@ -863,9 +874,74 @@ const workbookTheme = computed(() => {
   void workbookRevision.value;
   return session.workbook.theme;
 });
+const workbookDateSystem = computed(() => {
+  void workbookRevision.value;
+  return session.workbook.dateSystem;
+});
+const workbookWatermarkPresets = computed(() => {
+  void workbookRevision.value;
+  return session.workbook.watermarkPresets;
+});
+const hasWorkbookStructurePassword = computed(() => {
+  void workbookRevision.value;
+  return Boolean(session.workbook.structurePassword);
+});
+const activeSheetName = computed(() => {
+  void workbookRevision.value;
+  return activeSheet.value.name;
+});
+const activeSheetProtected = computed(() => {
+  void workbookRevision.value;
+  return activeSheet.value.properties.protected;
+});
+const activeSheetFreezePanes = computed(() => {
+  void workbookRevision.value;
+  return activeSheet.value.freezePanes;
+});
+const activeSheetDashboard = computed(() => {
+  void workbookRevision.value;
+  return activeSheet.value.dashboard;
+});
+const activeCellContentValue = computed(() => {
+  void workbookRevision.value;
+  return getCellContent(activeSheet.value, activeAddress.value);
+});
+const activeCellAsText = computed(() => {
+  void workbookRevision.value;
+  return isTextCellNumberFormat(getCellStyle(activeSheet.value, activeAddress.value)?.numberFormat);
+});
+const activeSheetCanEditObjects = computed(() => {
+  void workbookRevision.value;
+  return canUseSheetPermission(activeSheet.value, "editObjects");
+});
+const activeSheetCanSort = computed(() => {
+  void workbookRevision.value;
+  return canUseSheetPermission(activeSheet.value, "sort");
+});
+const activeSheetCanAutoFilter = computed(() => {
+  void workbookRevision.value;
+  return canUseSheetPermission(activeSheet.value, "autoFilter");
+});
+const activeSheetCanPivotTables = computed(() => {
+  void workbookRevision.value;
+  return canUseSheetPermission(activeSheet.value, "pivotTables");
+});
+const activeSheetCanFormatCells = computed(() => {
+  void workbookRevision.value;
+  return canUseSheetPermission(activeSheet.value, "formatCells");
+});
+const activeSheetCanEditActiveCell = computed(() => {
+  void workbookRevision.value;
+  return canEditCell(activeSheet.value, activeAddress.value);
+});
+const selectedPicturesEditable = computed(() => {
+  void workbookRevision.value;
+  return canEditPictureSelection(activeSheet.value, selectedPictureIds.value);
+});
 provide(workbookThemeKey, workbookTheme);
 const themeDialogVisible = ref(false);
 function isPageThemeDisabled(): boolean {
+  void workbookRevision.value;
   return (
     isWorkspaceBusy() ||
     [...session.workbook.sheets.values()].some((sheet) => sheet.properties.protected)
@@ -1441,7 +1517,7 @@ const {
   getActiveAddress: () => activeAddress.value,
   workbookGeneration,
   workbookRevision,
-  getDocumentRevision: () => session.history.revision,
+  getDocumentRevision: () => historyRevision.value,
   locale,
   getShapeMetrics: (sheet) => sheetGridRef.value?.getShapeFrameContext(sheet)?.metrics,
   getSelectedShapeObjects: () =>
@@ -1595,6 +1671,7 @@ watch(workbookGeneration, () => {
 
 const formulaTools = useFormulaToolsController({
   getWorkbook: () => session.workbook,
+  getRevision: () => workbookRevision.value,
   getSelection: () => ({
     address: activeAddress.value,
     range: activeSelectionRange.value,
@@ -2173,11 +2250,13 @@ function setShowFormulaBar(visible: boolean): void {
 
 const workspaceBusy = computed(isWorkspaceBusy);
 const workspaceOrImageBusy = computed(() => workspaceBusy.value || imageBusy.value);
-const sheetToolsDisabled = computed(
-  () => workspaceBusy.value || activeSheet.value.properties.protected,
-);
+const sheetToolsDisabled = computed(() => {
+  void workbookRevision.value;
+  return workspaceBusy.value || activeSheet.value.properties.protected;
+});
 
 const axisToolsDisabled = computed(() => {
+  void workbookRevision.value;
   const { properties, protection } = activeSheet.value;
   return (
     workspaceBusy.value ||
@@ -2480,7 +2559,7 @@ const gridActions: SheetGridActions = {
     class="spreadsheet-workspace"
     :class="{
       'is-formula-bar-hidden': !showFormulaBar,
-      'is-dashboard': !!activeSheet.dashboard,
+      'is-dashboard': !!activeSheetDashboard,
     }"
     :aria-label="t('workspace.editor')"
     :aria-busy="workspaceOrImageBusy"
@@ -2504,7 +2583,7 @@ const gridActions: SheetGridActions = {
       @cancel="imageActions.onFileCancel"
     />
     <SpreadsheetRibbon
-      v-if="!activeSheet.dashboard"
+      v-if="!activeSheetDashboard"
       :has-chart="!!chartObjectContext"
       :has-slicer="!!selectedSlicer"
       :has-sparkline="!!sparklineToolContext"
@@ -2534,11 +2613,11 @@ const gridActions: SheetGridActions = {
           :print-disabled="workspaceBusy"
           :hyperlink-disabled="hyperlinkInsertDisabled"
           :image-disabled="objectEditDisabled"
-          :theme="session.workbook.theme"
+          :theme="workbookTheme"
           :state="activeSelectionStyle"
           :disabled="!isFormattingSupported || protectedFormatting"
-          :conditional-formatting-disabled="activeSheet.properties.protected"
-          :read-only="activeSheet.properties.protected"
+          :conditional-formatting-disabled="activeSheetProtected"
+          :read-only="activeSheetProtected"
           :format-painter-active="formatPainterActive"
           :format-painter-sticky="formatPainterSticky"
           :data-state="dataToolState"
@@ -2602,7 +2681,7 @@ const gridActions: SheetGridActions = {
           :active-field="pivotActiveField?.name ?? ''"
           :group-enabled="pivotGroupField !== undefined"
           :ungroup-enabled="activePivot.groups?.some((group) => group.field === pivotGroupField)"
-          :slicer-disabled="!canUseSheetPermission(activeSheet, 'editObjects')"
+          :slicer-disabled="!activeSheetCanEditObjects"
         />
       </template>
       <template #pivot-design-tools>
@@ -2830,12 +2909,10 @@ const gridActions: SheetGridActions = {
                 : undefined
           "
           :selection-count="selectedPictureIds.length"
-          :group-create-disabled="!canUseSheetPermission(activeSheet, 'editObjects')"
+          :group-create-disabled="!activeSheetCanEditObjects"
           @compress="pictureDialogs.openCompression"
           @batch-size="pictureDialogs.openBatchSize"
-          :disabled="
-            workspaceBusy || imageBusy || !canEditPictureSelection(activeSheet, selectedPictureIds)
-          "
+          :disabled="workspaceBusy || imageBusy || !selectedPicturesEditable"
           :resize-handler="pictureToolbarOwner?.resize"
           :aspect-ratio-handler="pictureToolbarOwner?.aspectRatio"
           @group="performPictureGroup()"
@@ -2877,7 +2954,7 @@ const gridActions: SheetGridActions = {
           :drawing="selectedSlicer"
           :state="selectedSlicerState"
           :disabled="objectEditDisabled"
-          :filter-editable="tableSlicers.editable(activeSheet, selectedSlicer)"
+          :filter-editable="(workbookRevision, tableSlicers.editable(activeSheet, selectedSlicer))"
           @update="tableSlicers.updateOptions(activeSheet, selectedSlicer.id, $event)"
           @clear-filter="tableSlicers.clearFilter(activeSheet, selectedSlicer)"
           @open-settings="tableSlicers.openSettings(selectedSlicer)"
@@ -2896,23 +2973,19 @@ const gridActions: SheetGridActions = {
       <template #insert-tools>
         <InsertToolbar
           :actions="insertToolbarActions"
-          :theme-colors="session.workbook.theme.accentColors"
+          :theme-colors="workbookTheme.accentColors"
           :pivot-disabled="workspaceBusy"
-          :pivot-chart-disabled="
-            workspaceBusy || (!!activePivot && !canUseSheetPermission(activeSheet, 'editObjects'))
-          "
-          :pivot-manage-disabled="
-            workspaceBusy || !canUseSheetPermission(activeSheet, 'pivotTables')
-          "
+          :pivot-chart-disabled="workspaceBusy || (!!activePivot && !activeSheetCanEditObjects)"
+          :pivot-manage-disabled="workspaceBusy || !activeSheetCanPivotTables"
           :has-pivot="!!activePivot"
           :insert-icon-handler="drawingActions.insertIcon"
           :insert-shape-handler="shapeInsertHandler"
           :insert-word-art-handler="wordArtInsertHandler"
           :insert-equation-handler="equationInsertHandler"
           :shape-owner-id="`${workbookGeneration}:${activeSheet.id}:${workbookRevision}`"
-          :dashboard-disabled="workspaceBusy || !!session.workbook.structureProtected"
-          :sparkline-disabled="workspaceBusy || !canUseSheetPermission(activeSheet, 'formatCells')"
-          :symbol-disabled="workspaceBusy || !canEditCell(activeSheet, activeAddress)"
+          :dashboard-disabled="workspaceBusy || structureProtected"
+          :sparkline-disabled="workspaceBusy || !activeSheetCanFormatCells"
+          :symbol-disabled="workspaceBusy || !activeSheetCanEditActiveCell"
           :insert-symbol-text-handler="quickSymbolInsert"
           :disabled="sheetToolsDisabled"
           :image-disabled="objectEditDisabled || imageBusy || attachmentBusy"
@@ -2920,7 +2993,7 @@ const gridActions: SheetGridActions = {
           :header-footer-disabled="sheetToolsDisabled"
           :slicer-disabled="
             workspaceBusy ||
-            !canUseSheetPermission(activeSheet, 'editObjects') ||
+            !activeSheetCanEditObjects ||
             tableSlicers.availableTargets.value.length === 0
           "
           :has-table="!!activeTable"
@@ -2954,9 +3027,9 @@ const gridActions: SheetGridActions = {
         <ReviewToolbar
           :actions="reviewToolbarActions"
           :proofread="openProofreading"
-          :objects-read-only="!canUseSheetPermission(activeSheet, 'editObjects')"
+          :objects-read-only="!activeSheetCanEditObjects"
           :busy="workspaceBusy"
-          :read-only="activeSheet.properties.protected"
+          :read-only="activeSheetProtected"
           :can-lock-cells="canLockCells"
           :locked-state="lockedState"
           :structure-protected="structureProtected"
@@ -3002,7 +3075,7 @@ const gridActions: SheetGridActions = {
             />
             <PageWatermarkMenu
               :watermark="pageDecoration.watermark"
-              :presets="session.workbook.watermarkPresets"
+              :presets="workbookWatermarkPresets"
               :image-asset-urls="imageAssetUrls"
               :disabled="sheetToolsDisabled || decorationBusy"
               @apply="applyWatermark"
@@ -3018,7 +3091,7 @@ const gridActions: SheetGridActions = {
             <TableStylesMenu
               variant="tall"
               :label="t('pageTools.beautify')"
-              :theme-accent-color="session.workbook.theme.accentColors[0]"
+              :theme-accent-color="workbookTheme.accentColors[0]"
               :custom-styles="customTableStyles"
               :custom-pivot-styles="customPivotTableStyles"
               :selected-style-id="activeTable?.style.id"
@@ -3052,12 +3125,10 @@ const gridActions: SheetGridActions = {
           :fullscreen="fullscreen"
           :fullscreen-available="fullscreenAvailable"
           :freeze-disabled="
-            activeViewMode !== 'normal' ||
-            activeSheet.properties.protected ||
-            !dataToolState.freezeEnabled
+            activeViewMode !== 'normal' || activeSheetProtected || !dataToolState.freezeEnabled
           "
           :active-cell="activeAddress"
-          :freeze-panes="activeSheet.freezePanes"
+          :freeze-panes="activeSheetFreezePanes"
         />
       </template>
       <template #data-tools>
@@ -3065,10 +3136,8 @@ const gridActions: SheetGridActions = {
           :actions="dataTools"
           :error-check-options="openDuplicateErrorOptions"
           :fill="fillFromDataToolbar"
-          :sort-disabled="workspaceBusy || !canUseSheetPermission(activeSheet, 'sort')"
-          :filter-criteria-disabled="
-            workspaceBusy || !canUseSheetPermission(activeSheet, 'autoFilter')
-          "
+          :sort-disabled="workspaceBusy || !activeSheetCanSort"
+          :filter-criteria-disabled="workspaceBusy || !activeSheetCanAutoFilter"
           :disabled="dataToolsDisabled"
           :comparison-disabled="workspaceOrImageBusy"
           :capabilities="dataToolCapabilities"
@@ -3138,9 +3207,10 @@ const gridActions: SheetGridActions = {
     <WorkspaceDataDialogsHost
       :busy="workspaceOrImageBusy"
       :locale="locale"
-      :date-system="session.workbook.dateSystem"
+      :date-system="workbookDateSystem"
       :active-sheet="activeSheet"
       :active-sheet-evaluator="activeSheetEvaluator"
+      :workbook-revision="workbookRevision"
       :data-tools="dataTools"
       :duplicate-error-options-visible="duplicateErrorOptionsVisible"
       :duplicate-check-settings="duplicateCheckSettings"
@@ -3310,15 +3380,15 @@ const gridActions: SheetGridActions = {
       />
     </div>
     <DashboardPanel
-      v-if="activeSheet.dashboard"
+      v-if="activeSheetDashboard"
       :key="activeSheet.id"
       :sheet="activeSheet"
       :workbook="session.workbook"
       :revision="workbookRevision"
       :evaluator="activeSheetEvaluator"
       :disabled="sheetToolsDisabled"
-      :can-undo="session.history.undoStack.length > 0"
-      :can-redo="session.history.redoStack.length > 0"
+      :can-undo="canUndo"
+      :can-redo="canRedo"
       :update="dashboards.update"
       @add="dashboards.edit($event)"
       @edit="dashboards.edit($event.kind, $event)"
@@ -3336,12 +3406,12 @@ const gridActions: SheetGridActions = {
         :inert="formulaBarInert"
         :address="activeAddress"
         :sheet-id="activeSheet.id"
-        :sheet-name="activeSheet.name"
+        :sheet-name="activeSheetName"
         :edit-target-sheet-name="editTargetSheet.name"
         :address-label="activeAddressLabel"
         :input-value="activeCellInput"
-        :content="getCellContent(activeSheet, activeAddress)"
-        :as-text="isTextCellNumberFormat(getCellStyle(activeSheet, activeAddress)?.numberFormat)"
+        :content="activeCellContentValue"
+        :as-text="activeCellAsText"
         :edit-session="cellEditSession"
         :handle-reference-keydown="handleFormulaReferenceKeydown"
         :search-open="findDialogVisible"
@@ -3395,7 +3465,7 @@ const gridActions: SheetGridActions = {
             :highlight-color="highlightColor"
             :grid-id="gridId"
             external-horizontal-scrollbar
-            :read-only="activeSheet.properties.protected"
+            :read-only="activeSheetProtected"
             :key="workbookGeneration"
             :ref="setSheetGridRef"
             :sheet="activeSheet"
@@ -3414,7 +3484,7 @@ const gridActions: SheetGridActions = {
             :error-cells="duplicateErrorCells"
             :active-cell-error="activeCellErrorDescription"
             :error-indicator-color="duplicateCheckSettings.indicatorColor"
-            :date-system="session.workbook.dateSystem"
+            :date-system="workbookDateSystem"
             :reference-editor="activeRangePicker?.editor ?? formulaBarRef"
             :edit-session="cellEditSession"
             :image-asset-urls="imageAssetUrls"
@@ -3455,6 +3525,8 @@ const gridActions: SheetGridActions = {
             :can-convert-picture-to-cell="pictureCellConversion.canConvert"
             @image-feedback="showImageFeedback"
             :workbook-revision="workbookRevision"
+            :structure-revision="structureRevision"
+            :get-sheet-mutation-delta="getSheetMutationDelta"
             :apply-paste="pasteCells"
             :apply-axis-move="moveAxis"
             :apply-floating-image-move="pictureTools.updateMany"
@@ -3601,7 +3673,8 @@ const gridActions: SheetGridActions = {
       :word-proofreading="wordProofreading"
       :text-review="textReview"
       :active-sheet="activeSheet"
-      :has-structure-password="Boolean(session.workbook.structurePassword)"
+      :workbook-revision="workbookRevision"
+      :has-structure-password="hasWorkbookStructurePassword"
       :protection-actions="protectionActions"
       :picking-protection-range="pickingProtectionRange"
       :select-protection-reference="selectProtectionReference"
@@ -3615,7 +3688,7 @@ const gridActions: SheetGridActions = {
     :active-sheet-evaluator="activeSheetEvaluator"
     :active-cell-style="activeSheetDisplay.getCellStyle(activeAddress)"
     :workbook-revision="workbookRevision"
-    :history-revision="session.history.revision"
+    :history-revision="historyRevision"
     :busy="workspaceBusy"
     :image-busy="imageBusy"
     :edit-session-id="cellEditSession.id"

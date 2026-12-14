@@ -18,6 +18,7 @@ type Options = {
   getWorkbook: () => Workbook;
   getSelection: () => { range: CellRange };
   getGeneration: () => number;
+  getRevision?: () => number;
   isBusy: () => boolean;
   execute: (command: WorkbookCommand) => boolean;
   flush: () => boolean;
@@ -60,6 +61,7 @@ export function useConsolidateController(options: Options) {
   }
 
   const consolidatePreview = computed<ConsolidatePreview | undefined>(() => {
+    void options.getRevision?.();
     if (!consolidateVisible.value || !target || target.workbook !== options.getWorkbook())
       return undefined;
     const ranges = resolve(consolidateDraft.value);

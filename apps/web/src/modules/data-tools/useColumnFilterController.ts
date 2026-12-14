@@ -64,9 +64,13 @@ export function useColumnFilterController(
     );
   }
 
-  const filterActive = computed(() => Boolean(targetContext.activeSheet.value.filter));
+  const filterActive = computed(() => {
+    void options.getRevision?.();
+    return Boolean(targetContext.activeSheet.value.filter);
+  });
 
   const filterState = computed(() => {
+    void options.getRevision?.();
     const panel = filterPanel.value;
     const sheet = targetContext.activeSheet.value;
     if (!panel || panel.target.sheetId !== sheet.id) return undefined;

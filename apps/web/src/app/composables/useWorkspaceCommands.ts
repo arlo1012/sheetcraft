@@ -39,6 +39,16 @@ import { validateDuplicateEntries } from "@sheetcraft/core/duplicate-values";
 import { WorkbookDomainError } from "@sheetcraft/core/errors";
 import type { SheetGridViewState } from "@sheetcraft/sheet-engine/view-state";
 import type { MessageKey } from "../../shared/i18n";
+import type { SheetMutationDelta } from "../../modules/sheet-rendering/canvas/sheet-display-snapshot";
+import {
+  captureCommandDimensionBaselines,
+  collectCommandSheetIds,
+  SheetMutationDeltaBuffer,
+  type DimensionBaseline,
+} from "./workspace-mutation-delta";
+
+export type { SheetMutationDelta };
+
 import type { TypedEventBus } from "../../shared/runtime/typed-event-bus";
 import type { WorkspaceEvents } from "../../shared/runtime/workspace-runtime";
 
@@ -58,32 +68,14 @@ export function useWorkspaceCommands(options: CommandOptions) {
   const structureRevision = ref(0);
   const calculationVersion = ref(0);
   const workbookGeneration = ref(0);
-
-  function collectCommandSheetIds(command: WorkbookCommand, sheetIds: Set<string>): void {
-    if (command.type === "setCellContents") {
-      for (const change of command.changes) {
-        sheetIds.add(change.sheetId);
-      }
-      if (command.clearRange) sheetIds.add(command.clearRange.sheetId);
-      if (command.tableColumnFill) sheetIds.add(command.tableColumnFill.sheetId);
-      for (const item of command.conditionalFormats ?? []) sheetIds.add(item.sheetId);
-    } else if (command.type === "addSheet") {
-      sheetIds.add(command.sheet.id);
-    } else if (command.type === "setSheetsWatermark") {
-      for (const sheetId of command.sheetIds) sheetIds.add(sheetId);
-    } else if (command.type === "restoreTableTransaction") {
-      for (const state of command.states) sheetIds.add(state.sheetId);
-    } else if (command.type === "replaceSheetDrawingCollections") {
-      for (const collection of command.collections) sheetIds.add(collection.sheetId);
-    } else if ("sheetId" in command) {
-      sheetIds.add(command.sheetId);
-    }
-  }
+  const historyRevision = ref(session.history.revision);
+  const deltaBuffer = new SheetMutationDeltaBuffer();
 
   function pruneViewStates(): void {
     // Only deleted sheets can leave view state whose lifetime depends on history.
-    if (!Array.from(viewStates.keys()).some((id) => !session.workbook.sheets.has(id))) return;
-    const retainedSheetIds = new Set(session.workbook.sheets.keys());
+    const workbook = toRaw(session.workbook);
+    if (!Array.from(viewStates.keys()).some((id) => !workbook.sheets.has(id))) return;
+    const retainedSheetIds = new Set(workbook.sheets.keys());
     for (const entry of [...session.history.undoStack, ...session.history.redoStack]) {
       collectCommandSheetIds(entry.command, retainedSheetIds);
     }
@@ -100,6 +92,7 @@ export function useWorkspaceCommands(options: CommandOptions) {
     mutation: WorkbookCommandMutation,
     operation = getWorkbookOperation(command),
     replaced?: WorkbookCommand,
+    dimensionBaselines?: Map<string, DimensionBaseline>,
   ): void {
     if (mutation.calculationInvalidation === "none") {
       calculation.invalidateCells([]);
@@ -112,8 +105,21 @@ export function useWorkspaceCommands(options: CommandOptions) {
     } else {
       calculation.invalidate();
     }
-    if (!mutation.layoutStable) structureRevision.value = workbookVersion.value + 1;
-    workbookVersion.value += 1;
+    const fromRevision = workbookVersion.value;
+    const toRevision = fromRevision + 1;
+    const rawWorkbook = toRaw(session.workbook);
+    deltaBuffer.record({
+      workbook: rawWorkbook,
+      fromRevision,
+      toRevision,
+      command,
+      mutation,
+      replaced,
+      dimensionBaselines,
+    });
+    if (!mutation.layoutStable) structureRevision.value = toRevision;
+    workbookVersion.value = toRevision;
+    historyRevision.value = session.history.revision;
     pruneViewStates();
     if (!options.events) return;
     const targets = new Set<string>();
@@ -124,11 +130,11 @@ export function useWorkspaceCommands(options: CommandOptions) {
       Object.freeze({
         source,
         operation,
-        sheetId: session.workbook.activeSheetId,
-        activeSheetId: session.workbook.activeSheetId,
+        sheetId: rawWorkbook.activeSheetId,
+        activeSheetId: rawWorkbook.activeSheetId,
         targetSheetIds: Object.freeze([...targets]),
         generation: workbookGeneration.value,
-        revision: workbookVersion.value,
+        revision: toRevision,
       }),
     );
   }
@@ -189,9 +195,11 @@ export function useWorkspaceCommands(options: CommandOptions) {
     } = {},
   ): boolean {
     let result: ReturnType<typeof executeWorkbookCommandDetailed>;
+    let dimensionBaselines: Map<string, DimensionBaseline> | undefined;
     try {
       if (!prepareCommand(command, "execute", undefined, executeOptions.allowDuplicateEntry))
         return false;
+      dimensionBaselines = captureCommandDimensionBaselines(toRaw(session.workbook), command);
       result = executeWorkbookCommandDetailed(session, command, operation);
     } catch (error) {
       if (
@@ -220,7 +228,14 @@ export function useWorkspaceCommands(options: CommandOptions) {
       )
         lastRepeatable = undefined;
       else if (repeatableCommandTypes.has(command.type)) lastRepeatable = command;
-      publishMutation("execute", command, result.mutation, operation);
+      publishMutation(
+        "execute",
+        command,
+        result.mutation,
+        operation,
+        undefined,
+        dimensionBaselines,
+      );
     }
     return result.changed || executeOptions.acceptUnchanged === true;
   }
@@ -234,7 +249,12 @@ export function useWorkspaceCommands(options: CommandOptions) {
       token && previous?.replacementToken === token.id ? previous.command : undefined;
     if (!prepareCommand(command, "replaceable", replaced))
       return { changed: false, accepted: false };
+    const rawWorkbook = toRaw(session.workbook);
+    const dimensionBaselines = new Map<string, DimensionBaseline>();
+    if (replaced) captureCommandDimensionBaselines(rawWorkbook, replaced, dimensionBaselines);
+    captureCommandDimensionBaselines(rawWorkbook, command, dimensionBaselines);
     const result = executeReplaceableWorkbookCommandDetailed(session, token, command);
+    historyRevision.value = session.history.revision;
     if (result.changed) {
       publishMutation(
         "replaceable",
@@ -242,6 +262,7 @@ export function useWorkspaceCommands(options: CommandOptions) {
         result.mutation ?? FULL_WORKBOOK_MUTATION,
         undefined,
         replaced,
+        dimensionBaselines.size > 0 ? dimensionBaselines : undefined,
       );
     }
     const { mutation: _mutation, ...publicResult } = result;
@@ -349,20 +370,33 @@ export function useWorkspaceCommands(options: CommandOptions) {
   }
 
   function applyHistory(source: "undo" | "redo"): boolean {
-    const applied = replayWorkbookHistoryDetailed(session, source, (command) =>
-      prepareCommand(command, source),
-    );
+    let dimensionBaselines: Map<string, DimensionBaseline> | undefined;
+    const applied = replayWorkbookHistoryDetailed(session, source, (command) => {
+      if (!prepareCommand(command, source)) return false;
+      dimensionBaselines = captureCommandDimensionBaselines(toRaw(session.workbook), command);
+      return true;
+    });
+    historyRevision.value = session.history.revision;
     if (!applied) return false;
-    publishMutation(source, applied.entry.command, applied.mutation, applied.entry.operation);
+    publishMutation(
+      source,
+      applied.entry.command,
+      applied.mutation,
+      applied.entry.operation,
+      undefined,
+      dimensionBaselines,
+    );
     return true;
   }
 
   function onWorkbookReplaced() {
     calculation = createWorkbookCalculationSession(toRaw(session.workbook));
+    deltaBuffer.clear();
     lastRepeatable = undefined;
     workbookGeneration.value += 1;
     structureRevision.value = workbookVersion.value + 1;
     workbookVersion.value += 1;
+    historyRevision.value = session.history.revision;
     options.events?.emit("workbook:replaced", { generation: workbookGeneration.value });
   }
 
@@ -384,7 +418,10 @@ export function useWorkspaceCommands(options: CommandOptions) {
     structureRevision,
     calculationVersion,
     workbookGeneration,
+    historyRevision,
     getEvaluator: (sheetId: string) => calculation.getEvaluator(sheetId),
+    getSheetMutationDelta: (sheetId: string, fromRevision: number, toRevision: number) =>
+      deltaBuffer.getDelta(sheetId, fromRevision, toRevision),
     execute,
     executeReplaceableCommand,
     repeatLastAction,

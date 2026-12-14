@@ -24,7 +24,12 @@ import {
   type SheetEvaluator,
 } from "@sheetcraft/core/workbook";
 import type { CellContent, FormulaValue } from "@sheetcraft/core/formula";
-import { getSheetContentExtent, type GridExtent } from "@sheetcraft/sheet-engine/extent";
+import {
+  getSheetContentExtent,
+  measureSheetNonCellExtent,
+  updateSheetContentExtent,
+  type GridExtent,
+} from "@sheetcraft/sheet-engine/extent";
 
 export type SpillProjection = Readonly<{
   root: CellAddress;
@@ -72,13 +77,49 @@ export function isSingleLineLiteral(
   );
 }
 
+export type SheetMutationDelta = {
+  fromRevision: number;
+  toRevision: number;
+  full: boolean;
+  nonCellChanged: boolean;
+  changedCells: readonly CellAddress[];
+  changedWidthColumns: readonly number[];
+  changedHeightRows: readonly number[];
+};
+
+export type SheetDisplaySnapshotOptions = {
+  getSheet: () => Sheet;
+  getEvaluator: () => SheetEvaluator;
+  getRevision?: () => number | undefined;
+  /** Latest revision that could change occupied coordinates or the row-height candidate set. */
+  getStructureRevision?: () => number | undefined;
+  getMutationDelta?: (
+    sheetId: string,
+    fromRevision: number,
+    toRevision: number,
+  ) => SheetMutationDelta | undefined;
+  getDateSystem?: () => ExcelDateSystem;
+  getTheme?: () => WorkbookTheme | undefined;
+};
+
 type DisplayOptions = {
   sheet: Sheet;
   evaluator: SheetEvaluator;
   revision?: number;
+  delta?: SheetMutationDelta;
+  reuse?: boolean;
   dateSystem?: ExcelDateSystem;
   theme?: WorkbookTheme;
 };
+
+type SnapshotInternalCache = {
+  baseContentExtent: GridExtent;
+  nonCellExtent: GridExtent;
+  formulaKeys: Set<string>;
+  autoRowHeightBaseCells: Map<string, Cell> | undefined;
+};
+
+const snapshotCache = new WeakMap<SheetDisplaySnapshot, SnapshotInternalCache>();
 
 export function createSheetDisplaySnapshot(options: DisplayOptions): SheetDisplaySnapshot {
   return buildDisplay(options);
@@ -88,46 +129,111 @@ function buildDisplay(
   options: DisplayOptions,
   previous?: SheetDisplaySnapshot,
 ): SheetDisplaySnapshot {
-  // Spill projection can expand the new extent. Never mutate the preceding snapshot.
-  const contentExtent = previous
-    ? { ...previous.contentExtent }
-    : getSheetContentExtent(options.sheet);
+  const rawCells =
+    options.revision === undefined ? options.sheet.cells : toRaw(options.sheet.cells);
+  const cellCount = options.sheet.cells.size;
   const hasTables = Boolean(options.sheet.tables?.length);
   const hasDuplicates = Boolean(options.sheet.duplicateRules?.length);
   const hasConditionalFormats = Boolean(options.sheet.conditionalFormats?.length);
-  // Plain, single-line General values fit the default row. All formulas are
-  // retained in this subset, including roots that do not currently spill.
-  let heightCells =
-    !previous &&
+  const supportsSparseHeightCells =
     !hasTables &&
     !hasDuplicates &&
     !hasConditionalFormats &&
-    getDefaultRowHeight(options.sheet) >= DEFAULT_ROW_HEIGHT
-      ? new Map<string, Cell>()
-      : undefined;
-  // Track Map replacements even on a same-size edit. With a revision, the
-  // controller already invalidates nested edits; avoid a Vue proxy per cell.
-  const cellCount = options.sheet.cells.size;
-  const cells =
-    previous?.autoRowHeightCells ??
-    (options.revision === undefined ? options.sheet.cells : toRaw(options.sheet.cells));
+    getDefaultRowHeight(options.sheet) >= DEFAULT_ROW_HEIGHT;
 
-  // Evaluation creates the evaluator's spill projection index. This belongs to
-  // document refreshes, never to canvas scene construction.
+  const prevCache = previous ? snapshotCache.get(previous) : undefined;
+  const isReuse = Boolean(options.reuse && previous && prevCache);
+  const incrementalDelta =
+    !isReuse &&
+    previous &&
+    prevCache &&
+    options.delta &&
+    !options.delta.full &&
+    options.delta.changedCells.length > 0 &&
+    options.delta.changedWidthColumns.length === 0 &&
+    options.delta.changedHeightRows.length === 0
+      ? options.delta
+      : undefined;
+
+  let baseContentExtent: GridExtent;
+  let nonCellExtent: GridExtent;
+  let heightCells: Map<string, Cell> | undefined;
+  let formulaKeys: Set<string>;
   const computedValues = new Map<string, FormulaValue>();
-  for (const [key, cell] of cells) {
-    const content = cell.content;
-    if (heightCells && !cell.style && !cell.namedStyle && isSingleLineLiteral(content)) continue;
-    if (heightCells) {
-      heightCells.set(key, cell);
-      // Avoid retaining a second large map on text- or format-heavy sheets.
-      if (heightCells.size * 2 > cellCount) heightCells = undefined;
+
+  if (isReuse && previous && prevCache) {
+    baseContentExtent = { ...prevCache.baseContentExtent };
+    nonCellExtent = prevCache.nonCellExtent;
+    formulaKeys = prevCache.formulaKeys;
+    for (const [key, cell] of previous.autoRowHeightCells) {
+      if (cell.content?.kind !== "formula") continue;
+      const address = parseAddress(key);
+      if (address) computedValues.set(key, options.evaluator.getComputedValue(address));
     }
-    if (content?.kind !== "formula") continue;
-    const address = parseAddress(key);
-    if (address) computedValues.set(key, options.evaluator.getComputedValue(address));
+  } else if (incrementalDelta && prevCache) {
+    const updatedExtent = updateSheetContentExtent({
+      sheet: options.sheet,
+      previousExtent: prevCache.baseContentExtent,
+      cachedNonCellExtent: prevCache.nonCellExtent,
+      changedCells: incrementalDelta.changedCells,
+      nonCellChanged: incrementalDelta.nonCellChanged,
+    });
+    baseContentExtent = updatedExtent.extent;
+    nonCellExtent = updatedExtent.nonCellExtent;
+    formulaKeys = new Set(prevCache.formulaKeys);
+    heightCells =
+      supportsSparseHeightCells && prevCache.autoRowHeightBaseCells
+        ? new Map(prevCache.autoRowHeightBaseCells)
+        : undefined;
+    const seenKeys = new Set<string>();
+    for (const address of incrementalDelta.changedCells) {
+      const key = addressKey(address);
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const cell = rawCells.get(key);
+      if (cell?.content?.kind === "formula") {
+        formulaKeys.add(key);
+      } else {
+        formulaKeys.delete(key);
+      }
+      if (!heightCells) continue;
+      if (!cell || (!cell.style && !cell.namedStyle && isSingleLineLiteral(cell.content))) {
+        heightCells.delete(key);
+      } else {
+        heightCells.set(key, cell);
+      }
+    }
+    if (heightCells && heightCells.size * 2 > cellCount) {
+      heightCells = undefined;
+    }
+    for (const key of formulaKeys) {
+      const address = parseAddress(key);
+      if (address) computedValues.set(key, options.evaluator.getComputedValue(address));
+    }
+  } else {
+    nonCellExtent = measureSheetNonCellExtent(options.sheet);
+    baseContentExtent = getSheetContentExtent(options.sheet);
+    // Plain, single-line General values fit the default row. All formulas are
+    // retained in this subset, including roots that do not currently spill.
+    heightCells = supportsSparseHeightCells ? new Map<string, Cell>() : undefined;
+    formulaKeys = new Set<string>();
+    for (const [key, cell] of rawCells) {
+      const content = cell.content;
+      if (heightCells && !cell.style && !cell.namedStyle && isSingleLineLiteral(content)) continue;
+      if (heightCells) {
+        heightCells.set(key, cell);
+        // Avoid retaining a second large map on text- or format-heavy sheets.
+        if (heightCells.size * 2 > cellCount) heightCells = undefined;
+      }
+      if (content?.kind !== "formula") continue;
+      formulaKeys.add(key);
+      const address = parseAddress(key);
+      if (address) computedValues.set(key, options.evaluator.getComputedValue(address));
+    }
   }
 
+  // Spill projection can expand the new extent. Never mutate the preceding snapshot.
+  const contentExtent: GridExtent = { ...baseContentExtent };
   const spills = new Map<string, SpillProjection>();
   for (const projection of options.evaluator.getSpillProjections?.() ?? []) {
     spills.set(addressKey(projection.address), {
@@ -197,20 +303,47 @@ function buildDisplay(
     return effectiveStyle;
   }
 
-  return {
+  const resolvedBaseCells = isReuse
+    ? (prevCache?.autoRowHeightBaseCells ??
+      (previous?.autoRowHeightCells instanceof Map ? previous.autoRowHeightCells : undefined))
+    : heightCells;
+  const snapshot: SheetDisplaySnapshot = {
     sheet: options.sheet,
     evaluator: options.evaluator,
     revision: options.revision,
     contentExtent,
     autoRowHeightCells: spills.size
       ? options.sheet.cells
-      : (previous?.autoRowHeightCells ?? heightCells ?? options.sheet.cells),
+      : isReuse && previous
+        ? previous.autoRowHeightCells
+        : (heightCells ?? options.sheet.cells),
     getComputedValue: (address) =>
       computedValues.get(addressKey(address)) ?? options.evaluator.getComputedValue(address),
     getSpill: (address) => spills.get(addressKey(address)),
     getCellStyle,
     getConditionalFormatVisual: resolveConditionalFormatVisual,
   };
+  snapshotCache.set(snapshot, {
+    baseContentExtent,
+    nonCellExtent,
+    formulaKeys,
+    autoRowHeightBaseCells: resolvedBaseCells,
+  });
+  return snapshot;
+}
+
+export function getSnapshotFormulaAddresses(
+  snapshot: SheetDisplaySnapshot,
+): readonly CellAddress[] | undefined {
+  const cached = snapshotCache.get(snapshot);
+  if (!cached) return undefined;
+  if (cached.formulaKeys.size === 0) return [];
+  const addresses: CellAddress[] = [];
+  for (const key of cached.formulaKeys) {
+    const address = parseAddress(key);
+    if (address) addresses.push(address);
+  }
+  return addresses;
 }
 
 /**
@@ -247,15 +380,9 @@ function trackSheetDisplayDocument(sheet: Sheet): void {
   void sheet.tables;
 }
 
-export function useSheetDisplaySnapshot(options: {
-  getSheet: () => Sheet;
-  getEvaluator: () => SheetEvaluator;
-  getRevision?: () => number | undefined;
-  /** Latest revision that could change occupied coordinates or the row-height candidate set. */
-  getStructureRevision?: () => number;
-  getDateSystem?: () => ExcelDateSystem;
-  getTheme?: () => WorkbookTheme | undefined;
-}): ComputedRef<SheetDisplaySnapshot> {
+export function useSheetDisplaySnapshot(
+  options: SheetDisplaySnapshotOptions,
+): ComputedRef<SheetDisplaySnapshot> {
   return computed<SheetDisplaySnapshot>((previous) => {
     const sheet = options.getSheet();
     const evaluator = options.getEvaluator();
@@ -272,15 +399,25 @@ export function useSheetDisplaySnapshot(options: {
       previous.revision >= structure &&
       previous.revision < revision &&
       previous.autoRowHeightCells !== sheet.cells;
+    const delta =
+      !reuse &&
+      previous?.sheet === sheet &&
+      previous.revision !== undefined &&
+      revision !== undefined &&
+      previous.revision < revision
+        ? options.getMutationDelta?.(sheet.id, previous.revision, revision)
+        : undefined;
     return buildDisplay(
       {
         sheet,
         evaluator,
         revision,
+        reuse,
+        delta,
         dateSystem: options.getDateSystem?.(),
         theme: options.getTheme?.(),
       },
-      reuse ? previous : undefined,
+      reuse || delta ? previous : undefined,
     );
   });
 }

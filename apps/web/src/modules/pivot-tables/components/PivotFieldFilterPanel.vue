@@ -32,6 +32,7 @@ import {
 const props = defineProps<{
   table: SheetPivotTable;
   workbook: Workbook;
+  revision?: number;
   area: "filters" | "rows" | "columns";
   index: number;
   trigger: HTMLElement;
@@ -56,7 +57,10 @@ const field = ref(
 const selection = ref<SheetFilterValue[]>([]);
 const labelCondition = ref<PivotLabelCondition>();
 const valueCondition = ref<PivotAxisFilter["valueCondition"]>();
-const source = computed(() => getPivotTableSource(props.workbook, props.table));
+const source = computed(() => {
+  void props.revision;
+  return getPivotTableSource(props.workbook, props.table);
+});
 const fieldLabel = computed(() => source.value.headers[field.value] ?? "");
 const dimensions = computed(() =>
   props.area === "filters"

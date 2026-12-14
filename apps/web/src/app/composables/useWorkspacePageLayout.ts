@@ -41,6 +41,7 @@ type WorkspacePageLayoutOptions = {
   getWorkbook: () => Workbook;
   getActiveSheet: () => Sheet;
   getWorkbookGeneration: () => number;
+  getWorkbookRevision?: () => number;
   getSelectionRange: () => CellRange;
   getActiveAddress: () => CellAddress;
   getSelectionMode: () => SelectionMode;
@@ -126,7 +127,11 @@ export function useWorkspacePageLayout(options: WorkspacePageLayoutOptions) {
 
   const activeViewMode = computed(() => pageViewModes.get(options.getActiveSheet().id) ?? "normal");
   watch(
-    [options.getActiveSheet, activeViewMode, () => options.getActiveSheet().floatingImages],
+    [
+      options.getActiveSheet,
+      activeViewMode,
+      () => options.getWorkbookRevision?.() ?? options.getActiveSheet().floatingImages,
+    ],
     () => {
       const sheet = options.getActiveSheet();
       if (
@@ -140,9 +145,10 @@ export function useWorkspacePageLayout(options: WorkspacePageLayoutOptions) {
     { flush: "sync", immediate: true },
   );
 
-  const activePageSetup = computed(
-    () => options.getActiveSheet().pageSetup ?? DEFAULT_SHEET_PAGE_SETUP,
-  );
+  const activePageSetup = computed(() => {
+    void options.getWorkbookRevision?.();
+    return options.getActiveSheet().pageSetup ?? DEFAULT_SHEET_PAGE_SETUP;
+  });
   const lastCustomMargins = ref<PageMargins | undefined>(readPageMarginHistory());
 
   function setViewMode(mode: SheetViewMode): void {

@@ -21,6 +21,7 @@ export function useRemoveDuplicatesController(
   const duplicateDraft = ref<RemoveDuplicatesDraft>();
 
   const duplicateCount = computed(() => {
+    void options.getRevision?.();
     const target = duplicateTarget.value;
     if (!target || !targetContext.valid(target)) return undefined;
     try {

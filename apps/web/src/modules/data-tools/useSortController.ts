@@ -70,6 +70,7 @@ export function useSortController(
   }
 
   const sortColorColumns = computed(() => {
+    void options.getRevision?.();
     const target = sortTarget.value;
     return sortVisible.value && target && targetContext.valid(target)
       ? getSortColorColumns(
@@ -82,6 +83,7 @@ export function useSortController(
   });
 
   const sortIconColumns = computed(() => {
+    void options.getRevision?.();
     const target = sortTarget.value;
     return sortVisible.value && target && targetContext.valid(target)
       ? getSortIconColumns(

@@ -127,6 +127,8 @@ import {
 import {
   createAutoRowHeightCalculator,
   mergeRowHeightOverrides,
+  type AutoRowHeightDelta,
+  type AutoRowHeightInput,
 } from "@sheetcraft/sheet-engine/row-height";
 import { useDimensionResize } from "../composables/useDimensionResize";
 import { useAxisMoveDrag, type AxisMovePayload } from "../composables/useAxisMoveDrag";
@@ -182,8 +184,10 @@ import {
 } from "../../sheet-images/floating-image-painter";
 import { getDrawingThemeEffects } from "../../sheet-images/drawing-theme-effects";
 import {
+  getSnapshotFormulaAddresses,
   useSheetDisplaySnapshot,
   type SheetDisplaySnapshot,
+  type SheetMutationDelta,
 } from "../../sheet-rendering/canvas/sheet-display-snapshot";
 import { createSheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import { useSheetRenderEnvironment } from "../rendering/useSheetRenderEnvironment";
@@ -229,6 +233,12 @@ const props = withDefaults(
     evaluator?: SheetEvaluator;
     displaySnapshot?: SheetDisplaySnapshot;
     workbookRevision?: number;
+    structureRevision?: number;
+    getSheetMutationDelta?: (
+      sheetId: string,
+      fromRevision: number,
+      toRevision: number,
+    ) => SheetMutationDelta | undefined;
     applyPaste?: (payload: GridPastePayload) => GridPasteResult;
     applyAxisMove?: (payload: AxisMovePayload) => boolean;
     applyFloatingImageMove?: (images: readonly FloatingImage[]) => boolean;
@@ -419,8 +429,14 @@ function getOutlineDepth(axis: SheetDimensionAxis): number {
     return Math.max(max, depth);
   }, 0);
 }
-const rowOutlineDepth = computed(() => getOutlineDepth("row"));
-const columnOutlineDepth = computed(() => getOutlineDepth("column"));
+const rowOutlineDepth = computed(() => {
+  void props.workbookRevision;
+  return getOutlineDepth("row");
+});
+const columnOutlineDepth = computed(() => {
+  void props.workbookRevision;
+  return getOutlineDepth("column");
+});
 const rowOutlineGutter = computed(() => getOutlineGutterSize(rowOutlineDepth.value));
 const columnOutlineHeaderHeight = computed(() => getOutlineGutterSize(columnOutlineDepth.value));
 
@@ -454,16 +470,18 @@ const headerSize = computed(() => ({
   height: headingSize.value.height + rulerInset.value,
 }));
 
-const subtotalSummaryBelow = computed(() =>
-  Object.fromEntries(
+const subtotalSummaryBelow = computed(() => {
+  void props.workbookRevision;
+  return Object.fromEntries(
     (props.sheet.subtotalMetadata ?? []).map((metadata) => [
       metadata.id,
       metadata.summaryBelow !== false,
     ]),
-  ),
-);
-const tableFilters = computed<SheetFilterControl[]>(() =>
-  (props.sheet.tables ?? [])
+  );
+});
+const tableFilters = computed<SheetFilterControl[]>(() => {
+  void props.workbookRevision;
+  return (props.sheet.tables ?? [])
     .filter((table) => table.headerRow && table.filterButton)
     .map((table) => ({
       tableId: table.id,
@@ -475,14 +493,15 @@ const tableFilters = computed<SheetFilterControl[]>(() =>
         },
       },
       filteredColumns: table.filter?.columns.map((entry) => entry.column),
-    })),
-);
+    }));
+});
 
 const outlineHiddenRowSnapshot = computed<{
   sheet: Sheet;
   generation: number | undefined;
   intervals: ReturnType<typeof createSheetHiddenRowIntervals>;
 }>((previous) => {
+  void props.workbookRevision;
   const sheet = props.sheet;
   const generation = props.pictureOwnerGeneration;
   const intervals = createSheetHiddenRowIntervals(sheet, sheetEvaluator.value);
@@ -502,11 +521,25 @@ const outlineHiddenRowSnapshot = computed<{
   return { sheet, generation, intervals };
 });
 const outlineHiddenRows = computed(() => outlineHiddenRowSnapshot.value.intervals);
-const outlineHiddenColumns = computed(() => createSheetHiddenColumnIntervals(props.sheet));
-const outlineHiddenColumnSet = computed(() => {
+const outlineHiddenColumns = computed(() => {
+  void props.workbookRevision;
+  return createSheetHiddenColumnIntervals(props.sheet);
+});
+const outlineHiddenColumnSet = computed<Set<number>>((previous) => {
+  void props.workbookRevision;
   const hidden = new Set(props.sheet.hiddenColumns ?? []);
   for (const interval of outlineHiddenColumns.value) {
     for (let column = interval.start; column <= interval.end; column += 1) hidden.add(column);
+  }
+  if (previous && previous.size === hidden.size) {
+    let equal = true;
+    for (const column of hidden) {
+      if (!previous.has(column)) {
+        equal = false;
+        break;
+      }
+    }
+    if (equal) return previous;
   }
   return hidden;
 });
@@ -517,6 +550,7 @@ const pageSetupDraft = shallowRef<SheetPageSetup>();
 const pageBoundaryPreview = shallowRef<PageViewPaintState["dragBoundary"]>();
 const pageCornerPreview = shallowRef<PageViewPaintState["dragCorner"]>();
 const pageSetup = computed(() => {
+  void props.workbookRevision;
   if (pageSetupDraft.value) return pageSetupDraft.value;
   const setup = props.pageSetup ?? props.sheet.pageSetup ?? DEFAULT_SHEET_PAGE_SETUP;
   const subtotalBreaks = (props.sheet.subtotalMetadata ?? []).flatMap(
@@ -536,9 +570,14 @@ const scale = computed(
     (normalizeSheetZoom(props.zoom) / 100) *
     (props.viewMode === "page-layout" ? pageUiScale.value : 1),
 );
-const effectiveFreeze = computed(() =>
-  props.viewMode === "normal" ? props.sheet.freezePanes : { rows: 0, columns: 0 },
-);
+const effectiveFreeze = computed<{ rows: number; columns: number }>((previous) => {
+  void props.workbookRevision;
+  const next = props.viewMode === "normal" ? props.sheet.freezePanes : { rows: 0, columns: 0 };
+  if (previous && previous.rows === next.rows && previous.columns === next.columns) {
+    return previous;
+  }
+  return next;
+});
 const selectedImageId = ref<string | null>(null);
 const selectedImageIds = ref<string[]>([]);
 const selectedOwnedPicturePath = shallowRef<PictureGroupPath | null>(null);
@@ -596,9 +635,13 @@ const defaultFontFamily = computed(() => environment.value.fontFamily);
 const autoRowHeightCalculator = markRaw(createAutoRowHeightCalculator(browserCellTextMeasurer));
 const sheetEvaluator = computed<SheetEvaluator>(() => {
   if (props.evaluator) return props.evaluator;
-  // Value iteration also invalidates an existing sparse cell whose content changes in place.
-  for (const cell of props.sheet.cells.values()) {
-    void cell;
+  if (props.workbookRevision !== undefined) {
+    void props.workbookRevision;
+  } else {
+    // Value iteration also invalidates an existing sparse cell whose content changes in place.
+    for (const cell of props.sheet.cells.values()) {
+      void cell;
+    }
   }
   return createSheetEvaluator(props.sheet);
 });
@@ -607,6 +650,8 @@ const localDisplay = useSheetDisplaySnapshot({
   getSheet: () => props.sheet,
   getEvaluator: () => sheetEvaluator.value,
   getRevision: () => props.workbookRevision,
+  getStructureRevision: () => props.structureRevision,
+  getMutationDelta: props.getSheetMutationDelta,
   getDateSystem: () => props.dateSystem,
   getTheme: () => props.theme,
 });
@@ -661,6 +706,7 @@ const {
   updateViewportSize,
   viewportSize,
 } = useSheetViewport({
+  getWorkbookRevision: () => props.workbookRevision,
   getViewMode: () => props.viewMode,
   getShowPageBreaks: () => props.showPageBreaks,
   getShowPageWhiteSpace: () => props.showPageWhiteSpace,
@@ -779,7 +825,8 @@ const { start: startFormulaReferenceDrag, stop: stopFormulaReferenceDragInternal
     },
   });
 
-const effectiveColumnWidths = computed(() => {
+const effectiveColumnWidths = computed<Map<number, number>>((previous) => {
+  void props.workbookRevision;
   const columnWidths = new Map(props.sheet.columnWidths);
   const resize = dimensionResize.value;
   if (resize?.axis === "column") {
@@ -787,35 +834,98 @@ const effectiveColumnWidths = computed(() => {
       columnWidths.set(idx, resize.previewSize);
     }
   }
+  if (
+    previous &&
+    previous.size === columnWidths.size &&
+    [...columnWidths].every(([column, width]) => previous.get(column) === width)
+  ) {
+    return previous;
+  }
   return columnWidths;
 });
 
 let cachedAutoRowHeights: ReadonlyMap<number, number> = new Map();
+let lastAutoRowHeightRevision: number | undefined;
+let lastAutoRowHeightSheetId: string | undefined;
+let lastAutoRowHeightLocale: string | undefined;
+let lastAutoRowHeightDateSystem: ExcelDateSystem | undefined;
 const automaticRowHeights = computed(() => {
   if (dimensionResize.value) {
     return cachedAutoRowHeights;
   }
   const snapshot = display.value;
-  cachedAutoRowHeights = autoRowHeightCalculator.reconcile({
+  const sheet = props.sheet;
+  const currentRevision = props.workbookRevision;
+  const currentLocale = locale.value;
+  const currentDateSystem = props.dateSystem;
+
+  let delta: AutoRowHeightDelta = { full: true };
+  if (
+    currentRevision !== undefined &&
+    lastAutoRowHeightRevision !== undefined &&
+    lastAutoRowHeightSheetId === sheet.id &&
+    lastAutoRowHeightLocale === currentLocale &&
+    lastAutoRowHeightDateSystem === currentDateSystem
+  ) {
+    if (currentRevision === lastAutoRowHeightRevision) {
+      delta = { changedCells: [] };
+    } else {
+      const sheetDelta = props.getSheetMutationDelta?.(
+        sheet.id,
+        lastAutoRowHeightRevision,
+        currentRevision,
+      );
+      if (
+        sheetDelta &&
+        !sheetDelta.full &&
+        (!sheetDelta.nonCellChanged ||
+          (sheetDelta.changedHeightRows.length === 0 &&
+            (sheetDelta.changedWidthColumns.length > 0 || sheetDelta.changedCells.length > 0)))
+      ) {
+        const formulaAddresses =
+          sheetDelta.changedCells.length > 0 ? getSnapshotFormulaAddresses(snapshot) : [];
+        if (formulaAddresses === undefined || formulaAddresses.length > 512) {
+          delta = { full: true };
+        } else {
+          delta = {
+            changedCells: formulaAddresses.length
+              ? [...sheetDelta.changedCells, ...formulaAddresses]
+              : sheetDelta.changedCells,
+            changedColumns: sheetDelta.changedWidthColumns,
+          };
+        }
+      }
+    }
+  }
+
+  const autoHeightInput: AutoRowHeightInput = {
     cells: snapshot.autoRowHeightCells,
     getComputedValue: snapshot.evaluator.getComputedValue,
     formatPresentation: (address, cell, value) =>
       getCellValuePresentationForGrid(
         value,
         snapshot.getCellStyle(address),
-        locale.value,
-        props.dateSystem,
+        currentLocale,
+        currentDateSystem,
         cell.content,
       ),
     getCellStyle: snapshot.getCellStyle,
     columnWidths: effectiveColumnWidths.value,
-    defaultColumnWidth: props.sheet.defaultColumnWidth,
-    defaultRowHeight: getDefaultRowHeight(props.sheet),
+    defaultColumnWidth: sheet.defaultColumnWidth,
+    defaultRowHeight: getDefaultRowHeight(sheet),
     rowCount: gridExtent.rowCount,
     columnCount: gridExtent.columnCount,
     defaultFontFamily: defaultFontFamily.value,
     measurementVersion: fontMetricsVersion.value,
-  });
+  };
+  cachedAutoRowHeights =
+    typeof autoRowHeightCalculator.reconcileIncremental === "function"
+      ? autoRowHeightCalculator.reconcileIncremental(autoHeightInput, delta)
+      : autoRowHeightCalculator.reconcile(autoHeightInput);
+  lastAutoRowHeightSheetId = sheet.id;
+  lastAutoRowHeightRevision = currentRevision;
+  lastAutoRowHeightLocale = currentLocale;
+  lastAutoRowHeightDateSystem = currentDateSystem;
   return cachedAutoRowHeights;
 });
 
@@ -824,6 +934,7 @@ const effectiveRowHeightSnapshot = computed<{
   generation: number | undefined;
   heights: Map<number, number>;
 }>((previous) => {
+  void props.workbookRevision;
   const sheet = props.sheet;
   const generation = props.pictureOwnerGeneration;
   const rowHeights = mergeRowHeightOverrides(automaticRowHeights.value, props.sheet.rowHeights);
@@ -1235,9 +1346,10 @@ function acceptPicturePaintState(
   imagePaintStates.value = { ...imagePaintStates.value, [layer]: state };
   imagePaintRevision.value++;
 }
-const standalonePictures = computed(() =>
-  props.sheet.floatingImages.filter((image) => !isPictureGroup(image)),
-);
+const standalonePictures = computed(() => {
+  void props.workbookRevision;
+  return props.sheet.floatingImages.filter((image) => !isPictureGroup(image));
+});
 const floatingImageCache = createFloatingImageCanvasCache(() => surfaceRef.value?.invalidate());
 const drawingThemeEffects = computed(() => getDrawingThemeEffects(props.theme));
 const pictureViewMetrics = computed(() =>
@@ -1303,7 +1415,13 @@ const {
 });
 
 watch(
-  [() => props.sheet, () => props.sheet.floatingImages, pictureViewMetrics, () => props.viewMode],
+  [
+    () => props.sheet,
+    () => props.sheet.floatingImages,
+    pictureViewMetrics,
+    () => props.viewMode,
+    () => props.workbookRevision,
+  ],
   () => {
     imagePaintStates.value = {};
     imagePaintRevision.value++;
@@ -1479,29 +1597,33 @@ const activeCellOutlineRects = computed(() =>
   ),
 );
 const activeCellLabel = computed(() => getCellAddressLabel(activeCell.value));
-const activeCellDisplayValue = computed(() =>
-  getCellContent(props.sheet, activeCell.value)?.kind === "image"
+const activeCellDisplayValue = computed(() => {
+  void props.workbookRevision;
+  return getCellContent(props.sheet, activeCell.value)?.kind === "image"
     ? t("image.cellAlt")
     : formatCellValueForGrid(
         sheetEvaluator.value.getComputedValue(activeCell.value),
         display.value.getCellStyle(activeCell.value),
         locale.value,
         props.dateSystem,
-      ),
-);
-const activeCellEditorStyle = computed(() =>
-  getCellEditorStyle(
+      );
+});
+const activeCellEditorStyle = computed(() => {
+  void props.workbookRevision;
+  return getCellEditorStyle(
     display.value.getCellStyle(activeCell.value),
     sheetEvaluator.value.getComputedValue(activeCell.value),
     isEditing.value ? editingValue.value : activeCellDisplayValue.value,
-  ),
-);
-const activeCellEditorFrameStyle = computed(() =>
-  getCellEditorFrameStyle(display.value.getCellStyle(activeCell.value)),
-);
-const activeCellWrapText = computed(() =>
-  isCellTextWrapped(display.value.getCellStyle(activeCell.value)),
-);
+  );
+});
+const activeCellEditorFrameStyle = computed(() => {
+  void props.workbookRevision;
+  return getCellEditorFrameStyle(display.value.getCellStyle(activeCell.value));
+});
+const activeCellWrapText = computed(() => {
+  void props.workbookRevision;
+  return isCellTextWrapped(display.value.getCellStyle(activeCell.value));
+});
 const browserClipboard = createBrowserGridClipboardPort();
 const {
   canPasteFormats,
@@ -1854,6 +1976,7 @@ const {
   onRowHeaderSelect,
 } = useSheetGridSelectionAndNavigation({
   getSheet: () => props.sheet,
+  getWorkbookRevision: () => props.workbookRevision,
   isFormatPainterActive: () => Boolean(props.formatPainterActive),
   selection,
   activeCell,
@@ -2368,14 +2491,74 @@ function requestTableExpansion(commitEdit: boolean, finishOptions: CellEditFinis
   return true;
 }
 
-const editorDefinedNames = computed(
-  () =>
+const editorDefinedNames = computed(() => {
+  void props.workbookRevision;
+  return (
     props.definedNames ??
-    [...(props.workbook?.definedNames.values() ?? [])].map((definition) => definition.name),
-);
-const editorTableNames = computed(
-  () => props.tableNames ?? (props.sheet.tables ?? []).map((table) => table.name),
-);
+    [...(props.workbook?.definedNames.values() ?? [])].map((definition) => definition.name)
+  );
+});
+const editorTableNames = computed(() => {
+  void props.workbookRevision;
+  return props.tableNames ?? (props.sheet.tables ?? []).map((table) => table.name);
+});
+const sheetName = computed(() => {
+  void props.workbookRevision;
+  return props.sheet.name;
+});
+const sheetPageDecoration = computed(() => {
+  void props.workbookRevision;
+  return props.sheet.pageDecoration;
+});
+const sheetPivotTables = computed(() => {
+  void props.workbookRevision;
+  return props.sheet.pivotTables;
+});
+const pivotFiltersDisabled = computed(() => {
+  void props.workbookRevision;
+  return Boolean(
+    props.readOnly &&
+    (!props.sheet.properties.protected || !canUseSheetPermission(props.sheet, "pivotTables")),
+  );
+});
+const sheetFilter = computed(() => {
+  void props.workbookRevision;
+  return props.sheet.filter;
+});
+const sheetOutlineGroups = computed(() => {
+  void props.workbookRevision;
+  return props.sheet.outlineGroups ?? [];
+});
+const contextMenuHasHyperlink = computed(() => {
+  void props.workbookRevision;
+  return Boolean(
+    cellContextMenu.value && getCellHyperlink(props.sheet, cellContextMenu.value.address),
+  );
+});
+const contextMenuHasNote = computed(() => {
+  void props.workbookRevision;
+  if (!cellContextMenu.value) return false;
+  return Boolean(
+    props.sheet.cells.get(
+      `${cellContextMenu.value.address.row}:${cellContextMenu.value.address.column}`,
+    )?.note,
+  );
+});
+const contextMenuImageConversionDisabled = computed(() => {
+  void props.workbookRevision;
+  const imageAddress = cellContextMenu.value?.imageAddress;
+  return (
+    pictureLayerReadOnly.value ||
+    !imageAddress ||
+    !canEditRange(
+      props.sheet,
+      expandSelectionToMergedCellRanges(
+        { start: imageAddress, end: imageAddress },
+        props.sheet.mergedCells,
+      ),
+    )
+  );
+});
 
 const onEditorKeydown = createSheetGridEditorKeydownHandler({
   rowHeaderWidth: ROW_HEADER_WIDTH,
@@ -2540,6 +2723,8 @@ watch(
   () => props.sheet.id,
   () => {
     autoRowHeightCalculator.clear();
+    lastAutoRowHeightRevision = undefined;
+    lastAutoRowHeightSheetId = undefined;
     restoreViewState(props.viewState);
     if (!(editSession.state.active && editSession.state.surface === "formula-bar")) {
       focusEditor();
@@ -2801,7 +2986,7 @@ const pageLayoutActions = {
       :image-theme="theme"
       :image-asset-urls="imageAssetUrls"
       :loading-image-asset-ids="loadingImageAssetIds"
-      :page-decoration="sheet.pageDecoration"
+      :page-decoration="sheetPageDecoration"
       @pointerdown="onSurfacePointerDown"
       @pointermove="onSurfacePointerMove"
       @pointerleave="onSurfacePointerLeave"
@@ -2843,7 +3028,7 @@ const pageLayoutActions = {
       :page-view="pageView"
       :render-frame="renderFrame"
       :page-setup="pageSetup"
-      :sheet-name="sheet.name"
+      :sheet-name="sheetName"
       :read-only="readOnly"
       :page-count="pagination?.pageCount ?? 0"
       :file-name="fileName ?? t('pageLayout.unnamedWorkbook')"
@@ -2858,34 +3043,32 @@ const pageLayoutActions = {
       :rulers-label="t('pageLayout.rulers')"
       :actions="pageLayoutActions"
     />
-    <template v-if="sheet.pivotTables?.length">
+    <template v-if="sheetPivotTables?.length">
       <PivotReportFilters
         v-if="workbook"
-        :tables="sheet.pivotTables"
+        :tables="sheetPivotTables"
         :workbook="workbook"
         :revision="workbookRevision ?? 0"
         :layout="layout"
         :body="renderFrame.body"
-        :disabled="
-          readOnly && (!sheet.properties.protected || !canUseSheetPermission(sheet, 'pivotTables'))
-        "
+        :disabled="pivotFiltersDisabled"
         @update="actions.pivots.updatePivot"
         @settings="
           (id, index) => {
-            const table = sheet.pivotTables?.find((table) => table.id === id);
+            const table = sheetPivotTables?.find((table) => table.id === id);
             if (table) navigateToCell(table.anchor);
             actions.pivots.configurePivotFilter(id, index);
           }
         "
       />
       <PivotEmptyReports
-        :tables="sheet.pivotTables"
+        :tables="sheetPivotTables"
         :layout="layout"
         :body="renderFrame.body"
         :active-address="activeCell"
         @select="
           (id) => {
-            const table = sheet.pivotTables?.find((table) => table.id === id);
+            const table = sheetPivotTables?.find((table) => table.id === id);
             if (table) {
               navigateToCell(table.anchor);
               actions.pivots.configurePivot(id);
@@ -2926,13 +3109,13 @@ const pageLayoutActions = {
     <SheetDataControls
       ref="dataControlsRef"
       :frame="renderFrame"
-      :filter-range="sheet.filter?.advanced ? undefined : sheet.filter?.range"
-      :filtered-columns="sheet.filter?.columns.map((entry) => entry.column)"
+      :filter-range="sheetFilter?.advanced ? undefined : sheetFilter?.range"
+      :filtered-columns="sheetFilter?.columns.map((entry) => entry.column)"
       :table-filters="tableFilters"
       :active-cell="activeCell"
       :validation-info="validationInfo"
       :suppress-validation-prompt="!!inputError"
-      :outline-groups="sheet.outlineGroups ?? []"
+      :outline-groups="sheetOutlineGroups"
       :subtotal-summary-below="subtotalSummaryBelow"
       :outline-control-offset="quickToolsGutter"
       :show-outline="showHeaders"
@@ -3108,7 +3291,7 @@ const pageLayoutActions = {
     <SheetCellContextMenu
       v-if="cellContextMenu"
       :anchor="cellContextMenu.anchor"
-      :has-hyperlink="!!getCellHyperlink(sheet, cellContextMenu.address)"
+      :has-hyperlink="contextMenuHasHyperlink"
       :hyperlink-disabled="hyperlinkEditDisabled"
       @hyperlink="requestCellHyperlink"
       :state="contextMenuState"
@@ -3128,25 +3311,8 @@ const pageLayoutActions = {
       :show-pivot-details="Boolean(contextPivotDetails)"
       @show-pivot-details="requestPivotDetails"
       :has-image="Boolean(cellContextMenu.imageAddress)"
-      :image-conversion-disabled="
-        pictureLayerReadOnly ||
-        !cellContextMenu.imageAddress ||
-        !canEditRange(
-          sheet,
-          expandSelectionToMergedCellRanges(
-            {
-              start: cellContextMenu.imageAddress,
-              end: cellContextMenu.imageAddress,
-            },
-            sheet.mergedCells,
-          ),
-        )
-      "
-      :has-note="
-        Boolean(
-          sheet.cells.get(`${cellContextMenu.address.row}:${cellContextMenu.address.column}`)?.note,
-        )
-      "
+      :image-conversion-disabled="contextMenuImageConversionDisabled"
+      :has-note="contextMenuHasNote"
       :read-only="readOnly"
       :content-read-only="selectionReadOnly"
       :paste-special-disabled="clipboardMode === 'cut'"

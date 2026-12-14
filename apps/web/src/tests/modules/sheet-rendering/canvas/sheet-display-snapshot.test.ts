@@ -28,7 +28,9 @@ import {
 } from "../../../../modules/sheet-rendering/canvas/cell-scene";
 import {
   createSheetDisplaySnapshot,
+  getSnapshotFormulaAddresses,
   useSheetDisplaySnapshot,
+  type SheetMutationDelta,
 } from "../../../../modules/sheet-rendering/canvas/sheet-display-snapshot";
 
 function createLayout(scrollY = 0) {
@@ -407,5 +409,93 @@ describe("Sheet display snapshot", () => {
     );
     expect(display.value.contentExtent.rowCount).toBe(102);
     expect(display.value.getSpill({ row: 101, column: 0 })?.value).toBe(3);
+  });
+
+  test("uses bounded mutation deltas without rescanning sheet cells and shrinks spills accurately", () => {
+    const sheet = createSheet("Delta", "delta");
+    for (let row = 0; row < 200; row += 1) {
+      setCellValue(sheet, { row, column: 0 }, row + 1);
+    }
+    setCellContent(sheet, { row: 0, column: 1 }, { kind: "formula", formula: { source: "=A1*2" } });
+    setCellContent(
+      sheet,
+      { row: 1, column: 1 },
+      { kind: "formula", formula: { source: "=SEQUENCE(5)" } },
+    );
+
+    const revision = ref(1);
+    const structureRevision = ref(1);
+    const deltas = new Map<string, SheetMutationDelta>();
+    const display = useSheetDisplaySnapshot({
+      getSheet: () => sheet,
+      getEvaluator: () => createSheetEvaluator(sheet),
+      getRevision: () => revision.value,
+      getStructureRevision: () => structureRevision.value,
+      getMutationDelta: (_sheetId, fromRevision, toRevision) =>
+        deltas.get(`${fromRevision}->${toRevision}`),
+    });
+
+    expect(display.value.getComputedValue({ row: 0, column: 1 })).toBe(2);
+    expect(display.value.contentExtent.rowCount).toBe(200);
+    expect(getSnapshotFormulaAddresses(display.value)).toHaveLength(2);
+
+    const cellsIterSpy = vi.spyOn(sheet.cells, Symbol.iterator);
+
+    // Edit A1 and replace SEQUENCE(5) with scalar 10 (causes structural change + spill shrink)
+    setCellValue(sheet, { row: 0, column: 0 }, 50);
+    setCellValue(sheet, { row: 1, column: 1 }, 10);
+    deltas.set("1->2", {
+      fromRevision: 1,
+      toRevision: 2,
+      full: false,
+      nonCellChanged: false,
+      changedCells: [
+        { row: 0, column: 0 },
+        { row: 1, column: 1 },
+      ],
+      changedWidthColumns: [],
+      changedHeightRows: [],
+    });
+    structureRevision.value = 2;
+    revision.value = 2;
+
+    expect(display.value.getComputedValue({ row: 0, column: 1 })).toBe(100);
+    expect(display.value.getSpill({ row: 2, column: 1 })).toBeUndefined();
+    expect(getSnapshotFormulaAddresses(display.value)).toEqual([{ row: 0, column: 1 }]);
+    expect(cellsIterSpy).not.toHaveBeenCalled();
+
+    // Extend beyond row 200 incrementally
+    setCellStyle(sheet, { row: 250, column: 0 }, { bold: true });
+    deltas.set("2->3", {
+      fromRevision: 2,
+      toRevision: 3,
+      full: false,
+      nonCellChanged: false,
+      changedCells: [{ row: 250, column: 0 }],
+      changedWidthColumns: [],
+      changedHeightRows: [],
+    });
+    structureRevision.value = 3;
+    revision.value = 3;
+
+    expect(display.value.contentExtent.rowCount).toBe(251);
+    expect(display.value.autoRowHeightCells.has("250:0")).toBe(true);
+    expect(cellsIterSpy).not.toHaveBeenCalled();
+
+    // Full delta triggers full scan fallback
+    deltas.set("3->4", {
+      fromRevision: 3,
+      toRevision: 4,
+      full: true,
+      nonCellChanged: true,
+      changedCells: [],
+      changedWidthColumns: [],
+      changedHeightRows: [],
+    });
+    structureRevision.value = 4;
+    revision.value = 4;
+
+    void display.value;
+    expect(cellsIterSpy).toHaveBeenCalledTimes(1);
   });
 });

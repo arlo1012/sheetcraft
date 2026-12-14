@@ -46,6 +46,7 @@ export function useTextToColumnsController(
   const splitSourceTarget = computed(() => resolveSplitSource(splitDraft.value));
 
   const splitSourceEntries = computed(() => {
+    void options.getRevision?.();
     const target = splitSourceTarget.value;
     if (!target || !targetContext.valid(target)) return [];
     const evaluator = options.getSheetEvaluator();
@@ -78,6 +79,7 @@ export function useTextToColumnsController(
   });
 
   const splitSourceRows = computed(() => {
+    void options.getRevision?.();
     const target = splitSourceTarget.value;
     if (!target || !targetContext.valid(target)) return [];
     const evaluator = options.getSheetEvaluator();

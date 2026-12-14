@@ -15,7 +15,7 @@ import * as download from "../../../shared/files/download";
 import type { PictureSourcePresentation } from "../../../modules/sheet-images/picture-source-presentation";
 import { actualPng } from "../../modules/image-assets/image-header-fixtures";
 import { requireLegacyPicture } from "../../../modules/sheet-images/picture-document-support";
-import type { FloatingImage } from "@sheetcraft/core/workbook";
+import type { FloatingImage, LegacyFloatingImage } from "@sheetcraft/core/workbook";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
@@ -151,7 +151,11 @@ test("a local insertion dialog supersedes conversion without accepting its stale
     value: "original",
   });
 });
-async function fixture(cellImage = false, kind?: "framed" | "owned") {
+async function fixture(
+  cellImage = false,
+  kind?: "framed" | "owned",
+  extraFloating?: Partial<LegacyFloatingImage>,
+) {
   const workbook = createWorkbook({ idFactory: createSequentialIdFactory() });
   const sheet = getActiveSheet(workbook);
   if (cellImage)
@@ -168,7 +172,7 @@ async function fixture(cellImage = false, kind?: "framed" | "owned") {
       },
     );
   setCellContent(sheet, { row: 2, column: 2 }, { kind: "literal", value: "original" });
-  sheet.floatingImages.push({
+  const baseFloating: LegacyFloatingImage = {
     id: "float",
     assetId: "asset",
     altText: "Diagram",
@@ -178,7 +182,15 @@ async function fixture(cellImage = false, kind?: "framed" | "owned") {
     width: 120,
     height: 80,
     transform: { crop: { x: 0.1, y: 0, width: 0.8, height: 1 }, rotation: 180 },
-  });
+  };
+  sheet.floatingImages.push(baseFloating);
+  if (extraFloating) {
+    sheet.floatingImages.push({
+      ...baseFloating,
+      ...extraFloating,
+      id: "extra",
+    });
+  }
   if (kind === "framed")
     sheet.floatingImages = [{ ...framedPicture(), id: "float", assetId: "asset" }];
   if (kind === "owned") {
@@ -612,10 +624,9 @@ test("group floating Fill/Outline shortcuts open the actual member pane at the r
 });
 
 test("ribbon and floating alignment references share one state without a document edit", async () => {
-  const { wrapper, sheet } = await fixture(),
+  const { wrapper, sheet } = await fixture(false, undefined, {}),
     grid = wrapper.getComponent(SheetGrid);
   const first = sheet.floatingImages[0]!;
-  sheet.floatingImages.push({ ...cloneFloatingImage(first), id: "extra" });
   grid.vm.selectFloatingImages([first.id, "extra"]);
   await flushPromises();
   await vi.waitFor(() =>
@@ -637,10 +648,9 @@ test("ribbon and floating alignment references share one state without a documen
 });
 
 test("equal size is one real history transaction using the active picture rather than forest order", async () => {
-  const { wrapper, sheet } = await fixture(),
+  const { wrapper, sheet } = await fixture(false, undefined, { width: 160, height: 40 }),
     grid = wrapper.getComponent(SheetGrid);
   const first = requireLegacyPicture(sheet.floatingImages[0]!);
-  sheet.floatingImages.push({ ...cloneFloatingImage(first), id: "extra", width: 160, height: 40 });
   grid.vm.selectFloatingImages([first.id, "extra"]);
   await flushPromises();
   const before = sheet.floatingImages.map(cloneFloatingImage);

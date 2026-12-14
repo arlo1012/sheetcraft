@@ -49,6 +49,7 @@ import type { SheetHorizontalScrollState } from "../horizontal-scroll";
 const DEFAULT_VIEWPORT_SIZE: Size = { width: 960, height: 600 };
 
 export function useSheetViewport(options: {
+  getWorkbookRevision?: () => number | undefined;
   getViewMode?: () => SheetViewMode;
   getPageSetup?: () => SheetPageSetup;
   getPrintRange?: () => CellRange;
@@ -109,31 +110,94 @@ export function useSheetViewport(options: {
   // Metadata may reference cells beyond the initial blank-grid allocation.
   ensureGridExtentContainsMetadata();
 
+  const defaultRowHeight = computed(() => {
+    void options.getWorkbookRevision?.();
+    return options.getDefaultRowHeight?.() ?? DEFAULT_ROW_HEIGHT;
+  });
+  const defaultColumnWidth = computed(() => {
+    void options.getWorkbookRevision?.();
+    return options.getDefaultColumnWidth?.() ?? DEFAULT_COLUMN_WIDTH;
+  });
+  const hiddenRows = computed<ReadonlySet<number> | undefined>((previous) => {
+    void options.getWorkbookRevision?.();
+    const next = options.getHiddenRows?.();
+    if (previous === next) return previous;
+    if (previous && next && previous.size === next.size) {
+      let equal = true;
+      for (const value of next) {
+        if (!previous.has(value)) {
+          equal = false;
+          break;
+        }
+      }
+      if (equal) return previous;
+    }
+    return next;
+  });
+  const mergedCells = computed<readonly CellRange[]>((previous) => {
+    void options.getWorkbookRevision?.();
+    const next = options.getMergedCells();
+    if (
+      previous &&
+      previous.length === next.length &&
+      previous.every(
+        (range, index) =>
+          range.start.row === next[index]!.start.row &&
+          range.start.column === next[index]!.start.column &&
+          range.end.row === next[index]!.end.row &&
+          range.end.column === next[index]!.end.column,
+      )
+    ) {
+      return previous;
+    }
+    return next;
+  });
+  const freezePanes = computed<{ rows: number; columns: number }>((previous) => {
+    void options.getWorkbookRevision?.();
+    const next = options.getFreezePanes();
+    if (previous && previous.rows === next.rows && previous.columns === next.columns) {
+      return previous;
+    }
+    return next;
+  });
+  const contentExtent = computed<GridExtent>((previous) => {
+    void options.getWorkbookRevision?.();
+    const next = options.getContentExtent();
+    if (
+      previous &&
+      previous.rowCount === next.rowCount &&
+      previous.columnCount === next.columnCount
+    ) {
+      return previous;
+    }
+    return next;
+  });
+
   // Full-sheet metrics stay sparse; they let a paper extend past the normal
   // grid allocation without creating blank workbook cells.
   const extentGeometry = computed(() =>
     createSheetGeometry({
       rowHeights: options.getRowHeights(),
-      rowHeight: options.getDefaultRowHeight?.() ?? DEFAULT_ROW_HEIGHT,
+      rowHeight: defaultRowHeight.value,
       columnWidths: options.getColumnWidths(),
-      columnWidth: options.getDefaultColumnWidth?.() ?? DEFAULT_COLUMN_WIDTH,
-      hiddenRows: options.getHiddenRows?.(),
+      columnWidth: defaultColumnWidth.value,
+      hiddenRows: hiddenRows.value,
       hiddenColumns: options.getHiddenColumns?.(),
     }),
   );
   const extentRows = computed(() =>
     createRowVisibilityIndex({
       rowCount: MAX_SHEET_ROWS,
-      defaultRowHeight: options.getDefaultRowHeight?.() ?? DEFAULT_ROW_HEIGHT,
+      defaultRowHeight: defaultRowHeight.value,
       rowHeights: options.getRowHeights(),
       hiddenIntervals: options.getHiddenRowIntervals(),
-      hiddenRows: options.getHiddenRows?.(),
+      hiddenRows: hiddenRows.value,
     }),
   );
   const extentColumns = computed(() =>
     createColumnVisibilityIndex({
       columnCount: MAX_SHEET_COLUMNS,
-      defaultColumnWidth: options.getDefaultColumnWidth?.() ?? DEFAULT_COLUMN_WIDTH,
+      defaultColumnWidth: defaultColumnWidth.value,
       columnWidths: options.getColumnWidths(),
       hiddenColumns: options.getHiddenColumns?.(),
     }),
@@ -161,7 +225,7 @@ export function useSheetViewport(options: {
   const pageLayoutExtent = reactive<GridExtent>(getSelectionExtent());
   const pageLayoutRange = computed(() => {
     const setup = options.getPageSetup?.() ?? DEFAULT_SHEET_PAGE_SETUP;
-    const extent = options.getContentExtent();
+    const extent = contentExtent.value;
     const contentRange = {
       start: { row: 0, column: 0 },
       end: {
@@ -182,7 +246,7 @@ export function useSheetViewport(options: {
           },
         },
       contentRange,
-      mergedCells: options.getMergedCells(),
+      mergedCells: mergedCells.value,
     });
   });
   const renderExtent = computed<GridExtent>(() =>
@@ -194,7 +258,7 @@ export function useSheetViewport(options: {
       : gridExtent,
   );
   const baseExtent = computed<GridExtent>(() => {
-    const freeze = options.getFreezePanes();
+    const freeze = freezePanes.value;
     return {
       rowCount: Math.min(
         MAX_SHEET_ROWS,
@@ -219,26 +283,26 @@ export function useSheetViewport(options: {
       rowCount: baseExtent.value.rowCount,
       columnCount: baseExtent.value.columnCount,
       rowHeights: options.getRowHeights(),
-      rowHeight: options.getDefaultRowHeight?.() ?? DEFAULT_ROW_HEIGHT,
+      rowHeight: defaultRowHeight.value,
       columnWidths: options.getColumnWidths(),
-      columnWidth: options.getDefaultColumnWidth?.() ?? DEFAULT_COLUMN_WIDTH,
-      hiddenRows: options.getHiddenRows?.(),
+      columnWidth: defaultColumnWidth.value,
+      hiddenRows: hiddenRows.value,
       hiddenColumns: options.getHiddenColumns?.(),
     }),
   );
   const baseRows = computed(() =>
     createRowVisibilityIndex({
       rowCount: baseExtent.value.rowCount,
-      defaultRowHeight: options.getDefaultRowHeight?.() ?? DEFAULT_ROW_HEIGHT,
+      defaultRowHeight: defaultRowHeight.value,
       rowHeights: options.getRowHeights(),
       hiddenIntervals: options.getHiddenRowIntervals(),
-      hiddenRows: options.getHiddenRows?.(),
+      hiddenRows: hiddenRows.value,
     }),
   );
   const baseColumns = computed(() =>
     createColumnVisibilityIndex({
       columnCount: baseExtent.value.columnCount,
-      defaultColumnWidth: options.getDefaultColumnWidth?.() ?? DEFAULT_COLUMN_WIDTH,
+      defaultColumnWidth: defaultColumnWidth.value,
       columnWidths: options.getColumnWidths(),
       hiddenColumns: options.getHiddenColumns?.(),
     }),
@@ -246,7 +310,7 @@ export function useSheetViewport(options: {
   const pagination = computed(() => {
     if (viewMode.value === "normal" && !options.getShowPageBreaks?.()) return undefined;
     const setup = options.getPageSetup?.() ?? DEFAULT_SHEET_PAGE_SETUP;
-    const extent = options.getContentExtent();
+    const extent = contentExtent.value;
     return createSheetPagination({
       geometry: baseGeometry.value,
       rows: baseRows.value,
@@ -267,7 +331,7 @@ export function useSheetViewport(options: {
               start: { row: 0, column: 0 },
               end: { row: gridExtent.rowCount - 1, column: gridExtent.columnCount - 1 },
             },
-      mergedCells: options.getMergedCells(),
+      mergedCells: mergedCells.value,
     });
   });
   const pageProjection = computed(() =>
@@ -284,7 +348,7 @@ export function useSheetViewport(options: {
   const geometry = computed(() => pageProjection.value?.geometry ?? baseGeometry.value);
   const rowVisibility = computed(() => pageProjection.value?.rows ?? baseRows.value);
   const mergeResolver = computed(() => {
-    const ranges = options.getMergedCells();
+    const ranges = mergedCells.value;
     return ranges.length > 0 ? new MergedCellRangeResolver(ranges) : undefined;
   });
   const layout = computed(() => {
@@ -308,7 +372,7 @@ export function useSheetViewport(options: {
       geometry: geometry.value,
       rows: rowVisibility.value,
       columns: viewMode.value === "page-layout" ? undefined : baseColumns.value,
-      freeze: options.getFreezePanes(),
+      freeze: freezePanes.value,
       bodyScrollPosition: scrollPosition,
       viewportSize,
       overscan: 2,

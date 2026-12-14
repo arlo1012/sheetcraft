@@ -56,6 +56,7 @@ export function useDataToolsController(options: DataToolControllerOptions) {
   const outlineController = useOutlineAndSubtotalController(options, targetContext);
 
   const capabilities = computed<DataToolCapabilities>(() => {
+    void options.getRevision?.();
     const sheet = targetContext.activeSheet.value;
     const selection = options.getSelection();
     const range =
@@ -103,6 +104,7 @@ export function useDataToolsController(options: DataToolControllerOptions) {
   );
 
   const dialogColumns = computed(() => {
+    void options.getRevision?.();
     const target = visibleDialogTarget.value;
     if (!target) return [];
     const sheet = targetContext.activeSheet.value;

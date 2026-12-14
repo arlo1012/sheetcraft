@@ -24,6 +24,7 @@ export type UseSheetGridPermissionsOptions = {
  */
 export function useSheetGridPermissions(options: UseSheetGridPermissionsOptions) {
   const objectsReadOnly = computed(() => {
+    void options.getWorkbookRevision();
     const sheet = options.getSheet();
     return (
       options.getReadOnly() &&
@@ -31,9 +32,10 @@ export function useSheetGridPermissions(options: UseSheetGridPermissionsOptions)
     );
   });
 
-  const pictureLayerReadOnly = computed(
-    () => options.getReadOnly() && !options.getSheet().properties.protected,
-  );
+  const pictureLayerReadOnly = computed(() => {
+    void options.getWorkbookRevision();
+    return options.getReadOnly() && !options.getSheet().properties.protected;
+  });
 
   function pictureRootAvailable(root: FloatingImage): boolean {
     void options.getWorkbookRevision();
@@ -42,13 +44,16 @@ export function useSheetGridPermissions(options: UseSheetGridPermissionsOptions)
     return !!live && canEditPictureRoot(sheet, live);
   }
 
-  const pictureSelectionReadOnly = computed(
-    () =>
+  const pictureSelectionReadOnly = computed(() => {
+    void options.getWorkbookRevision();
+    return (
       pictureLayerReadOnly.value ||
-      !canEditPictureSelection(options.getSheet(), options.selectedImageIds.value),
-  );
+      !canEditPictureSelection(options.getSheet(), options.selectedImageIds.value)
+    );
+  });
 
   const filterReadOnly = computed(() => {
+    void options.getWorkbookRevision();
     const sheet = options.getSheet();
     return (
       options.getReadOnly() &&

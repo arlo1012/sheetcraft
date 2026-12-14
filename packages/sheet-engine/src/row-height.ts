@@ -71,14 +71,34 @@ export type AutoRowHeightInput = {
   measurementVersion?: number;
 };
 
+export type AutoRowHeightDelta = {
+  changedCells?: readonly CellAddress[];
+  changedColumns?: readonly number[];
+  full?: boolean;
+};
+
 export type AutoRowHeightCalculator = {
   reconcile: (input: AutoRowHeightInput) => ReadonlyMap<number, number>;
+  reconcileIncremental: (
+    input: AutoRowHeightInput,
+    delta: AutoRowHeightDelta,
+  ) => Map<number, number>;
   clear: () => void;
 };
 
 type CachedCellHeight = {
   fingerprint: string;
   height: number;
+};
+
+type AutoRowHeightConfigSnapshot = {
+  defaultFontFamily: string;
+  defaultRowHeight: number;
+  defaultColumnWidth: number;
+  measurementVersion: number;
+  rowCount: number;
+  columnCount: number;
+  columnWidths: Map<number, number>;
 };
 
 function parseCellKey(key: string): { row: number; column: number } | null {
@@ -416,97 +436,302 @@ function buildCellHeightCacheKey(
   ].join("\0");
 }
 
+function normalizeAutoRowHeightConfig(
+  input: AutoRowHeightInput,
+): Omit<AutoRowHeightConfigSnapshot, "columnWidths"> {
+  return {
+    defaultFontFamily: input.defaultFontFamily ?? DEFAULT_CELL_FONT_FAMILY,
+    defaultRowHeight: input.defaultRowHeight ?? DEFAULT_ROW_HEIGHT,
+    defaultColumnWidth: input.defaultColumnWidth ?? DEFAULT_COLUMN_WIDTH,
+    measurementVersion: input.measurementVersion ?? 0,
+    rowCount: input.rowCount,
+    columnCount: input.columnCount,
+  };
+}
+
+function hasGlobalConfigChanged(
+  lastConfig: AutoRowHeightConfigSnapshot,
+  input: AutoRowHeightInput,
+  changedColumns: readonly number[] | undefined,
+): boolean {
+  const next = normalizeAutoRowHeightConfig(input);
+  if (
+    lastConfig.defaultFontFamily !== next.defaultFontFamily ||
+    lastConfig.defaultRowHeight !== next.defaultRowHeight ||
+    lastConfig.defaultColumnWidth !== next.defaultColumnWidth ||
+    lastConfig.measurementVersion !== next.measurementVersion ||
+    lastConfig.rowCount !== next.rowCount ||
+    lastConfig.columnCount !== next.columnCount
+  ) {
+    return true;
+  }
+
+  const changedColSet = new Set(changedColumns ?? []);
+  for (const [col, prevWidth] of lastConfig.columnWidths) {
+    if (changedColSet.has(col)) continue;
+    if ((input.columnWidths.get(col) ?? next.defaultColumnWidth) !== prevWidth) {
+      return true;
+    }
+  }
+  for (const [col, nextWidth] of input.columnWidths) {
+    if (changedColSet.has(col)) continue;
+    if ((lastConfig.columnWidths.get(col) ?? lastConfig.defaultColumnWidth) !== nextWidth) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function measureEligibleCellHeight(
+  key: string,
+  address: CellAddress,
+  cell: Readonly<Cell>,
+  input: AutoRowHeightInput,
+  config: Omit<AutoRowHeightConfigSnapshot, "columnWidths">,
+  measurer: TextMeasurer,
+  cellHeights: Map<string, CachedCellHeight>,
+): number | null {
+  if (cell.content?.kind === "image") return null;
+  const value = input.getComputedValue(address, cell);
+  const textDocument = input.formatPresentation?.(address, cell, value) ?? {
+    text: input.formatValue?.(address, cell, value) ?? formatComputedValueForDisplay(value),
+  };
+  const { text } = textDocument;
+  if (!text) return null;
+
+  const style = input.getCellStyle?.(address, cell) ?? cell.style;
+  const wrapText = shouldWrapText(style, text);
+  const hasLineBreak = hasExplicitLineBreak(text);
+  const hasTextRotation = style?.textRotation !== undefined && style.textRotation !== 0;
+  const hasFontRuns = Boolean(textDocument.fontRuns?.length);
+  const fontSize = style?.fontSize ?? DEFAULT_CELL_FONT_SIZE;
+  const singleLineFitsDefault =
+    Math.ceil(
+      fontSize * WRAPPED_CELL_LINE_HEIGHT +
+        WRAPPED_CELL_VERTICAL_PADDING +
+        WRAPPED_CELL_GRIDLINE_WIDTH,
+    ) <= config.defaultRowHeight;
+  if (!wrapText && !hasLineBreak && !hasTextRotation && !hasFontRuns && singleLineFitsDefault) {
+    return null;
+  }
+
+  const needsColumnWidth = wrapText || hasTextRotation || Boolean(style?.shrinkToFit);
+  const columnWidth = input.columnWidths.get(address.column) ?? config.defaultColumnWidth;
+  const font = getCellFont(style, config.defaultFontFamily);
+  const fingerprint = buildCellHeightCacheKey(
+    text,
+    textDocument.fontRuns,
+    needsColumnWidth ? columnWidth : undefined,
+    font,
+    style,
+    config.measurementVersion,
+    config.defaultRowHeight,
+  );
+  const cached = cellHeights.get(key);
+  const height =
+    cached?.fingerprint === fingerprint
+      ? cached.height
+      : measureCellHeight(
+          textDocument,
+          columnWidth,
+          style,
+          font,
+          measurer,
+          config.defaultRowHeight,
+        );
+  if (!cached || cached.fingerprint !== fingerprint) {
+    cellHeights.set(key, { fingerprint, height });
+  }
+  return height;
+}
+
 export function createAutoRowHeightCalculator(measurer: TextMeasurer): AutoRowHeightCalculator {
   const cellHeights = new Map<string, CachedCellHeight>();
+  const rowTallCells = new Map<number, Map<string, number>>();
+  const columnCells = new Map<number, Set<string>>();
+  const rowHeights = new Map<number, number>();
+  let lastConfig: AutoRowHeightConfigSnapshot | null = null;
+
+  const addColumnCell = (column: number, key: string): void => {
+    let set = columnCells.get(column);
+    if (!set) {
+      set = new Set();
+      columnCells.set(column, set);
+    }
+    set.add(key);
+  };
+
+  const setTallCell = (row: number, key: string, height: number): void => {
+    let map = rowTallCells.get(row);
+    if (!map) {
+      map = new Map();
+      rowTallCells.set(row, map);
+    }
+    map.set(key, height);
+  };
+
+  const removeCellIndices = (key: string, row: number, column: number): void => {
+    cellHeights.delete(key);
+    const colSet = columnCells.get(column);
+    if (colSet) {
+      colSet.delete(key);
+      if (colSet.size === 0) columnCells.delete(column);
+    }
+    const rowMap = rowTallCells.get(row);
+    if (rowMap) {
+      rowMap.delete(key);
+      if (rowMap.size === 0) rowTallCells.delete(row);
+    }
+  };
+
+  const recomputeRowHeight = (row: number): void => {
+    const rowMap = rowTallCells.get(row);
+    if (!rowMap || rowMap.size === 0) {
+      rowHeights.delete(row);
+      return;
+    }
+    let maxHeight = 0;
+    for (const height of rowMap.values()) {
+      if (height > maxHeight) maxHeight = height;
+    }
+    rowHeights.set(row, maxHeight);
+  };
+
+  const reconcileFull = (input: AutoRowHeightInput): Map<number, number> => {
+    const currentCellKeys = new Set<string>();
+    const config = normalizeAutoRowHeightConfig(input);
+    rowTallCells.clear();
+    columnCells.clear();
+    rowHeights.clear();
+
+    for (const [key, cell] of input.cells) {
+      const address = parseCellKey(key);
+      if (
+        !address ||
+        address.row < 0 ||
+        address.row >= input.rowCount ||
+        address.column < 0 ||
+        address.column >= input.columnCount
+      ) {
+        continue;
+      }
+      const height = measureEligibleCellHeight(
+        key,
+        address,
+        cell,
+        input,
+        config,
+        measurer,
+        cellHeights,
+      );
+      if (height === null) continue;
+
+      currentCellKeys.add(key);
+      addColumnCell(address.column, key);
+      if (height > config.defaultRowHeight) {
+        setTallCell(address.row, key, height);
+        rowHeights.set(address.row, Math.max(rowHeights.get(address.row) ?? 0, height));
+      }
+    }
+
+    for (const key of cellHeights.keys()) {
+      if (!currentCellKeys.has(key)) {
+        cellHeights.delete(key);
+      }
+    }
+    lastConfig = {
+      ...config,
+      columnWidths: new Map(input.columnWidths),
+    };
+    return new Map(rowHeights);
+  };
 
   return {
     reconcile(input) {
-      const currentCellKeys = new Set<string>();
-      const rowHeights = new Map<number, number>();
-      const defaultFontFamily = input.defaultFontFamily ?? DEFAULT_CELL_FONT_FAMILY;
-      const defaultRowHeight = input.defaultRowHeight ?? DEFAULT_ROW_HEIGHT;
-      const measurementVersion = input.measurementVersion ?? 0;
+      return reconcileFull(input);
+    },
+    reconcileIncremental(input, delta) {
+      if (
+        !lastConfig ||
+        delta.full ||
+        hasGlobalConfigChanged(lastConfig, input, delta.changedColumns)
+      ) {
+        return reconcileFull(input);
+      }
 
-      for (const [key, cell] of input.cells) {
+      const config = normalizeAutoRowHeightConfig(input);
+      const keysToUpdate = new Set<string>();
+      for (const address of delta.changedCells ?? []) {
+        keysToUpdate.add(`${address.row}:${address.column}`);
+      }
+      for (const col of delta.changedColumns ?? []) {
+        const indexed = columnCells.get(col);
+        if (!indexed) continue;
+        for (const key of indexed) {
+          keysToUpdate.add(key);
+        }
+      }
+
+      const touchedRows = new Set<number>();
+      for (const key of keysToUpdate) {
         const address = parseCellKey(key);
-        if (
-          !address ||
-          address.row < 0 ||
-          address.row >= input.rowCount ||
-          address.column < 0 ||
-          address.column >= input.columnCount
-        ) {
+        if (!address) continue;
+        const cell = input.cells.get(key);
+        const inBounds =
+          address.row >= 0 &&
+          address.row < input.rowCount &&
+          address.column >= 0 &&
+          address.column < input.columnCount;
+        if (!cell || !inBounds) {
+          removeCellIndices(key, address.row, address.column);
+          touchedRows.add(address.row);
           continue;
         }
-        if (cell.content?.kind === "image") continue;
-        const value = input.getComputedValue(address, cell);
-        const textDocument = input.formatPresentation?.(address, cell, value) ?? {
-          text: input.formatValue?.(address, cell, value) ?? formatComputedValueForDisplay(value),
-        };
-        const { text } = textDocument;
-        if (!text) {
-          continue;
-        }
-        const style = input.getCellStyle?.(address, cell) ?? cell.style;
-        const wrapText = shouldWrapText(style, text);
-        const hasLineBreak = hasExplicitLineBreak(text);
-        const hasTextRotation = style?.textRotation !== undefined && style.textRotation !== 0;
-        const hasFontRuns = Boolean(textDocument.fontRuns?.length);
-        const fontSize = style?.fontSize ?? DEFAULT_CELL_FONT_SIZE;
-        const singleLineFitsDefault =
-          Math.ceil(
-            fontSize * WRAPPED_CELL_LINE_HEIGHT +
-              WRAPPED_CELL_VERTICAL_PADDING +
-              WRAPPED_CELL_GRIDLINE_WIDTH,
-          ) <= defaultRowHeight;
-        if (
-          !wrapText &&
-          !hasLineBreak &&
-          !hasTextRotation &&
-          !hasFontRuns &&
-          singleLineFitsDefault
-        ) {
-          continue;
-        }
-
-        currentCellKeys.add(key);
-        const needsColumnWidth = wrapText || hasTextRotation || Boolean(style?.shrinkToFit);
-        const columnWidth =
-          input.columnWidths.get(address.column) ??
-          input.defaultColumnWidth ??
-          DEFAULT_COLUMN_WIDTH;
-        const font = getCellFont(style, defaultFontFamily);
-        const fingerprint = buildCellHeightCacheKey(
-          text,
-          textDocument.fontRuns,
-          needsColumnWidth ? columnWidth : undefined,
-          font,
-          style,
-          measurementVersion,
-          defaultRowHeight,
+        const height = measureEligibleCellHeight(
+          key,
+          address,
+          cell,
+          input,
+          config,
+          measurer,
+          cellHeights,
         );
-        const cached = cellHeights.get(key);
-        const height =
-          cached?.fingerprint === fingerprint
-            ? cached.height
-            : measureCellHeight(textDocument, columnWidth, style, font, measurer, defaultRowHeight);
-        if (!cached || cached.fingerprint !== fingerprint) {
-          cellHeights.set(key, { fingerprint, height });
+        if (height === null) {
+          removeCellIndices(key, address.row, address.column);
+          touchedRows.add(address.row);
+          continue;
         }
-        if (height > defaultRowHeight) {
-          rowHeights.set(address.row, Math.max(rowHeights.get(address.row) ?? 0, height));
+        addColumnCell(address.column, key);
+        if (height > config.defaultRowHeight) {
+          setTallCell(address.row, key, height);
+        } else {
+          const rowMap = rowTallCells.get(address.row);
+          if (rowMap) {
+            rowMap.delete(key);
+            if (rowMap.size === 0) rowTallCells.delete(address.row);
+          }
         }
+        touchedRows.add(address.row);
       }
 
-      for (const key of cellHeights.keys()) {
-        if (!currentCellKeys.has(key)) {
-          cellHeights.delete(key);
+      for (const row of touchedRows) {
+        recomputeRowHeight(row);
+      }
+      for (const col of delta.changedColumns ?? []) {
+        if (input.columnWidths.has(col)) {
+          lastConfig.columnWidths.set(col, input.columnWidths.get(col)!);
+        } else {
+          lastConfig.columnWidths.delete(col);
         }
       }
-      return rowHeights;
+      return new Map(rowHeights);
     },
     clear() {
       cellHeights.clear();
+      rowTallCells.clear();
+      columnCells.clear();
+      rowHeights.clear();
+      lastConfig = null;
     },
   };
 }

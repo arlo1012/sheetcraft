@@ -28,12 +28,14 @@ export function useOutlineAndSubtotalController(
   const subtotalVisible = ref(false);
   const subtotalTarget = ref<DataToolTarget>();
 
-  const selectedOutlineRoots = computed(() =>
-    getOutlineSelectionRoots(targetContext.activeSheet.value, options.getSelection()),
-  );
-  const hasSubtotals = computed(() =>
-    Boolean(targetContext.activeSheet.value.subtotalMetadata?.length),
-  );
+  const selectedOutlineRoots = computed(() => {
+    void options.getRevision?.();
+    return getOutlineSelectionRoots(targetContext.activeSheet.value, options.getSelection());
+  });
+  const hasSubtotals = computed(() => {
+    void options.getRevision?.();
+    return Boolean(targetContext.activeSheet.value.subtotalMetadata?.length);
+  });
 
   function group(axis: DataToolAxis): void {
     const target = targetContext.capture(false);

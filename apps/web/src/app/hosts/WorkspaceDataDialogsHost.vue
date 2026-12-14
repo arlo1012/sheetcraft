@@ -98,6 +98,7 @@ const props = defineProps<{
   dateSystem: ExcelDateSystem;
   activeSheet: Sheet;
   activeSheetEvaluator: SheetEvaluator;
+  workbookRevision?: number;
   dataTools: ReturnType<typeof useDataToolsController>;
   duplicateErrorOptionsVisible: boolean;
   duplicateCheckSettings: ErrorCheckSettings;
@@ -119,6 +120,11 @@ const props = defineProps<{
   onCloseContextPanels: () => void;
   pickers: ReturnType<typeof useWorkspaceDataRangePickers>["pickers"];
 }>();
+
+const activeSheetProtected = computed(() => {
+  void props.workbookRevision;
+  return props.activeSheet.properties.protected;
+});
 
 const fillDialogProps = computed(() => ({
   error: props.dataTools.fillError.value,
@@ -404,7 +410,7 @@ const fillDialogProps = computed(() => ({
     :sheet="activeSheet"
     :evaluator="activeSheetEvaluator"
     :address="choiceAddress"
-    :read-only="activeSheet.properties.protected"
+    :read-only="activeSheetProtected"
     @choose="onChooseContextValue($event)"
     @close="onCloseContextPanels()"
   />
@@ -412,7 +418,7 @@ const fillDialogProps = computed(() => ({
     v-if="contextFilterState"
     :options="contextFilterState.options"
     :applied-keys="contextFilterState.appliedKeys"
-    :disabled="activeSheet.properties.protected"
+    :disabled="activeSheetProtected"
     @apply="onConfirmContextFilter($event)"
     @close="onCloseContextPanels()"
   />

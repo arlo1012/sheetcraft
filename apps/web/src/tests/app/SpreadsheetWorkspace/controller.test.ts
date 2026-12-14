@@ -1,5 +1,8 @@
 import {
+  createApplyCellStyleCommand,
+  createBatchCommandsCommand,
   createBatchSetCellContentsCommand,
+  createResizeSheetDimensionCommand,
   createSetCellContentCommand,
   createSetWorkbookCalculationCommand,
   createSetFloatingImageCommand,
@@ -8,7 +11,7 @@ import {
 } from "@sheetcraft/core/commands";
 import { framedPicture } from "../../modules/sheet-images/framed-picture-fixture";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
-import { defineComponent, h, toRaw } from "vue";
+import { defineComponent, h, isReactive, toRaw } from "vue";
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
@@ -1088,4 +1091,164 @@ test("embedding cannot bypass a destination duplicate-entry reject rule", () => 
   expect(controller.convertFloatingImageToCell(image.id)).toBe(false);
   expect(serializeWorkbook(controller.session.workbook)).toEqual(before);
   expect(controller.session.history.undoStack).toHaveLength(0);
+});
+
+describe("reactive decoupling, history reactivity, and sheet mutation delta buffer", () => {
+  test("keeps session.workbook unproxied across init and replaceWorkbook while updating historyRevision/canUndo/canRedo/activeCellInput", () => {
+    const controller = mountController();
+    expect(isReactive(controller.session.workbook)).toBe(false);
+    expect(isReactive(controller.activeSheet.value)).toBe(false);
+    expect(controller.historyRevision.value).toBe(0);
+    expect(controller.canUndo.value).toBe(false);
+    expect(controller.canRedo.value).toBe(false);
+    expect(controller.activeCellInput.value).toBe("");
+
+    expect(controller.commitCell({ address: { row: 0, column: 0 }, input: "hello" })).toBe(true);
+    expect(controller.historyRevision.value).toBe(1);
+    expect(controller.canUndo.value).toBe(true);
+    expect(controller.canRedo.value).toBe(false);
+    expect(controller.activeCellInput.value).toBe("hello");
+
+    expect(controller.undo()).toBe(true);
+    expect(controller.historyRevision.value).toBe(2);
+    expect(controller.canUndo.value).toBe(false);
+    expect(controller.canRedo.value).toBe(true);
+    expect(controller.activeCellInput.value).toBe("");
+
+    expect(controller.redo()).toBe(true);
+    expect(controller.historyRevision.value).toBe(3);
+    expect(controller.canUndo.value).toBe(true);
+    expect(controller.canRedo.value).toBe(false);
+    expect(controller.activeCellInput.value).toBe("hello");
+
+    controller.replaceWorkbook(createWorkbook({ idFactory: createSequentialIdFactory() }));
+    expect(isReactive(controller.session.workbook)).toBe(false);
+    expect(controller.historyRevision.value).toBe(0);
+    expect(controller.canUndo.value).toBe(false);
+    expect(controller.canRedo.value).toBe(false);
+  });
+
+  test("records bounded per-sheet deltas, dimension undo/redo, batch unions, and 512-cell/32-entry caps", () => {
+    const controller = mountController();
+    const sheetId = controller.activeSheet.value.id;
+
+    const r0 = controller.workbookRevision.value;
+    expect(controller.commitCell({ address: { row: 0, column: 0 }, input: "10" })).toBe(true);
+    const r1 = controller.workbookRevision.value;
+    expect(controller.commitCell({ address: { row: 1, column: 2 }, input: "20" })).toBe(true);
+    const r2 = controller.workbookRevision.value;
+
+    const mergedDelta = controller.getSheetMutationDelta(sheetId, r0, r2);
+    expect(mergedDelta).toEqual({
+      fromRevision: r0,
+      toRevision: r2,
+      full: false,
+      nonCellChanged: false,
+      changedCells: [
+        { row: 0, column: 0 },
+        { row: 1, column: 2 },
+      ],
+      changedWidthColumns: [],
+      changedHeightRows: [],
+    });
+
+    // Resize column and undo/redo via restoreSheetDimensionState
+    expect(
+      controller.executeCommand(createResizeSheetDimensionCommand(sheetId, "column", 3, 180)),
+    ).toBe(true);
+    const r3 = controller.workbookRevision.value;
+    expect(controller.getSheetMutationDelta(sheetId, r2, r3)).toEqual({
+      fromRevision: r2,
+      toRevision: r3,
+      full: false,
+      nonCellChanged: true,
+      changedCells: [],
+      changedWidthColumns: [3],
+      changedHeightRows: [],
+    });
+
+    expect(controller.undo()).toBe(true);
+    const r4 = controller.workbookRevision.value;
+    expect(controller.getSheetMutationDelta(sheetId, r3, r4)).toEqual({
+      fromRevision: r3,
+      toRevision: r4,
+      full: false,
+      nonCellChanged: true,
+      changedCells: [],
+      changedWidthColumns: [3],
+      changedHeightRows: [],
+    });
+
+    expect(controller.redo()).toBe(true);
+    const r5 = controller.workbookRevision.value;
+    expect(controller.getSheetMutationDelta(sheetId, r4, r5)).toEqual({
+      fromRevision: r4,
+      toRevision: r5,
+      full: false,
+      nonCellChanged: true,
+      changedCells: [],
+      changedWidthColumns: [3],
+      changedHeightRows: [],
+    });
+
+    // Batch commands union cleanly
+    expect(
+      controller.executeCommand(
+        createBatchCommandsCommand([
+          createSetCellContentCommand(
+            sheetId,
+            { row: 4, column: 0 },
+            { kind: "literal", value: 1 },
+          ),
+          createApplyCellStyleCommand(
+            sheetId,
+            { start: { row: 5, column: 0 }, end: { row: 5, column: 0 } },
+            { bold: true },
+          ),
+        ]),
+      ),
+    ).toBe(true);
+    const r6 = controller.workbookRevision.value;
+    const batchDelta = controller.getSheetMutationDelta(sheetId, r5, r6);
+    expect(batchDelta?.full).toBe(false);
+    expect(batchDelta?.changedCells).toEqual(
+      expect.arrayContaining([
+        { row: 4, column: 0 },
+        { row: 5, column: 0 },
+      ]),
+    );
+
+    // > 512 cells caps to full: true
+    expect(
+      controller.executeCommand(
+        createApplyCellStyleCommand(
+          sheetId,
+          { start: { row: 0, column: 0 }, end: { row: 25, column: 25 } },
+          { italic: true },
+        ),
+      ),
+    ).toBe(true);
+    const r7 = controller.workbookRevision.value;
+    expect(controller.getSheetMutationDelta(sheetId, r6, r7)?.full).toBe(true);
+
+    // Exceed 32 entries -> oldest revision evicted
+    for (let i = 0; i < 35; i += 1) {
+      expect(controller.commitCell({ address: { row: 0, column: 0 }, input: String(i) })).toBe(
+        true,
+      );
+    }
+    expect(controller.getSheetMutationDelta(sheetId, r0, r1)).toBeUndefined();
+    expect(
+      controller.getSheetMutationDelta(
+        sheetId,
+        controller.workbookRevision.value - 1,
+        controller.workbookRevision.value,
+      ),
+    ).toBeDefined();
+
+    // replaceWorkbook clears ring buffer
+    const lastRev = controller.workbookRevision.value;
+    controller.replaceWorkbook(createWorkbook({ idFactory: createSequentialIdFactory() }));
+    expect(controller.getSheetMutationDelta(sheetId, lastRev - 1, lastRev)).toBeUndefined();
+  });
 });

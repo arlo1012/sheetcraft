@@ -63,8 +63,14 @@ export function rangeLabel(range: CellRange): string {
 export function useDataToolTarget(options: DataToolControllerOptions) {
   const { t, locale } = useAppI18n();
   const createId = createBrowserIdFactory();
-  const activeSheet = computed(() => getActiveSheet(options.getWorkbook()));
-  const disabled = computed(() => options.isBusy() || activeSheet.value.properties.protected);
+  const activeSheet = computed(() => {
+    void options.getRevision?.();
+    return getActiveSheet(options.getWorkbook());
+  });
+  const disabled = computed(() => {
+    void options.getRevision?.();
+    return options.isBusy() || activeSheet.value.properties.protected;
+  });
 
   function error(message = t("dataTools.common.operationFailed")): void {
     void MessagePlugin.warning(message);

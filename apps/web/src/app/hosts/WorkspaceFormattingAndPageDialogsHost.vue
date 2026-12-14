@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import DialogSession from "../../shared/dialog/DialogSession.vue";
-import { defineAsyncComponent, type ComponentPublicInstance } from "vue";
+import { computed, defineAsyncComponent, type ComponentPublicInstance } from "vue";
 import type {
   CellAddress,
   CellRange,
@@ -110,7 +110,7 @@ type FindFormatDraft = {
   borderState: NonNullable<CellFormatSelection>["borderState"];
 };
 
-defineProps<{
+const props = defineProps<{
   workbook: Workbook;
   activeSheet: Sheet;
   sheets: Sheet[];
@@ -221,6 +221,25 @@ defineProps<{
   };
 }>();
 
+const activeSheetName = computed(() => {
+  void props.workbookRevision;
+  return props.activeSheet.name;
+});
+const activeSheetProtected = computed(() => {
+  void props.workbookRevision;
+  return props.activeSheet.properties.protected;
+});
+const workbookDateSystem = computed(() => {
+  void props.workbookRevision;
+  return props.workbook.dateSystem;
+});
+const visibleHyperlinkSheets = computed(() => {
+  void props.workbookRevision;
+  return props.sheets
+    .filter((sheet) => !sheet.properties.hidden)
+    .map((sheet) => ({ id: sheet.id, name: sheet.name }));
+});
+
 export type { WorkbookFindDialogType };
 </script>
 
@@ -302,12 +321,8 @@ export type { WorkbookFindDialogType };
       :error="hyperlinkActions.error.value"
       :names="hyperlinkActions.names.value"
       :recent-emails="hyperlinkActions.recentEmails.value"
-      :current-sheet-name="activeSheet.name"
-      :sheets="
-        sheets
-          .filter((sheet) => !sheet.properties.hidden)
-          .map((sheet) => ({ id: sheet.id, name: sheet.name }))
-      "
+      :current-sheet-name="activeSheetName"
+      :sheets="visibleHyperlinkSheets"
       @confirm="session.confirm"
       @remove="session.remove"
       @cancel="session.cancel"
@@ -321,7 +336,7 @@ export type { WorkbookFindDialogType };
     :existing-names="
       cellStyleActions.customStyles.value.map((style: CellStyleDefinition) => style.name)
     "
-    :date-system="workbook.dateSystem"
+    :date-system="workbookDateSystem"
     @confirm="cellStyleActions.saveStyle"
     @cancel="cellStyleActions.close"
   />
@@ -341,7 +356,7 @@ export type { WorkbookFindDialogType };
       tableActions.customStyles.value.map((style: TableStyleDefinition) => style.name)
     "
     :default-style-id="tableActions.defaultStyleId.value"
-    :date-system="workbook.dateSystem"
+    :date-system="workbookDateSystem"
     @confirm="tableActions.confirmStyle"
     @cancel="tableActions.close"
   />
@@ -353,7 +368,7 @@ export type { WorkbookFindDialogType };
       tableActions.customPivotStyles.value.map((style: PivotTableStyleDefinition) => style.name)
     "
     :default-style-id="tableActions.defaultPivotStyleId.value"
-    :date-system="workbook.dateSystem"
+    :date-system="workbookDateSystem"
     @confirm-pivot="tableActions.confirmPivotStyle"
     @cancel="tableActions.close"
   />
@@ -365,7 +380,7 @@ export type { WorkbookFindDialogType };
     :sheet-id="conditionalFormattingSelection.sheetId"
     :create-kind="conditionalFormatQuickRule"
     :sample-value="conditionalFormattingSelection.sampleValue"
-    :date-system="workbook.dateSystem"
+    :date-system="workbookDateSystem"
     :select-reference="selectConditionalFormatReference"
     :select-value-reference="selectConditionalFormatValueReference"
     @save="onSaveConditionalFormats($event)"
@@ -453,7 +468,7 @@ export type { WorkbookFindDialogType };
     :displayed-note-keys="pageLayout.displayedNoteKeys"
     :workbook-sheets="pageLayout.workbookPrintSheets"
     :selection="activeSelectionRange"
-    :setup-disabled="activeSheet.properties.protected"
+    :setup-disabled="activeSheetProtected"
     @page-setup="pageLayout.onOpenPrintPageSetup()"
     :theme="workbookTheme"
     :sheet="activeSheet"
@@ -464,7 +479,7 @@ export type { WorkbookFindDialogType };
     :workbook-revision="workbookRevision"
     :image-asset-urls="imageAssetUrls"
     :locale="locale"
-    :date-system="workbook.dateSystem"
+    :date-system="workbookDateSystem"
     file-name="workbook.xlsx"
   />
   <WatermarkDialog
@@ -481,7 +496,7 @@ export type { WorkbookFindDialogType };
     :setup="pageLayout.activePageSetup"
     :initial-tab="pageLayout.pageSetupTab"
     :header-footer-target="pageLayout.headerFooterTarget"
-    :sheet-name="activeSheet.name"
+    :sheet-name="activeSheetName"
     file-name="workbook.xlsx"
     :suspended="pageLayout.pickingPageSetupRange"
     :select-reference="pageLayout.selectPageSetupReference"

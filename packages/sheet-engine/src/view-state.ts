@@ -20,6 +20,14 @@ export function createSheetGridViewState(options?: {
           anchor: { ...options.selection.anchor },
           focus: { ...options.selection.focus },
           mode: options.selection.mode,
+          ...(options.selection.additionalRanges?.length
+            ? {
+                additionalRanges: options.selection.additionalRanges.map((range) => ({
+                  start: { ...range.start },
+                  end: { ...range.end },
+                })),
+              }
+            : {}),
         }
       : createCellSelection({ row: 0, column: 0 }),
     scrollPosition: options?.scrollPosition ? { ...options.scrollPosition } : { x: 0, y: 0 },

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ActivePanel from "../../shared/tabs/ActivePanel.vue";
-import { defineAsyncComponent } from "vue";
+import { computed, defineAsyncComponent } from "vue";
 import type { Sheet } from "@sheetcraft/core/workbook";
 import type { useProtectionController } from "../../modules/review-tools/useProtectionController";
 import type { useTextReviewController } from "../../modules/review-tools/useTextReviewController";
@@ -32,7 +32,7 @@ const UnlockRangeDialog = defineAsyncComponent(
   () => import("../../modules/review-tools/components/UnlockRangeDialog.vue"),
 );
 
-defineProps<{
+const props = defineProps<{
   encryptDocumentVisible: boolean;
   xlsxBusy: boolean;
   onExportEncryptedDocument: (password: string) => void;
@@ -41,11 +41,17 @@ defineProps<{
   wordProofreading: ReturnType<typeof useWordProofreading>;
   textReview: ReturnType<typeof useTextReviewController>;
   activeSheet: Sheet;
+  workbookRevision?: number;
   hasStructurePassword: boolean;
   protectionActions: ReturnType<typeof useProtectionController>;
   pickingProtectionRange: boolean;
   selectProtectionReference: (current: string) => Promise<string | undefined>;
 }>();
+
+const activeSheetProtected = computed(() => {
+  void props.workbookRevision;
+  return props.activeSheet.properties.protected;
+});
 </script>
 
 <template>
@@ -89,7 +95,7 @@ defineProps<{
   <ActivePanel :name="protectionActions.dialog.value">
     <template #sheet>
       <SheetProtectionDialog
-        :protected="activeSheet.properties.protected"
+        :protected="activeSheetProtected"
         :configuration="protectionActions.configuration.value"
         :error="protectionActions.error.value"
         @close="protectionActions.close"
@@ -102,7 +108,7 @@ defineProps<{
         :suspended="pickingProtectionRange"
         :select-reference="selectProtectionReference"
         :selection="protectionActions.selection.value"
-        :read-only="activeSheet.properties.protected"
+        :read-only="activeSheetProtected"
         :error="protectionActions.error.value"
         @close="protectionActions.close"
         @save="protectionActions.save"

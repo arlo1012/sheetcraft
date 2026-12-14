@@ -27,6 +27,7 @@ type Options = {
   getWorkbook: () => Workbook;
   getSelection: () => { range: CellRange };
   getGeneration: () => number;
+  getRevision?: () => number;
   isBusy: () => boolean;
   execute: (command: WorkbookCommand) => boolean;
   flush: () => boolean;
@@ -59,6 +60,7 @@ export function useDataComparisonController(options: Options) {
   }
 
   const comparisonColumns = computed<DataToolColumn[]>(() => {
+    void options.getRevision?.();
     if (!comparisonVisible.value) return [];
     const source = resolveFirst(comparisonDraft.value.firstRange);
     if (!source) return [];

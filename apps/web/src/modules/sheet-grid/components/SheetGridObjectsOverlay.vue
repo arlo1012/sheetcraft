@@ -215,14 +215,22 @@ const ownedImageLayerRef = ref<InstanceType<typeof SheetOwnedPictureGroupLayerTy
 const cropOverlayRef = ref<InstanceType<typeof SheetPictureCropOverlayType>>();
 const cropToolbarRef = ref<InstanceType<typeof PictureCropToolbarType>>();
 
-const hasDrawingContent = computed(
-  () =>
+const hasDrawingContent = computed(() => {
+  void props.workbookRevision;
+  return (
     (props.sheet.drawings?.length ?? 0) > 0 ||
     Boolean(props.shapeCreationRequest) ||
-    Boolean(props.equationEditSnapshot),
-);
-const hasFloatingPictures = computed(() => props.sheet.floatingImages.length > 0);
-const canGroupObjects = computed(() => canUseSheetPermission(props.sheet, "editObjects"));
+    Boolean(props.equationEditSnapshot)
+  );
+});
+const hasFloatingPictures = computed(() => {
+  void props.workbookRevision;
+  return props.sheet.floatingImages.length > 0;
+});
+const canGroupObjects = computed(() => {
+  void props.workbookRevision;
+  return canUseSheetPermission(props.sheet, "editObjects");
+});
 const adjustmentShape = computed(() => {
   const view = props.pictureAdjustmentView;
   if (!view || !("frame" in view.picture)) return undefined;
@@ -358,6 +366,7 @@ defineExpose({
       :crop-handler="startPictureCrop"
       :cropping-externally="pictureCroppingExternally"
       :scale="scale"
+      :revision="workbookRevision"
       :images="standalonePictures"
       :selection-roots="sheet.floatingImages"
       :owner="sheet"

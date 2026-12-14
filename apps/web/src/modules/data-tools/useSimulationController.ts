@@ -87,8 +87,14 @@ export function useSimulationController(options: Options) {
     | typeof import("@sheetcraft/core/planning-solver").createApplyPlanningCommand
     | undefined;
   let referenceSheetId: string | undefined;
-  const activeSheet = computed(() => getActiveSheet(options.getWorkbook()));
-  const disabled = computed(() => options.isBusy() || activeSheet.value.properties.protected);
+  const activeSheet = computed(() => {
+    void options.getRevision?.();
+    return getActiveSheet(options.getWorkbook());
+  });
+  const disabled = computed(() => {
+    void options.getRevision?.();
+    return options.isBusy() || activeSheet.value.properties.protected;
+  });
   const tr = (key: SimulationMessageKey) => t(key);
   function snapshot(): Snapshot | undefined {
     if (disabled.value || !options.flush()) return undefined;

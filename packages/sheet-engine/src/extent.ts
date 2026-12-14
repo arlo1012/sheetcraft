@@ -28,6 +28,7 @@ import { getPivotTableRange } from "@sheetcraft/core/pivot-tables";
 import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
+  createCellKey,
   getDefaultRowHeight,
   type CellAddress,
   type Sheet,
@@ -129,8 +130,8 @@ function cellAddressFromKey(key: string): CellAddress {
   return { row: Number(key.slice(0, separator)), column: Number(key.slice(separator + 1)) };
 }
 
-/** The allocated surface may shrink, but document content and metadata must remain reachable. */
-export function getSheetContentExtent(
+/** Measures non-cell sheet structures (dimensions, merges, filters, tables, pivots, drawings, images). */
+export function measureSheetNonCellExtent(
   sheet: Sheet,
   options?: GetSheetContentExtentOptions,
 ): GridExtent {
@@ -140,10 +141,6 @@ export function getSheetContentExtent(
     rowCount = Math.max(rowCount, address.row + 1);
     columnCount = Math.max(columnCount, address.column + 1);
   };
-  for (const key of sheet.cells.keys()) {
-    include(cellAddressFromKey(key));
-    if (rowCount === MAX_SHEET_ROWS && columnCount === MAX_SHEET_COLUMNS) break;
-  }
   for (const row of sheet.rowHeights.keys()) rowCount = Math.max(rowCount, row + 1);
   for (const column of sheet.columnWidths.keys()) columnCount = Math.max(columnCount, column + 1);
   for (const row of sheet.hiddenRows ?? []) rowCount = Math.max(rowCount, row + 1);
@@ -319,6 +316,119 @@ export function getSheetContentExtent(
     }
   }
   return { rowCount, columnCount };
+}
+
+function measureCellKeysExtent(sheet: Sheet, floor: GridExtent): GridExtent {
+  let rowCount = floor.rowCount;
+  let columnCount = floor.columnCount;
+  for (const key of sheet.cells.keys()) {
+    if (rowCount === MAX_SHEET_ROWS && columnCount === MAX_SHEET_COLUMNS) break;
+    const address = cellAddressFromKey(key);
+    rowCount = Math.max(rowCount, address.row + 1);
+    columnCount = Math.max(columnCount, address.column + 1);
+  }
+  return { rowCount, columnCount };
+}
+
+/** The allocated surface may shrink, but document content and metadata must remain reachable. */
+export function getSheetContentExtent(
+  sheet: Sheet,
+  options?: GetSheetContentExtentOptions,
+): GridExtent {
+  return measureCellKeysExtent(sheet, measureSheetNonCellExtent(sheet, options));
+}
+
+export type UpdateSheetContentExtentInput = {
+  sheet: Sheet;
+  previousExtent: GridExtent;
+  cachedNonCellExtent?: GridExtent | null;
+  changedCells?: readonly CellAddress[];
+  nonCellChanged?: boolean;
+  options?: GetSheetContentExtentOptions;
+};
+
+export type UpdateSheetContentExtentResult = {
+  extent: GridExtent;
+  nonCellExtent: GridExtent;
+};
+
+/** Incrementally maintains sheet content extent, rescanning cell keys only when a cell boundary may shrink. */
+export function updateSheetContentExtent(
+  input: UpdateSheetContentExtentInput,
+): UpdateSheetContentExtentResult {
+  const { sheet, previousExtent, cachedNonCellExtent, changedCells, nonCellChanged, options } =
+    input;
+  const nonCellExtent =
+    nonCellChanged || !cachedNonCellExtent
+      ? measureSheetNonCellExtent(sheet, options)
+      : { rowCount: cachedNonCellExtent.rowCount, columnCount: cachedNonCellExtent.columnCount };
+
+  if (changedCells === undefined) {
+    return {
+      extent: measureCellKeysExtent(sheet, nonCellExtent),
+      nonCellExtent,
+    };
+  }
+
+  const nonCellRowShrankFromBoundary =
+    Boolean(nonCellChanged) &&
+    nonCellExtent.rowCount < previousExtent.rowCount &&
+    (!cachedNonCellExtent || cachedNonCellExtent.rowCount >= previousExtent.rowCount);
+  const nonCellColShrankFromBoundary =
+    Boolean(nonCellChanged) &&
+    nonCellExtent.columnCount < previousExtent.columnCount &&
+    (!cachedNonCellExtent || cachedNonCellExtent.columnCount >= previousExtent.columnCount);
+
+  let maxAddedRowPlus1 = 0;
+  let maxAddedColumnPlus1 = 0;
+  let deletedOnRowBoundary = false;
+  let deletedOnColumnBoundary = false;
+
+  for (const address of changedCells) {
+    if (sheet.cells.has(createCellKey(address))) {
+      maxAddedRowPlus1 = Math.max(maxAddedRowPlus1, address.row + 1);
+      maxAddedColumnPlus1 = Math.max(maxAddedColumnPlus1, address.column + 1);
+    } else {
+      if (address.row === previousExtent.rowCount - 1) {
+        deletedOnRowBoundary = true;
+      }
+      if (address.column === previousExtent.columnCount - 1) {
+        deletedOnColumnBoundary = true;
+      }
+    }
+  }
+
+  const rowCount = Math.max(previousExtent.rowCount, nonCellExtent.rowCount, maxAddedRowPlus1);
+  const columnCount = Math.max(
+    previousExtent.columnCount,
+    nonCellExtent.columnCount,
+    maxAddedColumnPlus1,
+  );
+
+  const needsRowRescan =
+    nonCellExtent.rowCount < rowCount &&
+    (nonCellRowShrankFromBoundary ||
+      (deletedOnRowBoundary && maxAddedRowPlus1 < previousExtent.rowCount));
+  const needsColumnRescan =
+    nonCellExtent.columnCount < columnCount &&
+    (nonCellColShrankFromBoundary ||
+      (deletedOnColumnBoundary && maxAddedColumnPlus1 < previousExtent.columnCount));
+
+  if (needsRowRescan || needsColumnRescan) {
+    const scanned = measureCellKeysExtent(sheet, nonCellExtent);
+    return {
+      extent: {
+        rowCount: needsRowRescan ? scanned.rowCount : rowCount,
+        columnCount: needsColumnRescan ? scanned.columnCount : columnCount,
+      },
+      nonCellExtent,
+    };
+  }
+
+  return {
+    extent: { rowCount, columnCount },
+    nonCellExtent,
+  };
 }
 
 function assertPositiveInteger(value: number, name: string): void {

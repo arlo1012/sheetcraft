@@ -42,6 +42,7 @@ import { useFormulaReferenceNavigation } from "./useFormulaReferenceNavigation";
 
 type SheetGridSelectionAndNavigationOptions = {
   getSheet: () => Sheet;
+  getWorkbookRevision?: () => number | undefined;
   isFormatPainterActive: () => boolean;
   selection: Ref<CellSelection>;
   activeCell: ComputedRef<CellAddress>;
@@ -260,7 +261,7 @@ export function useSheetGridSelectionAndNavigation(
   });
 
   watch(
-    () => options.getSheet().mergedCells,
+    () => [options.getSheet().mergedCells, options.getWorkbookRevision?.()] as const,
     () => {
       const normalized = normalizeSelectionForSheet(selection.value);
       if (areSelectionsEqual(normalized, selection.value)) return;

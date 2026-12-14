@@ -222,9 +222,10 @@ export function useGridClipboard(options: {
 }) {
   const clipboardPort = options.clipboardPort ?? createBrowserGridClipboardPort();
   const pendingClipboard = shallowRef<PendingClipboard | null>(null);
-  const rowVisibility = computed(() =>
-    createGridClipboardRowVisibility(options.getSheet(), options.getEvaluator?.()),
-  );
+  const rowVisibility = computed(() => {
+    void options.getRevision?.();
+    return createGridClipboardRowVisibility(options.getSheet(), options.getEvaluator?.());
+  });
   const getRevision = () => options.getRevision?.() ?? 0;
   let clipboardOperation = 0;
   let nativeWrite: Promise<void> | undefined;
@@ -237,6 +238,7 @@ export function useGridClipboard(options: {
     return pending?.sheetId === options.getSheet().id ? pending.mode : null;
   });
   const cutDisabledReason = computed<GridClipboardFeedback | undefined>(() => {
+    void options.getRevision?.();
     const selection = options.getSelection();
     const mode = getSelectionMode(selection);
     if (mode === "all") return "axisCopyUnsupported";

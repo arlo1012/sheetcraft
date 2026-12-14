@@ -36,6 +36,7 @@ export const formatNamedRangeReference = formatRangeReference;
 /** Formula tools share the editor draft and the workspace's command/history port. */
 export function useFormulaToolsController(options: {
   getWorkbook: () => Workbook;
+  getRevision?: () => number;
   getSelection: () => { address: CellAddress; range: CellRange };
   getSheetEvaluator: () => SheetEvaluator;
   editSession: CellEditSession;
@@ -50,19 +51,23 @@ export function useFormulaToolsController(options: {
   const nameSelectionReference = ref("");
   const session = options.editSession;
   const editTargetSheet = computed(() => {
+    void options.getRevision?.();
     const workbook = options.getWorkbook();
     return workbook.sheets.get(session.state.owner?.sheetId ?? workbook.activeSheetId)!;
   });
-  const disabled = computed(
-    () =>
+  const disabled = computed(() => {
+    void options.getRevision?.();
+    return (
       options.isBusy() ||
       session.state.composing ||
       !canEditCell(
         editTargetSheet.value,
         session.state.owner?.address ?? options.getSelection().address,
-      ),
-  );
+      )
+    );
+  });
   const namedRanges = computed(() => {
+    void options.getRevision?.();
     const workbook = options.getWorkbook();
     const evaluator = namesVisible.value ? options.getSheetEvaluator() : undefined;
     return [...workbook.definedNames.values()].map((definition) => ({
@@ -87,7 +92,10 @@ export function useFormulaToolsController(options: {
         : "=#REF!",
     }));
   });
-  const calculationSettings = computed(() => options.getWorkbook().calculation);
+  const calculationSettings = computed(() => {
+    void options.getRevision?.();
+    return options.getWorkbook().calculation;
+  });
 
   function rememberFunction(name: string): void {
     recentFunctions.value = [name, ...recentFunctions.value.filter((item) => item !== name)].slice(

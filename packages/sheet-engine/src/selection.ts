@@ -13,6 +13,7 @@ export type CellSelection = {
   anchor: CellAddress;
   focus: CellAddress;
   mode: SelectionMode;
+  additionalRanges?: readonly CellRange[];
 };
 
 export type SelectionBounds = {
@@ -94,7 +95,117 @@ export function getSelectionRange(selection: CellSelection, bounds?: SelectionBo
   return range;
 }
 
-export function isCellSelected(address: CellAddress, selection: CellSelection): boolean {
+function cloneCellRange(range: CellRange): CellRange {
+  return {
+    start: { ...range.start },
+    end: { ...range.end },
+  };
+}
+
+function getPreservedAdditionalRanges(
+  selection: CellSelection,
+): { additionalRanges: CellRange[] } | Record<string, never> {
+  return selection.additionalRanges?.length
+    ? { additionalRanges: selection.additionalRanges.map(cloneCellRange) }
+    : {};
+}
+
+function clampAdditionalRangeToBounds(range: CellRange, bounds?: SelectionBounds): CellRange {
+  const normalized = normalizeRange(range);
+  if (!bounds) return normalized;
+  const rowEnd = bounds.rowCount - 1;
+  const columnEnd = bounds.columnCount - 1;
+  const isWholeRows =
+    normalized.start.column === 0 && normalized.end.column === MAX_SHEET_COLUMNS - 1;
+  const isWholeColumns = normalized.start.row === 0 && normalized.end.row === MAX_SHEET_ROWS - 1;
+  return {
+    start: { ...normalized.start },
+    end: {
+      row: isWholeColumns ? rowEnd : normalized.end.row,
+      column: isWholeRows ? columnEnd : normalized.end.column,
+    },
+  };
+}
+
+export function getSelectionRanges(
+  selection: CellSelection,
+  bounds?: SelectionBounds,
+): CellRange[] {
+  const primary = getSelectionRange(selection, bounds);
+  if (!selection.additionalRanges?.length) {
+    return [primary];
+  }
+  return [
+    ...selection.additionalRanges.map((range) => clampAdditionalRangeToBounds(range, bounds)),
+    primary,
+  ];
+}
+
+export function isMultiRangeSelection(selection: CellSelection): boolean {
+  return Boolean(selection.additionalRanges && selection.additionalRanges.length > 0);
+}
+
+export function beginAdditionalCellSelection(
+  selection: CellSelection,
+  address: CellAddress,
+): CellSelection {
+  const previousPrimary = getSelectionRange(selection);
+  return {
+    active: { ...address },
+    anchor: { ...address },
+    focus: { ...address },
+    mode: "cells",
+    additionalRanges: [
+      ...(selection.additionalRanges?.map(cloneCellRange) ?? []),
+      cloneCellRange(previousPrimary),
+    ],
+  };
+}
+
+export function beginAdditionalAxisSelection(
+  selection: CellSelection,
+  mode: Exclude<SelectionMode, "cells">,
+  index: number,
+): CellSelection {
+  const previousPrimary = getSelectionRange(selection);
+  const address =
+    mode === "rows"
+      ? { row: index, column: 0 }
+      : mode === "columns"
+        ? { row: 0, column: index }
+        : { row: 0, column: 0 };
+  return {
+    active: { ...address },
+    anchor: { ...address },
+    focus: { ...address },
+    mode,
+    additionalRanges: [
+      ...(selection.additionalRanges?.map(cloneCellRange) ?? []),
+      cloneCellRange(previousPrimary),
+    ],
+  };
+}
+
+export function createMultiRangeSelection(
+  ranges: readonly CellRange[],
+  active?: CellAddress,
+): CellSelection {
+  if (ranges.length === 0) {
+    throw new RangeError("Multi-range selection requires at least one range.");
+  }
+  const normalized = ranges.map((range) => normalizeRange(range));
+  const primary = normalized[normalized.length - 1]!;
+  const additional = normalized.slice(0, -1).map(cloneCellRange);
+  return {
+    active: active ? { ...active } : { ...primary.start },
+    anchor: { ...primary.start },
+    focus: { ...primary.end },
+    mode: "cells",
+    ...(additional.length > 0 ? { additionalRanges: additional } : {}),
+  };
+}
+
+function isCellInPrimarySelection(address: CellAddress, selection: CellSelection): boolean {
   const range = normalizeCellRange(selection.anchor, selection.focus);
   const mode = getSelectionMode(selection);
   if (mode === "all") {
@@ -107,6 +218,16 @@ export function isCellSelected(address: CellAddress, selection: CellSelection): 
     return address.column >= range.start.column && address.column <= range.end.column;
   }
   return isCellInRange(address, range);
+}
+
+export function isCellSelected(address: CellAddress, selection: CellSelection): boolean {
+  if (isCellInPrimarySelection(address, selection)) {
+    return true;
+  }
+  if (!selection.additionalRanges?.length) {
+    return false;
+  }
+  return selection.additionalRanges.some((range) => isCellInRange(address, normalizeRange(range)));
 }
 
 export { isCellInRange };
@@ -126,6 +247,7 @@ function findMergedCellRange(
 }
 
 export function isSingleCellSelection(selection: CellSelection): boolean {
+  if (isMultiRangeSelection(selection)) return false;
   return (
     getSelectionMode(selection) === "cells" &&
     areCellAddressesEqual(selection.anchor, selection.focus)
@@ -140,6 +262,7 @@ export function isSingleLogicalCellSelection(
   selection: CellSelection,
   mergedCells?: readonly CellRange[],
 ): boolean {
+  if (isMultiRangeSelection(selection)) return false;
   if (isSingleCellSelection(selection)) return true;
   if (getSelectionMode(selection) !== "cells" || !mergedCells?.length) return false;
   const range = normalizeCellRange(selection.anchor, selection.focus);
@@ -178,6 +301,7 @@ export function extendCellSelection(selection: CellSelection, focus: CellAddress
     anchor: { ...selection.anchor },
     focus: { ...focus },
     mode: "cells",
+    ...getPreservedAdditionalRanges(selection),
   };
 }
 
@@ -194,6 +318,7 @@ export function extendAxisSelection(
     anchor: { ...selection.anchor },
     focus: { ...address },
     mode,
+    ...getPreservedAdditionalRanges(selection),
   };
 }
 
