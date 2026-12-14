@@ -706,12 +706,14 @@ async function runZipPreflight(
       name === "xl/sharedstrings.xml" ||
       name === "xl/calcchain.xml" ||
       name === "xl/metadata.xml" ||
+      name === "xl/persons/person.xml" ||
       name.startsWith("xl/_rels/") ||
       name.startsWith("xl/worksheets/") ||
       name.startsWith("xl/theme/") ||
       /^xl\/drawings\/vmldrawing\d+\.vml$/i.test(name) ||
       name.startsWith("xl/tables/") ||
       name.startsWith("xl/comments") ||
+      /^xl\/threadedcomments\/threadedcomment\d+\.xml$/.test(name) ||
       name.startsWith("xl/pivot") ||
       name.startsWith("xl/charts") ||
       name.startsWith("xl/connections") ||

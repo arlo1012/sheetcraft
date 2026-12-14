@@ -7,6 +7,11 @@ import {
 } from "@sheetcraft/core/formula";
 import type { CellStyle } from "@sheetcraft/core/style";
 import {
+  normalizeCellTextFontRuns,
+  type CellTextFontRun,
+  type CellTextRunStyle,
+} from "@sheetcraft/core/text-font-runs";
+import {
   createSheet,
   DEFAULT_COLUMN_WIDTH,
   DEFAULT_ROW_HEIGHT,
@@ -18,13 +23,17 @@ import {
   MIN_ROW_HEIGHT,
   normalizeCellHyperlink,
   normalizeCellNote,
+  normalizeWorkbookPerson,
   replaceSheetSparseState,
+  setCellThreadedComments,
   type CellHyperlink,
   type CellNamedStyleBinding,
   type CellNote,
   type CellRange,
+  type CellThreadedComment,
   type SheetFilter,
   type Workbook,
+  type WorkbookPerson,
 } from "@sheetcraft/core/workbook";
 import type { CellSparkline } from "@sheetcraft/core/sparklines";
 import { readProjectedDefaultFontColors } from "./cell-font-defaults.js";
@@ -63,6 +72,11 @@ import { readXlsxTableMetadata, xlsxPivotTableStyleId, xlsxTableStyleId } from "
 import { readXlsxTextRunStyleLosses } from "./text-run-loss.js";
 import { readXlsxTextBoxes } from "./textbox-reader.js";
 import { readXlsxThemeStyleBindings } from "./theme-style-bindings.js";
+import {
+  isThreadedCommentFallbackNote,
+  readXlsxPersons,
+  readXlsxThreadedComments,
+} from "./threaded-comments.js";
 import { XlsxCompatibilityError, type XlsxDecodeResult } from "./types.js";
 import { readWorkbookCalculationSettings } from "./workbook-calculation.js";
 import { readXlsxWorkbookTheme } from "./workbook-theme.js";
@@ -139,6 +153,74 @@ function createAxisOffsetLookup(
   };
 }
 
+function areThemeColorRefsEqual(
+  left: CellTextRunStyle["textColorTheme"],
+  right: CellTextRunStyle["textColorTheme"],
+): boolean {
+  if (left === undefined && right === undefined) return true;
+  if (!left || !right) return false;
+  return left.slot === right.slot && (left.tint ?? 0) === (right.tint ?? 0);
+}
+
+function stripRedundantCellStyleFromFontRuns(
+  text: string,
+  fontRuns: readonly CellTextFontRun[],
+  style: CellStyle | undefined,
+  effectiveCellTextColor: string | undefined,
+): CellTextFontRun[] | undefined {
+  const stripped = fontRuns.map((run) => {
+    const next: { start: number; end: number } & {
+      -readonly [K in keyof CellTextRunStyle]?: CellTextRunStyle[K];
+    } = { ...run };
+    if (next.fontFamily === style?.fontFamily && next.fontTheme === style?.fontTheme) {
+      delete next.fontFamily;
+      delete next.fontTheme;
+    } else if (
+      next.fontFamily === undefined &&
+      next.fontTheme !== undefined &&
+      next.fontTheme === style?.fontTheme
+    ) {
+      delete next.fontTheme;
+    }
+    if (next.fontSize !== undefined && next.fontSize === style?.fontSize) {
+      delete next.fontSize;
+    }
+    if (next.bold === true && style?.bold === true) {
+      delete next.bold;
+    }
+    if (next.italic === true && style?.italic === true) {
+      delete next.italic;
+    }
+    if (next.strikethrough === true && style?.strikethrough === true) {
+      delete next.strikethrough;
+    }
+    if (
+      next.underline !== undefined &&
+      next.underline !== false &&
+      next.underline === style?.underline
+    ) {
+      delete next.underline;
+    }
+    if (
+      next.fontScript !== undefined &&
+      next.fontScript !== false &&
+      next.fontScript === style?.fontScript
+    ) {
+      delete next.fontScript;
+    }
+    if (areThemeColorRefsEqual(next.textColorTheme, style?.textColorTheme)) {
+      if (next.textColorTheme !== undefined) {
+        delete next.textColorTheme;
+        if (next.textColor === effectiveCellTextColor) delete next.textColor;
+      } else if (next.textColor !== undefined && next.textColor === effectiveCellTextColor) {
+        delete next.textColor;
+      }
+    }
+    return next;
+  });
+  return normalizeCellTextFontRuns(text, stripped);
+}
+
 function readContent(
   value: unknown,
   formula: string | undefined,
@@ -181,7 +263,16 @@ function readContent(
   }
   if (!value || typeof value !== "object") return undefined;
   const record = value as Record<string, unknown>;
-  if (typeof record.text === "string") return { kind: "literal", value: record.text };
+  if (typeof record.text === "string") {
+    const fontRuns = Array.isArray(record.fontRuns)
+      ? normalizeCellTextFontRuns(record.text, record.fontRuns)
+      : undefined;
+    return {
+      kind: "literal",
+      value: record.text,
+      ...(fontRuns?.length ? { fontRuns } : {}),
+    };
+  }
   if (typeof record.formula === "string") {
     if (record.result !== undefined && record.result !== null)
       addWarning(report, "formula-cache-discarded", issueLocation);
@@ -241,6 +332,17 @@ export async function decodeWithNativeXlsx(
     addWarning(report, "feature-omitted", `worksheet${sheetIndex + 1}.note:${reference}`),
   );
   const rawNoteBoxes = readXlsxCellNoteVmlBoxes(pkg);
+  const rawPersons = readXlsxPersons(pkg);
+  const rawThreadedComments = readXlsxThreadedComments(pkg, (sheetIndex, reference) =>
+    addWarning(
+      report,
+      "feature-omitted",
+      `worksheet${sheetIndex + 1}.threadedComment:${reference}`,
+    ),
+  );
+  const personsById = new Map<string, WorkbookPerson>(
+    rawPersons.map((person) => [person.id, person]),
+  );
   const protection = readXlsxProtection(pkg, report);
   if (report.hasBlocks())
     throw new XlsxCompatibilityError(
@@ -326,6 +428,11 @@ export async function decodeWithNativeXlsx(
 
     const sheetHyperlinks = rawHyperlinks[sheetIndex];
     const sheetNotes = rawNotes[sheetIndex];
+    const sheetThreadedComments = rawThreadedComments[sheetIndex];
+    const pendingThreadedComments: Array<{
+      address: { row: number; column: number };
+      comments: CellThreadedComment[];
+    }> = [];
 
     for (const row of orderedRows(sourceSheet.rows)) {
       const rowNumber = row.number;
@@ -399,9 +506,27 @@ export async function decodeWithNativeXlsx(
         const rawStyleId = cell.styleId;
         const themeStyle = themeStyleBindings.get(rawStyleId ?? -1);
         if (themeStyle) style = { ...style, ...themeStyle };
+        const effectiveCellTextColor = style?.textColor;
         if (style && projectedDefaultFontColors.has(rawStyleId ?? 0)) {
           delete style.textColor;
           delete style.textColorTheme;
+        }
+        if (
+          content?.kind === "literal" &&
+          typeof content.value === "string" &&
+          content.fontRuns?.length
+        ) {
+          const strippedRuns = stripRedundantCellStyleFromFontRuns(
+            content.value,
+            content.fontRuns,
+            style,
+            effectiveCellTextColor,
+          );
+          content = {
+            kind: "literal",
+            value: content.value,
+            ...(strippedRuns?.length ? { fontRuns: strippedRuns } : {}),
+          };
         }
         const rawHyperlink = sheetHyperlinks?.get(upperAddress);
         let hyperlink: CellHyperlink | undefined;
@@ -413,7 +538,12 @@ export async function decodeWithNativeXlsx(
           }
         }
         const namedStyle = namedStyleBindings.get(rawStyleId ?? -1);
-        const note = sheetNotes?.get(upperAddress);
+        const threadedComments = sheetThreadedComments?.get(upperAddress);
+        const rawNote = sheetNotes?.get(upperAddress);
+        const note =
+          rawNote && threadedComments?.length && isThreadedCommentFallbackNote(rawNote)
+            ? undefined
+            : rawNote;
         if (content || style || hyperlink || note) {
           importedCells += 1;
           if (importedCells > MAX_SPARSE_CELLS) {
@@ -433,9 +563,44 @@ export async function decodeWithNativeXlsx(
           });
           importedCellAddresses.add(upperAddress);
         }
+        if (threadedComments?.length) {
+          if (!importedCellAddresses.has(upperAddress)) {
+            importedCells += 1;
+            if (importedCells > MAX_SPARSE_CELLS) {
+              report.add("archive-limit", "block", issueLocation);
+              throw new XlsxCompatibilityError(
+                "The workbook exceeds the XLSX v1 cell limit.",
+                report.build(),
+              );
+            }
+            importedCellAddresses.add(upperAddress);
+          }
+          pendingThreadedComments.push({ address: cellAddress, comments: threadedComments });
+        }
       }
     }
-    for (const [reference, note] of sheetNotes ?? []) {
+    for (const [reference, rawNote] of sheetNotes ?? []) {
+      if (importedCellAddresses.has(reference)) continue;
+      if (sheetThreadedComments?.has(reference) && isThreadedCommentFallbackNote(rawNote)) {
+        continue;
+      }
+      const cellAddress = parseAddress(reference);
+      if (!cellAddress) {
+        addWarning(report, "feature-omitted", `${sourceSheet.name}!${reference}`);
+        continue;
+      }
+      importedCells += 1;
+      if (importedCells > MAX_SPARSE_CELLS) {
+        report.add("archive-limit", "block", `${sourceSheet.name}!${reference}`);
+        throw new XlsxCompatibilityError(
+          "The workbook exceeds the XLSX v1 cell limit.",
+          report.build(),
+        );
+      }
+      cells.push({ address: cellAddress, note: rawNote });
+      importedCellAddresses.add(reference);
+    }
+    for (const [reference, threadedComments] of sheetThreadedComments ?? []) {
       if (importedCellAddresses.has(reference)) continue;
       const cellAddress = parseAddress(reference);
       if (!cellAddress) {
@@ -450,7 +615,8 @@ export async function decodeWithNativeXlsx(
           report.build(),
         );
       }
-      cells.push({ address: cellAddress, note });
+      pendingThreadedComments.push({ address: cellAddress, comments: threadedComments });
+      importedCellAddresses.add(reference);
     }
     const cellsByKey = new Map(
       cells.map((cell) => [`${cell.address.row}:${cell.address.column}`, cell]),
@@ -588,6 +754,28 @@ export async function decodeWithNativeXlsx(
       ...(pageSetups[sheetIndex] ? { pageSetup: pageSetups[sheetIndex] } : {}),
       floatingImages: [],
     });
+    for (const { address, comments } of pendingThreadedComments) {
+      setCellThreadedComments(sheet, address, comments);
+      for (const comment of comments) {
+        if (!personsById.has(comment.personId)) {
+          personsById.set(
+            comment.personId,
+            normalizeWorkbookPerson({ id: comment.personId, displayName: comment.personId }),
+          );
+        }
+        for (const mention of comment.mentions ?? []) {
+          if (!personsById.has(mention.mentionpersonId)) {
+            personsById.set(
+              mention.mentionpersonId,
+              normalizeWorkbookPerson({
+                id: mention.mentionpersonId,
+                displayName: mention.mentionpersonId,
+              }),
+            );
+          }
+        }
+      }
+    }
     sheet.properties.protected = protection.sheets[sheetIndex]?.protected ?? false;
     sheet.properties.hidden = sourceSheet.state === "hidden" || sourceSheet.state === "veryHidden";
     if (sourceSheet.state === "veryHidden")
@@ -614,6 +802,7 @@ export async function decodeWithNativeXlsx(
       : firstVisibleSheetIndex;
   if (activeTab !== undefined && activeSheetIndex !== activeTab)
     addWarning(report, "feature-omitted", "workbook.activeTab");
+  const persons = [...personsById.values()];
   const workbook: Workbook = {
     id: workbookId(),
     structureProtected: protection.structureProtected,
@@ -627,6 +816,7 @@ export async function decodeWithNativeXlsx(
     tableStyles: rawTables.tableStyles,
     pivotTableStyles: rawTables.pivotTableStyles,
     ...(cellStyles.length ? { cellStyles } : {}),
+    ...(persons.length ? { persons } : {}),
     ...(xlsxTableStyleId(rawTables.defaultTableStyleName)
       ? {
           defaultTableStyleId: xlsxTableStyleId(rawTables.defaultTableStyleName),

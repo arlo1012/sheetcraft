@@ -1,8 +1,21 @@
+import {
+  MAX_CELL_FONT_SIZE,
+  MIN_CELL_FONT_SIZE,
+  type CellFontScript,
+  type CellUnderlineStyle,
+} from "@sheetcraft/core/style";
+import {
+  isCellTextBoundary,
+  normalizeCellTextFontRuns,
+  type CellTextFontRun,
+  type CellTextRunStyle,
+} from "@sheetcraft/core/text-font-runs";
+import type { ThemeColorSlot } from "@sheetcraft/core/workbook-theme";
 import { attr, child, flag, type XmlNode } from "../pivot-xml.js";
 import { builtinNumberFormat } from "../number-format.js";
 import { tint } from "../xlsx-colors.js";
 import type { NativeStyle } from "./model.js";
-import { elements as nodes, readXml } from "./reader-xml.js";
+import { extractRichTextSegments, elements as nodes, readXml } from "./reader-xml.js";
 
 const OTHER_BUILTIN_FORMATS: Record<number, string> = {
   5: '"$"#,##0_);("$"#,##0)',
@@ -147,7 +160,214 @@ const DEFAULT_THEME = [
   "0000FF",
   "800080",
 ];
-type Palette = { theme: Array<string | undefined>; indexed: Array<string | undefined> };
+export type Palette = { theme: Array<string | undefined>; indexed: Array<string | undefined> };
+
+const THEME_COLOR_SLOTS: readonly ThemeColorSlot[] = [
+  "light1",
+  "dark1",
+  "light2",
+  "dark2",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hyperlink",
+  "followedHyperlink",
+];
+
+const SUPPORTED_OR_BENIGN_RPR_TAGS = new Set([
+  "rFont",
+  "name",
+  "charset",
+  "family",
+  "b",
+  "i",
+  "strike",
+  "color",
+  "sz",
+  "u",
+  "vertAlign",
+  "scheme",
+]);
+
+function parseBooleanRunProperty(node: XmlNode): { value?: boolean; valid: boolean } {
+  const raw = node["@_val"];
+  if (raw === undefined) return { value: true, valid: true };
+  const normalized = String(raw).trim();
+  if (normalized === "1" || normalized === "true") return { value: true, valid: true };
+  if (normalized === "0" || normalized === "false") return { value: false, valid: true };
+  return { valid: false };
+}
+
+export function parseRichTextRunStyle(
+  node: XmlNode,
+  palette: Palette = colorPalette(undefined),
+): { style: CellTextRunStyle; unsupported: boolean } {
+  const style: { -readonly [K in keyof CellTextRunStyle]?: CellTextRunStyle[K] } = {};
+  let unsupported = false;
+
+  for (const key of Object.keys(node)) {
+    if (key.startsWith("@_") || key === "#text") continue;
+    if (!SUPPORTED_OR_BENIGN_RPR_TAGS.has(key)) {
+      unsupported = true;
+    }
+  }
+
+  for (const tag of ["name", "rFont"] as const) {
+    if (node[tag] === undefined) continue;
+    const fontName = attr(child(node, tag), "val").trim();
+    if (fontName.length >= 1 && fontName.length <= 80) {
+      style.fontFamily = fontName;
+    } else {
+      unsupported = true;
+    }
+  }
+
+  if (node.scheme !== undefined) {
+    const scheme = attr(child(node, "scheme"), "val").trim();
+    if (scheme === "major" || scheme === "minor") {
+      style.fontTheme = scheme;
+    } else if (scheme !== "none") {
+      unsupported = true;
+    }
+  }
+
+  if (node.sz !== undefined) {
+    const size = numeric(child(node, "sz"), "val");
+    if (size !== undefined && size >= MIN_CELL_FONT_SIZE && size <= MAX_CELL_FONT_SIZE) {
+      style.fontSize = size;
+    } else {
+      unsupported = true;
+    }
+  }
+
+  if (node.b !== undefined) {
+    const parsed = parseBooleanRunProperty(child(node, "b"));
+    if (parsed.valid) style.bold = parsed.value;
+    else unsupported = true;
+  }
+
+  if (node.i !== undefined) {
+    const parsed = parseBooleanRunProperty(child(node, "i"));
+    if (parsed.valid) style.italic = parsed.value;
+    else unsupported = true;
+  }
+
+  if (node.strike !== undefined) {
+    const parsed = parseBooleanRunProperty(child(node, "strike"));
+    if (parsed.valid) style.strikethrough = parsed.value;
+    else unsupported = true;
+  }
+
+  if (node.u !== undefined) {
+    const underline = attr(child(node, "u"), "val", "single");
+    if (underline === "single") {
+      style.underline = true;
+    } else if (underline === "none") {
+      style.underline = false;
+    } else if (
+      underline === "double" ||
+      underline === "singleAccounting" ||
+      underline === "doubleAccounting"
+    ) {
+      style.underline = underline as CellUnderlineStyle;
+    } else {
+      unsupported = true;
+    }
+  }
+
+  if (node.vertAlign !== undefined) {
+    const vertAlign = attr(child(node, "vertAlign"), "val");
+    if (vertAlign === "superscript" || vertAlign === "subscript") {
+      style.fontScript = vertAlign as CellFontScript;
+    } else if (vertAlign === "baseline") {
+      style.fontScript = false;
+    } else {
+      unsupported = true;
+    }
+  }
+
+  if (node.color !== undefined) {
+    const colorNode = child(node, "color");
+    if (colorNode["@_auto"] !== undefined && flag(colorNode, "auto")) {
+      // Automatic run color delegates to default/inherited text color.
+    } else {
+      const themeIndex = numeric(colorNode, "theme");
+      const tintValue = numeric(colorNode, "tint");
+      const hasTintAttr = colorNode["@_tint"] !== undefined;
+      const validTint =
+        !hasTintAttr || (tintValue !== undefined && tintValue >= -1 && tintValue <= 1);
+      if (!validTint) unsupported = true;
+
+      if (themeIndex !== undefined) {
+        if (
+          Number.isInteger(themeIndex) &&
+          themeIndex >= 0 &&
+          themeIndex < THEME_COLOR_SLOTS.length
+        ) {
+          if (validTint) {
+            const slot = THEME_COLOR_SLOTS[themeIndex]!;
+            style.textColorTheme =
+              tintValue !== undefined && tintValue !== 0 ? { slot, tint: tintValue } : { slot };
+          }
+        } else {
+          unsupported = true;
+        }
+      }
+
+      const resolved = readColor(colorNode, palette);
+      const argb = resolved?.argb;
+      if (typeof argb === "string" && /^ff[0-9a-f]{6}$/i.test(argb)) {
+        style.textColor = `#${argb.slice(2).toLowerCase()}`;
+      } else if (themeIndex === undefined || !style.textColorTheme) {
+        unsupported = true;
+      }
+    }
+  }
+
+  return { style, unsupported };
+}
+
+export type ParsedRichText = {
+  text: string;
+  fontRuns?: CellTextFontRun[];
+  hasUnsupportedStyle?: boolean;
+};
+
+export function readRichText(
+  value: unknown,
+  palette: Palette = colorPalette(undefined),
+): ParsedRichText {
+  const { text, segments } = extractRichTextSegments(value);
+  if (!segments.length) return { text };
+
+  let hasUnsupportedStyle = false;
+  const rawRuns: CellTextFontRun[] = [];
+
+  for (const segment of segments) {
+    let merged: { -readonly [K in keyof CellTextRunStyle]?: CellTextRunStyle[K] } = {};
+    for (const rPr of segment.rPr) {
+      const parsed = parseRichTextRunStyle(rPr, palette);
+      if (parsed.unsupported) hasUnsupportedStyle = true;
+      merged = { ...merged, ...parsed.style };
+    }
+    if (Object.keys(merged).length === 0 || segment.start >= segment.end) continue;
+    if (!isCellTextBoundary(text, segment.start) || !isCellTextBoundary(text, segment.end)) {
+      hasUnsupportedStyle = true;
+      continue;
+    }
+    rawRuns.push({ start: segment.start, end: segment.end, ...merged });
+  }
+
+  const fontRuns = rawRuns.length ? normalizeCellTextFontRuns(text, rawRuns) : undefined;
+  return {
+    text,
+    ...(fontRuns?.length ? { fontRuns } : {}),
+    ...(hasUnsupportedStyle ? { hasUnsupportedStyle: true } : {}),
+  };
+}
 export function colorPalette(theme: Uint8Array | XmlNode | undefined, styles?: XmlNode): Palette {
   const themeXml = theme ? (theme instanceof Uint8Array ? readXml(theme) : theme) : undefined;
   const scheme = themeXml

@@ -15,8 +15,14 @@ import {
 } from "./reader-formulas.js";
 import { readIsoDate } from "./reader-date.js";
 import { assertNativeVisibleSheets, nativeSheetState } from "./sheet-state.js";
-import { colorPalette, readColor, readStyles } from "./reader-styles.js";
-import { decodeSpreadsheetText, elements as nodes, richText, textValue } from "./reader-xml.js";
+import {
+  colorPalette,
+  readColor,
+  readRichText,
+  readStyles,
+  type Palette,
+} from "./reader-styles.js";
+import { decodeSpreadsheetText, elements as nodes, textValue } from "./reader-xml.js";
 
 const MAX_CELLS = 1_000_000;
 const MAX_FORMULA_SOURCE_UNITS = 8_192;
@@ -81,9 +87,14 @@ function styleAt(styles: NativeStyle[], id: string | number): NativeStyle {
   if (!styles[index]) throw new Error("Invalid XLSX cell style index.");
   return styles[index]!;
 }
-function cellValue(cell: XmlNode, strings: string[]): unknown {
+function readRichTextCellValue(value: unknown, palette: Palette): unknown {
+  const parsed = readRichText(value, palette);
+  return parsed.fontRuns?.length ? { text: parsed.text, fontRuns: parsed.fontRuns } : parsed.text;
+}
+
+function cellValue(cell: XmlNode, strings: unknown[], palette: Palette): unknown {
   const type = attr(cell, "t", "n");
-  if (type === "inlineStr") return richText(child(cell, "is"));
+  if (type === "inlineStr") return readRichTextCellValue(child(cell, "is"), palette);
   if (cell.v === undefined) return null;
   const value = textValue(cell.v);
   if (type === "s") {
@@ -156,7 +167,7 @@ function readWorksheet(
   root: XmlNode,
   name: string,
   styles: NativeStyle[],
-  strings: string[],
+  strings: unknown[],
   budget: ImportBudget,
   palette: ReturnType<typeof colorPalette>,
 ): NativeSheetData {
@@ -230,7 +241,7 @@ function readWorksheet(
         styleId === undefined && !rowStyle && !columnStyles.has(position.column)
           ? styles[0]!
           : style;
-      const value = cellValue(source, strings);
+      const value = cellValue(source, strings, palette);
       const cell: NativeCell = {
         address: reference,
         value,
@@ -265,10 +276,17 @@ function readWorksheet(
           cell.formula = reserveFormula(sourceText, budget);
         }
         if (sharedFormula || sourceText) {
-          if (value !== null) cell.result = value;
+          const formulaResult =
+            typeof value === "object" &&
+            value !== null &&
+            "text" in value &&
+            typeof (value as { text?: unknown }).text === "string"
+              ? (value as { text: string }).text
+              : value;
+          if (formulaResult !== null) cell.result = formulaResult;
           cell.value = {
             ...(cell.formula === undefined ? {} : { formula: cell.formula }),
-            ...(value === null ? {} : { result: value }),
+            ...(formulaResult === null ? {} : { result: formulaResult }),
           };
         }
       }
@@ -347,7 +365,9 @@ export function readNativeWorkbook(source: OoxmlPackage | Uint8Array): NativeWor
   const palette = colorPalette(themeXml, stylesXml ? child(stylesXml, "styleSheet") : undefined);
   const styles = readStyles(stylesXml, themeXml, palette);
   const strings = stringsPart
-    ? nodes(child(pkg.getValidatedXml(stringsPart), "sst").si).map(richText)
+    ? nodes(child(pkg.getValidatedXml(stringsPart), "sst").si).map((si) =>
+        readRichTextCellValue(si, palette),
+      )
     : [];
   const workbook: NativeWorkbookData = {
     properties: { date1904: flag(child(root, "workbookPr"), "date1904") },

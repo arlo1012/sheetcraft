@@ -152,7 +152,7 @@ describe("XLSX ZIP preflight", () => {
     ]);
   });
 
-  test("accepts classic notes and reports threaded comments as unsupported", async () => {
+  test("accepts classic notes, persons, and threaded comments", async () => {
     const classicNotes = await preflightXlsxArchive(
       storedZip([{ name: "xl/comments1.xml", content: "<comments/>" }]),
     );
@@ -161,14 +161,16 @@ describe("XLSX ZIP preflight", () => {
     const report = await preflightXlsxArchive(
       storedZip([
         {
+          name: "xl/persons/person.xml",
+          content: "<personList/>",
+        },
+        {
           name: "xl/threadedComments/threadedComment1.xml",
           content: "<ThreadedComments/>",
         },
       ]),
     );
-    expect(report.issues).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code: "feature-omitted" })]),
-    );
+    expect(report.issues).toEqual([]);
   });
 
   test("ignores empty directory placeholders and ExcelJS's default page setup", async () => {

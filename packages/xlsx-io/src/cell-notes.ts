@@ -10,6 +10,7 @@ import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import { readXlsxWorksheetPartTargets } from "./raw-cell-values.js";
 import { decodeSpreadsheetText } from "./native/reader-xml.js";
 import { xlsxText } from "./native/writer-text.js";
+import { fallbackThreadedCommentAuthor } from "./threaded-comments.js";
 import { attribute, decodeXmlEntities as decodeXml } from "./xml-text.js";
 
 type RawCellNotes = Array<Map<string, CellNote>>;
@@ -225,16 +226,18 @@ export function writeXlsxCellNotes(entries: ArchiveEntries, sheets: readonly She
     if (!worksheetPart) continue;
     const commentPart = commentPartForWorksheet(entries, worksheetPart);
     if (!commentPart) continue;
-    const notes = new Map<string, CellNote>();
+    const commentAuthors = new Map<string, string>();
     for (const [key, cell] of sheet.cells) {
       const reference = cellAddress(key);
-      if (reference && cell.note) notes.set(reference, cell.note);
+      if (!reference) continue;
+      if (cell.note) commentAuthors.set(reference, cell.note.author ?? "");
+      else if (cell.threadedComments?.length)
+        commentAuthors.set(reference, fallbackThreadedCommentAuthor(cell.threadedComments));
     }
-    if (!notes.size) continue;
+    if (!commentAuthors.size) continue;
     const authors: string[] = [];
     const authorId = new Map<string, number>();
-    for (const note of notes.values()) {
-      const author = note.author ?? "";
+    for (const author of commentAuthors.values()) {
       if (!authorId.has(author)) {
         authorId.set(author, authors.length);
         authors.push(author);
@@ -245,11 +248,11 @@ export function writeXlsxCellNotes(entries: ArchiveEntries, sheets: readonly She
       /<comment\b([^>]*)(?:\/>|>([\s\S]*?)<\/comment>)/gi,
       (whole, attrs: string) => {
         const reference = attribute(attrs, "ref")?.toUpperCase();
-        const note = reference ? notes.get(reference) : undefined;
-        if (!note) return whole;
-        const id = authorId.get(note.author ?? "")!;
+        const author = reference ? commentAuthors.get(reference) : undefined;
+        if (author === undefined) return whole;
+        const id = authorId.get(author)!;
         const withoutAuthorId = attrs.replace(/\s+authorId\s*=\s*(["']).*?\1/i, "");
-        return whole.replace(attrs, `${withoutAuthorId} authorId="${id}"`);
+        return whole.replace(attrs, () => `${withoutAuthorId} authorId="${id}"`);
       },
     );
     const authorXml = `<authors>${authors.map((author) => `<author>${xlsxText(author)}</author>`).join("")}</authors>`;

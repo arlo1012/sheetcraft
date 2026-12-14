@@ -1,4 +1,10 @@
 import { strToU8 } from "fflate/browser";
+import {
+  getCellTextStyleSegments,
+  normalizeCellTextFontRuns,
+  type CellTextRunStyle,
+} from "@sheetcraft/core/text-font-runs";
+import type { ThemeColorSlot } from "@sheetcraft/core/workbook-theme";
 import { MAIN_NS, PACKAGE_NS, REL_NS, addRelationship, relationships, xml } from "../pivot-xml.js";
 import { OoxmlPackageBuilder } from "../ooxml-package.js";
 import type { NativeCell, NativeSheetData, NativeWorkbookData } from "./model.js";
@@ -55,6 +61,120 @@ function scalarValue(value: unknown, date1904: boolean): { type?: string; conten
   throw new Error("Unsupported native XLSX cell value.");
 }
 
+const THEME_SLOT_INDEX: Record<ThemeColorSlot, number> = {
+  light1: 0,
+  dark1: 1,
+  light2: 2,
+  dark2: 3,
+  accent1: 4,
+  accent2: 5,
+  accent3: 6,
+  accent4: 7,
+  accent5: 8,
+  accent6: 9,
+  hyperlink: 10,
+  followedHyperlink: 11,
+};
+
+function runBaseStyleFromNativeFont(fontValue: unknown): CellTextRunStyle {
+  if (!fontValue || typeof fontValue !== "object") return {};
+  const font = fontValue as Record<string, unknown>;
+  const result: { -readonly [K in keyof CellTextRunStyle]?: CellTextRunStyle[K] } = {};
+  if (typeof font.name === "string" && font.name.trim()) result.fontFamily = font.name.trim();
+  if (font.scheme === "major" || font.scheme === "minor") result.fontTheme = font.scheme;
+  if (typeof font.size === "number" && Number.isFinite(font.size) && font.size >= 1)
+    result.fontSize = font.size;
+  if (typeof font.bold === "boolean") result.bold = font.bold;
+  if (typeof font.italic === "boolean") result.italic = font.italic;
+  if (typeof font.strike === "boolean") result.strikethrough = font.strike;
+  if (
+    font.underline === true ||
+    font.underline === false ||
+    font.underline === "double" ||
+    font.underline === "singleAccounting" ||
+    font.underline === "doubleAccounting"
+  )
+    result.underline = font.underline;
+  else if (font.underline === "single") result.underline = true;
+  else if (font.underline === "none") result.underline = false;
+  if (font.vertAlign === "superscript" || font.vertAlign === "subscript")
+    result.fontScript = font.vertAlign;
+  else if (font.vertAlign === "baseline") result.fontScript = false;
+  const color = font.color as Record<string, unknown> | undefined;
+  if (typeof color?.argb === "string" && /^ff[0-9a-f]{6}$/i.test(color.argb))
+    result.textColor = `#${color.argb.slice(2).toLowerCase()}`;
+  return result;
+}
+
+function mergeRunStyle(
+  segment: CellTextRunStyle,
+  base: CellTextRunStyle,
+  themeFonts?: { major?: string; minor?: string },
+): CellTextRunStyle {
+  const hasRunFont = segment.fontFamily !== undefined || segment.fontTheme !== undefined;
+  const hasRunColor = segment.textColor !== undefined || segment.textColorTheme !== undefined;
+  let fontFamily = hasRunFont ? segment.fontFamily : base.fontFamily;
+  const fontTheme = hasRunFont ? segment.fontTheme : base.fontTheme;
+  if (fontFamily === undefined && fontTheme !== undefined && themeFonts?.[fontTheme]) {
+    fontFamily = themeFonts[fontTheme];
+  }
+  const textColor = hasRunColor ? segment.textColor : base.textColor;
+  const textColorTheme = hasRunColor ? segment.textColorTheme : base.textColorTheme;
+  const fontSize = segment.fontSize ?? base.fontSize;
+  const bold = segment.bold !== undefined ? segment.bold : base.bold;
+  const italic = segment.italic !== undefined ? segment.italic : base.italic;
+  const underline = segment.underline !== undefined ? segment.underline : base.underline;
+  const strikethrough =
+    segment.strikethrough !== undefined ? segment.strikethrough : base.strikethrough;
+  const fontScript = segment.fontScript !== undefined ? segment.fontScript : base.fontScript;
+  return {
+    ...(fontFamily !== undefined ? { fontFamily } : {}),
+    ...(fontTheme !== undefined ? { fontTheme } : {}),
+    ...(fontSize !== undefined ? { fontSize } : {}),
+    ...(bold !== undefined ? { bold } : {}),
+    ...(italic !== undefined ? { italic } : {}),
+    ...(underline !== undefined ? { underline } : {}),
+    ...(strikethrough !== undefined ? { strikethrough } : {}),
+    ...(fontScript !== undefined ? { fontScript } : {}),
+    ...(textColor !== undefined ? { textColor } : {}),
+    ...(textColorTheme !== undefined ? { textColorTheme } : {}),
+  };
+}
+
+/** Emits `<rPr>` in valid `CT_RPrElt` sequence (`rFont`, `b`, `i`, `strike`, `color`, `sz`, `u`, `vertAlign`, `scheme`). */
+function richTextRunPropertiesXml(style: CellTextRunStyle): string {
+  let body = "";
+  if (style.fontFamily !== undefined) body += `<rFont val="${xml(style.fontFamily)}"/>`;
+  if (style.bold === true) body += "<b/>";
+  else if (style.bold === false) body += '<b val="0"/>';
+  if (style.italic === true) body += "<i/>";
+  else if (style.italic === false) body += '<i val="0"/>';
+  if (style.strikethrough === true) body += "<strike/>";
+  else if (style.strikethrough === false) body += '<strike val="0"/>';
+  if (style.textColorTheme !== undefined) {
+    const tintAttr =
+      style.textColorTheme.tint !== undefined && style.textColorTheme.tint !== 0
+        ? ` tint="${style.textColorTheme.tint}"`
+        : "";
+    body += `<color theme="${THEME_SLOT_INDEX[style.textColorTheme.slot]}"${tintAttr}/>`;
+  } else if (style.textColor !== undefined) {
+    body += `<color rgb="FF${style.textColor.slice(1).toUpperCase()}"/>`;
+  }
+  if (style.fontSize !== undefined) body += `<sz val="${style.fontSize}"/>`;
+  if (style.underline === true) body += "<u/>";
+  else if (style.underline === false) body += '<u val="none"/>';
+  else if (typeof style.underline === "string") body += `<u val="${xml(style.underline)}"/>`;
+  if (style.fontScript === "superscript" || style.fontScript === "subscript") {
+    body += `<vertAlign val="${style.fontScript}"/>`;
+  } else if (style.fontScript === false) {
+    body += '<vertAlign val="baseline"/>';
+  }
+  if (style.fontTheme === "major" || style.fontTheme === "minor") {
+    body += `<scheme val="${style.fontTheme}"/>`;
+  }
+  return body ? `<rPr>${body}</rPr>` : "";
+}
+
 function cellXml(
   cell: NativeCell,
   styles: NativeStyleWriter,
@@ -79,11 +199,51 @@ function cellXml(
     };
   }
   let value = cell.value;
-  if (Array.isArray(record?.richText))
+  if (Array.isArray(record?.richText)) {
+    const hasStyledRun = record.richText.some(
+      (run) => typeof run === "object" && run !== null && "font" in run && run.font !== undefined,
+    );
+    if (hasStyledRun && record.richText.length) {
+      const baseStyle = runBaseStyleFromNativeFont(cell.style.font);
+      const runsXml = record.richText
+        .map((run) => {
+          const item =
+            typeof run === "object" && run !== null ? (run as Record<string, unknown>) : {};
+          const text = "text" in item ? String(item.text ?? "") : "";
+          const runStyle = runBaseStyleFromNativeFont(item.font);
+          return `<r>${richTextRunPropertiesXml(mergeRunStyle(runStyle, baseStyle))}<t xml:space="preserve">${xlsxText(text)}</t></r>`;
+        })
+        .join("");
+      return {
+        xml: `<c${attrs} t="inlineStr"><is>${runsXml}</is></c>`,
+        dynamicArray: false,
+      };
+    }
     value = record.richText
       .map((run) => (typeof run === "object" && run && "text" in run ? String(run.text) : ""))
       .join("");
-  else if (typeof record?.text === "string") value = record.text;
+  } else if (typeof record?.text === "string") {
+    if (Array.isArray(record.fontRuns) && record.fontRuns.length) {
+      const normalizedRuns = normalizeCellTextFontRuns(record.text, record.fontRuns);
+      if (normalizedRuns?.length) {
+        const baseStyle =
+          (record.baseStyle as CellTextRunStyle | undefined) ??
+          runBaseStyleFromNativeFont(cell.style.font);
+        const themeFonts = record.themeFonts as { major?: string; minor?: string } | undefined;
+        const runsXml = getCellTextStyleSegments({ text: record.text, fontRuns: normalizedRuns })
+          .map((segment) => {
+            const merged = mergeRunStyle(segment, baseStyle, themeFonts);
+            return `<r>${richTextRunPropertiesXml(merged)}<t xml:space="preserve">${xlsxText(segment.text)}</t></r>`;
+          })
+          .join("");
+        return {
+          xml: `<c${attrs} t="inlineStr"><is>${runsXml}</is></c>`,
+          dynamicArray: false,
+        };
+      }
+    }
+    value = record.text;
+  }
   if (typeof value === "string")
     return {
       xml: `<c${attrs} t="inlineStr"><is><t xml:space="preserve">${xlsxText(value)}</t></is></c>`,

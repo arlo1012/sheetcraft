@@ -1,6 +1,18 @@
+import { XMLParser } from "fast-xml-parser";
 import { strFromU8, unzipSync } from "fflate/browser";
 import type { ArchiveEntries } from "../ooxml-package.js";
 import { attr, child, nodes, parseXml, type XmlNode } from "../pivot-xml.js";
+
+const NUMERIC_WHITESPACE_ENTITY = /&#(?:0*(?:9|10|13)|x0*(?:9|a|d));/i;
+
+const xmlParserWithEntities = new XMLParser({
+  ignoreAttributes: false,
+  removeNSPrefix: true,
+  parseAttributeValue: false,
+  parseTagValue: false,
+  trimValues: false,
+  htmlEntities: true,
+});
 
 const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
 const MAX_ENTRIES = 10_000;
@@ -148,7 +160,13 @@ export function readXmlWithText(
     else if (!token[0].endsWith("/>")) depth++;
     if (depth > 128) throw new Error("The XLSX XML nesting limit was exceeded.");
   }
-  return { xml: parseXml(source), text: source };
+  const parsed = parseXml(source);
+  return {
+    xml: NUMERIC_WHITESPACE_ENTITY.test(source)
+      ? (xmlParserWithEntities.parse(source) as XmlNode)
+      : parsed,
+    text: source,
+  };
 }
 
 export function readXml(bytes: Uint8Array | undefined): XmlNode {
@@ -168,13 +186,37 @@ export function decodeSpreadsheetText(value: string): string {
   );
 }
 
-export function richText(value: unknown): string {
+export type RawRichTextSegment = {
+  start: number;
+  end: number;
+  rPr: XmlNode[];
+};
+
+export function extractRichTextSegments(value: unknown): {
+  text: string;
+  segments: RawRichTextSegment[];
+} {
   const node = value && typeof value === "object" ? (value as XmlNode) : {};
   const runs = Array.isArray(node.r) ? node.r : node.r === undefined ? [] : [node.r];
-  const text = runs.length
-    ? runs.map((run) => textValue((run as XmlNode).t)).join("")
-    : textValue(node.t);
-  return decodeSpreadsheetText(text);
+  if (!runs.length) {
+    return { text: decodeSpreadsheetText(textValue(node.t)), segments: [] };
+  }
+  let text = "";
+  const segments: RawRichTextSegment[] = [];
+  for (const rawRun of runs) {
+    const run = rawRun && typeof rawRun === "object" ? (rawRun as XmlNode) : {};
+    const runText = decodeSpreadsheetText(textValue(run.t));
+    const start = text.length;
+    text += runText;
+    const end = text.length;
+    const rPr = elements(run.rPr);
+    if (rPr.length) segments.push({ start, end, rPr });
+  }
+  return { text, segments };
+}
+
+export function richText(value: unknown): string {
+  return extractRichTextSegments(value).text;
 }
 
 /** OOXML indexed tables must retain empty elements, including <font/> and <xf/>. */

@@ -15,6 +15,13 @@ import { canReuseFixedDrawingExportEncoding } from "@sheetcraft/core/picture-fra
 import { isFramedPictureObject } from "@sheetcraft/core/picture-object";
 import { hasShapeObjectFrame } from "@sheetcraft/core/sheet-drawings";
 import {
+  DEFAULT_CELL_FONT_SIZE,
+  DEFAULT_CELL_TEXT_COLOR,
+  type CellStyle,
+} from "@sheetcraft/core/style";
+import type { CellTextFontRun, CellTextRunStyle } from "@sheetcraft/core/text-font-runs";
+import { resolveThemeFont, type WorkbookTheme } from "@sheetcraft/core/workbook-theme";
+import {
   createWorkbookEvaluator,
   getDefaultColumnWidth,
   getDefaultRowHeight,
@@ -50,11 +57,7 @@ import {
   createXlsxImageExporter,
 } from "./image-export.js";
 import type { NativeCellImage } from "./native-cell-images.js";
-import { reportUnsupportedNativeChartElements } from "./native-chart-elements.js";
-import {
-  supportsNativeLineSeriesStyles,
-  unsupportedNativeChartStyles,
-} from "./native-chart-style-capabilities.js";
+import { unsupportedNativeChartIssues } from "./chart-capabilities.js";
 import type {
   NativeCell,
   NativeColumn,
@@ -71,10 +74,55 @@ import { writeStyle } from "./style-mapper.js";
 import { assertSupportedXlsxTableTotals } from "./table-totals.js";
 import { assertSupportedNativeTextBox } from "./textbox-capabilities.js";
 import {
+  buildThreadedCommentFallbackText,
+  writeXlsxPersons,
+  writeXlsxThreadedComments,
+} from "./threaded-comments.js";
+import {
   XlsxCompatibilityError,
   type XlsxCompatibilityReport,
   type XlsxEncodeOptions,
 } from "./types.js";
+
+function buildRichTextNativeValue(
+  value: string,
+  fontRuns: readonly CellTextFontRun[],
+  cellStyle: CellStyle | undefined,
+  theme: WorkbookTheme | undefined,
+) {
+  const fontTheme = cellStyle?.fontTheme;
+  const fontFamily =
+    (fontTheme && theme ? resolveThemeFont(theme, fontTheme) : undefined) ??
+    cellStyle?.fontFamily ??
+    "Calibri";
+  const fontSize = cellStyle?.fontSize ?? DEFAULT_CELL_FONT_SIZE;
+  const textColorTheme = cellStyle?.textColorTheme;
+  const textColor = cellStyle?.textColor ?? (textColorTheme ? undefined : DEFAULT_CELL_TEXT_COLOR);
+  const baseStyle: CellTextRunStyle = {
+    fontFamily,
+    ...(fontTheme !== undefined ? { fontTheme } : {}),
+    fontSize,
+    ...(cellStyle?.bold ? { bold: true } : {}),
+    ...(cellStyle?.italic ? { italic: true } : {}),
+    ...(cellStyle?.underline !== undefined ? { underline: cellStyle.underline } : {}),
+    ...(cellStyle?.strikethrough ? { strikethrough: true } : {}),
+    ...(cellStyle?.fontScript !== undefined ? { fontScript: cellStyle.fontScript } : {}),
+    ...(textColor !== undefined ? { textColor } : {}),
+    ...(textColorTheme !== undefined ? { textColorTheme } : {}),
+  };
+  const themeFonts = theme
+    ? {
+        major: resolveThemeFont(theme, "major"),
+        minor: resolveThemeFont(theme, "minor"),
+      }
+    : undefined;
+  return {
+    text: value,
+    fontRuns,
+    baseStyle,
+    ...(themeFonts ? { themeFonts } : {}),
+  };
+}
 
 function hasColorSetFilter(filter: SheetFilter | null): boolean {
   return Boolean(filter?.columns.some((column) => column.condition?.kind === "color-set"));
@@ -254,91 +302,56 @@ export async function encodeWithNativeXlsx(
       );
     }
   }
-  // Admit only native-capable element leaves before any resource reads.
-  // Other chart features keep their independent, fail-closed guards.
-  let customChartSource = false;
+  // Admit only native-capable chart leaves before any resource reads.
   let detailedChartFormat = false;
   for (const sheet of sheets) {
     for (const drawing of sheet.drawings ?? []) {
-      if (
-        drawing.kind === "chart" &&
-        Object.getOwnPropertyDescriptor(drawing.chart, "type")?.value === "combo"
-      ) {
-        detailedChartFormat = true;
-        report.add(
-          "feature-omitted",
-          "block",
-          `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.type`,
-        );
-        continue;
-      }
-      if (drawing.kind === "chart") {
-        const styleIssues = unsupportedNativeChartStyles(drawing.chart);
-        for (const field of styleIssues) {
+      if (drawing.kind !== "chart") continue;
+      if ("pivotTableId" in drawing.chart || "dataCache" in drawing.chart) {
+        if ("rectangleSeries" in drawing.chart) {
           detailedChartFormat = true;
           report.add(
             "feature-omitted",
             "block",
-            `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.${field}`,
+            `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.rectangleSeries`,
           );
         }
-        if (styleIssues.length) continue;
+        if (
+          drawing.chart.stacked &&
+          ["column", "bar", "line", "area"].includes(drawing.chart.type)
+        ) {
+          detailedChartFormat = true;
+          report.add(
+            "feature-omitted",
+            "block",
+            `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.stacked`,
+          );
+        }
+        continue;
       }
-      if (drawing.kind === "chart" && "seriesFilter" in drawing.chart) {
-        detailedChartFormat = true;
-        report.add(
-          "feature-omitted",
-          "block",
-          `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.seriesFilter`,
-        );
-      }
+      const issues = unsupportedNativeChartIssues(drawing.chart);
       if (
-        drawing.kind === "chart" &&
-        "rectangleSeries" in drawing.chart &&
-        !supportsNativeLineSeriesStyles(drawing.chart)
+        !("source" in drawing.chart) &&
+        Object.getOwnPropertyDescriptor(drawing.chart, "range")?.value === null &&
+        issues.every((issue) => issue === "range")
       ) {
+        continue;
+      }
+      for (const field of issues) {
         detailedChartFormat = true;
         report.add(
           "feature-omitted",
           "block",
-          `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.rectangleSeries`,
+          `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.${field}`,
         );
       }
-      if (
-        drawing.kind === "chart" &&
-        drawing.chart.stacked &&
-        ["column", "bar", "line", "area"].includes(drawing.chart.type)
-      ) {
-        detailedChartFormat = true;
-        report.add(
-          "feature-omitted",
-          "block",
-          `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.stacked`,
-        );
-      }
-      if (drawing.kind === "chart" && "source" in drawing.chart) {
-        customChartSource = true;
-        report.add(
-          "feature-omitted",
-          "block",
-          `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.source`,
-        );
-      }
-      if (drawing.kind !== "chart") continue;
-      reportUnsupportedNativeChartElements(
-        drawing.chart,
-        `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart`,
-        report,
-      );
     }
   }
   if (report.hasBlocks())
     throw new XlsxCompatibilityError(
       detailedChartFormat
         ? "Chart subtypes and detailed presentation are not yet supported by XLSX export."
-        : customChartSource
-          ? "Custom chart series sources are not yet supported by XLSX export."
-          : "Some chart element settings are not supported by XLSX export.",
+        : "Some chart element settings are not supported by XLSX export.",
       report.build(),
     );
   assertSupportedXlsxTableTotals(sheets, report);
@@ -565,10 +578,16 @@ export async function encodeWithNativeXlsx(
       const cellRef = cellAddressLabel(row, column);
       const issueLocation = `${sheet.name}!${cellRef}`;
       const outputCell = ensureCell(output, row, column, cellRef);
+      const resolvedStyle = normalizeCellStyleForBinding(cell.style, cell.namedStyle);
       if (cell.content?.kind === "literal") {
-        outputCell.value = cell.content.value;
-        if (cell.content.fontRuns?.length)
-          addWarning(report, "style-omitted", `${issueLocation}.fontRuns`);
+        outputCell.value = cell.content.fontRuns?.length
+          ? buildRichTextNativeValue(
+              cell.content.value,
+              cell.content.fontRuns,
+              resolvedStyle,
+              workbook.theme,
+            )
+          : cell.content.value;
       } else if (cell.content?.kind === "formula") {
         if (isSimulationTableFormula(cell.content.formula.source)) {
           outputCell.value = formulaSnapshotValue(evaluator.getComputedValue({ row, column }));
@@ -613,13 +632,12 @@ export async function encodeWithNativeXlsx(
           ...imageExporter.registerCellImage(cell.content.image, issueLocation),
         });
       }
-      writeStyle(
-        outputCell,
-        normalizeCellStyleForBinding(cell.style, cell.namedStyle),
-        issueLocation,
-        report,
-      );
+      writeStyle(outputCell, resolvedStyle, issueLocation, report);
       if (cell.note) outputCell.note = { texts: [{ text: cell.note.text }] };
+      else if (cell.threadedComments?.length)
+        outputCell.note = {
+          texts: [{ text: buildThreadedCommentFallbackText(cell.threadedComments) }],
+        };
     }
     // The exchange model shares the anchor border/fill style across the merge. Apply
     // styles first so every physical cell in a bordered/filled merge receives them.
@@ -693,6 +711,8 @@ export async function encodeWithNativeXlsx(
     }
   }
   const pkgBuilder = buildNativeWorkbookPackage(target);
+  writeXlsxPersons(pkgBuilder.entries, workbook);
+  writeXlsxThreadedComments(pkgBuilder.entries, sheets);
   return {
     bytes: finalizeXlsxExport(
       pkgBuilder,
