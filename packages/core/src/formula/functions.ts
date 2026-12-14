@@ -9,6 +9,7 @@ import { DYNAMIC_ARRAY_FUNCTIONS } from "./functions/dynamic-array.js";
 import { ENGINEERING_FUNCTIONS } from "./functions/engineering.js";
 import { FINANCIAL_FUNCTIONS } from "./functions/financial.js";
 import { INFORMATION_FUNCTIONS } from "./functions/information.js";
+import { LAMBDA_FUNCTIONS } from "./functions/lambda.js";
 import { LOGICAL_FUNCTIONS } from "./functions/logical.js";
 import { LOOKUP_FUNCTIONS } from "./functions/lookup.js";
 import { MATH_FUNCTIONS } from "./functions/math.js";
@@ -37,10 +38,14 @@ const DEFINITIONS = [
   ...DATE_FUNCTIONS,
   ...FINANCIAL_FUNCTIONS,
   ...ENGINEERING_FUNCTIONS,
+  ...LAMBDA_FUNCTIONS,
 ] as const satisfies readonly FormulaFunctionDefinition[];
 
 const arrayFunctionNames = new Set<string>([
   ...DYNAMIC_ARRAY_FUNCTIONS.map((item) => item.metadata.name),
+  "FREQUENCY",
+  "MMULT",
+  "MINVERSE",
   "INDEX",
   "IF",
   "IFERROR",
@@ -48,6 +53,13 @@ const arrayFunctionNames = new Set<string>([
   "IFS",
   "SWITCH",
   "CHOOSE",
+  "LET",
+  "MAP",
+  "REDUCE",
+  "SCAN",
+  "BYROW",
+  "BYCOL",
+  "MAKEARRAY",
 ]);
 const definitionsByName = new Map(
   DEFINITIONS.map((item) => [

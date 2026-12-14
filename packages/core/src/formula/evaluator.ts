@@ -134,6 +134,27 @@ function isVolatileAst(ast: FormulaAst): boolean {
   return volatile;
 }
 
+const SPILL_LAMBDA_FUNCTIONS = new Set([
+  "LET",
+  "REDUCE",
+  "MAP",
+  "SCAN",
+  "BYROW",
+  "BYCOL",
+  "MAKEARRAY",
+]);
+
+function normalizeLexicalIdentifierName(name: string): string {
+  return name.replace(/^_XLPM\./i, "").toUpperCase();
+}
+
+function isValidLexicalIdentifierExpression(expression: FormulaExpression): string | null {
+  if (expression.kind !== "identifier") return null;
+  const stripped = expression.name.replace(/^_XLPM\./i, "");
+  if (!stripped || /^R\d+C\d+$/i.test(stripped)) return null;
+  return stripped.toUpperCase();
+}
+
 function canSpill(expression: FormulaExpression): boolean {
   const pending = [expression];
   while (pending.length) {
@@ -152,7 +173,11 @@ function canSpill(expression: FormulaExpression): boolean {
       const name = normalizeFormulaFunctionName(next.name);
       if (["IF", "IFERROR", "IFNA", "IFS", "SWITCH", "CHOOSE", "INDEX"].includes(name))
         pending.push(...next.args);
-      else if (DEFAULT_FORMULA_FUNCTION_REGISTRY.get(name)?.metadata.arrayResult) return true;
+      else if (
+        SPILL_LAMBDA_FUNCTIONS.has(name) ||
+        DEFAULT_FORMULA_FUNCTION_REGISTRY.get(name)?.metadata.arrayResult
+      )
+        return true;
     } else if (next.kind === "unary") {
       if (next.operator !== "@") pending.push(next.operand);
     } else if (next.kind === "binary") pending.push(next.left, next.right);
@@ -172,7 +197,8 @@ function parseR1C1Axis(
   base: number,
   maximum: number,
 ): number | null {
-  const pattern = prefix === "R" ? /^R(?:\[([+-]?\d+)\]|([1-9]\d*))?$/i : /^C(?:\[([+-]?\d+)\]|([1-9]\d*))?$/i;
+  const pattern =
+    prefix === "R" ? /^R(?:\[([+-]?\d+)\]|([1-9]\d*))?$/i : /^C(?:\[([+-]?\d+)\]|([1-9]\d*))?$/i;
   const match = pattern.exec(token);
   if (!match) return null;
   let value: number;
@@ -966,11 +992,7 @@ export function createWorkbookEvaluator(
           bounds.end,
           read,
         ),
-      resolveRangeEntries: (bounds: {
-        start: CellAddress;
-        end: CellAddress;
-        sheetName?: string;
-      }) =>
+      resolveRangeEntries: (bounds: { start: CellAddress; end: CellAddress; sheetName?: string }) =>
         resolveRangeEntries(
           fromSheetId,
           { ...bounds.start, ...(bounds.sheetName ? { sheetName: bounds.sheetName } : {}) },
@@ -1083,7 +1105,10 @@ export function createWorkbookEvaluator(
             options?.onCircularReference?.();
             return createFormulaError("CYCLE");
           }
-          const val = read === valueFor ? resolve(targetSheetId, expr.reference) : readDynamicCell(targetSheetId, expr.reference);
+          const val =
+            read === valueFor
+              ? resolve(targetSheetId, expr.reference)
+              : readDynamicCell(targetSheetId, expr.reference);
           if (isFormulaError(val)) return val;
           const arr = arrayResults.get(targetKey);
           if (!arr) return createFormulaError("REF");
@@ -1166,8 +1191,10 @@ export function createWorkbookEvaluator(
     const collect = (
       expression: FormulaExpression,
       mode: "prepare" | "select" | "shape",
+      initialBoundNames: ReadonlySet<string> = new Set(),
     ): Dependency[] => {
       const dependencies: Dependency[] = [];
+      const boundNames = new Set(initialBoundNames);
       type Exclusions = { hidden: boolean; nested: boolean };
       const addRange = (
         targetSheetId: string,
@@ -1266,6 +1293,7 @@ export function createWorkbookEvaluator(
           return [{ sheetId: targetSheetId, start, end }];
         }
         if (expr.kind === "identifier") {
+          if (boundNames.has(normalizeLexicalIdentifierName(expr.name))) return null;
           const named = nameReference(expr.name, fromSheetId);
           return named
             ? [
@@ -1285,9 +1313,7 @@ export function createWorkbookEvaluator(
         }
         if (expr.kind === "structured-reference") {
           const bounds = tableReferenceBounds(fromSheetId, expr.reference, address);
-          return bounds
-            ? [{ sheetId: bounds.sheetId, start: bounds.start, end: bounds.end }]
-            : [];
+          return bounds ? [{ sheetId: bounds.sheetId, start: bounds.start, end: bounds.end }] : [];
         }
         if (expr.kind === "union") {
           const areas: Array<{ sheetId: string; start: CellAddress; end: CellAddress }> = [];
@@ -1335,12 +1361,17 @@ export function createWorkbookEvaluator(
         )
           return;
         if (current.kind === "reference" || current.kind === "spill") {
-          if (current.kind === "reference" && current.reference.endSheetName && current.reference.sheetName) {
+          if (
+            current.kind === "reference" &&
+            current.reference.endSheetName &&
+            current.reference.sheetName
+          ) {
             for (const targetSheetId of get3DSheetIds(
               current.reference.sheetName,
               current.reference.endSheetName,
             ) ?? []) {
-              if (exclusions) addRange(targetSheetId, current.reference, current.reference, exclusions);
+              if (exclusions)
+                addRange(targetSheetId, current.reference, current.reference, exclusions);
               else dependencies.push({ sheetId: targetSheetId, address: current.reference });
             }
             return;
@@ -1410,6 +1441,7 @@ export function createWorkbookEvaluator(
           return;
         }
         if (current.kind === "identifier") {
+          if (boundNames.has(normalizeLexicalIdentifierName(current.name))) return;
           const named = nameReference(current.name, fromSheetId);
           if (named) addRange(named.sheetId, named.start, named.end, exclusions);
           return;
@@ -1462,6 +1494,50 @@ export function createWorkbookEvaluator(
         }
         if (current.kind !== "function") return;
         const name = normalizeFormulaFunctionName(current.name);
+        if (name === "LET") {
+          if (mode === "shape") {
+            dependencies.push(...collect(current, "select", boundNames));
+            return;
+          }
+          if (current.args.length >= 3 && current.args.length % 2 === 1) {
+            const added: string[] = [];
+            for (let i = 0; i < current.args.length - 1; i += 2) {
+              visit(current.args[i + 1]!);
+              const paramName = isValidLexicalIdentifierExpression(current.args[i]!);
+              if (paramName && !boundNames.has(paramName)) {
+                boundNames.add(paramName);
+                added.push(paramName);
+              }
+            }
+            visit(current.args[current.args.length - 1]!);
+            for (const paramName of added) boundNames.delete(paramName);
+          } else {
+            for (const argument of current.args) visit(argument);
+          }
+          return;
+        }
+        if (name === "LAMBDA") {
+          if (mode === "shape") {
+            dependencies.push(...collect(current, "select", boundNames));
+            return;
+          }
+          if (current.args.length >= 1) {
+            const added: string[] = [];
+            for (let i = 0; i < current.args.length - 1; i += 1) {
+              const paramName = isValidLexicalIdentifierExpression(current.args[i]!);
+              if (paramName && !boundNames.has(paramName)) {
+                boundNames.add(paramName);
+                added.push(paramName);
+              }
+            }
+            visit(current.args[current.args.length - 1]!);
+            for (const paramName of added) boundNames.delete(paramName);
+          }
+          return;
+        }
+        if (name === "ISOMITTED") {
+          return;
+        }
         if ((name === "SUMIF" || name === "AVERAGEIF") && mayExtendValueRange(current.args)) {
           implicit = true;
           for (const argument of current.args) visit(argument);
@@ -1498,19 +1574,17 @@ export function createWorkbookEvaluator(
           const firstData = name === "SUBTOTAL" ? 1 : 2;
           for (const argument of current.args.slice(0, firstData)) visit(argument);
           if (mode === "prepare" || dependencies.some(unresolvedFormula)) return;
-          const numbers = current.args
-            .slice(0, firstData)
-            .map((argument) =>
-              scalarize(
-                evaluateFormulaRuntimeAst(
-                  { source: content.formula.source, expression: argument },
-                  resolverFor(fromSheetId, valueFor, () => {
-                    implicit = true;
-                  }),
-                  { dateSystem: workbook.dateSystem, address, now: () => cycleNow },
-                ),
+          const numbers = current.args.slice(0, firstData).map((argument) =>
+            scalarize(
+              evaluateFormulaRuntimeAst(
+                { source: content.formula.source, expression: argument },
+                resolverFor(fromSheetId, valueFor, () => {
+                  implicit = true;
+                }),
+                { dateSystem: workbook.dateSystem, address, now: () => cycleNow },
               ),
-            );
+            ),
+          );
           const code = numbers[0];
           const option = numbers[1];
           const excludes = {
@@ -1524,15 +1598,15 @@ export function createWorkbookEvaluator(
           return;
         }
         const definition = DEFAULT_FORMULA_FUNCTION_REGISTRY.get(current.name);
-        if (!definition?.selectDependencyArguments) {
-          if (mode === "shape") dependencies.push(...collect(current, "select"));
+        if (!definition?.selectDependencyArguments || boundNames.size > 0) {
+          if (mode === "shape") dependencies.push(...collect(current, "select", boundNames));
           else for (const argument of current.args) visit(argument);
           return;
         }
         const selector = current.args[0];
         if (!selector) return;
         if (mode === "prepare") {
-          dependencies.push(...collect(selector, "prepare"));
+          dependencies.push(...collect(selector, "prepare", boundNames));
           return;
         }
         const context = createFunctionContext(
@@ -1554,7 +1628,7 @@ export function createWorkbookEvaluator(
             const argument = current.args[index];
             if (!pending && argument && !checked.has(index)) {
               checked.add(index);
-              const inputs = collect(argument, "select");
+              const inputs = collect(argument, "select", boundNames);
               dependencies.push(...inputs);
               pending = inputs.some(unresolvedFormula);
             }
@@ -1570,7 +1644,7 @@ export function createWorkbookEvaluator(
           if (test.kind === "scalar" && isFormulaArray(test.value)) {
             for (let index = 1; index < current.args.length; index++) {
               if (!selected.includes(index))
-                dependencies.push(...collect(current.args[index]!, "shape"));
+                dependencies.push(...collect(current.args[index]!, "shape", boundNames));
             }
           }
         }
