@@ -25,6 +25,15 @@ export type SheetCanvasPalette = {
   errorIndicator?: string;
 };
 
+/**
+ * Optional threaded-comment extensions for `CanvasCell` entries populated by `cell-scene.ts`.
+ * Defined here so rendering can paint comment indicators without altering `CanvasCell` callers.
+ */
+export type SheetCanvasCommentCell = CanvasCell & {
+  hasComment?: boolean;
+  commentResolved?: boolean;
+};
+
 function clipRect(context: CanvasRenderingContext2D, rect: Rect): void {
   context.beginPath();
   context.rect(rect.x, rect.y, rect.width, rect.height);
@@ -94,6 +103,42 @@ function paintPaneCellIndicators(
     context.lineTo(right, top + size);
     context.closePath();
     context.fill();
+  }
+  for (const cell of cells) {
+    const commentCell = cell as SheetCanvasCommentCell;
+    if (!commentCell.hasComment) continue;
+    const rect = cell.contentRect;
+    const noteOffset = cell.hasNote
+      ? Math.max(0, Math.min(8, rect.width - 1, rect.height - 1)) + 2
+      : 0;
+    const width = Math.min(8, rect.width - 1 - noteOffset);
+    const height = Math.min(9, rect.height - 1);
+    if (width <= 2 || height <= 2) continue;
+    const right = rect.x + rect.width - 1 - noteOffset;
+    const top = rect.y + 1;
+    const notchDepth = Math.min(2.5, height * 0.3);
+    context.fillStyle = commentCell.commentResolved ? "#c4b5fd" : "#7c3aed";
+    context.beginPath();
+    context.moveTo(right - width, top);
+    context.lineTo(right, top);
+    context.lineTo(right, top + height);
+    context.lineTo(right - width / 2, top + height - notchDepth);
+    context.lineTo(right - width, top + height);
+    context.closePath();
+    context.fill();
+    if (commentCell.commentResolved && width >= 6 && height >= 6) {
+      // Inner subtle checkmark wedge indicates a resolved thread without needing `stroke`.
+      context.fillStyle = "#5b21b6";
+      context.beginPath();
+      context.moveTo(right - width + 1.5, top + height * 0.45);
+      context.lineTo(right - width * 0.45, top + height * 0.62);
+      context.lineTo(right - 1.5, top + height * 0.25);
+      context.lineTo(right - 1.5, top + height * 0.4);
+      context.lineTo(right - width * 0.45, top + height * 0.76);
+      context.lineTo(right - width + 1.5, top + height * 0.57);
+      context.closePath();
+      context.fill();
+    }
   }
 }
 

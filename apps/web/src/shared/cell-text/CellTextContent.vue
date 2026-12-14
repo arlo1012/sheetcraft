@@ -5,6 +5,7 @@ import type { CellStyle } from "@sheetcraft/core/style";
 import type { CellNumberFormatPresentation } from "@sheetcraft/core/number-format";
 import { getAttributedTextSegments } from "@sheetcraft/sheet-engine/attributed-text-layout";
 import { DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from "@sheetcraft/core/workbook";
+import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { browserCellTextMeasurer, cellTextFontRevision } from "./text-metrics";
 import {
   isCellTextWrapped,
@@ -14,8 +15,10 @@ import {
 } from "./text-presentation";
 import {
   getCellTextScriptStyle,
+  getCellTextSegmentCssStyle,
   getCellTextStrikethroughStyle,
   getCellTextUnderlineStyle,
+  resolveCellStyleWithTheme,
 } from "./font-presentation";
 
 const props = defineProps<{
@@ -25,6 +28,7 @@ const props = defineProps<{
   fillFontRuns?: CellTextFillFontRuns;
   value?: FormulaValue;
   cellStyle?: Readonly<CellStyle>;
+  theme?: WorkbookTheme;
   fill?: CellNumberFormatPresentation["fill"];
   width?: number;
   height?: number;
@@ -56,18 +60,58 @@ const layout = computed(() => {
     fillFontRuns: props.fillFontRuns,
     value: props.value,
     style: props.cellStyle,
+    theme: props.theme,
     fill: props.fill,
     width: props.width ?? measuredWidth.value,
     height: props.height ?? measuredHeight.value,
     measurer: browserCellTextMeasurer,
   });
 });
+const effectiveCellStyle = computed(
+  () =>
+    layout.value.resolvedBaseStyle ??
+    resolveCellStyleWithTheme(props.cellStyle, props.theme) ??
+    props.cellStyle,
+);
 const placementStyle = computed<CSSProperties>(() => {
   const current = layout.value;
   return {
     left: `${current.x + current.rotationX}px`,
     top: `${current.y + current.rotationY}px`,
     transform: current.angle ? `rotate(${current.angle}deg)` : undefined,
+  };
+});
+const bidiSegments = computed(
+  () =>
+    layout.value.bidiSegments ??
+    (layout.value.bidiDocument
+      ? getAttributedTextSegments(layout.value.bidiDocument, layout.value.font, {
+          ...(effectiveCellStyle.value ? { baseStyle: effectiveCellStyle.value } : {}),
+          ...(props.theme ? { theme: props.theme } : {}),
+        })
+      : []),
+);
+const allAttributedSegments = computed(() =>
+  layout.value.canvasBidiRequired
+    ? bidiSegments.value
+    : layout.value.lines.flatMap((line) => line.segments ?? []),
+);
+const segmentDecorationMode = computed(() => {
+  const segments = allAttributedSegments.value;
+  const baseStyle = effectiveCellStyle.value;
+  if (!segments.length) {
+    return {
+      perSegmentUnderline: false,
+      perSegmentStrikethrough: false,
+      perSegmentScript: false,
+    };
+  }
+  return {
+    perSegmentUnderline: segments.some((segment) => segment.underline !== baseStyle?.underline),
+    perSegmentStrikethrough: segments.some(
+      (segment) => Boolean(segment.strikethrough) !== Boolean(baseStyle?.strikethrough),
+    ),
+    perSegmentScript: segments.some((segment) => segment.fontScript !== baseStyle?.fontScript),
   };
 });
 const contentStyle = computed<CSSProperties>(() => ({
@@ -78,21 +122,18 @@ const contentStyle = computed<CSSProperties>(() => ({
   fontSize: `${layout.value.font.size}px`,
   fontWeight: layout.value.font.weight,
   fontStyle: layout.value.font.italic ? "italic" : undefined,
-  ...getCellTextUnderlineStyle(props.cellStyle),
+  ...(segmentDecorationMode.value.perSegmentUnderline
+    ? {}
+    : getCellTextUnderlineStyle(effectiveCellStyle.value)),
   lineHeight: `${layout.value.lineHeight}px`,
-  ...(props.cellStyle?.textColor ? { color: props.cellStyle.textColor } : {}),
+  ...(effectiveCellStyle.value?.textColor ? { color: effectiveCellStyle.value.textColor } : {}),
 }));
-const bidiSegments = computed(() =>
-  layout.value.bidiDocument
-    ? getAttributedTextSegments(layout.value.bidiDocument, layout.value.font)
-    : [],
-);
 const bidiStyle = computed<CSSProperties>(() => ({
   // Shared conservative advances reserve this same maximum for every estimated line.
   // Keep complete paragraphs native; measured wraps/justification are not pixel guarantees.
   lineHeight: `${layout.value.lineHeight}px`,
-  whiteSpace: isCellTextWrapped(props.cellStyle) ? "pre-wrap" : "pre",
-  overflowWrap: isCellTextWrapped(props.cellStyle) ? "anywhere" : undefined,
+  whiteSpace: isCellTextWrapped(effectiveCellStyle.value) ? "pre-wrap" : "pre",
+  overflowWrap: isCellTextWrapped(effectiveCellStyle.value) ? "anywhere" : undefined,
   textAlign:
     layout.value.horizontal === "distributed" || layout.value.horizontal === "justify"
       ? "justify"
@@ -101,10 +142,42 @@ const bidiStyle = computed<CSSProperties>(() => ({
         : "left",
   textAlignLast: layout.value.horizontal === "distributed" ? "justify" : undefined,
 }));
-const scriptStyle = computed<CSSProperties>(() => getCellTextScriptStyle(props.cellStyle));
-const strikethroughStyle = computed<CSSProperties>(() =>
-  getCellTextStrikethroughStyle(props.cellStyle),
+const scriptStyle = computed<CSSProperties>(() =>
+  segmentDecorationMode.value.perSegmentScript
+    ? {}
+    : getCellTextScriptStyle(effectiveCellStyle.value),
 );
+const strikethroughStyle = computed<CSSProperties>(() =>
+  segmentDecorationMode.value.perSegmentStrikethrough
+    ? {}
+    : getCellTextStrikethroughStyle(effectiveCellStyle.value),
+);
+
+function segmentStyle(segment: (typeof allAttributedSegments.value)[number]): CSSProperties {
+  const mode = segmentDecorationMode.value;
+  const contentFont = layout.value.font;
+  return getCellTextSegmentCssStyle(
+    {
+      fontFamily: segment.font.family,
+      ...(segment.font.size !== contentFont.size || mode.perSegmentScript
+        ? { fontSize: segment.font.size }
+        : {}),
+      ...(segment.font.weight !== contentFont.weight ? { weight: segment.font.weight } : {}),
+      ...(Boolean(segment.font.italic) !== Boolean(contentFont.italic)
+        ? { italic: segment.font.italic }
+        : {}),
+      ...(segment.underline !== undefined ? { underline: segment.underline } : {}),
+      ...(segment.strikethrough ? { strikethrough: true } : {}),
+      ...(segment.fontScript !== undefined ? { fontScript: segment.fontScript } : {}),
+      ...(segment.textColor !== undefined ? { textColor: segment.textColor } : {}),
+    },
+    {
+      includeUnderline: mode.perSegmentUnderline,
+      includeStrikethrough: mode.perSegmentStrikethrough,
+      includeScript: mode.perSegmentScript,
+    },
+  );
+}
 </script>
 <template>
   <div
@@ -123,7 +196,7 @@ const strikethroughStyle = computed<CSSProperties>(() =>
           ><span
             v-for="(segment, segmentIndex) in bidiSegments"
             :key="segmentIndex"
-            :style="{ fontFamily: segment.font.family }"
+            :style="segmentStyle(segment)"
             >{{ segment.text }}</span
           ></span
         ></span
@@ -148,7 +221,7 @@ const strikethroughStyle = computed<CSSProperties>(() =>
               ><span
                 v-for="(segment, segmentIndex) in line.segments"
                 :key="segmentIndex"
-                :style="{ fontFamily: segment.font.family }"
+                :style="segmentStyle(segment)"
                 >{{ segment.text }}</span
               ></template
             ><template v-else>{{ line.text }}</template></span

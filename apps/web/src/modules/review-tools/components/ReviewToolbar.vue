@@ -9,6 +9,8 @@ import {
   FileLock2,
   FileKey2,
   MessageSquarePlus,
+  MessageSquareText,
+  CheckCircle2,
   Pencil,
   Trash2,
   ChevronUp,
@@ -34,6 +36,12 @@ export interface ReviewToolbarActions {
   showAllNotes(): void;
   hideAllNotes(): void;
   resetNoteBox(mode: "position" | "size" | "all"): void;
+  newComment?(): void;
+  replyComment?(): void;
+  toggleCommentResolved?(): void;
+  deleteCommentThread?(): void;
+  previousComment?(): void;
+  nextComment?(): void;
   toggleProtection(): void;
   toggleCellsLock(): void;
   editableRanges(): void;
@@ -55,14 +63,33 @@ const props = withDefaults(
     hasNotes: boolean;
     hasSelectedNotes?: boolean;
     showActiveNote: boolean;
+    hasComment?: boolean;
+    hasComments?: boolean;
+    hasSelectedComments?: boolean;
+    isCommentResolved?: boolean;
     editSessionId?: string;
   }>(),
-  { hasSelectedNotes: undefined, editSessionId: undefined, objectsReadOnly: undefined },
+  {
+    hasSelectedNotes: undefined,
+    hasComment: false,
+    hasComments: false,
+    hasSelectedComments: undefined,
+    isCommentResolved: false,
+    editSessionId: undefined,
+    objectsReadOnly: undefined,
+  },
 );
 
 const { t } = useAppI18n();
 const canDeleteNotes = computed(() => props.hasSelectedNotes ?? props.hasNote);
+const canDeleteComments = computed(() => props.hasSelectedComments ?? props.hasComment);
 const noteActionLabel = computed(() => t(props.hasNote ? "review.editNote" : "review.newNote"));
+const commentActionLabel = computed(() =>
+  t(props.hasComment ? "review.replyComment" : "review.newComment"),
+);
+const commentResolveLabel = computed(() =>
+  t(props.isCommentResolved ? "review.reopenComment" : "review.resolveComment"),
+);
 const protectionLabel = computed(() =>
   t(props.readOnly ? "review.unprotectSheet" : "review.protectSheet"),
 );
@@ -154,6 +181,59 @@ const protectionLabel = computed(() =>
           @show-all="actions.showAllNotes"
           @hide-all="actions.hideAllNotes"
         />
+      </div>
+    </section>
+    <section
+      class="review-toolbar__group"
+      role="group"
+      data-ribbon-group="review-comments"
+      :aria-label="t('review.groupComments')"
+    >
+      <RibbonButton
+        variant="tall"
+        :disabled="busy || (objectsReadOnly ?? readOnly)"
+        :label="commentActionLabel"
+        :text="commentActionLabel"
+        data-review-action="edit-comment"
+        @activate="hasComment ? actions.replyComment?.() : actions.newComment?.()"
+        ><MessageSquareText
+      /></RibbonButton>
+      <RibbonButton
+        variant="tall"
+        :disabled="busy || (objectsReadOnly ?? readOnly) || !hasComment"
+        :pressed="isCommentResolved"
+        :label="commentResolveLabel"
+        :text="commentResolveLabel"
+        data-review-action="resolve-comment"
+        @activate="actions.toggleCommentResolved?.()"
+        ><CheckCircle2
+      /></RibbonButton>
+      <RibbonButton
+        variant="tall"
+        :disabled="busy || (objectsReadOnly ?? readOnly) || !canDeleteComments"
+        :label="t('review.deleteComment')"
+        :text="t('review.deleteComment')"
+        data-review-action="delete-comment"
+        @activate="actions.deleteCommentThread?.()"
+        ><Trash2
+      /></RibbonButton>
+      <div class="review-toolbar__stack">
+        <RibbonButton
+          :disabled="busy || !hasComments"
+          :label="t('review.previousComment')"
+          :text="t('review.previousComment')"
+          data-review-action="previous-comment"
+          @activate="actions.previousComment?.()"
+          ><ChevronUp
+        /></RibbonButton>
+        <RibbonButton
+          :disabled="busy || !hasComments"
+          :label="t('review.nextComment')"
+          :text="t('review.nextComment')"
+          data-review-action="next-comment"
+          @activate="actions.nextComment?.()"
+          ><ChevronDown
+        /></RibbonButton>
       </div>
     </section>
     <section

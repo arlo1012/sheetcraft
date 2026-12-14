@@ -8,6 +8,8 @@ import { getFormulaReferenceTokens } from "../../../shared/formula-editing/formu
 import type { FormulaReferenceEditor } from "../../../shared/formula-editing/formula-editor-contract";
 import type { CellEditSession } from "../../../shared/cell-editing/useCellEditSession";
 import CellTextInput from "../../../shared/cell-editing/CellTextInput.vue";
+import type { CellStyle } from "@sheetcraft/core/style";
+import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import type { Rect, Size } from "@sheetcraft/sheet-engine/geometry";
 
 const { t } = useAppI18n();
@@ -24,6 +26,8 @@ const props = defineProps<{
   viewportSize: Size;
   style?: CSSProperties;
   frameStyle?: CSSProperties;
+  baseStyle?: Readonly<CellStyle>;
+  theme?: WorkbookTheme;
   editSession?: CellEditSession;
   scale?: number;
   definedNames?: readonly string[];
@@ -423,8 +427,16 @@ function onKeydown(event: KeyboardEvent): void {
   emit("keydown", event);
 }
 
+function setSelectionRange(start: number, end: number): void {
+  const input = inputRef.value;
+  if (!input) return;
+  input.setSelectionRange(start, end, "forward");
+  captureSelection();
+}
+
 defineExpose({
   focus,
+  setSelectionRange,
   insertLineBreak,
   insertText,
   get formulaReferenceEditor() {
@@ -450,6 +462,8 @@ defineExpose({
       :class="{ 'is-wrapped': wrapText }"
       :model-value="modelValue"
       :font-runs="editSession.state.draftFontRuns"
+      :base-style="baseStyle"
+      :theme="theme"
       :edit-session="editSession"
       surface="grid"
       :label="accessibleLabel"

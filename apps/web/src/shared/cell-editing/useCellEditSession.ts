@@ -1,12 +1,15 @@
 import type { CellAddress } from "@sheetcraft/core/workbook";
-import type { CellContent, CellTextFontRun } from "@sheetcraft/core/formula";
+import type { CellContent, CellTextFontRun, CellTextRunStyle } from "@sheetcraft/core/formula";
+import type { CellStyle } from "@sheetcraft/core/style";
 import { formatCellContentForInput } from "@sheetcraft/core/input";
 import {
   areCellTextFontRunsEqual,
   cloneCellTextFontRuns,
-  getCellTextFontOverride,
+  getCellTextRunStyleOverride,
+  getCellTextStyleSegments,
   isCellTextBoundary,
   normalizeCellTextFontRuns,
+  normalizeCellTextRunStyle,
   replaceCellTextByDiff,
   replaceCellTextRange,
   type CellTextDocument,
@@ -26,9 +29,21 @@ export type CellEditTarget = {
 export type CellEditContext = CellEditTarget & {
   input: string;
   content?: CellContent | null;
+  /** Optional cell-level style for inherited formatting state and toggles. */
+  baseStyle?: Readonly<CellStyle>;
   /** Matches the owner's existing Text number-format input contract. */
   asText?: boolean;
 };
+
+export type CellTextRunFormatPatch = Partial<{
+  [Key in keyof CellTextRunStyle]: CellTextRunStyle[Key] | null;
+}>;
+
+export type CellEditSelectionFormatState = Readonly<{
+  canFormat: boolean;
+  style: CellTextRunStyle;
+  mixed: Partial<Record<keyof CellTextRunStyle, true>>;
+}>;
 
 export type CellEditCommit = CellEditTarget & {
   input: string;
@@ -113,6 +128,151 @@ function clampSelectionOffset(offset: number, length: number): number {
   return Math.max(0, Math.min(Math.trunc(offset), length));
 }
 
+function cloneRunStyle(style: CellTextRunStyle | undefined): CellTextRunStyle | undefined {
+  if (!style) return undefined;
+  return normalizeCellTextRunStyle({
+    ...(style.fontFamily !== undefined ? { fontFamily: style.fontFamily } : {}),
+    ...(style.fontTheme !== undefined ? { fontTheme: style.fontTheme } : {}),
+    ...(style.fontSize !== undefined ? { fontSize: style.fontSize } : {}),
+    ...(style.bold !== undefined ? { bold: style.bold } : {}),
+    ...(style.italic !== undefined ? { italic: style.italic } : {}),
+    ...(style.underline !== undefined ? { underline: style.underline } : {}),
+    ...(style.strikethrough !== undefined ? { strikethrough: style.strikethrough } : {}),
+    ...(style.fontScript !== undefined ? { fontScript: style.fontScript } : {}),
+    ...(style.textColor !== undefined ? { textColor: style.textColor } : {}),
+    ...(style.textColorTheme !== undefined ? { textColorTheme: { ...style.textColorTheme } } : {}),
+  });
+}
+
+type MutableRunStyle = { -readonly [K in keyof CellTextRunStyle]?: CellTextRunStyle[K] };
+
+function effectiveStyleAtSegment(
+  runStyle: CellTextRunStyle | undefined,
+  baseStyle?: Readonly<CellStyle>,
+): MutableRunStyle {
+  const effective: MutableRunStyle = {};
+  const fontFamily = runStyle?.fontFamily ?? baseStyle?.fontFamily;
+  if (fontFamily !== undefined) effective.fontFamily = fontFamily;
+  const fontTheme =
+    runStyle?.fontFamily !== undefined ? undefined : (runStyle?.fontTheme ?? baseStyle?.fontTheme);
+  if (fontTheme !== undefined) effective.fontTheme = fontTheme;
+  const fontSize = runStyle?.fontSize ?? baseStyle?.fontSize;
+  if (fontSize !== undefined) effective.fontSize = fontSize;
+  const bold = runStyle?.bold !== undefined ? runStyle.bold : baseStyle?.bold;
+  if (bold !== undefined) effective.bold = bold;
+  const italic = runStyle?.italic !== undefined ? runStyle.italic : baseStyle?.italic;
+  if (italic !== undefined) effective.italic = italic;
+  const underline =
+    runStyle?.underline === false ? false : (runStyle?.underline ?? baseStyle?.underline);
+  if (underline !== undefined) effective.underline = underline;
+  const strikethrough =
+    runStyle?.strikethrough !== undefined ? runStyle.strikethrough : baseStyle?.strikethrough;
+  if (strikethrough !== undefined) effective.strikethrough = strikethrough;
+  const fontScript =
+    runStyle?.fontScript === false ? false : (runStyle?.fontScript ?? baseStyle?.fontScript);
+  if (fontScript !== undefined) effective.fontScript = fontScript;
+  const textColor = runStyle?.textColor ?? baseStyle?.textColor;
+  if (textColor !== undefined) effective.textColor = textColor;
+  const textColorTheme =
+    runStyle?.textColor !== undefined
+      ? undefined
+      : (runStyle?.textColorTheme ?? baseStyle?.textColorTheme);
+  if (textColorTheme !== undefined) effective.textColorTheme = { ...textColorTheme };
+  return effective;
+}
+
+function areEffectiveFieldValuesEqual(
+  key: keyof CellTextRunStyle,
+  left: CellTextRunStyle[keyof CellTextRunStyle],
+  right: CellTextRunStyle[keyof CellTextRunStyle],
+): boolean {
+  if (key === "textColorTheme") {
+    const l = left as CellTextRunStyle["textColorTheme"];
+    const r = right as CellTextRunStyle["textColorTheme"];
+    return l?.slot === r?.slot && l?.tint === r?.tint;
+  }
+  return left === right;
+}
+
+function mergeRunStyleWithPatch(
+  existing: CellTextRunStyle | undefined,
+  patch: CellTextRunFormatPatch,
+  baseStyle?: Readonly<CellStyle>,
+): CellTextRunStyle | undefined {
+  const next: MutableRunStyle = cloneRunStyle(existing) ?? {};
+  if (patch.fontFamily !== undefined) {
+    if (patch.fontFamily === null) delete next.fontFamily;
+    else {
+      next.fontFamily = patch.fontFamily;
+      delete next.fontTheme;
+    }
+  }
+  if (patch.fontTheme !== undefined) {
+    if (patch.fontTheme === null) delete next.fontTheme;
+    else {
+      next.fontTheme = patch.fontTheme;
+      delete next.fontFamily;
+    }
+  }
+  if (patch.fontSize !== undefined) {
+    if (patch.fontSize === null) delete next.fontSize;
+    else next.fontSize = patch.fontSize;
+  }
+  if (patch.bold !== undefined) {
+    if (patch.bold === null || (baseStyle !== undefined && !baseStyle.bold && patch.bold === false))
+      delete next.bold;
+    else next.bold = patch.bold;
+  }
+  if (patch.italic !== undefined) {
+    if (
+      patch.italic === null ||
+      (baseStyle !== undefined && !baseStyle.italic && patch.italic === false)
+    )
+      delete next.italic;
+    else next.italic = patch.italic;
+  }
+  if (patch.underline !== undefined) {
+    if (
+      patch.underline === null ||
+      (baseStyle !== undefined && !baseStyle.underline && patch.underline === false)
+    ) {
+      delete next.underline;
+    } else next.underline = patch.underline;
+  }
+  if (patch.strikethrough !== undefined) {
+    if (
+      patch.strikethrough === null ||
+      (baseStyle !== undefined && !baseStyle.strikethrough && patch.strikethrough === false)
+    ) {
+      delete next.strikethrough;
+    } else next.strikethrough = patch.strikethrough;
+  }
+  if (patch.fontScript !== undefined) {
+    if (
+      patch.fontScript === null ||
+      (baseStyle !== undefined && !baseStyle.fontScript && patch.fontScript === false)
+    ) {
+      delete next.fontScript;
+    } else next.fontScript = patch.fontScript;
+  }
+  if (patch.textColor !== undefined) {
+    if (patch.textColor === null) delete next.textColor;
+    else {
+      next.textColor = patch.textColor;
+      delete next.textColorTheme;
+    }
+  }
+  if (patch.textColorTheme !== undefined) {
+    if (patch.textColorTheme === null) delete next.textColorTheme;
+    else {
+      next.textColorTheme = { ...patch.textColorTheme };
+      delete next.textColor;
+    }
+  }
+  const normalized = normalizeCellTextRunStyle(next);
+  return Object.keys(normalized).length ? normalized : undefined;
+}
+
 export function useCellEditSession(options: {
   onCommit: (payload: CellEditCommit) => void | boolean;
 }) {
@@ -132,14 +292,15 @@ export function useCellEditSession(options: {
     mode: "edit",
   });
   const state = readonly(mutableState);
-  // Presence matters: an absent fontFamily explicitly means the inherited cell font.
-  type TypingFontAffinity = { caret: number; surface: CellEditSurface; fontFamily?: string };
+  // Presence matters: an absent style explicitly means the inherited cell style.
+  type TypingFontAffinity = { caret: number; surface: CellEditSurface; style?: CellTextRunStyle };
   type DraftSnapshot = CellTextDocument & {
     selection: CellEditSelection;
     typingFontAffinity?: TypingFontAffinity;
   };
   type DraftEdit = CellTextDocument & { typingFontAffinity?: TypingFontAffinity };
   let typingFontAffinity: TypingFontAffinity | undefined;
+  let sessionBaseStyle: CellStyle | undefined;
   let compositionStart: DraftSnapshot | undefined;
   let pendingInput: DraftSnapshot | undefined;
   const undoDrafts: DraftSnapshot[] = [];
@@ -210,7 +371,13 @@ export function useCellEditSession(options: {
         typingFontAffinity && mutableState.selection.start !== mutableState.selection.end
           ? { start: typingFontAffinity.caret, end: typingFontAffinity.caret, direction: "none" }
           : { ...mutableState.selection },
-      ...(typingFontAffinity ? { typingFontAffinity: { ...typingFontAffinity } } : {}),
+      typingFontAffinity: typingFontAffinity
+        ? {
+            caret: typingFontAffinity.caret,
+            surface: typingFontAffinity.surface,
+            ...(typingFontAffinity.style ? { style: cloneRunStyle(typingFontAffinity.style) } : {}),
+          }
+        : undefined,
     };
   }
 
@@ -269,8 +436,8 @@ export function useCellEditSession(options: {
         plainInsertion
           ? undefined
           : preservedAffinity
-            ? preservedAffinity.fontFamily
-            : getCellTextFontOverride(before, start, start === end ? "backward" : "forward"),
+            ? preservedAffinity.style
+            : getCellTextRunStyleOverride(before, start, start === end ? "backward" : "forward"),
       );
       return {
         ...document,
@@ -314,6 +481,7 @@ export function useCellEditSession(options: {
     compositionStart = undefined;
     pendingInput = undefined;
     typingFontAffinity = undefined;
+    sessionBaseStyle = undefined;
     undoDrafts.length = 0;
     redoDrafts.length = 0;
     pastedDraft = false;
@@ -329,6 +497,7 @@ export function useCellEditSession(options: {
     if (mutableState.active) {
       if (!mutableState.owner || !areTargetsEqual(mutableState.owner, context)) return false;
       if (context.asText !== undefined) mutableState.asText = context.asText;
+      if (context.baseStyle !== undefined) sessionBaseStyle = { ...context.baseStyle };
       activateSurface(beginOptions.surface);
       return true;
     }
@@ -336,6 +505,7 @@ export function useCellEditSession(options: {
     const draft =
       beginOptions.mode === "append" ? context.input : (beginOptions.initialValue ?? "");
     const sourceFontRuns = getInputFontRuns(context.input, context.content);
+    sessionBaseStyle = context.baseStyle ? { ...context.baseStyle } : undefined;
     mutableState.active = true;
     mutableState.asText = context.asText === true;
     pastedDraft = false;
@@ -419,12 +589,12 @@ export function useCellEditSession(options: {
 
   function replaceSelection(
     text: string,
-    fontFamily?: string,
+    runStyle?: string | CellTextRunStyle,
     replacementOptions: CellTextReplacementOptions = {},
   ): boolean {
     if (!mutableState.active || mutableState.composing) return false;
     return replaceSelectionDocument(
-      replaceCellTextRange({ text: "" }, 0, 0, text, fontFamily),
+      replaceCellTextRange({ text: "" }, 0, 0, text, runStyle),
       replacementOptions,
     );
   }
@@ -470,9 +640,9 @@ export function useCellEditSession(options: {
       ? {
           caret: mutableState.selection.start,
           surface: mutableState.surface,
-          fontFamily: before.typingFontAffinity
-            ? before.typingFontAffinity.fontFamily
-            : getCellTextFontOverride(
+          style: before.typingFontAffinity
+            ? cloneRunStyle(before.typingFontAffinity.style)
+            : getCellTextRunStyleOverride(
                 before,
                 before.selection.start,
                 before.selection.start === before.selection.end ? "backward" : "forward",
@@ -499,7 +669,13 @@ export function useCellEditSession(options: {
     applyDocument(previous, false);
     typingFontAffinity =
       previous.typingFontAffinity?.surface === mutableState.surface
-        ? { ...previous.typingFontAffinity }
+        ? {
+            caret: previous.typingFontAffinity.caret,
+            surface: previous.typingFontAffinity.surface,
+            ...(previous.typingFontAffinity.style
+              ? { style: cloneRunStyle(previous.typingFontAffinity.style) }
+              : {}),
+          }
         : undefined;
     setSelection(previous.selection.start, previous.selection.end, previous.selection.direction);
     pendingInput = undefined;
@@ -653,6 +829,216 @@ export function useCellEditSession(options: {
     );
   }
 
+  function canFormatRichText(): boolean {
+    return (
+      mutableState.active &&
+      !mutableState.composing &&
+      (!mutableState.draft.startsWith("=") || mutableState.asText)
+    );
+  }
+
+  function resolveFormatRange(start?: number, end?: number): CellEditSelection {
+    const rawStart = start ?? mutableState.selection.start;
+    const rawEnd = end ?? mutableState.selection.end;
+    let clampedStart = clampSelectionOffset(rawStart, mutableState.draft.length);
+    let clampedEnd = clampSelectionOffset(rawEnd, mutableState.draft.length);
+    if (!isCellTextBoundary(mutableState.draft, clampedStart)) clampedStart--;
+    if (!isCellTextBoundary(mutableState.draft, clampedEnd)) clampedEnd++;
+    const graphemes = graphemeBoundaries();
+    clampedStart = previousBoundary(clampedStart, true);
+    clampedEnd = graphemes.find((offset) => offset >= clampedEnd) ?? mutableState.draft.length;
+    return {
+      start: Math.min(clampedStart, clampedEnd),
+      end: Math.max(clampedStart, clampedEnd),
+      direction: mutableState.selection.direction,
+    };
+  }
+
+  function getSelectionFormatState(
+    baseStyle: Readonly<CellStyle> | undefined = sessionBaseStyle,
+    rangeOverride?: { start?: number; end?: number },
+  ): CellEditSelectionFormatState {
+    const canFormat = canFormatRichText();
+    if (!canFormat) return { canFormat: false, style: {}, mixed: {} };
+    const { start, end } = resolveFormatRange(rangeOverride?.start, rangeOverride?.end);
+    const document: CellTextDocument = {
+      text: mutableState.draft,
+      ...(mutableState.draftFontRuns ? { fontRuns: mutableState.draftFontRuns } : {}),
+    };
+    if (start === end) {
+      const affinityStyle =
+        typingFontAffinity?.surface === mutableState.surface && typingFontAffinity.caret === start
+          ? typingFontAffinity.style
+          : getCellTextRunStyleOverride(document, start, "backward");
+      return {
+        canFormat: true,
+        style: effectiveStyleAtSegment(affinityStyle, baseStyle),
+        mixed: {},
+      };
+    }
+    const overlapping = getCellTextStyleSegments(document).filter(
+      (segment) => segment.start < end && segment.end > start,
+    );
+    if (!overlapping.length) {
+      return { canFormat: true, style: effectiveStyleAtSegment(undefined, baseStyle), mixed: {} };
+    }
+    const first = effectiveStyleAtSegment(overlapping[0], baseStyle);
+    const mixed: Partial<Record<keyof CellTextRunStyle, true>> = {};
+    const keys: (keyof CellTextRunStyle)[] = [
+      "fontFamily",
+      "fontTheme",
+      "fontSize",
+      "bold",
+      "italic",
+      "underline",
+      "strikethrough",
+      "fontScript",
+      "textColor",
+      "textColorTheme",
+    ];
+    for (const key of keys) {
+      for (let index = 1; index < overlapping.length; index++) {
+        const current = effectiveStyleAtSegment(overlapping[index], baseStyle);
+        if (!areEffectiveFieldValuesEqual(key, first[key], current[key])) {
+          mixed[key] = true;
+          delete first[key];
+          break;
+        }
+      }
+    }
+    return { canFormat: true, style: first, mixed };
+  }
+
+  function applySelectionFormat(
+    patch: CellTextRunFormatPatch,
+    formatOptions: {
+      start?: number;
+      end?: number;
+      baseStyle?: Readonly<CellStyle>;
+      toggle?: boolean;
+    } = {},
+  ): boolean {
+    if (!canFormatRichText()) return false;
+    const baseStyle = formatOptions.baseStyle ?? sessionBaseStyle;
+    const { start, end } = resolveFormatRange(formatOptions.start, formatOptions.end);
+    const document: CellTextDocument = {
+      text: mutableState.draft,
+      ...(mutableState.draftFontRuns ? { fontRuns: mutableState.draftFontRuns } : {}),
+    };
+
+    const resolvePatchForState = (state: CellEditSelectionFormatState): CellTextRunFormatPatch => {
+      if (!formatOptions.toggle) return patch;
+      const resolved: { -readonly [K in keyof CellTextRunFormatPatch]: CellTextRunFormatPatch[K] } =
+        {
+          ...patch,
+        };
+      if (patch.bold === true) {
+        const active = !state.mixed.bold && state.style.bold === true;
+        resolved.bold = active ? (baseStyle?.bold ? false : null) : baseStyle?.bold ? null : true;
+      }
+      if (patch.italic === true) {
+        const active = !state.mixed.italic && state.style.italic === true;
+        resolved.italic = active
+          ? baseStyle?.italic
+            ? false
+            : null
+          : baseStyle?.italic
+            ? null
+            : true;
+      }
+      if (patch.strikethrough === true) {
+        const active = !state.mixed.strikethrough && state.style.strikethrough === true;
+        resolved.strikethrough = active
+          ? baseStyle?.strikethrough
+            ? false
+            : null
+          : baseStyle?.strikethrough
+            ? null
+            : true;
+      }
+      if (patch.underline !== undefined && patch.underline !== null && patch.underline !== false) {
+        const active = !state.mixed.underline && state.style.underline === patch.underline;
+        resolved.underline = active
+          ? baseStyle?.underline
+            ? false
+            : null
+          : baseStyle?.underline === patch.underline
+            ? null
+            : patch.underline;
+      }
+      if (
+        patch.fontScript !== undefined &&
+        patch.fontScript !== null &&
+        patch.fontScript !== false
+      ) {
+        const active = !state.mixed.fontScript && state.style.fontScript === patch.fontScript;
+        resolved.fontScript = active
+          ? baseStyle?.fontScript
+            ? false
+            : null
+          : baseStyle?.fontScript === patch.fontScript
+            ? null
+            : patch.fontScript;
+      }
+      return resolved;
+    };
+
+    if (start === end) {
+      const state = getSelectionFormatState(baseStyle, { start, end });
+      const resolvedPatch = resolvePatchForState(state);
+      const currentStyle =
+        typingFontAffinity?.surface === mutableState.surface && typingFontAffinity.caret === start
+          ? typingFontAffinity.style
+          : getCellTextRunStyleOverride(document, start, "backward");
+      const nextStyle = mergeRunStyleWithPatch(currentStyle, resolvedPatch, baseStyle);
+      typingFontAffinity = {
+        caret: start,
+        surface: mutableState.surface,
+        ...(nextStyle ? { style: nextStyle } : {}),
+      };
+      mutableState.richTextMode = true;
+      mutableState.revision++;
+      return true;
+    }
+
+    const selectionState = getSelectionFormatState(baseStyle, { start, end });
+    const resolvedPatch = resolvePatchForState(selectionState);
+    const segments = getCellTextStyleSegments(document);
+    const nextRuns: CellTextFontRun[] = [];
+    for (const segment of segments) {
+      const segmentStyle = cloneRunStyle(segment);
+      if (segment.end <= start || segment.start >= end) {
+        if (segmentStyle) {
+          nextRuns.push({ start: segment.start, end: segment.end, ...segmentStyle });
+        }
+        continue;
+      }
+      if (segment.start < start && segmentStyle) {
+        nextRuns.push({ start: segment.start, end: start, ...segmentStyle });
+      }
+      const overlapStart = Math.max(start, segment.start);
+      const overlapEnd = Math.min(end, segment.end);
+      const patched = mergeRunStyleWithPatch(segmentStyle, resolvedPatch, baseStyle);
+      if (patched) {
+        nextRuns.push({ start: overlapStart, end: overlapEnd, ...patched });
+      }
+      if (segment.end > end && segmentStyle) {
+        nextRuns.push({ start: end, end: segment.end, ...segmentStyle });
+      }
+    }
+    const previousSelection = { ...mutableState.selection };
+    const normalizedRuns = normalizeCellTextFontRuns(mutableState.draft, nextRuns);
+    applyDocument({
+      text: mutableState.draft,
+      ...(normalizedRuns ? { fontRuns: normalizedRuns } : {}),
+    });
+    setSelection(previousSelection.start, previousSelection.end, previousSelection.direction);
+    pendingInput = undefined;
+    pendingInputPlain = false;
+    nextInputPlain = false;
+    return true;
+  }
+
   return {
     id,
     state,
@@ -662,6 +1048,8 @@ export function useCellEditSession(options: {
     prepareInput,
     replaceSelection,
     replaceSelectionDocument,
+    applySelectionFormat,
+    getSelectionFormatState,
     restoreDraft,
     undoDraft,
     redoDraft,

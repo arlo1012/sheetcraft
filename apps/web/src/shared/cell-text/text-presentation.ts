@@ -14,21 +14,23 @@ import {
   type CellTextLine as PlainCellTextLine,
 } from "@sheetcraft/sheet-engine/text-layout";
 import {
-  WRAPPED_CELL_LINE_HEIGHT,
-  type AutoRowHeightFont,
-  type TextMeasurer,
-} from "@sheetcraft/sheet-engine/row-height";
-import {
   getAttributedTextLineHeight,
   getAttributedTextLayoutLineHeights,
+  getAttributedTextSegments,
   measureAttributedText,
   requiresAttributedNativeBidiLayout,
   splitAttributedTextLines,
-  type MeasuredAttributedTextSegment,
+  type AttributedTextLayoutOptions,
   type AttributedTextLine,
+  type AttributedTextSegment,
+  type AutoRowHeightFont,
+  type MeasuredAttributedTextSegment,
 } from "@sheetcraft/sheet-engine/attributed-text-layout";
+import { type TextMeasurer, WRAPPED_CELL_LINE_HEIGHT } from "@sheetcraft/sheet-engine/row-height";
 import { normalizeCellTextFontRuns, type CellTextDocument } from "@sheetcraft/core/text-font-runs";
-import { getCellTextRenderFontSize } from "./font-presentation";
+import { resolveNumericHashOverflow } from "./numeric-overflow";
+import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
+import { getCellTextRenderFontSize, resolveCellStyleWithTheme } from "./font-presentation";
 
 export type ResolvedCellTextAlignment =
   | "left"
@@ -67,6 +69,10 @@ export type CellTextLayout = Readonly<{
   canvasBidiRequired?: true;
   /** Final display text, including fill expansion; native bidi must see whole paragraphs. */
   bidiDocument?: CellTextDocument;
+  /** Pre-resolved attributed segments matching bidiDocument for DOM overlay rendering. */
+  bidiSegments?: readonly AttributedTextSegment[];
+  /** Base cell style with theme fonts/colors resolved. */
+  resolvedBaseStyle?: CellStyle;
 }>;
 
 export function resolveCellTextDirection(
@@ -106,18 +112,26 @@ export function isCellTextWrapped(style?: Readonly<CellStyle>): boolean {
   );
 }
 
-export function getCellTextFont(style?: Readonly<CellStyle>): AutoRowHeightFont {
+export function getCellTextFont(
+  style?: Readonly<CellStyle>,
+  theme?: WorkbookTheme,
+): AutoRowHeightFont {
+  const resolved = theme ? resolveCellStyleWithTheme(style, theme) : style;
   return {
-    family: style?.fontFamily ?? DEFAULT_CELL_FONT_FAMILY,
-    size: style?.fontSize ?? DEFAULT_CELL_FONT_SIZE,
-    weight: style?.bold ? 700 : 400,
-    italic: Boolean(style?.italic),
+    family: resolved?.fontFamily ?? DEFAULT_CELL_FONT_FAMILY,
+    size: resolved?.fontSize ?? DEFAULT_CELL_FONT_SIZE,
+    weight: resolved?.bold ? 700 : 400,
+    italic: Boolean(resolved?.italic),
   };
 }
 
 /** The measurement font mirrors rendered scripts without mutating workbook style data. */
-export function getCellTextRenderFont(style?: Readonly<CellStyle>): AutoRowHeightFont {
-  return { ...getCellTextFont(style), size: getCellTextRenderFontSize(style) };
+export function getCellTextRenderFont(
+  style?: Readonly<CellStyle>,
+  theme?: WorkbookTheme,
+): AutoRowHeightFont {
+  const resolved = theme ? resolveCellStyleWithTheme(style, theme) : style;
+  return { ...getCellTextFont(resolved), size: getCellTextRenderFontSize(resolved) };
 }
 
 export function getCellIndentPixels(
@@ -146,6 +160,7 @@ function expandedNumberFill(
   width: number,
   font: AutoRowHeightFont,
   measurer: TextMeasurer,
+  layoutOptions?: AttributedTextLayoutOptions,
 ): CellTextDocument {
   if (!fill) return document;
   if (document.fontRuns?.length && !fillFontRuns)
@@ -165,7 +180,7 @@ function expandedNumberFill(
   };
   const characterWidth = measurer.measure(fill.character, font);
   const unfilledWidth = unfilled.fontRuns.length
-    ? measureAttributedText(unfilled, font, measurer)
+    ? measureAttributedText(unfilled, font, measurer, layoutOptions)
     : measurer.measure(unfilled.text, font);
   const remaining = width - unfilledWidth;
   const repetitions =
@@ -209,12 +224,18 @@ export function layoutCellText(options: {
   fillFontRuns?: CellTextFillFontRuns;
   value?: FormulaValue;
   style?: Readonly<CellStyle>;
+  theme?: WorkbookTheme;
   fill?: CellNumberFormatPresentation["fill"];
   width: number;
   height: number;
   measurer: TextMeasurer;
 }): CellTextLayout {
-  const { text, value, style, measurer } = options;
+  const { text, value, style, theme, measurer } = options;
+  const resolvedStyle = theme ? resolveCellStyleWithTheme(style, theme) : style;
+  const layoutOptions: AttributedTextLayoutOptions | undefined =
+    style || theme
+      ? { ...(style ? { baseStyle: style } : {}), ...(theme ? { theme } : {}) }
+      : undefined;
   const direction = resolveCellTextDirection(text, style?.textDirection);
   const horizontal = resolveCellHorizontalAlignment(style?.horizontalAlign, value, direction);
   const wrap = isCellTextWrapped(style);
@@ -228,7 +249,8 @@ export function layoutCellText(options: {
     (horizontal === "right" || horizontal === "distributed" ? indent : 0);
   const availableWidth = Math.max(1, options.width - leftInset - rightInset);
   const availableHeight = Math.max(0, options.height - 4);
-  let font = getCellTextRenderFont(style);
+  let attributedBaseFont: AutoRowHeightFont = getCellTextFont(resolvedStyle);
+  let font: AutoRowHeightFont = getCellTextRenderFont(resolvedStyle);
   let lineHeight = font.size * WRAPPED_CELL_LINE_HEIGHT;
   const angle = typeof style?.textRotation === "number" ? -style.textRotation : 0;
   const radians = (angle * Math.PI) / 180;
@@ -240,19 +262,27 @@ export function layoutCellText(options: {
     options.fill,
     options.fillFontRuns,
     availableWidth,
-    font,
+    options.fontRuns?.length ? attributedBaseFont : font,
     measurer,
+    layoutOptions,
   );
   const attributed = Boolean(renderedDocument.fontRuns?.length);
   const measure = (document: CellTextDocument) =>
     attributed
-      ? measureAttributedText(document, font, measurer)
+      ? measureAttributedText(document, attributedBaseFont, measurer, layoutOptions)
       : measurer.measure(document.text, font);
   if (attributed && style?.shrinkToFit && !multiline && !stacked && horizontal !== "fill") {
     lineHeight = Math.max(
       lineHeight,
-      ...splitAttributedTextLines(renderedDocument, availableWidth, font, measurer, false).map(
-        (line) => getAttributedTextLineHeight(line, font, WRAPPED_CELL_LINE_HEIGHT),
+      ...splitAttributedTextLines(
+        renderedDocument,
+        availableWidth,
+        attributedBaseFont,
+        measurer,
+        false,
+        layoutOptions,
+      ).map((line) =>
+        getAttributedTextLineHeight(line, attributedBaseFont, WRAPPED_CELL_LINE_HEIGHT),
       ),
     );
   }
@@ -260,7 +290,13 @@ export function layoutCellText(options: {
     const naturalWidth = measure(renderedDocument);
     const rotatedWidth = naturalWidth * Math.abs(cosine) + lineHeight * Math.abs(sine);
     const factor = rotatedWidth > 0 ? Math.min(1, availableWidth / rotatedWidth) : 1;
-    font = { ...font, size: Math.max(1, font.size * factor) };
+    const scaleOpt = factor < 1 ? { scale: factor } : {};
+    font = { ...font, size: Math.max(1, font.size * factor), ...scaleOpt };
+    attributedBaseFont = {
+      ...attributedBaseFont,
+      size: Math.max(1, attributedBaseFont.size * factor),
+      ...scaleOpt,
+    };
     lineHeight = font.size * WRAPPED_CELL_LINE_HEIGHT;
   }
   if (horizontal === "fill" && text) {
@@ -269,10 +305,29 @@ export function layoutCellText(options: {
       textWidth > 0 ? Math.min(10000, Math.max(1, Math.floor(availableWidth / textWidth))) : 1;
     renderedDocument = repeatTextDocument(renderedDocument, count);
   }
+  const numericOverflow = resolveNumericHashOverflow({
+    text: renderedDocument.text,
+    value: options.value,
+    style,
+    availableWidth,
+    font,
+    measurer,
+    horizontal,
+  });
+  if (numericOverflow.overflowed) {
+    renderedDocument = { text: numericOverflow.text };
+  }
 
   const renderedText = renderedDocument.text;
   const canvasBidiRequired =
-    attributed && !stacked && requiresAttributedNativeBidiLayout(renderedDocument, font, direction);
+    attributed &&
+    !stacked &&
+    requiresAttributedNativeBidiLayout(
+      renderedDocument,
+      attributedBaseFont,
+      direction,
+      layoutOptions,
+    );
   let lines: CellTextLine[] = [];
   let width: number;
   let naturalHeight: number;
@@ -281,9 +336,10 @@ export function layoutCellText(options: {
     const paragraphs = splitAttributedTextLines(
       renderedDocument,
       availableWidth,
-      font,
+      attributedBaseFont,
       measurer,
       false,
+      layoutOptions,
     );
     const columns = paragraphs.map((paragraph) => {
       let offset = paragraph.start;
@@ -293,7 +349,8 @@ export function layoutCellText(options: {
         offset += grapheme.length;
         while (paragraph.segments[segmentIndex] && paragraph.segments[segmentIndex]!.end <= start)
           segmentIndex++;
-        const graphemeFont = paragraph.segments[segmentIndex]?.font ?? font;
+        const sourceSegment = paragraph.segments[segmentIndex];
+        const graphemeFont = sourceSegment?.font ?? font;
         const metrics = measurer.measureMetrics?.(grapheme, graphemeFont);
         const validExtents =
           metrics &&
@@ -301,7 +358,7 @@ export function layoutCellText(options: {
           metrics.ascent >= 0 &&
           Number.isFinite(metrics.descent) &&
           metrics.descent >= 0;
-        const segments = [
+        const segments: MeasuredAttributedTextSegment[] = [
           {
             text: grapheme,
             start,
@@ -312,6 +369,19 @@ export function layoutCellText(options: {
                 ? metrics.width
                 : measurer.measure(grapheme, graphemeFont),
             ...(validExtents ? { ascent: metrics.ascent, descent: metrics.descent } : {}),
+            ...(sourceSegment?.underline !== undefined
+              ? { underline: sourceSegment.underline }
+              : {}),
+            ...(sourceSegment?.strikethrough ? { strikethrough: true } : {}),
+            ...(sourceSegment?.fontScript !== undefined
+              ? { fontScript: sourceSegment.fontScript }
+              : {}),
+            ...(sourceSegment?.textColor !== undefined
+              ? { textColor: sourceSegment.textColor }
+              : {}),
+            ...(sourceSegment?.baseFontSize !== undefined
+              ? { baseFontSize: sourceSegment.baseFontSize }
+              : {}),
           },
         ];
         const ascent = segments.every((segment) => segment.ascent !== undefined)
@@ -326,7 +396,11 @@ export function layoutCellText(options: {
           ascent,
           descent,
           textWidth: segments.reduce((total, segment) => total + segment.width, 0),
-          height: getAttributedTextLineHeight({ ascent, descent }, font, WRAPPED_CELL_LINE_HEIGHT),
+          height: getAttributedTextLineHeight(
+            { ascent, descent, segments },
+            attributedBaseFont,
+            WRAPPED_CELL_LINE_HEIGHT,
+          ),
         };
       });
     });
@@ -404,7 +478,14 @@ export function layoutCellText(options: {
     });
   } else {
     const attributedParagraphs = attributed
-      ? splitAttributedTextLines(renderedDocument, availableWidth, font, measurer, wrap)
+      ? splitAttributedTextLines(
+          renderedDocument,
+          availableWidth,
+          attributedBaseFont,
+          measurer,
+          wrap,
+          layoutOptions,
+        )
       : undefined;
     const paragraphs =
       attributedParagraphs ??
@@ -413,9 +494,10 @@ export function layoutCellText(options: {
       ? getAttributedTextLayoutLineHeights(
           renderedDocument,
           attributedParagraphs,
-          font,
+          attributedBaseFont,
           WRAPPED_CELL_LINE_HEIGHT,
           direction,
+          layoutOptions,
         )
       : paragraphs.map(() => lineHeight);
     if (attributed) lineHeight = Math.max(...heights);
@@ -518,8 +600,17 @@ export function layoutCellText(options: {
     angle,
     rotationX: -minimumX,
     rotationY: -minimumY,
+    ...(resolvedStyle ? { resolvedBaseStyle: resolvedStyle } : {}),
     ...(canvasBidiRequired
-      ? { canvasBidiRequired: true as const, bidiDocument: renderedDocument }
+      ? {
+          canvasBidiRequired: true as const,
+          bidiDocument: renderedDocument,
+          bidiSegments: getAttributedTextSegments(
+            renderedDocument,
+            attributedBaseFont,
+            layoutOptions,
+          ),
+        }
       : {}),
   };
 }

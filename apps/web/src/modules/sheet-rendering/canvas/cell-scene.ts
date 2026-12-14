@@ -14,9 +14,13 @@ import type { Rect } from "@sheetcraft/sheet-engine/geometry";
 import type { SheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import type { TextMeasurer } from "@sheetcraft/sheet-engine/text-layout";
 import { layoutCellText, type CellTextLayout } from "../../../shared/cell-text/text-presentation";
-import { getCellValuePresentationForGrid } from "../cell-value-presentation";
+import {
+  getCellValuePresentationForGrid,
+  type GridCellValuePresentation,
+} from "../cell-value-presentation";
 import { createCellTextSpanResolver, type CellTextSpan } from "../cell-text-spans";
 import type { SheetDisplaySnapshot } from "./sheet-display-snapshot";
+import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { getConditionalFormatIconSlot } from "../../../shared/conditional-formatting/conditional-format-painter";
 
 export const SHEET_PANE_IDS = ["topLeft", "top", "left", "body"] as const;
@@ -40,6 +44,8 @@ export type CanvasCellContent = {
 export type CanvasCell = {
   address: CellAddress;
   hasNote: boolean;
+  hasComment?: boolean;
+  commentResolved?: boolean;
   /** Sheet coordinates, before a pane's scroll transform. */
   rect: Rect;
   contentRect: Rect;
@@ -57,6 +63,7 @@ type PresentationOptions = {
   locale: string;
   dateSystem: ExcelDateSystem;
   fontRevision: number;
+  showFormulas?: boolean;
 };
 
 type CachedContent = {
@@ -65,6 +72,7 @@ type CachedContent = {
   width: number;
   height: number;
   display?: SheetDisplaySnapshot;
+  theme: WorkbookTheme;
   spillRoot?: CellAddress;
   spillValue?: FormulaValue;
   content: CanvasCellContent;
@@ -95,7 +103,8 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
       previous?.display.sheet !== options.display.sheet ||
       previous.locale !== options.locale ||
       previous.dateSystem !== options.dateSystem ||
-      previous.fontRevision !== options.fontRevision
+      previous.fontRevision !== options.fontRevision ||
+      Boolean(previous.showFormulas) !== Boolean(options.showFormulas)
     ) {
       contents.clear();
     }
@@ -150,6 +159,9 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
         ? options.display
         : undefined;
     const cached = contents.get(key);
+    const usesThemeReference =
+      Boolean(displayStyle?.textColorTheme) ||
+      Boolean(cached?.content.fontRuns?.some((run) => run.textColorTheme || run.fontTheme));
     if (
       cached &&
       cached.cell === cell &&
@@ -158,6 +170,7 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
       cached.height === rect.height &&
       // Plain cells can inherit a different theme font without a stored style change.
       cached.content.style?.fontFamily === displayStyle?.fontFamily &&
+      (!usesThemeReference || cached.theme === options.display.theme) &&
       cached.display === formulaEvaluator &&
       cached.spillRoot?.row === spill?.root.row &&
       cached.spillRoot?.column === spill?.root.column &&
@@ -166,29 +179,40 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
       return cached.content;
     }
     const displayCell = cell ?? source;
-    const image = displayCell?.content?.kind === "image" ? displayCell.content.image : undefined;
+    const formulaContent =
+      options.showFormulas && cell?.content?.kind === "formula" ? cell.content : undefined;
+    const image =
+      !formulaContent && displayCell?.content?.kind === "image"
+        ? displayCell.content.image
+        : undefined;
     const value = image ? null : (spill?.value ?? options.display.getComputedValue(sourceAddress));
-    const presentation = getCellValuePresentationForGrid(
-      value,
-      displayStyle,
-      options.locale,
-      options.dateSystem,
-      source?.content,
-    );
-    const style = presentation.color
-      ? { ...displayStyle, textColor: presentation.color }
-      : displayStyle;
-    const conditionalFormatVisual = options.display.getConditionalFormatVisual(
-      spill ? address : sourceAddress,
-    );
+    const presentation: GridCellValuePresentation = formulaContent
+      ? { text: formulaContent.formula.source }
+      : getCellValuePresentationForGrid(
+          value,
+          displayStyle,
+          options.locale,
+          options.dateSystem,
+          source?.content,
+        );
+    const style = formulaContent
+      ? { ...displayStyle, horizontalAlignment: "left" as const }
+      : presentation.color
+        ? { ...displayStyle, textColor: presentation.color }
+        : displayStyle;
+    const conditionalFormatVisual = formulaContent
+      ? undefined
+      : options.display.getConditionalFormatVisual(spill ? address : sourceAddress);
     const hideValue =
-      conditionalFormatVisual?.dataBar?.showValue === false ||
-      conditionalFormatVisual?.iconSet?.showValue === false;
+      !formulaContent &&
+      (conditionalFormatVisual?.dataBar?.showValue === false ||
+        conditionalFormatVisual?.iconSet?.showValue === false);
     const iconSlot = getConditionalFormatIconSlot(rect, conditionalFormatVisual);
     const textWidth = Math.max(0, rect.width - 1 - iconSlot);
-    const sparklineSeries = displayCell?.sparkline
-      ? resolveSparklineSeries(displayCell.sparkline)
-      : undefined;
+    const sparklineSeries =
+      !formulaContent && displayCell?.sparkline
+        ? resolveSparklineSeries(displayCell.sparkline)
+        : undefined;
     const content: CanvasCellContent = {
       text: hideValue ? "" : presentation.text,
       ...(!hideValue && presentation.fontRuns ? { fontRuns: presentation.fontRuns } : {}),
@@ -198,12 +222,12 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
       style,
       ...(conditionalFormatVisual ? { conditionalFormatVisual } : {}),
       ...(image ? { image } : {}),
-      ...(displayCell?.sparkline
+      ...(sparklineSeries && displayCell?.sparkline
         ? {
             sparkline: {
               definition: displayCell.sparkline,
-              ...sparklineSeries!,
-              scale: resolveSparklineScale(displayCell.sparkline, sparklineSeries!.values),
+              ...sparklineSeries,
+              scale: resolveSparklineScale(displayCell.sparkline, sparklineSeries.values),
             },
           }
         : {}),
@@ -212,8 +236,9 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
             textLayout: (() => {
               const textLayout = layoutCellText({
                 text: presentation.text,
-                value,
+                value: formulaContent ? undefined : value,
                 style,
+                theme: options.display.theme,
                 fill: presentation.fill,
                 fontRuns: presentation.fontRuns,
                 fillFontRuns: presentation.fillFontRuns,
@@ -231,6 +256,7 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
       source,
       width: rect.width,
       height: rect.height,
+      theme: options.display.theme,
       display: formulaEvaluator,
       ...(spill ? { spillRoot: { ...spill.root }, spillValue: spill.value } : {}),
       content,
@@ -337,9 +363,14 @@ export function createSheetCanvasScene(
         const source = span?.kind === "centerContinuous" ? span.source : anchor;
         if (source !== anchor) retained.add(`${source.row}:${source.column}`);
         const style = options.display.getCellStyle(anchor);
+        const rawCell = options.display.sheet.cells.get(key);
+        const comments = rawCell?.threadedComments;
+        const rootComment = comments?.find((comment) => !comment.parentId) ?? comments?.[0];
         cells.push({
           address: anchor,
-          hasNote: Boolean(options.display.sheet.cells.get(key)?.note),
+          hasNote: Boolean(rawCell?.note),
+          hasComment: Boolean(comments?.length),
+          commentResolved: Boolean(rootComment?.done),
           rect,
           contentRect,
           content: cache.getContent(source, contentRect, span, style),

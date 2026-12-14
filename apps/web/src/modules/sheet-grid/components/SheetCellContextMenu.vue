@@ -24,7 +24,9 @@ import {
   ListChecks,
   ListMinus,
   MessageSquarePlus,
+  MessageSquareText,
   MessageSquareX,
+  CheckCircle2,
   MoveUpRight,
   Paintbrush,
   Plus,
@@ -70,6 +72,8 @@ const props = withDefaults(
     groupPivotField?: boolean;
     ungroupPivotField?: boolean;
     hasNote?: boolean;
+    hasComment?: boolean;
+    commentResolved?: boolean;
     hasHyperlink?: boolean;
     hyperlinkDisabled?: boolean;
     readOnly?: boolean;
@@ -94,6 +98,10 @@ const emit = defineEmits<{
   previewImage: [];
   editNote: [];
   deleteNote: [];
+  newComment: [];
+  replyComment: [];
+  toggleCommentResolved: [];
+  deleteComment: [];
   hyperlink: [action: "edit" | "open" | "remove"];
   clear: [];
   action: [action: SheetContextAction];
@@ -371,6 +379,29 @@ function onSubmenuKeydown(event: KeyboardEvent): void {
           @select="emit('deleteNote')"
           ><template #icon><MessageSquareX :size="16" /></template
           >{{ t("review.deleteNotes") }}</MenuItem
+        >
+        <MenuItem
+          data-cell-action="comment-reply"
+          :disabled="readOnly"
+          @select="hasComment ? emit('replyComment') : emit('newComment')"
+          ><template #icon><MessageSquareText :size="16" /></template
+          >{{ t(hasComment ? "review.replyComment" : "review.newComment") }}</MenuItem
+        >
+        <MenuItem
+          v-if="hasComment"
+          data-cell-action="comment-resolve"
+          :disabled="readOnly"
+          @select="emit('toggleCommentResolved')"
+          ><template #icon><CheckCircle2 :size="16" /></template
+          >{{ t(commentResolved ? "review.reopenComment" : "review.resolveComment") }}</MenuItem
+        >
+        <MenuItem
+          v-if="hasComment"
+          data-cell-action="comment-delete"
+          danger
+          :disabled="readOnly"
+          @select="emit('deleteComment')"
+          ><template #icon><Trash2 :size="16" /></template>{{ t("review.deleteThread") }}</MenuItem
         >
         <MenuSeparator />
         <MenuItem v-if="hasHyperlink" @select="emit('hyperlink', 'open')">

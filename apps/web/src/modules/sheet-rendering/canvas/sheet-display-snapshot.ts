@@ -47,6 +47,7 @@ export type SheetDisplaySnapshot = Readonly<{
   sheet: Sheet;
   evaluator: SheetEvaluator;
   revision: number | undefined;
+  theme: WorkbookTheme;
   contentExtent: GridExtent;
   autoRowHeightCells: ReadonlyMap<string, Readonly<Cell>>;
   getComputedValue: (address: CellAddress) => FormulaValue;
@@ -311,6 +312,7 @@ function buildDisplay(
     sheet: options.sheet,
     evaluator: options.evaluator,
     revision: options.revision,
+    theme,
     contentExtent,
     autoRowHeightCells: spills.size
       ? options.sheet.cells
@@ -356,7 +358,32 @@ function trackSheetDisplayDocument(sheet: Sheet): void {
   for (const [key, cell] of sheet.cells) {
     void key;
     void cell.content;
+    if (cell.content?.kind === "literal" && cell.content.fontRuns) {
+      for (const run of cell.content.fontRuns) {
+        void run.start;
+        void run.end;
+        void run.fontFamily;
+        void run.fontTheme;
+        void run.fontSize;
+        void run.bold;
+        void run.italic;
+        void run.underline;
+        void run.strikethrough;
+        void run.fontScript;
+        void run.textColor;
+        void run.textColorTheme?.slot;
+        void run.textColorTheme?.tint;
+      }
+    }
     void cell.style;
+    void cell.note?.text;
+    if (cell.threadedComments) {
+      for (const comment of cell.threadedComments) {
+        void comment.id;
+        void comment.text;
+        void comment.done;
+      }
+    }
   }
   for (const [index, size] of sheet.rowHeights) {
     void index;
@@ -388,11 +415,13 @@ export function useSheetDisplaySnapshot(
     const evaluator = options.getEvaluator();
     const revision = options.getRevision?.();
     if (revision === undefined) trackSheetDisplayDocument(sheet);
+    const currentTheme = options.getTheme?.() ?? DEFAULT_WORKBOOK_THEME;
     const structure = options.getStructureRevision?.();
     // A skipped render may include several edits. The last structural revision
     // rules out a missed insert, format, deletion, history step or replacement.
     const reuse =
       previous?.sheet === sheet &&
+      previous.theme === currentTheme &&
       previous.revision !== undefined &&
       revision !== undefined &&
       structure !== undefined &&
@@ -402,6 +431,7 @@ export function useSheetDisplaySnapshot(
     const delta =
       !reuse &&
       previous?.sheet === sheet &&
+      previous.theme === currentTheme &&
       previous.revision !== undefined &&
       revision !== undefined &&
       previous.revision < revision

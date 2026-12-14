@@ -1,9 +1,21 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from "vue";
+import { nextTick, onMounted, ref, watch, type CSSProperties } from "vue";
 import type { CellTextFontRun } from "@sheetcraft/core/formula";
-import { getCellTextFontSegments } from "@sheetcraft/core/text-font-runs";
+import type { CellStyle } from "@sheetcraft/core/style";
+import { getCellTextStyleSegments } from "@sheetcraft/core/text-font-runs";
+import {
+  DEFAULT_WORKBOOK_THEME,
+  resolveThemeFontFamily,
+  type WorkbookTheme,
+} from "@sheetcraft/core/workbook-theme";
+import { getCellTextRunInputCssStyle } from "../cell-text/font-presentation";
 import { ensureCellFontResource } from "../cell-text/font-resources";
-import type { CellEditSession, CellEditSurface } from "./useCellEditSession";
+import type {
+  CellEditSelectionFormatState,
+  CellEditSession,
+  CellEditSurface,
+  CellTextRunFormatPatch,
+} from "./useCellEditSession";
 import {
   readCellTextClipboard,
   sliceCellTextClipboardDocument,
@@ -20,6 +32,8 @@ import {
 const props = defineProps<{
   modelValue: string;
   fontRuns?: readonly CellTextFontRun[];
+  baseStyle?: Readonly<CellStyle>;
+  theme?: WorkbookTheme;
   editSession: CellEditSession;
   surface: CellEditSurface;
   label: string;
@@ -61,21 +75,47 @@ function captureSelection(): void {
   }
 }
 
+function applySpanCss(span: HTMLSpanElement, css: CSSProperties): void {
+  if (css.fontFamily !== undefined) span.style.fontFamily = JSON.stringify(String(css.fontFamily));
+  if (css.fontSize !== undefined) span.style.fontSize = String(css.fontSize);
+  if (css.fontWeight !== undefined) span.style.fontWeight = String(css.fontWeight);
+  if (css.fontStyle !== undefined) span.style.fontStyle = String(css.fontStyle);
+  if (css.color !== undefined) span.style.color = String(css.color);
+  if (css.textDecoration !== undefined) span.style.textDecoration = String(css.textDecoration);
+  if (css.textUnderlineOffset !== undefined)
+    span.style.textUnderlineOffset = String(css.textUnderlineOffset);
+  if (css.position !== undefined) span.style.position = String(css.position);
+  if (css.top !== undefined) span.style.top = String(css.top);
+}
+
 function render(): void {
   const element = root.value;
   if (!element || composing) return;
-  const fonts = JSON.stringify(props.fontRuns ?? []);
+  const fonts = JSON.stringify({
+    fontRuns: props.fontRuns ?? [],
+    baseStyle: props.baseStyle ?? null,
+    theme: props.theme ?? null,
+  });
   if (renderedText === props.modelValue && renderedFonts === fonts) return;
   const focused = element.ownerDocument.activeElement === element;
-  const nodes = getCellTextFontSegments({ text: props.modelValue, fontRuns: props.fontRuns }).map(
+  const resolvedTheme = props.theme ?? DEFAULT_WORKBOOK_THEME;
+  const nodes = getCellTextStyleSegments({ text: props.modelValue, fontRuns: props.fontRuns }).map(
     (segment) => {
-      if (!segment.fontFamily) return element.ownerDocument.createTextNode(segment.text);
+      const css = getCellTextRunInputCssStyle(segment, {
+        baseStyle: props.baseStyle,
+        theme: props.theme,
+      });
+      if (!Object.keys(css).length) return element.ownerDocument.createTextNode(segment.text);
       const span = element.ownerDocument.createElement("span");
-      span.style.fontFamily = JSON.stringify(segment.fontFamily);
+      applySpanCss(span, css);
       span.textContent = segment.text;
-      void ensureCellFontResource(segment.fontFamily).catch(() =>
-        emit("fontError", segment.fontFamily!),
-      );
+      const fontFamily =
+        segment.fontTheme && (props.theme || !segment.fontFamily)
+          ? resolveThemeFontFamily(resolvedTheme, segment.fontTheme)
+          : segment.fontFamily;
+      if (fontFamily) {
+        void ensureCellFontResource(fontFamily).catch(() => emit("fontError", fontFamily));
+      }
       return span;
     },
   );
@@ -87,7 +127,7 @@ function render(): void {
 }
 
 watch(
-  () => [props.modelValue, props.fontRuns, props.readOnly],
+  () => [props.modelValue, props.fontRuns, props.baseStyle, props.theme, props.readOnly],
   () => void nextTick(render),
   { deep: true },
 );
@@ -262,6 +302,29 @@ function onCopy(event: ClipboardEvent, cut = false): void {
   if (cut && editable()) applyText("", document.start, document.end, "deleteByCut");
 }
 
+function applySelectionFormat(
+  patch: CellTextRunFormatPatch,
+  formatOptions: { toggle?: boolean } = {},
+): boolean {
+  if (!editable() || composing) return false;
+  captureSelection();
+  const applied = props.editSession.applySelectionFormat(patch, {
+    ...formatOptions,
+    baseStyle: props.baseStyle,
+  });
+  if (!applied) return false;
+  void nextTick(() => {
+    render();
+    focus();
+  });
+  return true;
+}
+
+function getSelectionFormatState(): CellEditSelectionFormatState {
+  captureSelection();
+  return props.editSession.getSelectionFormatState(props.baseStyle);
+}
+
 function onKeydown(event: KeyboardEvent): void {
   if (
     (event.ctrlKey || event.metaKey) &&
@@ -273,6 +336,31 @@ function onKeydown(event: KeyboardEvent): void {
     event.stopPropagation();
     history(event.key.toLowerCase() === "y" || event.shiftKey);
     return;
+  }
+  if (
+    editable() &&
+    !composing &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.isComposing
+  ) {
+    const key = event.key.toLowerCase();
+    const shortcutPatch: CellTextRunFormatPatch | undefined =
+      key === "b"
+        ? { bold: true }
+        : key === "i"
+          ? { italic: true }
+          : key === "u"
+            ? { underline: true }
+            : key === "5"
+              ? { strikethrough: true }
+              : undefined;
+    if (shortcutPatch && applySelectionFormat(shortcutPatch, { toggle: true })) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
   }
   emit("keydown", event);
 }
@@ -302,6 +390,8 @@ function onCompositionEnd(event: CompositionEvent): void {
 defineExpose({
   focus,
   insertLineBreak,
+  applySelectionFormat,
+  getSelectionFormatState,
   get element() {
     return root.value;
   },

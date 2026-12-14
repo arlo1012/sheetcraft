@@ -50,6 +50,14 @@ export function sliceCellTextClipboardDocument(
   return { text, ...(fontRuns ? { fontRuns } : {}), start: selectedStart, end: selectedEnd };
 }
 
+function hasControlChars(value: string | undefined): boolean {
+  if (!value) return false;
+  return [...value].some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127;
+  });
+}
+
 function boundedFontRuns(document: CellTextDocument) {
   if (
     document.text.length > MAX_CELL_TEXT_CLIPBOARD_LENGTH ||
@@ -58,14 +66,11 @@ function boundedFontRuns(document: CellTextDocument) {
     throw new RangeError("Cell text clipboard metadata exceeds its limit.");
   const runs = normalizeCellTextFontRuns(document.text, document.fontRuns);
   if (
-    document.fontRuns?.some((run) =>
-      [...(run.fontFamily ?? "")].some((character) => {
-        const code = character.charCodeAt(0);
-        return code < 32 || code === 127;
-      }),
+    document.fontRuns?.some(
+      (run) => hasControlChars(run.fontFamily) || hasControlChars(run.textColor),
     )
   )
-    throw new TypeError("Cell text clipboard font families cannot contain control characters.");
+    throw new TypeError("Cell text clipboard font metadata cannot contain control characters.");
   return runs;
 }
 

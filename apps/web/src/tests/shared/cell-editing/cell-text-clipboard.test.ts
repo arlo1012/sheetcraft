@@ -70,7 +70,11 @@ describe("bounded font-only editor clipboard", () => {
     { version: 1, ...rich, html: "<script>bad</script>" },
     { version: 1, text: rich.text },
     { version: 1, ...rich, fontRuns: [{ start: 0, end: 4, fontFamily: "Bad" }] },
-    { version: 1, ...rich, fontRuns: [{ start: 1, end: 2, fontFamily: "Bad", bold: true }] },
+    {
+      version: 1,
+      ...rich,
+      fontRuns: [{ start: 1, end: 2, fontFamily: "Bad", unknownFlag: true }],
+    },
     { version: 1, ...rich, fontRuns: [{ start: 1, end: 2, fontFamily: "\nBad" }] },
     { version: 1, ...rich, fontRuns: [{ start: 1, end: 2, fontFamily: "" }] },
     {
