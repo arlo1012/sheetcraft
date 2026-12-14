@@ -1,7 +1,13 @@
 import { hasWorkbookTextReferencesToSheet } from "./text-references.js";
 import { createCalculatedColumnPlanningWorkbook } from "../table-calculated-columns.js";
-import { applyWorkbookCommand } from "./apply.js";
+import {
+  applyWorkbookCommand,
+  applyWorkbookCommandDetailed,
+  type ApplyWorkbookCommandOptions,
+} from "./apply.js";
+import { mergeWorkbookCommandMutations, type WorkbookCommandMutation } from "./mutation.js";
 import type {
+  BatchCommandsCommand,
   BatchDeleteSheetAxesCommand,
   DeleteSheetAxisCommand,
   RestoreSheetAxisSliceCommand,
@@ -41,6 +47,7 @@ function isBatchMember(
 export function applyBatchDeleteSheetAxesCommand(
   workbook: Workbook,
   command: BatchDeleteSheetAxesCommand,
+  options?: ApplyWorkbookCommandOptions,
 ): BatchDeleteSheetAxesCommand | null {
   if (!command.commands.length) {
     throw invalidCommandPayload("commands", command.commands, "A batch must not be empty.");
@@ -66,14 +73,14 @@ export function applyBatchDeleteSheetAxesCommand(
   const inverses: Array<DeleteSheetAxisCommand | RestoreSheetAxisSliceCommand> = [];
   try {
     for (const nested of command.commands) {
-      const inverse = applyWorkbookCommand(workbook, nested);
+      const inverse = applyWorkbookCommand(workbook, nested, options);
       if (inverse) {
         if (!isBatchMember(inverse)) throw new Error("Unexpected axis delete inverse.");
         inverses.push(inverse);
       }
     }
   } catch (error) {
-    for (const inverse of inverses.reverse()) applyWorkbookCommand(workbook, inverse);
+    for (const inverse of inverses.reverse()) applyWorkbookCommand(workbook, inverse, { fromHistory: true });
     throw error;
   }
   return inverses.length
@@ -83,4 +90,68 @@ export function applyBatchDeleteSheetAxesCommand(
         commands: inverses.reverse(),
       }
     : null;
+}
+
+export function createBatchCommandsCommand(
+  commands: readonly WorkbookCommand[],
+  sheetId?: string,
+): BatchCommandsCommand {
+  if (!Array.isArray(commands)) {
+    throw invalidCommandPayload("commands", commands, "Expected an array of commands.");
+  }
+  if (sheetId !== undefined && (typeof sheetId !== "string" || !sheetId.trim())) {
+    throw invalidCommandPayload("sheetId", sheetId);
+  }
+  return sheetId !== undefined
+    ? { type: "batchCommands", sheetId, commands: [...commands] }
+    : { type: "batchCommands", commands: [...commands] };
+}
+
+export function applyBatchCommandsCommandDetailed(
+  workbook: Workbook,
+  command: BatchCommandsCommand,
+  options?: ApplyWorkbookCommandOptions,
+): { inverse: BatchCommandsCommand; mutation: WorkbookCommandMutation } | null {
+  if (!Array.isArray(command.commands)) {
+    throw invalidCommandPayload("commands", command.commands, "Expected an array of commands.");
+  }
+  const batchSheetId = "sheetId" in command ? command.sheetId : undefined;
+  if (
+    batchSheetId !== undefined &&
+    (typeof batchSheetId !== "string" || !batchSheetId.trim())
+  ) {
+    throw invalidCommandPayload("sheetId", batchSheetId);
+  }
+  const inverses: WorkbookCommand[] = [];
+  let mutation: WorkbookCommandMutation | null = null;
+  try {
+    for (const nested of command.commands) {
+      const applied = applyWorkbookCommandDetailed(workbook, nested, options);
+      if (!applied) continue;
+      inverses.push(applied.inverse);
+      mutation = mutation
+        ? mergeWorkbookCommandMutations(mutation, applied.mutation)
+        : applied.mutation;
+    }
+  } catch (error) {
+    for (const inverse of inverses.reverse()) {
+      applyWorkbookCommand(workbook, inverse, { fromHistory: true });
+    }
+    throw error;
+  }
+  if (inverses.length === 0 || !mutation) return null;
+  return {
+    inverse:
+      batchSheetId !== undefined
+        ? {
+            type: "batchCommands",
+            sheetId: batchSheetId,
+            commands: inverses.reverse(),
+          }
+        : {
+            type: "batchCommands",
+            commands: inverses.reverse(),
+          },
+    mutation,
+  };
 }

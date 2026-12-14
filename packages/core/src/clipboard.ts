@@ -1,4 +1,4 @@
-import { normalizeCellRange } from "./coordinates.js";
+import { formatCellAddress, normalizeCellRange } from "./coordinates.js";
 import { cloneCellSparkline, type CellSparkline } from "./sparklines.js";
 import { getCellSparkline } from "./workbook.js";
 import {
@@ -11,7 +11,12 @@ export {
   copyConditionalFormatRules,
 } from "./conditional-formatting-transfer.js";
 import { translateFormulaForCopy } from "./formula/references.js";
-import { isFormulaError, type CellContent, type FormulaValue } from "./formula/types.js";
+import {
+  createFormulaError,
+  isFormulaError,
+  type CellContent,
+  type FormulaValue,
+} from "./formula/types.js";
 import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
@@ -43,6 +48,26 @@ export type PastePlan = {
   range: CellRange;
   values: CellValueMatrix;
 };
+
+export type PasteSpecialWhat =
+  | "all"
+  | "formulas"
+  | "values"
+  | "formats"
+  | "notes"
+  | "validations"
+  | "column-widths"
+  | "all-except-borders";
+
+export type PasteSpecialOperation = "none" | "add" | "subtract" | "multiply" | "divide";
+
+export type GridPasteSpecialOptions = Readonly<{
+  what: PasteSpecialWhat;
+  operation?: PasteSpecialOperation;
+  skipBlanks?: boolean;
+  transpose?: boolean;
+  link?: boolean;
+}>;
 
 export function getCellMatrixSize<Value>(values: readonly (readonly Value[])[]): CellMatrixSize {
   const firstRow = values[0];
@@ -334,4 +359,173 @@ export function createPastePlan(
     range: normalizedTarget,
     values: tileCellMatrix(values, targetSize),
   };
+}
+
+const PASTE_OPERATION_OPERATORS: Record<
+  Exclude<PasteSpecialOperation, "none">,
+  "+" | "-" | "*" | "/"
+> = {
+  add: "+",
+  subtract: "-",
+  multiply: "*",
+  divide: "/",
+};
+
+function stripFormulaLeadingEquals(source: string): string {
+  return (source.startsWith("=") ? source.slice(1) : source).trim();
+}
+
+function formatNumericFormulaOperand(value: number): string {
+  return value < 0 ? `(${value})` : String(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function formatLinkSheetName(sheetName: string): string {
+  return /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(sheetName)
+    ? sheetName
+    : `'${sheetName.replaceAll("'", "''")}'`;
+}
+
+export function transposeMatrix<T>(matrix: readonly (readonly T[])[]): T[][] {
+  if (matrix.length === 0) return [];
+  const { rowCount, columnCount } = getCellMatrixSize(matrix);
+  return Array.from({ length: columnCount }, (_, column) =>
+    Array.from({ length: rowCount }, (_, row) => matrix[row]![column] as T),
+  );
+}
+
+/**
+ * Combines a destination cell and a copied source literal/formula under a Paste
+ * Special arithmetic operation while preserving non-numeric text cells cleanly.
+ */
+export function applyPasteSpecialOperation(
+  destContent: CellContent | null,
+  destEvaluated: FormulaValue,
+  sourceLiteralOrFormula: { content: CellContent | null; value: FormulaValue },
+  operation: PasteSpecialOperation,
+  translatedSourceFormula?: string,
+): CellContent | null {
+  const srcContent = sourceLiteralOrFormula.content;
+  const srcValue = sourceLiteralOrFormula.value;
+  const srcFormulaSource =
+    translatedSourceFormula ??
+    (srcContent?.kind === "formula" ? srcContent.formula.source : undefined);
+
+  if (operation === "none") {
+    if (translatedSourceFormula !== undefined) {
+      return { kind: "formula", formula: { source: translatedSourceFormula } };
+    }
+    if (srcContent) return cloneCellContent(srcContent);
+    if (srcValue === null) return null;
+    if (isFormulaError(srcValue)) return { kind: "error", error: { ...srcValue } };
+    return { kind: "literal", value: srcValue };
+  }
+
+  if (destContent?.kind === "image" || destContent?.kind === "error") {
+    return cloneCellContent(destContent);
+  }
+  if (destContent?.kind === "literal" && !isFiniteNumber(destContent.value)) {
+    return cloneCellContent(destContent);
+  }
+  if (
+    destContent?.kind === "formula" &&
+    (typeof destEvaluated === "string" || typeof destEvaluated === "boolean")
+  ) {
+    return cloneCellContent(destContent);
+  }
+
+  const destIsFormula = destContent?.kind === "formula";
+  const destNum =
+    destContent?.kind === "literal" && isFiniteNumber(destContent.value) ? destContent.value : 0;
+
+  if (srcFormulaSource === undefined) {
+    if (srcContent?.kind === "image") {
+      return destContent ? cloneCellContent(destContent) : null;
+    }
+    if (srcContent?.kind === "error") {
+      return cloneCellContent(srcContent);
+    }
+    if (isFormulaError(srcValue)) {
+      return { kind: "error", error: { ...srcValue } };
+    }
+    if (srcContent === null && srcValue === null) {
+      if (destContent === null) return null;
+      const op = PASTE_OPERATION_OPERATORS[operation];
+      if (destIsFormula) {
+        return {
+          kind: "formula",
+          formula: { source: `=(${stripFormulaLeadingEquals(destContent.formula.source)})${op}0` },
+        };
+      }
+      if (operation === "divide") {
+        return { kind: "error", error: createFormulaError("DIV0") };
+      }
+      const computed = operation === "multiply" ? 0 : destNum;
+      return { kind: "literal", value: Object.is(computed, -0) ? 0 : computed };
+    }
+
+    const literalVal = srcContent?.kind === "literal" ? srcContent.value : srcValue;
+    if (!isFiniteNumber(literalVal)) {
+      return destContent !== null
+        ? cloneCellContent(destContent)
+        : srcContent
+          ? cloneCellContent(srcContent)
+          : literalVal === null
+            ? null
+            : { kind: "literal", value: literalVal };
+    }
+
+    const op = PASTE_OPERATION_OPERATORS[operation];
+    if (destIsFormula) {
+      return {
+        kind: "formula",
+        formula: {
+          source: `=(${stripFormulaLeadingEquals(destContent.formula.source)})${op}${formatNumericFormulaOperand(literalVal)}`,
+        },
+      };
+    }
+    if (operation === "divide" && literalVal === 0) {
+      return { kind: "error", error: createFormulaError("DIV0") };
+    }
+    const computed =
+      operation === "add"
+        ? destNum + literalVal
+        : operation === "subtract"
+          ? destNum - literalVal
+          : operation === "multiply"
+            ? destNum * literalVal
+            : destNum / literalVal;
+    if (!Number.isFinite(computed)) {
+      return { kind: "error", error: createFormulaError("NUM") };
+    }
+    return { kind: "literal", value: Object.is(computed, -0) ? 0 : computed };
+  }
+
+  if (typeof srcValue === "string" || typeof srcValue === "boolean") {
+    return destContent !== null
+      ? cloneCellContent(destContent)
+      : { kind: "formula", formula: { source: srcFormulaSource } };
+  }
+
+  const op = PASTE_OPERATION_OPERATORS[operation];
+  const srcExpr = `(${stripFormulaLeadingEquals(srcFormulaSource)})`;
+  const destExpr = destIsFormula
+    ? `(${stripFormulaLeadingEquals(destContent.formula.source)})`
+    : formatNumericFormulaOperand(destNum);
+  return {
+    kind: "formula",
+    formula: { source: `=${destExpr}${op}${srcExpr}` },
+  };
+}
+
+export function buildPasteLinkFormula(
+  sourceSheetName: string,
+  isCrossSheet: boolean,
+  address: CellAddress,
+): string {
+  const cellRef = formatCellAddress(address);
+  return isCrossSheet ? `=${formatLinkSheetName(sourceSheetName)}!${cellRef}` : `=${cellRef}`;
 }

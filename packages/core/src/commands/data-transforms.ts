@@ -1,13 +1,18 @@
 import { assertPivotRangeIsWritable } from "./pivot-result-guard.js";
 import {
+  areCellContentsEqual,
   cloneCellContent,
+  createCellKey,
   createWorkbookEvaluator,
-  createSheetSparseState,
   getCellContent,
+  getCellNamedStyle,
   getCellStyle,
+  isCellAddressInBounds,
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
+  normalizeCellContent,
   setCellContent,
+  setCellNamedStyle,
   setCellStyle,
   type CellAddress,
   type CellRange,
@@ -15,13 +20,14 @@ import {
   type Workbook,
 } from "../workbook.js";
 import type { CellContent } from "../formula/types.js";
-import { cloneCellStyle } from "../style.js";
+import { areCellStylesEqual, cloneCellStyle, normalizeDirectCellStyle } from "../style.js";
 import { translateFormulaForCopy } from "../formula/references.js";
 import { resolveDataRange } from "../data-range.js";
 import type {
+  CellContentAndStyleRestore,
   RemoveDuplicatesCommand,
-  RestoreFullSheetStateCommand,
-  RestoreTableTransactionCommand,
+  RestoreCellContentAndStyleCommand,
+  RestoreTableEditCommand,
   SplitColumnCommand,
   SplitTextOptions,
 } from "./contracts.js";
@@ -32,7 +38,8 @@ import {
   invalidCommandPayload,
   normalizeRange,
 } from "./helpers.js";
-import { applyResizeTableCommand, createRestoreTableTransactionCommand } from "../tables.js";
+import { applyResizeTableCommand } from "../tables.js";
+import { beginTableEditTransaction } from "./table-transaction.js";
 
 type RemoveDuplicatesTarget = {
   range: CellRange;
@@ -64,23 +71,16 @@ function removeDuplicatesTarget(
   };
 }
 
-function snapshotBeforeChange(
-  workbook: Workbook,
-  sheetId: string,
-): {
-  sheet: ReturnType<typeof getSheetOrThrow>;
-  previous: ReturnType<typeof createSheetSparseState>;
-} {
-  const sheet = getSheetOrThrow(workbook, sheetId);
-  return { sheet, previous: createSheetSparseState(sheet) };
-}
-
-function restore(
-  sheetId: string,
-  previous: ReturnType<typeof createSheetSparseState>,
-  changed: boolean,
-): RestoreFullSheetStateCommand | null {
-  return changed ? { type: "restoreSheetState", sheetId, state: previous } : null;
+function captureContentAndStyle(
+  sheet: ReturnType<typeof getSheetOrThrow>,
+  address: CellAddress,
+): CellContentAndStyleRestore {
+  const rawContent = getCellContent(sheet, address);
+  return {
+    address: { row: address.row, column: address.column },
+    content: rawContent ? cloneCellContent(rawContent) : null,
+    style: cloneCellStyle(getCellStyle(sheet, address)) ?? null,
+  };
 }
 
 function valueAsText(evaluator: SheetEvaluator, address: CellAddress): string {
@@ -111,8 +111,8 @@ export function createSplitColumnCommand(
 export function applySplitColumnCommand(
   workbook: Workbook,
   command: SplitColumnCommand,
-): RestoreFullSheetStateCommand | null {
-  const { sheet, previous } = snapshotBeforeChange(workbook, command.sheetId);
+): RestoreCellContentAndStyleCommand | null {
+  const sheet = getSheetOrThrow(workbook, command.sheetId);
   const occupiedRows = [...sheet.cells].flatMap(([key, cell]) =>
     cell.content && Number(key.slice(key.indexOf(":") + 1)) === command.sourceColumn
       ? [Number(key.slice(0, key.indexOf(":")))]
@@ -215,7 +215,25 @@ export function applySplitColumnCommand(
       );
   }
   if (width > 0 && rows.length) assertPivotRangeIsWritable(sheet, destinationRange);
-  let changed = false;
+  if (width === 0 || rows.length === 0) return null;
+
+  // Capture initial snapshots of every destination cell before the first write.
+  const seenKeys = new Set<string>();
+  const initialSnapshots = new Map<string, CellContentAndStyleRestore>();
+  for (let index = 0; index < rows.length; index += 1) {
+    for (let outputOffset = 0; outputOffset < outputFieldOffsets.length; outputOffset += 1) {
+      const address = {
+        row: destinationRow + index,
+        column: command.destinationColumn + outputOffset,
+      };
+      const key = createCellKey(address);
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      initialSnapshots.set(key, captureContentAndStyle(sheet, address));
+    }
+  }
+
+  const changedKeys = new Set<string>();
   for (let index = 0; index < rows.length; index += 1) {
     const sourceStyle = sourceStyles[index];
     const fields = parsed[index] ?? [];
@@ -233,17 +251,33 @@ export function applySplitColumnCommand(
         command.dateOrders?.[offset],
         workbook.dateSystem,
       );
-      setCellContent(sheet, address, { kind: "literal", value: converted.value });
-      // Always set a style (or clear it), otherwise an overwritten target can
-      // retain a date/currency format unrelated to the parsed result.
       const style = cloneCellStyle(sourceStyle) ?? {};
       if (converted.numberFormat) style.numberFormat = converted.numberFormat;
       else if (command.columnTypes?.[offset] === "general") delete style.numberFormat;
-      setCellStyle(sheet, address, Object.keys(style).length ? style : null);
-      changed = true;
+      const contentChanged = setCellContent(sheet, address, {
+        kind: "literal",
+        value: converted.value,
+      });
+      // Preserve hyperlink, note, sparkline, and namedStyle while applying cell style cleanly.
+      const styleChanged = setCellNamedStyle(
+        sheet,
+        address,
+        Object.keys(style).length ? style : undefined,
+        getCellNamedStyle(sheet, address),
+      );
+      if (contentChanged || styleChanged) {
+        changedKeys.add(createCellKey(address));
+      }
     }
   }
-  return restore(command.sheetId, previous, changed);
+
+  const changes: CellContentAndStyleRestore[] = [];
+  for (const [key, snapshot] of initialSnapshots) {
+    if (changedKeys.has(key)) changes.push(snapshot);
+  }
+  return changes.length > 0
+    ? { type: "restoreCellContentAndStyle", sheetId: sheet.id, changes }
+    : null;
 }
 
 export function createRemoveDuplicatesCommand(
@@ -302,7 +336,7 @@ function cloneForRowMove(
 export function applyRemoveDuplicatesCommand(
   workbook: Workbook,
   command: RemoveDuplicatesCommand,
-): RestoreFullSheetStateCommand | RestoreTableTransactionCommand | null {
+): RestoreCellContentAndStyleCommand | RestoreTableEditCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
   const target = removeDuplicatesTarget(workbook, command);
   const range = target.range;
@@ -329,42 +363,150 @@ export function applyRemoveDuplicatesCommand(
     }
   }
   if (retained.length === range.end.row - start + 1) return null;
-  const previous = target.tableId
-    ? createRestoreTableTransactionCommand(workbook)
-    : createSheetSparseState(sheet);
+
+  if (target.tableId && target.tableRange) {
+    const transaction = beginTableEditTransaction(workbook);
+    transaction.captureSheetTables(sheet.id);
+    for (let offset = 0; offset <= range.end.row - start; offset += 1) {
+      const destinationRow = start + offset;
+      const sourceRow = retained[offset];
+      for (let column = range.start.column; column <= range.end.column; column += 1) {
+        const destination = { row: destinationRow, column };
+        transaction.captureCell(sheet, destination);
+        if (sourceRow === undefined) {
+          setCellContent(sheet, destination, null);
+          setCellStyle(sheet, destination, null);
+          continue;
+        }
+        const source = { row: sourceRow, column };
+        setCellContent(
+          sheet,
+          destination,
+          cloneForRowMove(getCellContent(sheet, source), source, destination),
+        );
+        setCellStyle(sheet, destination, cloneCellStyle(getCellStyle(sheet, source)));
+      }
+    }
+    applyResizeTableCommand(
+      workbook,
+      {
+        type: "resizeTable",
+        sheetId: command.sheetId,
+        tableId: target.tableId,
+        range: {
+          start: { ...target.tableRange.start },
+          end: {
+            ...target.tableRange.end,
+            row: target.tableRange.end.row - (range.end.row - start + 1 - retained.length),
+          },
+        },
+      },
+      { transaction },
+    );
+    return transaction.finish();
+  }
+
+  const seenKeys = new Set<string>();
+  const changes: CellContentAndStyleRestore[] = [];
   for (let offset = 0; offset <= range.end.row - start; offset += 1) {
     const destinationRow = start + offset;
     const sourceRow = retained[offset];
     for (let column = range.start.column; column <= range.end.column; column += 1) {
       const destination = { row: destinationRow, column };
-      if (sourceRow === undefined) {
-        setCellContent(sheet, destination, null);
-        setCellStyle(sheet, destination, null);
-        continue;
-      }
-      const source = { row: sourceRow, column };
-      setCellContent(
+      const key = createCellKey(destination);
+      const before = seenKeys.has(key) ? undefined : captureContentAndStyle(sheet, destination);
+      const nextContent =
+        sourceRow === undefined
+          ? null
+          : cloneForRowMove(getCellContent(sheet, { row: sourceRow, column }), {
+              row: sourceRow,
+              column,
+            }, destination);
+      const nextStyle =
+        sourceRow === undefined
+          ? null
+          : cloneCellStyle(getCellStyle(sheet, { row: sourceRow, column })) ?? null;
+      const contentChanged = setCellContent(sheet, destination, nextContent);
+      const styleChanged = setCellNamedStyle(
         sheet,
         destination,
-        cloneForRowMove(getCellContent(sheet, source), source, destination),
+        nextStyle ?? undefined,
+        getCellNamedStyle(sheet, destination),
       );
-      setCellStyle(sheet, destination, cloneCellStyle(getCellStyle(sheet, source)));
+      if (before && (contentChanged || styleChanged)) {
+        seenKeys.add(key);
+        changes.push(before);
+      }
     }
   }
-  if (target.tableId && target.tableRange) {
-    applyResizeTableCommand(workbook, {
-      type: "resizeTable",
-      sheetId: command.sheetId,
-      tableId: target.tableId,
-      range: {
-        start: { ...target.tableRange.start },
-        end: {
-          ...target.tableRange.end,
-          row: target.tableRange.end.row - (range.end.row - start + 1 - retained.length),
-        },
-      },
-    });
-    return previous as RestoreTableTransactionCommand;
+  return changes.length > 0
+    ? { type: "restoreCellContentAndStyle", sheetId: sheet.id, changes }
+    : null;
+}
+
+export function applyRestoreCellContentAndStyleCommand(
+  workbook: Workbook,
+  command: RestoreCellContentAndStyleCommand,
+): RestoreCellContentAndStyleCommand | null {
+  const sheet = getSheetOrThrow(workbook, command.sheetId);
+  if (!Array.isArray(command.changes)) {
+    throw invalidCommandPayload("changes", command.changes);
   }
-  return restore(command.sheetId, previous as ReturnType<typeof createSheetSparseState>, true);
+  const normalized: CellContentAndStyleRestore[] = [];
+  for (const entry of command.changes) {
+    if (!entry || typeof entry !== "object" || !entry.address || !isCellAddressInBounds(entry.address)) {
+      throw invalidCommandPayload("changes", entry);
+    }
+    const content =
+      entry.content === null ? null : (normalizeCellContent(entry.content) ?? null);
+    const style =
+      entry.style === null
+        ? null
+        : entry.style && typeof entry.style === "object" && !Array.isArray(entry.style)
+          ? (normalizeDirectCellStyle(entry.style) ?? null)
+          : (() => {
+              throw invalidCommandPayload("changes.style", entry.style);
+            })();
+    normalized.push({
+      address: { row: entry.address.row, column: entry.address.column },
+      content,
+      style,
+    });
+  }
+
+  const seenKeys = new Set<string>();
+  const inverseMap = new Map<string, CellContentAndStyleRestore>();
+  const changedKeys = new Set<string>();
+  for (const entry of normalized) {
+    const key = createCellKey(entry.address);
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      inverseMap.set(key, captureContentAndStyle(sheet, entry.address));
+    }
+    const currentContent = getCellContent(sheet, entry.address);
+    const currentStyle = getCellStyle(sheet, entry.address);
+    const contentDiffers = !areCellContentsEqual(
+      currentContent ?? undefined,
+      entry.content ?? undefined,
+    );
+    const styleDiffers = !areCellStylesEqual(currentStyle, entry.style ?? undefined);
+    if (!contentDiffers && !styleDiffers) continue;
+    const cChanged = setCellContent(sheet, entry.address, entry.content);
+    // Preserve hyperlink, note, sparkline, and namedStyle (only content + style restore).
+    const sChanged = setCellNamedStyle(
+      sheet,
+      entry.address,
+      entry.style ?? undefined,
+      getCellNamedStyle(sheet, entry.address),
+    );
+    if (cChanged || sChanged) changedKeys.add(key);
+  }
+
+  const inverseChanges: CellContentAndStyleRestore[] = [];
+  for (const [key, snapshot] of inverseMap) {
+    if (changedKeys.has(key)) inverseChanges.push(snapshot);
+  }
+  return inverseChanges.length > 0
+    ? { type: "restoreCellContentAndStyle", sheetId: sheet.id, changes: inverseChanges }
+    : null;
 }

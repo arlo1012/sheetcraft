@@ -2,10 +2,18 @@ import { normalizeCellTextCaption } from "./text-font-runs.js";
 import type { TableStyleDefinition } from "./table-styles.js";
 import type { PivotTableStyleDefinition } from "./pivot-table-styles.js";
 import { resolveTableReferenceBounds } from "./table-references.js";
-import { createRestoreTableTransactionCommand } from "./commands/table-transaction.js";
-export { resolveTableReferenceBounds, createRestoreTableTransactionCommand };
 import {
-  createSheetSparseState,
+  applyRestoreTableEditCommand,
+  beginTableEditTransaction,
+  createRestoreTableTransactionCommand,
+  type TableEditTransaction,
+} from "./commands/table-transaction.js";
+export {
+  resolveTableReferenceBounds,
+  createRestoreTableTransactionCommand,
+  applyRestoreTableEditCommand,
+};
+import {
   createWorkbookEvaluator,
   replaceSheetSparseState,
   normalizeSheetSparseState,
@@ -27,7 +35,7 @@ import type {
   CreateTableCommand,
   RemoveTableCommand,
   ResizeTableCommand,
-  RestoreFullSheetStateCommand,
+  RestoreTableEditCommand,
   RestoreTableTransactionCommand,
   SetWorkbookTableStylesCommand,
   SetWorkbookPivotTableStylesCommand,
@@ -171,13 +179,6 @@ function intersects(left: CellRange, right: CellRange): boolean {
   );
 }
 
-function restore(
-  sheetId: string,
-  state: ReturnType<typeof createSheetSparseState>,
-): RestoreFullSheetStateCommand {
-  return { type: "restoreSheetState", sheetId, state };
-}
-
 export function applyRestoreTableTransactionCommand(
   workbook: Workbook,
   command: RestoreTableTransactionCommand,
@@ -220,7 +221,12 @@ export function applyRestoreTableTransactionCommand(
   return changed ? inverse : null;
 }
 
-function rewriteTableName(workbook: Workbook, previousName: string, nextName: string): void {
+function rewriteTableName(
+  workbook: Workbook,
+  previousName: string,
+  nextName: string,
+  transaction: TableEditTransaction,
+): void {
   if (previousName === nextName) return;
   for (const sheet of workbook.sheets.values())
     for (const [key, cell] of sheet.cells) {
@@ -228,12 +234,14 @@ function rewriteTableName(workbook: Workbook, previousName: string, nextName: st
       const source = renameTableReferences(cell.content.formula.source, previousName, nextName);
       if (source === cell.content.formula.source) continue;
       const separator = key.indexOf(":");
-      setCellContent(
-        sheet,
-        { row: Number(key.slice(0, separator)), column: Number(key.slice(separator + 1)) },
-        { kind: "formula", formula: { source } },
-      );
+      const address = {
+        row: Number(key.slice(0, separator)),
+        column: Number(key.slice(separator + 1)),
+      };
+      transaction.recordFormulaEdit(sheet.id, address, cell.content.formula.source);
+      setCellContent(sheet, address, { kind: "formula", formula: { source } });
     }
+  transaction.trackCalculatedColumnFormulas();
   mapTableCalculatedColumnFormulas(workbook, (source) =>
     renameTableReferences(source, previousName, nextName),
   );
@@ -349,11 +357,15 @@ function applyTotals(
   sheet: ReturnType<typeof getSheetOrThrow>,
   table: SheetTable,
   enabled: boolean,
+  transaction: TableEditTransaction,
 ): SheetTable {
   if (enabled === table.totalRow) return table;
   if (!enabled) {
-    for (let column = table.range.start.column; column <= table.range.end.column; column += 1)
-      setCellContent(sheet, { row: table.range.end.row, column }, null);
+    for (let column = table.range.start.column; column <= table.range.end.column; column += 1) {
+      const address = { row: table.range.end.row, column };
+      transaction.captureCell(sheet, address);
+      setCellContent(sheet, address, null);
+    }
     return {
       ...table,
       totalRow: false,
@@ -364,15 +376,17 @@ function applyTotals(
     };
   }
   const totalRow = table.range.end.row + 1;
-  applyCellShiftCommand(workbook, {
-    type: "insertCells",
-    sheetId: sheet.id,
-    range: {
-      start: { row: totalRow, column: table.range.start.column },
-      end: { row: totalRow, column: table.range.end.column },
-    },
-    direction: "down",
-  });
+  transaction.recordShift(
+    applyCellShiftCommand(workbook, {
+      type: "insertCells",
+      sheetId: sheet.id,
+      range: {
+        start: { row: totalRow, column: table.range.start.column },
+        end: { row: totalRow, column: table.range.end.column },
+      },
+      direction: "down",
+    }),
+  );
   table = {
     ...table,
     columns: sheet.tables?.find((entry) => entry.id === table.id)?.columns ?? table.columns,
@@ -381,14 +395,12 @@ function applyTotals(
     const label = columnLabel(column);
     const dataStart = table.range.start.row + (table.headerRow ? 2 : 1);
     const dataEnd = table.range.end.row + 1;
-    setCellContent(
-      sheet,
-      { row: totalRow, column },
-      {
-        kind: "formula",
-        formula: { source: `=SUBTOTAL(109,${label}${dataStart}:${label}${dataEnd})` },
-      },
-    );
+    const address = { row: totalRow, column };
+    transaction.captureCell(sheet, address);
+    setCellContent(sheet, address, {
+      kind: "formula",
+      formula: { source: `=SUBTOTAL(109,${label}${dataStart}:${label}${dataEnd})` },
+    });
   }
   return {
     ...table,
@@ -411,12 +423,8 @@ function columnLabel(column: number): string {
 export function applyCreateTableCommand(
   workbook: Workbook,
   command: CreateTableCommand,
-): RestoreFullSheetStateCommand | RestoreTableTransactionCommand | null {
+): RestoreTableEditCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
-  const previous =
-    command.hasHeaders === false
-      ? createRestoreTableTransactionCommand(workbook)
-      : createSheetSparseState(sheet);
   const source =
     command.hasHeaders === false
       ? {
@@ -435,34 +443,41 @@ export function applyCreateTableCommand(
   const table = normalizeTable(workbook, command.sheetId, source);
   if ((sheet.tables ?? []).some((item) => item.id === table.id))
     throw new Error("Table IDs must be unique.");
+  const transaction = beginTableEditTransaction(workbook);
+  transaction.captureSheetTables(sheet.id);
   if (command.hasHeaders === false) {
-    applyCellShiftCommand(workbook, {
-      type: "insertCells",
-      sheetId: sheet.id,
-      range: {
-        start: { ...command.table.range.start },
-        end: { ...command.table.range.start, column: command.table.range.end.column },
-      },
-      direction: "down",
-    });
+    transaction.recordShift(
+      applyCellShiftCommand(workbook, {
+        type: "insertCells",
+        sheetId: sheet.id,
+        range: {
+          start: { ...command.table.range.start },
+          end: { ...command.table.range.start, column: command.table.range.end.column },
+        },
+        direction: "down",
+      }),
+    );
   }
   sheet.tables = [...(sheet.tables ?? []), table];
   if (table.headerRow)
     for (const [index, column] of table.columns.entries()) {
       const address = { row: table.range.start.row, column: table.range.start.column + index };
-      const source = getCellContent(sheet, address);
+      const cellSource = getCellContent(sheet, address);
       const textDocument =
-        source?.kind === "literal" && typeof source.value === "string"
-          ? normalizeCellTextCaption({ text: source.value, fontRuns: source.fontRuns }, column.name)
+        cellSource?.kind === "literal" && typeof cellSource.value === "string"
+          ? normalizeCellTextCaption(
+              { text: cellSource.value, fontRuns: cellSource.fontRuns },
+              column.name,
+            )
           : { text: column.name };
+      transaction.captureCell(sheet, address);
       setCellContent(sheet, address, {
         kind: "literal",
         value: textDocument.text,
         ...(textDocument.fontRuns ? { fontRuns: textDocument.fontRuns } : {}),
       });
     }
-  if (command.hasHeaders === false) return previous as RestoreTableTransactionCommand;
-  return restore(command.sheetId, previous as ReturnType<typeof createSheetSparseState>);
+  return transaction.finish();
 }
 
 function applyHeaderRow(
@@ -470,6 +485,7 @@ function applyHeaderRow(
   sheet: ReturnType<typeof getSheetOrThrow>,
   table: SheetTable,
   enabled: boolean,
+  transaction: TableEditTransaction,
 ): SheetTable {
   if (enabled === table.headerRow) return table;
   const range = {
@@ -477,38 +493,43 @@ function applyHeaderRow(
     end: { ...table.range.start, column: table.range.end.column },
   };
   if (enabled)
-    applyCellShiftCommand(
-      workbook,
-      {
-        type: "insertCells",
-        sheetId: sheet.id,
-        range,
-        direction: "down",
-      },
-      { tableHeaderAdjustmentId: table.id },
+    transaction.recordShift(
+      applyCellShiftCommand(
+        workbook,
+        {
+          type: "insertCells",
+          sheetId: sheet.id,
+          range,
+          direction: "down",
+        },
+        { tableHeaderAdjustmentId: table.id },
+      ),
+      table.id,
     );
   else
-    applyCellShiftCommand(
-      workbook,
-      {
-        type: "deleteCells",
-        sheetId: sheet.id,
-        range,
-        direction: "up",
-      },
-      { tableHeaderAdjustmentId: table.id },
+    transaction.recordShift(
+      applyCellShiftCommand(
+        workbook,
+        {
+          type: "deleteCells",
+          sheetId: sheet.id,
+          range,
+          direction: "up",
+        },
+        { tableHeaderAdjustmentId: table.id },
+      ),
+      table.id,
     );
   table = {
     ...table,
     columns: sheet.tables?.find((entry) => entry.id === table.id)?.columns ?? table.columns,
   };
   if (enabled) {
-    for (const [index, column] of table.columns.entries())
-      setCellContent(
-        sheet,
-        { row: table.range.start.row, column: table.range.start.column + index },
-        { kind: "literal", value: column.name },
-      );
+    for (const [index, column] of table.columns.entries()) {
+      const address = { row: table.range.start.row, column: table.range.start.column + index };
+      transaction.captureCell(sheet, address);
+      setCellContent(sheet, address, { kind: "literal", value: column.name });
+    }
     return {
       ...table,
       headerRow: true,
@@ -531,8 +552,8 @@ function applyHeaderRow(
 export function applyUpdateTableCommand(
   workbook: Workbook,
   command: UpdateTableCommand,
-  options: { calculatedColumnPlan?: boolean } = {},
-): RestoreTableTransactionCommand | null {
+  options: { calculatedColumnPlan?: boolean; transaction?: TableEditTransaction } = {},
+): RestoreTableEditCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
   const current = (sheet.tables ?? []).find((table) => table.id === command.tableId);
   if (!current) throw new Error("Table does not exist.");
@@ -627,13 +648,33 @@ export function applyUpdateTableCommand(
     } else {
       applyUpdateTableCommand(shadow, command, { calculatedColumnPlan: true });
     }
-    return applyRestoreTableTransactionCommand(
-      workbook,
-      createRestoreTableTransactionCommand(shadow),
-    );
+    const transaction = beginTableEditTransaction(workbook);
+    transaction.captureSheetTables(sheet.id);
+    if (rangeChanged) {
+      applyResizeTableCommand(
+        workbook,
+        {
+          type: "resizeTable",
+          sheetId: sheet.id,
+          tableId: current.id,
+          range: planned.range,
+        },
+        { transaction },
+      );
+      const { range: _range, ...changes } = command.changes;
+      applyUpdateTableCommand(
+        workbook,
+        { ...command, changes },
+        { calculatedColumnPlan: true, transaction },
+      );
+    } else {
+      applyUpdateTableCommand(workbook, command, { calculatedColumnPlan: true, transaction });
+    }
+    return transaction.finish();
   }
-  const previous = createRestoreTableTransactionCommand(workbook);
-  if (rangeChanged) resizeTableTotals(workbook, sheet, current, planned.range);
+  const transaction = options.transaction ?? beginTableEditTransaction(workbook);
+  transaction.captureSheetTables(sheet.id);
+  if (rangeChanged) resizeTableTotals(workbook, sheet, current, planned.range, transaction);
   let next =
     headerRowChange === undefined
       ? { ...planned, totalRow: current.totalRow }
@@ -643,14 +684,15 @@ export function applyUpdateTableCommand(
           headerRow: current.headerRow,
           totalRow: current.totalRow,
         };
-  if (headerRowChange !== undefined) next = applyHeaderRow(workbook, sheet, next, headerRowChange);
+  if (headerRowChange !== undefined)
+    next = applyHeaderRow(workbook, sheet, next, headerRowChange, transaction);
   // A second nested shift must see the first shift's new member geometry.
   if (headerRowChange !== undefined)
     sheet.tables = (sheet.tables ?? []).map((table) =>
       table.id === next.id ? { ...next, name: current.name } : table,
     );
   if (command.changes.totalRow !== undefined)
-    next = applyTotals(workbook, sheet, next, command.changes.totalRow);
+    next = applyTotals(workbook, sheet, next, command.changes.totalRow, transaction);
   if (
     rangeChanged ||
     headerRowChange !== undefined ||
@@ -667,8 +709,8 @@ export function applyUpdateTableCommand(
     };
   next = normalizeTable(workbook, command.sheetId, next);
   sheet.tables = (sheet.tables ?? []).map((table) => (table.id === next.id ? next : table));
-  rewriteTableName(workbook, current.name, next.name);
-  return previous;
+  rewriteTableName(workbook, current.name, next.name, transaction);
+  return options.transaction ? null : transaction.finish();
 }
 
 function resizeTableFilter(
@@ -700,44 +742,49 @@ function resizeTableTotals(
   sheet: ReturnType<typeof getSheetOrThrow>,
   current: SheetTable,
   range: CellRange,
+  transaction: TableEditTransaction,
 ): void {
   if (!current.totalRow) return;
   if (range.end.row > current.range.end.row) {
     const count = range.end.row - current.range.end.row;
-    applyCellShiftCommand(workbook, {
-      type: "insertCells",
-      sheetId: sheet.id,
-      range: {
-        start: { row: current.range.end.row, column: current.range.start.column },
-        end: { row: current.range.end.row + count - 1, column: current.range.end.column },
-      },
-      direction: "down",
-    });
+    transaction.recordShift(
+      applyCellShiftCommand(workbook, {
+        type: "insertCells",
+        sheetId: sheet.id,
+        range: {
+          start: { row: current.range.end.row, column: current.range.start.column },
+          end: { row: current.range.end.row + count - 1, column: current.range.end.column },
+        },
+        direction: "down",
+      }),
+    );
   }
   // Expansion moves the old totals down; shrinking leaves them in their old row.
   // Clear their entire old width, including columns excluded by the new range.
   const previousTotalRow = Math.max(current.range.end.row, range.end.row);
-  for (let column = current.range.start.column; column <= current.range.end.column; column += 1)
-    setCellContent(sheet, { row: previousTotalRow, column }, null);
+  for (let column = current.range.start.column; column <= current.range.end.column; column += 1) {
+    const address = { row: previousTotalRow, column };
+    transaction.captureCell(sheet, address);
+    setCellContent(sheet, address, null);
+  }
   for (let column = range.start.column; column <= range.end.column; column += 1) {
     const dataStart = range.start.row + (current.headerRow ? 2 : 1);
     const dataEnd = range.end.row;
     const label = columnLabel(column);
-    setCellContent(
-      sheet,
-      { row: range.end.row, column },
-      {
-        kind: "formula",
-        formula: { source: `=SUBTOTAL(109,${label}${dataStart}:${label}${dataEnd})` },
-      },
-    );
+    const address = { row: range.end.row, column };
+    transaction.captureCell(sheet, address);
+    setCellContent(sheet, address, {
+      kind: "formula",
+      formula: { source: `=SUBTOTAL(109,${label}${dataStart}:${label}${dataEnd})` },
+    });
   }
 }
 
 export function applyResizeTableCommand(
   workbook: Workbook,
   command: ResizeTableCommand,
-): RestoreTableTransactionCommand | null {
+  options: { transaction?: TableEditTransaction } = {},
+): RestoreTableEditCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
   const current = (sheet.tables ?? []).find((table) => table.id === command.tableId);
   if (!current) throw new Error("Table does not exist.");
@@ -797,7 +844,8 @@ export function applyResizeTableCommand(
     // Simulate the existing totals-row shifts before validating any generated cell.
     const shadow = createCalculatedColumnPlanningWorkbook(workbook);
     const shadowSheet = shadow.sheets.get(sheet.id)!;
-    resizeTableTotals(shadow, shadowSheet, current, range);
+    const shadowTx = beginTableEditTransaction(shadow);
+    resizeTableTotals(shadow, shadowSheet, current, range, shadowTx);
     const shifted = shadowSheet.tables!.find((table) => table.id === current.id)!;
     next.columns = next.columns.map((column, index) => {
       const previous = shifted.columns.find((entry) => entry.id === column.id);
@@ -816,24 +864,30 @@ export function applyResizeTableCommand(
     inherited = createCalculatedColumnNewMemberChanges(shadow, sheet.id, current, next);
     assertCalculatedColumnChanges(shadow, { type: "setCellContents", changes: inherited });
   }
-  const previous = createRestoreTableTransactionCommand(workbook);
-  resizeTableTotals(workbook, sheet, current, range);
+  const transaction = options.transaction ?? beginTableEditTransaction(workbook);
+  transaction.captureSheetTables(sheet.id);
+  resizeTableTotals(workbook, sheet, current, range, transaction);
   sheet.tables = (sheet.tables ?? []).map((table) => (table.id === next.id ? next : table));
-  for (const change of inherited) setCellContent(sheet, change.address, change.content);
-  return previous;
+  for (const change of inherited) {
+    transaction.captureCell(sheet, change.address);
+    setCellContent(sheet, change.address, change.content);
+  }
+  return options.transaction ? null : transaction.finish();
 }
 
 export function applyRemoveTableCommand(
   workbook: Workbook,
   command: RemoveTableCommand,
-): RestoreTableTransactionCommand | null {
+): RestoreTableEditCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
   const table = (sheet.tables ?? []).find((item) => item.id === command.tableId);
   if (!table) return null;
-  const previous = createRestoreTableTransactionCommand(workbook);
+  const transaction = beginTableEditTransaction(workbook);
+  transaction.captureSheetTables(sheet.id);
   for (let row = table.range.start.row; row <= table.range.end.row; row += 1)
     for (let column = table.range.start.column; column <= table.range.end.column; column += 1) {
       const address = { row, column };
+      transaction.captureCell(sheet, address);
       setCellStyle(
         sheet,
         address,
@@ -880,10 +934,13 @@ export function applyRemoveTableCommand(
                 formulaAddress.column <= table.range.end.column,
         },
       );
-      if (source !== cell.content.formula.source)
+      if (source !== cell.content.formula.source) {
+        transaction.recordFormulaEdit(formulaSheet.id, address, cell.content.formula.source);
         setCellContent(formulaSheet, address, { kind: "formula", formula: { source } });
+      }
     }
   }
+  transaction.trackCalculatedColumnFormulas();
   mapTableCalculatedColumnFormulas(workbook, (source, sourceSheet, sourceTable, index) => {
     if (sourceTable.id === table.id) return source;
     const address = {
@@ -926,7 +983,8 @@ export function applyRemoveTableCommand(
           drawing.slicer.tableId === command.tableId &&
           (drawing.slicer.sourceSheetId ?? owner.id) === sheet.id,
       )
-    )
+    ) {
+      transaction.captureSheetDrawings(owner);
       owner.drawings = owner.drawings.filter(
         (drawing) =>
           drawing.kind !== "slicer" ||
@@ -934,35 +992,41 @@ export function applyRemoveTableCommand(
           drawing.slicer.tableId !== command.tableId ||
           (drawing.slicer.sourceSheetId ?? owner.id) !== sheet.id,
       );
+    }
   }
-  sheet.tables = (sheet.tables ?? []).filter((table) => table.id !== command.tableId);
-  return previous;
+  sheet.tables = (sheet.tables ?? []).filter((item) => item.id !== command.tableId);
+  return transaction.finish();
 }
 
 export function applySetWorkbookTableStylesCommand(
   workbook: Workbook,
   command: SetWorkbookTableStylesCommand,
-): RestoreTableTransactionCommand | null {
+): RestoreTableEditCommand | null {
   const styles = clone(command.styles);
   if (new Set(styles.map((style) => style.id)).size !== styles.length)
     throw new Error("Table style IDs must be unique.");
   if (new Set(styles.map((style) => style.name.toLowerCase())).size !== styles.length)
     throw new Error("Table style names must be unique.");
-  const previous = createRestoreTableTransactionCommand(workbook);
   if (
     JSON.stringify(workbook.tableStyles ?? []) === JSON.stringify(styles) &&
     workbook.defaultTableStyleId === command.defaultTableStyleId
   )
     return null;
+  const transaction = beginTableEditTransaction(workbook);
+  transaction.captureTableStyles();
   workbook.tableStyles = styles;
   workbook.defaultTableStyleId = command.defaultTableStyleId;
   const byId = new Map(styles.map((style) => [style.id, style]));
-  for (const sheet of workbook.sheets.values())
+  for (const sheet of workbook.sheets.values()) {
+    if ((sheet.tables ?? []).some((table) => byId.has(table.style.id))) {
+      transaction.captureSheetTables(sheet.id);
+    }
     sheet.tables = (sheet.tables ?? []).map((table) => {
       const style = byId.get(table.style.id);
       return style ? { ...table, style: clone(style) } : table;
     });
-  return previous;
+  }
+  return transaction.finish();
 }
 
 export function createSetWorkbookPivotTableStylesCommand(

@@ -14,37 +14,61 @@ import {
   type PivotFieldGroup,
 } from "../pivot-tables.js";
 import {
+  areCellContentsEqual,
+  cloneCellContent,
+  cloneCellHyperlink,
+  cloneCellNamedStyleBinding,
+  cloneCellNote,
   createCellKey,
-  createSheetSparseState,
-  replaceSheetSparseState,
-  createSheet,
-  setCellContent,
+  createWorkbookEvaluator,
+  getCellContent,
+  getCellHyperlink,
+  getCellNamedStyle,
+  getCellNote,
+  getCellSparkline,
   getCellStyle,
+  isCellAddressInBounds,
+  MAX_SHEET_COLUMNS,
+  MAX_SHEET_ROWS,
+  normalizeCellContent,
+  setCellContent,
+  setCellHyperlink,
+  setCellNamedStyle,
+  setCellNote,
+  setCellSparkline,
   setCellStyle,
   type CellAddress,
-  createWorkbookEvaluator,
-  MAX_SHEET_ROWS,
-  MAX_SHEET_COLUMNS,
-  type Workbook,
   type Sheet,
   type SheetTable,
-  type SheetSparseCell,
+  type Workbook,
 } from "../workbook.js";
+import { cloneCellSparkline } from "../sparklines.js";
 import { resolveTableCellStyle } from "../table-styles.js";
 import { resolvePivotTableStyle } from "../pivot-table-styles.js";
-import { mergeCellStyle } from "../style.js";
+import { areCellStylesEqual, cloneCellStyle, mergeCellStyle, type CellStyle } from "../style.js";
 import { deserializeSheet, serializeSheet } from "../serialization.js";
+import { assertShapeObjectsWithConnectorsForSheet } from "../shape-connector-layout.js";
+import {
+  normalizeSheetDrawings,
+  type SheetChartDrawing,
+  type SheetDrawing,
+} from "../sheet-drawings.js";
+import { getSheetChartData } from "../sheet-charts.js";
 import { createAddSheetCommand } from "./sheets.js";
-import { createRestoreSheetStateCommand } from "./structure.js";
-import { getSheetOrThrow, invalidCommandPayload, validateCommandPayload } from "./helpers.js";
+import {
+  getSheetOrThrow,
+  invalidCommandPayload,
+  parseCellKey,
+  validateCommandPayload,
+} from "./helpers.js";
 import type {
   AddSheetCommand,
-  SetPivotTableCommand,
+  MoveCellRangeDeltaCell,
   RemovePivotTableCommand,
-  RestoreFullSheetStateCommand,
+  RestorePivotTableStateCommand,
+  SetPivotTableCommand,
 } from "./contracts.js";
-import type { SheetChartDrawing } from "../sheet-drawings.js";
-import { getSheetChartData } from "../sheet-charts.js";
+
 function literal(value: FormulaValue): CellContent | undefined {
   return value === null
     ? undefined
@@ -52,6 +76,47 @@ function literal(value: FormulaValue): CellContent | undefined {
       ? { kind: "error", error: value }
       : { kind: "literal", value };
 }
+
+function clone<Value>(value: Value): Value {
+  return JSON.parse(JSON.stringify(value)) as Value;
+}
+
+function captureDeltaCell(sheet: Sheet, address: CellAddress): MoveCellRangeDeltaCell {
+  const content = getCellContent(sheet, address);
+  return {
+    address: { row: address.row, column: address.column },
+    content: content ? cloneCellContent(content) : null,
+    style: cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined) ?? null,
+    namedStyle: cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address)) ?? null,
+    hyperlink: cloneCellHyperlink(getCellHyperlink(sheet, address)) ?? null,
+    note: cloneCellNote(getCellNote(sheet, address)) ?? null,
+    sparkline: cloneCellSparkline(getCellSparkline(sheet, address)) ?? null,
+  };
+}
+
+function areDeltaCellsEqual(left: MoveCellRangeDeltaCell, right: MoveCellRangeDeltaCell): boolean {
+  return (
+    areCellContentsEqual(left.content ?? undefined, right.content ?? undefined) &&
+    areCellStylesEqual(left.style ?? undefined, right.style ?? undefined) &&
+    JSON.stringify(left.namedStyle) === JSON.stringify(right.namedStyle) &&
+    JSON.stringify(left.hyperlink) === JSON.stringify(right.hyperlink) &&
+    JSON.stringify(left.note) === JSON.stringify(right.note) &&
+    JSON.stringify(left.sparkline) === JSON.stringify(right.sparkline)
+  );
+}
+
+function applyDeltaCell(sheet: Sheet, delta: MoveCellRangeDeltaCell): boolean {
+  let changed = false;
+  changed = setCellContent(sheet, delta.address, delta.content) || changed;
+  changed =
+    setCellNamedStyle(sheet, delta.address, delta.style ?? undefined, delta.namedStyle ?? undefined) ||
+    changed;
+  changed = setCellHyperlink(sheet, delta.address, delta.hyperlink) || changed;
+  changed = setCellNote(sheet, delta.address, delta.note) || changed;
+  changed = setCellSparkline(sheet, delta.address, delta.sparkline) || changed;
+  return changed;
+}
+
 export function createSetPivotTableCommand(
   sheetId: string,
   table: SheetPivotTable,
@@ -72,7 +137,12 @@ export function createSetPivotTableCommand(
     ...(options.repairSource !== undefined ? { repairSource: options.repairSource } : {}),
   };
 }
-function plan(workbook: Workbook, sheet: Sheet, command: SetPivotTableCommand) {
+
+function planAndApplySetPivot(
+  workbook: Workbook,
+  sheet: Sheet,
+  command: SetPivotTableCommand,
+): RestorePivotTableStateCommand | null {
   const table = normalizePivotTable(command.table);
   const existing = sheet.pivotTables?.find((item) => item.id === table.id);
   if (command.repairSource) delete table.dataCache;
@@ -124,145 +194,55 @@ function plan(workbook: Workbook, sheet: Sheet, command: SetPivotTableCommand) {
   const evaluator = createWorkbookEvaluator(workbook, sheet.id);
   for (const [key, cell] of sheet.cells)
     if (cell.content?.kind === "formula") {
-      const [row, column] = key.split(":").map(Number);
-      evaluator.getComputedValue({ row: row!, column: column! });
+      const address = parseCellKey(key);
+      evaluator.getComputedValue(address);
     }
   for (const spill of evaluator.getSpillProjections?.() ?? [])
     if (addressInRange(spill.address, range)) throw invalidCommandPayload("spill", spill.address);
-  const previousState = createSheetSparseState(sheet);
-  const originals = new Map(previousState.cells.map((cell) => [createCellKey(cell.address), cell]));
-  const cells = new Map(originals);
-  if (existing?.outputRange)
-    for (const [key, cell] of cells)
-      if (addressInRange(cell.address, existing.outputRange)) {
-        const { content: _content, style: _style, namedStyle: _namedStyle, ...rest } = cell;
-        if (rest.note || rest.hyperlink || rest.sparkline) cells.set(key, rest);
-        else cells.delete(key);
-      }
-  // Reserve the empty report's area as well; failed configuration never partially clears cells.
-  if (!result.matrix.length && !command.overwrite)
-    for (const cell of previousState.cells)
+
+  // Preflight overwrite checks without copying unrelated cells on the sheet.
+  if (!result.matrix.length && !command.overwrite) {
+    for (const [key, cell] of sheet.cells) {
+      const address = parseCellKey(key);
       if (
-        addressInRange(cell.address, range) &&
-        !(existing?.outputRange && addressInRange(cell.address, existing.outputRange)) &&
-        (cell.content || cell.note || cell.hyperlink || cell.sparkline)
-      )
-        throw invalidCommandPayload("overwrite", cell.address);
-  if (!result.matrix.length && command.overwrite)
-    for (const [key, cell] of cells)
-      if (addressInRange(cell.address, range)) {
-        const {
-          content: _content,
-          note: _note,
-          hyperlink: _hyperlink,
-          sparkline: _sparkline,
-          ...rest
-        } = cell;
-        if (rest.style || rest.namedStyle) cells.set(key, rest);
-        else cells.delete(key);
-      }
-  const presentation = getPivotPresentation(table);
-  const reportStyle = resolvePivotTableStyle(workbook, table);
-  const styledTable: SheetTable = {
-    id: table.id,
-    name: table.name,
-    range: { ...range, start: { ...range.start, row: range.start.row + result.headerStart } },
-    columns: [],
-    style: reportStyle,
-    headerRow: presentation.columnHeaders,
-    totalRow: result.totalRow !== null,
-    firstColumn: presentation.rowHeaders,
-    lastColumn: result.totalColumnStart !== null,
-    bandedRows: presentation.bandedRows,
-    bandedColumns: presentation.bandedColumns,
-    filterButton: false,
-    filter: null,
-  };
-  result.matrix.forEach((row, rowIndex) =>
-    row.forEach((value, columnIndex) => {
-      const address = { row: range.start.row + rowIndex, column: range.start.column + columnIndex };
-      const key = createCellKey(address);
-      const previous = sheet.cells.get(key);
-      if (
-        !command.overwrite &&
+        addressInRange(address, range) &&
         !(existing?.outputRange && addressInRange(address, existing.outputRange)) &&
-        (previous?.content || previous?.sparkline || previous?.note || previous?.hyperlink)
-      )
-        throw invalidCommandPayload("overwrite", address);
-      const original = originals.get(key);
-      const cell: SheetSparseCell = {
-        ...(cells.get(key) ?? { address }),
-        style: mergeCellStyle(
-          existing?.outputRange && addressInRange(address, existing.outputRange)
-            ? undefined
-            : original?.style,
-          rowIndex < result.headerStart
-            ? columnIndex < 2 && rowIndex < table.filters.length
-              ? (reportStyle.elements[columnIndex === 0 ? "pageFieldLabels" : "pageFieldValues"]
-                  ?.style ?? (columnIndex === 0 ? { bold: true } : {}))
-              : {}
-            : (resolveTableCellStyle(
-                styledTable,
-                rowIndex < result.headerRows
-                  ? { ...address, row: styledTable.range.start.row }
-                  : address,
-              ) ?? {}),
-        ),
-      };
-      if (columnIndex === 0 && result.rowIndents[rowIndex])
-        cell.style = mergeCellStyle(cell.style, { indent: result.rowIndents[rowIndex] });
-      if (result.subtotalRows.includes(rowIndex))
-        cell.style = mergeCellStyle(cell.style, { bold: true });
-      if (
-        rowIndex >= result.headerRows &&
-        columnIndex >= result.rowLabelColumns &&
-        table.values.length
+        (cell.content || cell.note || cell.hyperlink || cell.sparkline)
       ) {
-        const measure = table.values[(columnIndex - result.rowLabelColumns) % table.values.length]!;
-        const type = measure.display?.type;
-        const numberFormat =
-          measure.numberFormat ??
-          (type && (type.startsWith("percent") || type === "percentDiff")
-            ? { kind: "custom" as const, code: "0.00%" }
-            : undefined);
-        if (numberFormat) cell.style = mergeCellStyle(cell.style, { numberFormat });
+        throw invalidCommandPayload("overwrite", address);
       }
-      delete cell.namedStyle;
-      const content = literal(value);
-      if (content) cell.content = content;
-      else delete cell.content;
-      if (cell.content || cell.style || cell.note || cell.hyperlink || cell.sparkline)
-        cells.set(key, cell);
-      else cells.delete(key);
-    }),
-  );
-  const nextTable: SheetPivotTable = {
-    ...table,
-    ...(source ? { source: source.range } : {}),
-    outputRange: result.matrix.length ? range : null,
-    dataCache: result.dataCache,
-    groups: result.groups,
-    resultLayout: {
-      labelColumns: result.rowLabelColumns,
-      dataRows: result.dataRows,
-      valueRows: result.rowMembers.flatMap((members, row) => (members === null ? [] : [row])),
-      rowLabels: result.rowLabels,
-      rowFieldIndices: result.rowFieldIndices,
-      ...(table.reportLayout && result.headerRows > 0
-        ? { headerRows: result.headerRows, seriesLabels: result.seriesLabels }
-        : {}),
-    },
-  };
-  const drawings = (previousState.drawings ?? []).map((drawing) =>
+    }
+  }
+  if (result.matrix.length && !command.overwrite) {
+    for (let rowIndex = 0; rowIndex < result.matrix.length; rowIndex += 1) {
+      for (let columnIndex = 0; columnIndex < result.matrix[rowIndex]!.length; columnIndex += 1) {
+        const address = { row: range.start.row + rowIndex, column: range.start.column + columnIndex };
+        if (existing?.outputRange && addressInRange(address, existing.outputRange)) continue;
+        const previous = sheet.cells.get(createCellKey(address));
+        if (previous?.content || previous?.sparkline || previous?.note || previous?.hyperlink) {
+          throw invalidCommandPayload("overwrite", address);
+        }
+      }
+    }
+  }
+
+  // Validate chart drawing changes before any live mutation.
+  const previousDrawings = normalizeSheetDrawings(sheet.drawings);
+  const nextDrawingsRaw = previousDrawings.map((drawing) =>
     drawing.kind === "chart" && drawing.chart.pivotTableId === table.id
-      ? { ...drawing, chart: { ...drawing.chart, range: nextTable.outputRange } }
+      ? {
+          ...drawing,
+          chart: { ...drawing.chart, range: result.matrix.length ? range : null },
+        }
       : drawing,
   );
   if (
     command.chartId &&
-    !drawings.some((drawing) => drawing.kind === "chart" && drawing.chart.pivotTableId === table.id)
+    !nextDrawingsRaw.some(
+      (drawing) => drawing.kind === "chart" && drawing.chart.pivotTableId === table.id,
+    )
   ) {
-    if (drawings.some((drawing) => drawing.id === command.chartId))
+    if (nextDrawingsRaw.some((drawing) => drawing.id === command.chartId))
       throw invalidCommandPayload("chartId", command.chartId);
     const chart: SheetChartDrawing = {
       id: command.chartId,
@@ -289,7 +269,7 @@ function plan(workbook: Workbook, sheet: Sheet, command: SetPivotTableCommand) {
       chart: {
         pivotTableId: table.id,
         type: "column",
-        range: nextTable.outputRange,
+        range: result.matrix.length ? range : null,
         title: table.name,
         headerRow: true,
         headerColumn: true,
@@ -300,38 +280,183 @@ function plan(workbook: Workbook, sheet: Sheet, command: SetPivotTableCommand) {
         showHidden: true,
       },
     };
-    drawings.push(chart);
+    nextDrawingsRaw.push(chart);
   }
-  return {
-    previousState,
-    result,
-    state: {
-      ...previousState,
-      cells: [...cells.values()],
-      pivotTables: existing
-        ? normalizePivotTables(previousState.pivotTables).map((item) =>
-            item.id === table.id ? nextTable : item,
-          )
-        : [...normalizePivotTables(previousState.pivotTables), nextTable],
-      drawings,
+  const nextDrawings = normalizeSheetDrawings(nextDrawingsRaw);
+  const drawingsChanged = JSON.stringify(previousDrawings) !== JSON.stringify(nextDrawings);
+  if (drawingsChanged) {
+    assertShapeObjectsWithConnectorsForSheet(nextDrawings, sheet);
+  }
+
+  // Stage exact cell deltas for existing?.outputRange union range ONLY.
+  const stagedCells = new Map<string, MoveCellRangeDeltaCell>();
+  const initialCells = new Map<string, MoveCellRangeDeltaCell>();
+  const ensureCell = (address: CellAddress): MoveCellRangeDeltaCell => {
+    const key = createCellKey(address);
+    let current = stagedCells.get(key);
+    if (!current) {
+      const captured = captureDeltaCell(sheet, address);
+      initialCells.set(key, captured);
+      current = clone(captured);
+      stagedCells.set(key, current);
+    }
+    return current;
+  };
+
+  if (existing?.outputRange) {
+    for (const [key] of sheet.cells) {
+      const address = parseCellKey(key);
+      if (addressInRange(address, existing.outputRange)) {
+        const entry = ensureCell(address);
+        entry.content = null;
+        entry.style = null;
+        entry.namedStyle = null;
+      }
+    }
+  }
+  if (!result.matrix.length && command.overwrite) {
+    for (const [key] of sheet.cells) {
+      const address = parseCellKey(key);
+      if (addressInRange(address, range)) {
+        const entry = ensureCell(address);
+        entry.content = null;
+        entry.note = null;
+        entry.hyperlink = null;
+        entry.sparkline = null;
+      }
+    }
+  }
+
+  const presentation = getPivotPresentation(table);
+  const reportStyle = resolvePivotTableStyle(workbook, table);
+  const styledTable: SheetTable = {
+    id: table.id,
+    name: table.name,
+    range: { ...range, start: { ...range.start, row: range.start.row + result.headerStart } },
+    columns: [],
+    style: reportStyle,
+    headerRow: presentation.columnHeaders,
+    totalRow: result.totalRow !== null,
+    firstColumn: presentation.rowHeaders,
+    lastColumn: result.totalColumnStart !== null,
+    bandedRows: presentation.bandedRows,
+    bandedColumns: presentation.bandedColumns,
+    filterButton: false,
+    filter: null,
+  };
+  result.matrix.forEach((row, rowIndex) =>
+    row.forEach((value, columnIndex) => {
+      const address = { row: range.start.row + rowIndex, column: range.start.column + columnIndex };
+      const cell = ensureCell(address);
+      const originalStyle = initialCells.get(createCellKey(address))?.style ?? undefined;
+      let style = mergeCellStyle(
+        existing?.outputRange && addressInRange(address, existing.outputRange)
+          ? undefined
+          : originalStyle,
+        rowIndex < result.headerStart
+          ? columnIndex < 2 && rowIndex < table.filters.length
+            ? (reportStyle.elements[columnIndex === 0 ? "pageFieldLabels" : "pageFieldValues"]
+                ?.style ?? (columnIndex === 0 ? { bold: true } : {}))
+            : {}
+          : (resolveTableCellStyle(
+              styledTable,
+              rowIndex < result.headerRows
+                ? { ...address, row: styledTable.range.start.row }
+                : address,
+            ) ?? {}),
+      );
+      if (columnIndex === 0 && result.rowIndents[rowIndex])
+        style = mergeCellStyle(style, { indent: result.rowIndents[rowIndex] });
+      if (result.subtotalRows.includes(rowIndex))
+        style = mergeCellStyle(style, { bold: true });
+      if (
+        rowIndex >= result.headerRows &&
+        columnIndex >= result.rowLabelColumns &&
+        table.values.length
+      ) {
+        const measure = table.values[(columnIndex - result.rowLabelColumns) % table.values.length]!;
+        const type = measure.display?.type;
+        const numberFormat =
+          measure.numberFormat ??
+          (type && (type.startsWith("percent") || type === "percentDiff")
+            ? { kind: "custom" as const, code: "0.00%" }
+            : undefined);
+        if (numberFormat) style = mergeCellStyle(style, { numberFormat });
+      }
+      cell.style = style && Object.keys(style).length ? style : null;
+      cell.namedStyle = null;
+      cell.content = literal(value) ?? null;
+    }),
+  );
+
+  const nextTable: SheetPivotTable = {
+    ...table,
+    ...(source ? { source: source.range } : {}),
+    outputRange: result.matrix.length ? range : null,
+    dataCache: result.dataCache,
+    groups: result.groups,
+    resultLayout: {
+      labelColumns: result.rowLabelColumns,
+      dataRows: result.dataRows,
+      valueRows: result.rowMembers.flatMap((members, row) => (members === null ? [] : [row])),
+      rowLabels: result.rowLabels,
+      rowFieldIndices: result.rowFieldIndices,
+      ...(table.reportLayout && result.headerRows > 0
+        ? { headerRows: result.headerRows, seriesLabels: result.seriesLabels }
+        : {}),
     },
   };
+  const previousPivotTables = normalizePivotTables(sheet.pivotTables);
+  const nextPivotTables = existing
+    ? previousPivotTables.map((item) => (item.id === table.id ? nextTable : item))
+    : [...previousPivotTables, nextTable];
+  const pivotsChanged =
+    JSON.stringify(previousPivotTables) !== JSON.stringify(normalizePivotTables(nextPivotTables));
+
+  const previousCells: MoveCellRangeDeltaCell[] = [];
+  let cellsChanged = false;
+  for (const [key, nextCell] of stagedCells) {
+    const prevCell = initialCells.get(key)!;
+    if (applyDeltaCell(sheet, nextCell)) {
+      cellsChanged = true;
+      previousCells.push(prevCell);
+    } else if (!areDeltaCellsEqual(prevCell, nextCell)) {
+      cellsChanged = true;
+      previousCells.push(prevCell);
+    }
+  }
+  if (pivotsChanged) {
+    sheet.pivotTables = normalizePivotTables(nextPivotTables);
+  }
+  if (drawingsChanged) {
+    sheet.drawings = nextDrawings;
+  }
+
+  if (!cellsChanged && !pivotsChanged && !drawingsChanged) return null;
+
+  return {
+    type: "restorePivotTableState",
+    sheetId: sheet.id,
+    pivotTables: previousPivotTables,
+    ...(previousCells.length ? { cells: previousCells } : {}),
+    ...(drawingsChanged ? { drawings: previousDrawings } : {}),
+  };
 }
+
 export function analyzePivotTable(workbook: Workbook, table: SheetPivotTable) {
   return buildPivotResult(workbook, table);
 }
+
 export function applySetPivotTableCommand(
   workbook: Workbook,
   command: SetPivotTableCommand,
-): RestoreFullSheetStateCommand | null {
+): RestorePivotTableStateCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
-  const result = validateCommandPayload("pivot", command.table, () =>
-    plan(workbook, sheet, command),
+  return validateCommandPayload("pivot", command.table, () =>
+    planAndApplySetPivot(workbook, sheet, command),
   );
-  return replaceSheetSparseState(sheet, result.state)
-    ? createRestoreSheetStateCommand(sheet.id, result.previousState)
-    : null;
 }
+
 export function createPivotSheetCommand(
   workbook: Workbook,
   table: SheetPivotTable,
@@ -350,6 +475,7 @@ export function createPivotSheetCommand(
   command.sheet = serializeSheet(sheet);
   return command;
 }
+
 export function createRemovePivotTableCommand(
   sheetId: string,
   tableId: string,
@@ -357,51 +483,155 @@ export function createRemovePivotTableCommand(
 ): RemovePivotTableCommand {
   return { type: "removePivotTable", sheetId, tableId, clearOutput };
 }
+
 export function applyRemovePivotTableCommand(
   workbook: Workbook,
   command: RemovePivotTableCommand,
-): RestoreFullSheetStateCommand | null {
+): RestorePivotTableStateCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
   const table = sheet.pivotTables?.find((item) => item.id === command.tableId);
   if (!table) return null;
   if (typeof command.clearOutput !== "boolean")
     throw invalidCommandPayload("clearOutput", command.clearOutput);
-  const before = createSheetSparseState(sheet);
-  const temporary = createSheet(sheet.name, sheet.id);
-  replaceSheetSparseState(temporary, before);
-  temporary.pivotTables = normalizePivotTables(temporary.pivotTables).filter(
-    (item) => item.id !== table.id,
+
+  const previousPivotTables = normalizePivotTables(sheet.pivotTables);
+  const nextPivotTables = previousPivotTables.filter((item) => item.id !== table.id);
+
+  // Compute updated chart caches while original pivot cells are still present.
+  const evaluator = createWorkbookEvaluator(workbook, sheet.id);
+  const previousDrawings = normalizeSheetDrawings(sheet.drawings);
+  const nextDrawings = normalizeSheetDrawings(
+    previousDrawings
+      .filter(
+        (drawing) =>
+          !(
+            drawing.kind === "slicer" &&
+            "pivotTableId" in drawing.slicer &&
+            drawing.slicer.pivotTableId === table.id &&
+            (!drawing.slicer.sourceSheetId || drawing.slicer.sourceSheetId === sheet.id)
+          ),
+      )
+      .map((drawing) => {
+        if (drawing.kind !== "chart" || drawing.chart.pivotTableId !== table.id) return drawing;
+        const { pivotTableId: _pivotId, ...chart } = drawing.chart;
+        return {
+          ...drawing,
+          chart: { ...chart, dataCache: getSheetChartData(sheet, drawing.chart, evaluator) },
+        };
+      }),
   );
-  if (command.clearOutput && table.outputRange)
-    for (const [key, cell] of temporary.cells) {
-      const [row, column] = key.split(":").map(Number);
-      if (addressInRange({ row: row!, column: column! }, table.outputRange)) {
-        const { content: _content, style: _style, namedStyle: _namedStyle, ...rest } = cell;
-        if (rest.note || rest.hyperlink || rest.sparkline) temporary.cells.set(key, rest);
-        else temporary.cells.delete(key);
+  const drawingsChanged = JSON.stringify(previousDrawings) !== JSON.stringify(nextDrawings);
+
+  const previousCells: MoveCellRangeDeltaCell[] = [];
+  if (command.clearOutput && table.outputRange) {
+    const targetAddresses: CellAddress[] = [];
+    for (const [key] of sheet.cells) {
+      const address = parseCellKey(key);
+      if (addressInRange(address, table.outputRange)) {
+        targetAddresses.push(address);
       }
     }
-  const evaluator = createWorkbookEvaluator(workbook, sheet.id);
-  temporary.drawings = (temporary.drawings ?? [])
-    .filter(
-      (drawing) =>
-        !(
-          drawing.kind === "slicer" &&
-          "pivotTableId" in drawing.slicer &&
-          drawing.slicer.pivotTableId === table.id &&
-          (!drawing.slicer.sourceSheetId || drawing.slicer.sourceSheetId === sheet.id)
-        ),
-    )
-    .map((drawing) => {
-      if (drawing.kind !== "chart" || drawing.chart.pivotTableId !== table.id) return drawing;
-      const { pivotTableId: _pivotId, ...chart } = drawing.chart;
-      return {
-        ...drawing,
-        chart: { ...chart, dataCache: getSheetChartData(sheet, drawing.chart, evaluator) },
-      };
-    });
-  replaceSheetSparseState(sheet, createSheetSparseState(temporary));
-  return createRestoreSheetStateCommand(sheet.id, before);
+    for (const address of targetAddresses) {
+      const prev = captureDeltaCell(sheet, address);
+      if (prev.content !== null || prev.style !== null || prev.namedStyle !== null) {
+        setCellContent(sheet, address, null);
+        setCellNamedStyle(sheet, address, undefined, null);
+        previousCells.push(prev);
+      }
+    }
+  }
+
+  sheet.pivotTables = nextPivotTables;
+  if (drawingsChanged) {
+    sheet.drawings = nextDrawings;
+  }
+
+  return {
+    type: "restorePivotTableState",
+    sheetId: sheet.id,
+    pivotTables: previousPivotTables,
+    ...(previousCells.length ? { cells: previousCells } : {}),
+    ...(drawingsChanged ? { drawings: previousDrawings } : {}),
+  };
+}
+
+export function applyRestorePivotTableStateCommand(
+  workbook: Workbook,
+  command: RestorePivotTableStateCommand,
+): RestorePivotTableStateCommand | null {
+  const sheet = getSheetOrThrow(workbook, command.sheetId);
+  const nextPivotTables = normalizePivotTables(command.pivotTables);
+
+  let nextDrawings: SheetDrawing[] | undefined;
+  if (command.drawings !== undefined) {
+    if (!Array.isArray(command.drawings)) {
+      throw invalidCommandPayload("drawings", command.drawings);
+    }
+    nextDrawings = normalizeSheetDrawings(command.drawings);
+    assertShapeObjectsWithConnectorsForSheet(nextDrawings, sheet);
+  }
+
+  const normalizedCells: MoveCellRangeDeltaCell[] = [];
+  if (command.cells !== undefined) {
+    if (!Array.isArray(command.cells)) {
+      throw invalidCommandPayload("cells", command.cells);
+    }
+    const seenKeys = new Set<string>();
+    for (const entry of command.cells) {
+      if (!entry || typeof entry !== "object" || !entry.address || !isCellAddressInBounds(entry.address)) {
+        throw invalidCommandPayload("cells", entry);
+      }
+      const key = createCellKey(entry.address);
+      if (seenKeys.has(key)) {
+        throw invalidCommandPayload("cells", entry);
+      }
+      seenKeys.add(key);
+      const content = entry.content === null ? null : (normalizeCellContent(entry.content) ?? null);
+      normalizedCells.push({
+        address: { row: entry.address.row, column: entry.address.column },
+        content,
+        style: entry.style ? clone(entry.style) : null,
+        namedStyle: entry.namedStyle ? clone(entry.namedStyle) : null,
+        hyperlink: entry.hyperlink ? clone(entry.hyperlink) : null,
+        note: entry.note ? clone(entry.note) : null,
+        sparkline: entry.sparkline ? clone(entry.sparkline) : null,
+      });
+    }
+  }
+
+  const previousPivotTables = normalizePivotTables(sheet.pivotTables);
+  const previousDrawings =
+    nextDrawings !== undefined ? normalizeSheetDrawings(sheet.drawings) : undefined;
+  const previousCells = normalizedCells.map((entry) => captureDeltaCell(sheet, entry.address));
+
+  let changed = false;
+  const inverseCells: MoveCellRangeDeltaCell[] = [];
+  for (let index = 0; index < normalizedCells.length; index += 1) {
+    const nextCell = normalizedCells[index]!;
+    const prevCell = previousCells[index]!;
+    if (applyDeltaCell(sheet, nextCell)) {
+      changed = true;
+      inverseCells.push(prevCell);
+    }
+  }
+  if (JSON.stringify(previousPivotTables) !== JSON.stringify(nextPivotTables)) {
+    sheet.pivotTables = nextPivotTables;
+    changed = true;
+  }
+  if (nextDrawings !== undefined && JSON.stringify(previousDrawings) !== JSON.stringify(nextDrawings)) {
+    sheet.drawings = nextDrawings;
+    changed = true;
+  }
+
+  if (!changed) return null;
+
+  return {
+    type: "restorePivotTableState",
+    sheetId: sheet.id,
+    pivotTables: previousPivotTables,
+    ...(inverseCells.length ? { cells: inverseCells } : {}),
+    ...(nextDrawings !== undefined && previousDrawings ? { drawings: previousDrawings } : {}),
+  };
 }
 
 /** A single add-sheet command preserves one-step undo/redo for Show Details. */
@@ -479,6 +709,7 @@ export function createGroupPivotFieldCommand(
   };
   return createSetPivotTableCommand(sheetId, next);
 }
+
 export function createUngroupPivotFieldCommand(
   sheetId: string,
   table: SheetPivotTable,

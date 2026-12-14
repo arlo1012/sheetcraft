@@ -37,11 +37,16 @@ export function applySetSheetDrawingsCommand(
   if (command.radioLinkWrite) {
     if (
       command.radioLinkWrite.type !== "setCellContents" &&
-      command.radioLinkWrite.type !== "restoreTableTransaction"
+      command.radioLinkWrite.type !== "restoreTableTransaction" &&
+      command.radioLinkWrite.type !== "restoreTableEdit"
     )
       throw invalidCommandPayload("radioLinkWrite", command.sheetId);
     const reverse = applyLinkWrite(command.radioLinkWrite);
-    if (reverse?.type === "setCellContents" || reverse?.type === "restoreTableTransaction")
+    if (
+      reverse?.type === "setCellContents" ||
+      reverse?.type === "restoreTableTransaction" ||
+      reverse?.type === "restoreTableEdit"
+    )
       inverse.radioLinkWrite = reverse;
     if (!changed && !reverse) return null;
   }

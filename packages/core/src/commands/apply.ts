@@ -4,7 +4,11 @@ import {
   applyRestorePictureBatchCommand,
 } from "./picture-batch.js";
 import { prepareTableCalculatedColumnEdit } from "../table-calculated-columns.js";
-import { applySetPivotTableCommand, applyRemovePivotTableCommand } from "./pivot-tables.js";
+import {
+  applySetPivotTableCommand,
+  applyRemovePivotTableCommand,
+  applyRestorePivotTableStateCommand,
+} from "./pivot-tables.js";
 import { applySetCellSparklinesCommand } from "./sparklines.js";
 import {
   applySetSheetDrawingsCommand,
@@ -20,7 +24,10 @@ import {
   assertWorkbookStructureProtection,
   allowProtectedCellCommand,
 } from "./protection-guard.js";
-import { applyBatchDeleteSheetAxesCommand } from "./batch.js";
+import {
+  applyBatchCommandsCommandDetailed,
+  applyBatchDeleteSheetAxesCommand,
+} from "./batch.js";
 import {
   WorkbookDomainError,
   toWorkbookErrorData,
@@ -67,8 +74,16 @@ import {
   applySetWorkbookWatermarkPresetsCommand,
 } from "./page-decoration.js";
 import { applyAdvancedFilterCommand } from "./advanced-filter.js";
-import { applySplitColumnCommand, applyRemoveDuplicatesCommand } from "./data-transforms.js";
-import { applyApplySubtotalsCommand, applyRemoveSubtotalsCommand } from "./subtotal.js";
+import {
+  applySplitColumnCommand,
+  applyRemoveDuplicatesCommand,
+  applyRestoreCellContentAndStyleCommand,
+} from "./data-transforms.js";
+import {
+  applyApplySubtotalsCommand,
+  applyRemoveSubtotalsCommand,
+  applyRestoreSubtotalTransactionCommand,
+} from "./subtotal.js";
 import {
   applyClearSheetDataValidationsCommand,
   applySetSheetDataValidationsCommand,
@@ -99,12 +114,19 @@ import {
 } from "./metadata.js";
 import {
   applyAddSheetCommand,
+  applyBatchDeleteSheetsCommand,
+  applyBatchSetSheetPropertiesCommand,
   applyDeleteSheetCommand,
   applyMoveSheetCommand,
   applyRenameSheetCommand,
   applySetSheetPropertiesCommand,
 } from "./sheets.js";
-import { applyCellShiftCommand, applyRestoreCellShiftCommand } from "./cell-shift.js";
+import {
+  applyCellShiftCommand,
+  applyRestoreCellShiftCommand,
+  applyRestoreCellShiftDeltaCommand,
+} from "./cell-shift.js";
+import { applyRestoreMoveSheetAxisCommand } from "./axis-move.js";
 import {
   applyMoveSheetAxisCommand,
   applyRestoreSheetStateCommand,
@@ -142,6 +164,7 @@ import {
   applyCreateTableCommand,
   applyApplyTableStyleToRangeCommand,
   applyRemoveTableCommand,
+  applyRestoreTableEditCommand,
   applyRestoreTableTransactionCommand,
   applyResizeTableCommand,
   applySetWorkbookTableStylesCommand,
@@ -218,6 +241,22 @@ function assertCommandDoesNotModifyProtectedSheet(
       }
     }
   }
+  if (command.type === "batchSetSheetProperties" && Array.isArray(command.updates)) {
+    for (const entry of command.updates) {
+      if (!entry || typeof entry !== "object") continue;
+      const sheet = workbook.sheets.get(entry.sheetId);
+      if (
+        sheet?.properties.protected &&
+        entry.patch?.protected === false &&
+        sheet.protection?.password
+      ) {
+        throw new WorkbookDomainError(
+          { code: "sheet_protected", details: { sheetId: toWorkbookErrorDetail(sheet.id) } },
+          `Sheet ${sheet.id} is protected.`,
+        );
+      }
+    }
+  }
   const sheetIds =
     command.type === "setCellContents"
       ? [
@@ -228,13 +267,28 @@ function assertCommandDoesNotModifyProtectedSheet(
         ? [command.destination.sheetId]
         : command.type === "restoreTableTransaction"
           ? command.states.map((state) => state.sheetId)
-          : command.type === "setSheetsWatermark"
-            ? command.sheetIds
-            : command.type === "replaceSheetDrawingCollections"
-              ? command.collections.map((entry) => entry.sheetId)
-              : "sheetId" in command
+          : command.type === "restoreTableEdit"
+            ? [
+                ...(command.sheetTables ?? []).map((entry) => entry.sheetId),
+                ...(command.cellDeltas ?? []).map((entry) => entry.sheetId),
+                ...(command.drawings ?? []).map((entry) => entry.sheetId),
+                ...(command.steps ?? []).flatMap((step) =>
+                  step.kind === "cells"
+                    ? step.cells.map((entry) => entry.sheetId)
+                    : [step.command.sheetId],
+                ),
+              ]
+            : command.type === "batchCommands"
+              ? "sheetId" in command
                 ? [command.sheetId]
-                : [];
+                : []
+              : command.type === "setSheetsWatermark"
+                ? command.sheetIds
+                : command.type === "replaceSheetDrawingCollections"
+                  ? command.collections.map((entry) => entry.sheetId)
+                  : "sheetId" in command
+                    ? [command.sheetId]
+                    : [];
   const blocked = sheetIds.find((sheetId) => workbook.sheets.get(sheetId)?.properties.protected);
   if (!blocked) return;
   switch (command.type) {
@@ -251,7 +305,14 @@ function assertCommandDoesNotModifyProtectedSheet(
     case "insertCells":
     case "deleteCells":
     case "restoreCellShift":
+    case "restoreCellShiftDelta":
     case "restoreTableTransaction":
+    case "restoreTableEdit":
+    case "restorePivotTableState":
+    case "restoreCellContentAndStyle":
+    case "restoreSubtotalTransaction":
+    case "restoreMoveSheetAxis":
+    case "batchCommands":
     case "applyCellStyle":
     case "setCellHyperlink":
     case "markCellHyperlinkVisited":
@@ -401,10 +462,12 @@ function withMutation(
   return inverse ? { inverse, mutation } : null;
 }
 
+export type ApplyWorkbookCommandOptions = { fromHistory?: boolean };
+
 export function applyWorkbookCommandDetailed(
   workbook: Workbook,
   command: WorkbookCommand,
-  options: { fromHistory?: boolean } = {},
+  options: ApplyWorkbookCommandOptions = {},
 ): ApplyWorkbookCommandDetailedResult | null {
   try {
     const discriminator = Object.getOwnPropertyDescriptor(command, "type");
@@ -425,6 +488,23 @@ export function applyWorkbookCommandDetailed(
     if (calculatedColumnPlan) command = calculatedColumnPlan.command;
     if (!options.fromHistory) {
       assertWorkbookStructureProtection(workbook, command);
+      if (workbook.structureProtected) {
+        if (
+          command.type === "batchDeleteSheets" ||
+          (command.type === "batchSetSheetProperties" &&
+            Array.isArray(command.updates) &&
+            command.updates.some(
+              (entry) =>
+                entry?.patch?.hidden !== undefined &&
+                entry.patch.hidden !== workbook.sheets.get(entry.sheetId)?.properties.hidden,
+            ))
+        ) {
+          throw new WorkbookDomainError(
+            { code: "workbook_protected" },
+            "Workbook structure is protected.",
+          );
+        }
+      }
       assertCommandDoesNotModifyProtectedSheet(workbook, command);
       assertPivotResultsAreWritable(workbook, command);
     }
@@ -437,7 +517,11 @@ export function applyWorkbookCommandDetailed(
         const inverse = applyInsertPictureBatchCommand(workbook, command, options.fromHistory);
         if (!inverse) return null;
         if (!snapshots.length) return { inverse, mutation: NON_CALC_WORKBOOK_MUTATION };
-        if (inverse.commands.some((step) => step.type === "restoreTableTransaction")) {
+        if (
+          inverse.commands.some(
+            (step) => step.type === "restoreTableTransaction" || step.type === "restoreTableEdit",
+          )
+        ) {
           return { inverse, mutation: FULL_WORKBOOK_MUTATION };
         }
         const changedContentCells = collectChangedSnapshotCells(workbook, snapshots);
@@ -483,7 +567,9 @@ export function applyWorkbookCommandDetailed(
         if (!inverse) return null;
         if (
           conservativeFull ||
-          inverse.commands.some((step) => step.type === "restoreTableTransaction")
+          inverse.commands.some(
+            (step) => step.type === "restoreTableTransaction" || step.type === "restoreTableEdit",
+          )
         ) {
           return { inverse, mutation: FULL_WORKBOOK_MUTATION };
         }
@@ -556,6 +642,11 @@ export function applyWorkbookCommandDetailed(
           applyRemovePivotTableCommand(workbook, command),
           FULL_WORKBOOK_MUTATION,
         );
+      case "restorePivotTableState":
+        return withMutation(
+          applyRestorePivotTableStateCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "createTable":
         return withMutation(applyCreateTableCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "applyTableStyleToRange":
@@ -584,6 +675,11 @@ export function applyWorkbookCommandDetailed(
           applyRestoreTableTransactionCommand(workbook, command),
           FULL_WORKBOOK_MUTATION,
         );
+      case "restoreTableEdit":
+        return withMutation(
+          applyRestoreTableEditCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "moveCellRange":
         return withMutation(applyMoveCellRangeCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "restoreMoveCellRange":
@@ -599,11 +695,18 @@ export function applyWorkbookCommandDetailed(
           applyRestoreCellShiftCommand(workbook, command),
           FULL_WORKBOOK_MUTATION,
         );
-      case "batchDeleteSheetAxes":
+      case "restoreCellShiftDelta":
         return withMutation(
-          applyBatchDeleteSheetAxesCommand(workbook, command),
+          applyRestoreCellShiftDeltaCommand(workbook, command),
           FULL_WORKBOOK_MUTATION,
         );
+      case "batchDeleteSheetAxes":
+        return withMutation(
+          applyBatchDeleteSheetAxesCommand(workbook, command, options),
+          FULL_WORKBOOK_MUTATION,
+        );
+      case "batchCommands":
+        return applyBatchCommandsCommandDetailed(workbook, command, options);
       case "applyCellStyle":
         return withMutation(applyCellStyleCommand(workbook, command), NON_CALC_WORKBOOK_MUTATION);
       case "setCellHyperlink": {
@@ -757,10 +860,20 @@ export function applyWorkbookCommandDetailed(
           applyRemoveDuplicatesCommand(workbook, command),
           FULL_WORKBOOK_MUTATION,
         );
+      case "restoreCellContentAndStyle":
+        return withMutation(
+          applyRestoreCellContentAndStyleCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "applySubtotals":
         return withMutation(applyApplySubtotalsCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "removeSubtotals":
         return withMutation(applyRemoveSubtotalsCommand(workbook, command), FULL_WORKBOOK_MUTATION);
+      case "restoreSubtotalTransaction":
+        return withMutation(
+          applyRestoreSubtotalTransactionCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setSheetDataValidations":
         return withMutation(
           applySetSheetDataValidationsCommand(workbook, command),
@@ -882,9 +995,19 @@ export function applyWorkbookCommandDetailed(
         return withMutation(applyAddSheetCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "deleteSheet":
         return withMutation(applyDeleteSheetCommand(workbook, command), FULL_WORKBOOK_MUTATION);
+      case "batchDeleteSheets":
+        return withMutation(
+          applyBatchDeleteSheetsCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setSheetProperties":
         return withMutation(
           applySetSheetPropertiesCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
+      case "batchSetSheetProperties":
+        return withMutation(
+          applyBatchSetSheetPropertiesCommand(workbook, command),
           FULL_WORKBOOK_MUTATION,
         );
       case "renameSheet":
@@ -896,6 +1019,11 @@ export function applyWorkbookCommandDetailed(
         return withMutation(applySheetAxisCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "moveSheetAxis":
         return withMutation(applyMoveSheetAxisCommand(workbook, command), FULL_WORKBOOK_MUTATION);
+      case "restoreMoveSheetAxis":
+        return withMutation(
+          applyRestoreMoveSheetAxisCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "restoreSheetState":
         return withMutation(
           applyRestoreSheetStateCommand(workbook, command),

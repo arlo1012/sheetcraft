@@ -407,7 +407,7 @@ export function getTableMetadataEdit(
   return undefined;
 }
 
-import { createRestoreTableTransactionCommand } from "./table-transaction.js";
+import { beginTableEditTransaction } from "./table-transaction.js";
 
 function applySetCellContentsCommandInner(
   workbook: Workbook,
@@ -533,10 +533,18 @@ function applySetCellContentsCommandInner(
       normalizedChanges[0]!.content,
       tableMetadataEdit.caption,
     );
-  const tableTransactionInverse =
+  const tableEditTx =
     tableMetadataEdit || calculatedColumnUpdate
-      ? createRestoreTableTransactionCommand(workbook)
+      ? beginTableEditTransaction(workbook)
       : undefined;
+  if (tableEditTx) {
+    if (tableMetadataEdit && normalizedChanges.length > 0) {
+      tableEditTx.captureSheetTables(normalizedChanges[0]!.sheetId);
+    }
+    if (calculatedColumnUpdate) {
+      tableEditTx.captureSheetTables(calculatedColumnUpdate.sheetId);
+    }
+  }
 
   const getChangeKey = (sheetId: string, address: CellAddress) =>
     `${sheetId}:${address.row}:${address.column}`;
@@ -765,13 +773,29 @@ function applySetCellContentsCommandInner(
         const previousStyle = cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined);
         if (setCellStyle(sheet, address, mergeCellStyle(previousStyle, patch))) {
           layoutStable = false;
+          const prevHyperlink = cloneCellHyperlink(getCellHyperlink(sheet, address));
+          const prevNote = cloneCellNote(getCellNote(sheet, address));
+          const prevSparkline = cloneCellSparkline(getCellSparkline(sheet, address));
+          const prevNamedStyle = cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address));
+          if (tableEditTx) {
+            tableEditTx.recordCellDelta({
+              sheetId,
+              address: { row: address.row, column: address.column },
+              content: previousContent ? cloneCellContent(previousContent) : null,
+              style: previousStyle ?? null,
+              namedStyle: prevNamedStyle ?? null,
+              hyperlink: prevHyperlink ?? null,
+              note: prevNote ?? null,
+              sparkline: prevSparkline ?? null,
+            });
+          }
           recordReverseChange(sheetId, address, true, {
             content: previousContent,
             style: previousStyle,
-            namedStyle: cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address)),
-            hyperlink: cloneCellHyperlink(getCellHyperlink(sheet, address)),
-            note: cloneCellNote(getCellNote(sheet, address)),
-            sparkline: cloneCellSparkline(getCellSparkline(sheet, address)),
+            namedStyle: prevNamedStyle,
+            hyperlink: prevHyperlink,
+            note: prevNote,
+            sparkline: prevSparkline,
           });
         }
       }
@@ -847,12 +871,14 @@ function applySetCellContentsCommandInner(
       tableMetadataEdit.kind === "appendColumn" &&
       table.headerRow &&
       change.address.row !== table.range.start.row
-    )
-      setCellContent(
-        sheet,
-        { row: table.range.start.row, column: change.address.column },
-        { kind: "literal", value: tableMetadataEdit.caption },
-      );
+    ) {
+      const headerAddress = { row: table.range.start.row, column: change.address.column };
+      tableEditTx?.captureCell(sheet, headerAddress);
+      setCellContent(sheet, headerAddress, {
+        kind: "literal",
+        value: tableMetadataEdit.caption,
+      });
+    }
     for (const rename of columnRenames) {
       for (const formulaSheet of workbook.sheets.values())
         for (const [key, cell] of formulaSheet.cells) {
@@ -873,8 +899,10 @@ function applySetCellContentsCommandInner(
             owningTable?.name,
           );
           if (source === cell.content.formula.source) continue;
+          tableEditTx?.recordFormulaEdit(formulaSheet.id, address, cell.content.formula.source);
           setCellContent(formulaSheet, address, { kind: "formula", formula: { source } });
         }
+      tableEditTx?.trackCalculatedColumnFormulas();
       mapTableCalculatedColumnFormulas(workbook, (source, _sheet, table) =>
         renameTableColumnReferences(
           source,
@@ -885,7 +913,21 @@ function applySetCellContentsCommandInner(
         ),
       );
     }
-    return tableTransactionInverse!;
+    for (const rev of reverseChanges) {
+      const state = initialStates.get(getChangeKey(rev.sheetId, rev.address));
+      if (!state) continue;
+      tableEditTx!.recordCellDelta({
+        sheetId: state.sheetId,
+        address: { row: state.address.row, column: state.address.column },
+        content: state.content ? cloneCellContent(state.content) : null,
+        style: state.style ?? null,
+        namedStyle: state.namedStyle ?? null,
+        hyperlink: state.hyperlink ?? null,
+        note: state.note ?? null,
+        sparkline: state.sparkline ?? null,
+      });
+    }
+    return tableEditTx!.finish();
   }
 
   if (calculatedColumnUpdate) {
@@ -905,7 +947,21 @@ function applySetCellContentsCommandInner(
             ),
           },
     );
-    return tableTransactionInverse!;
+    for (const rev of reverseChanges) {
+      const state = initialStates.get(getChangeKey(rev.sheetId, rev.address));
+      if (!state) continue;
+      tableEditTx!.recordCellDelta({
+        sheetId: state.sheetId,
+        address: { row: state.address.row, column: state.address.column },
+        content: state.content ? cloneCellContent(state.content) : null,
+        style: state.style ?? null,
+        namedStyle: state.namedStyle ?? null,
+        hyperlink: state.hyperlink ?? null,
+        note: state.note ?? null,
+        sparkline: state.sparkline ?? null,
+      });
+    }
+    return tableEditTx!.finish();
   }
   if (!reverseChanges.length && !previousRules.length) return null;
   onMutation?.({
@@ -938,7 +994,7 @@ export function applySetCellContentsCommandDetailed(
   return {
     inverse,
     mutation:
-      inverse.type === "restoreTableTransaction"
+      inverse.type === "restoreTableTransaction" || inverse.type === "restoreTableEdit"
         ? FULL_WORKBOOK_MUTATION
         : (mutation ?? FULL_WORKBOOK_MUTATION),
   };

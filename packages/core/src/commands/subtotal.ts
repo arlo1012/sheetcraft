@@ -1,20 +1,40 @@
+import { capturePivotTables, restorePivotTables, type PivotTablesSnapshot } from "../pivot-tables.js";
+import { cloneCellSparkline } from "../sparklines.js";
+import { cloneCellStyle } from "../style.js";
 import {
-  MAX_SHEET_COLUMNS,
-  createSheetSparseState,
+  cloneCellContent,
+  cloneCellHyperlink,
+  cloneCellNamedStyleBinding,
+  cloneCellNote,
+  cloneFloatingImage,
   createCellKey,
   createWorkbookEvaluator,
-  replaceSheetSparseState,
+  getCellContent,
+  getCellStyle,
+  getSheetMetadata,
+  MAX_SHEET_COLUMNS,
   setCellContent,
+  setSheetMetadata,
+  type CellAddress,
   type CellRange,
   type DefinedName,
+  type FloatingImage,
+  type SheetDimensionAxis,
   type SheetEvaluator,
+  type SheetMetadata,
+  type SheetSparseCell,
+  type SheetSubtotalMetadata,
   type Workbook,
 } from "../workbook.js";
-import { applyBatchInsertSheetRows, applySheetAxisCommand } from "./structure.js";
+import { applyWorkbookCommand, applyWorkbookCommandDetailed } from "./apply.js";
+import { createBatchDeleteSheetAxesCommand } from "./batch.js";
 import type {
   ApplySubtotalsCommand,
+  CellContentAndStyleRestore,
   RemoveSubtotalsCommand,
-  RestoreFullSheetStateCommand,
+  RestoreSubtotalStep,
+  RestoreSubtotalTransactionCommand,
+  WorkbookCommand,
 } from "./contracts.js";
 import {
   assertCellRange,
@@ -23,25 +43,18 @@ import {
   normalizeRange,
   parseCellKey,
 } from "./helpers.js";
+import { cloneSheetMetadata, cloneSubtotalMetadata } from "./metadata-transforms.js";
+import {
+  applyBatchInsertSheetRows,
+  applySheetAxisCommand,
+  createDeleteSheetAxisCommand,
+} from "./structure.js";
 
-type SubtotalMetadata = {
-  id: string;
-  range: CellRange;
-  generatedRows: number[];
-  generatedColumns?: number[];
-  summaryBelow?: boolean;
-  pageBreakRows?: number[];
-};
-type SheetWithSubtotals = ReturnType<typeof getSheetOrThrow> & {
-  subtotalMetadata?: SubtotalMetadata[];
-  outlineGroups?: Array<{
-    id: string;
-    axis: "row" | "column";
-    start: number;
-    end: number;
-    collapsed: boolean;
-  }>;
-};
+type SheetWithSubtotals = ReturnType<typeof getSheetOrThrow>;
+
+function clone<Value>(value: Value): Value {
+  return JSON.parse(JSON.stringify(value)) as Value;
+}
 
 function columnName(column: number): string {
   let result = "";
@@ -73,6 +86,160 @@ function keyForRow(evaluator: SheetEvaluator, command: ApplySubtotalsCommand, ro
   );
 }
 
+type AxisSliceBackup = {
+  axis: SheetDimensionAxis;
+  index: number;
+  cells: SheetSparseCell[];
+  dimensionSize: number | undefined;
+  wasHidden: boolean;
+  metadata: SheetMetadata;
+  floatingImages: FloatingImage[];
+  formulaSources: Array<{ sheetId: string; key: string; source: string }>;
+  definedNames: DefinedName[];
+  pivotTables: PivotTablesSnapshot;
+  cellCount: number;
+  subtotalCount: number;
+};
+
+function captureAxisBackup(
+  workbook: Workbook,
+  sheet: SheetWithSubtotals,
+  axis: SheetDimensionAxis,
+  index: number,
+): AxisSliceBackup {
+  const cells: SheetSparseCell[] = [];
+  const formulaSources: Array<{ sheetId: string; key: string; source: string }> = [];
+  for (const [key, cell] of sheet.cells) {
+    const address = parseCellKey(key);
+    if (address[axis] === index) {
+      cells.push({
+        address,
+        ...(cell.content === undefined ? {} : { content: cloneCellContent(cell.content) }),
+        ...(cell.style ? { style: cloneCellStyle(cell.style) } : {}),
+        ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
+        ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
+        ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
+        ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
+      });
+    } else if (cell.content?.kind === "formula") {
+      formulaSources.push({ sheetId: sheet.id, key, source: cell.content.formula.source });
+    }
+  }
+  for (const sourceSheet of workbook.sheets.values()) {
+    if (sourceSheet.id === sheet.id) continue;
+    for (const [key, cell] of sourceSheet.cells) {
+      if (cell.content?.kind === "formula") {
+        formulaSources.push({ sheetId: sourceSheet.id, key, source: cell.content.formula.source });
+      }
+    }
+  }
+  const dimMap = axis === "row" ? sheet.rowHeights : sheet.columnWidths;
+  const hiddenSet = axis === "row" ? sheet.hiddenRows : sheet.hiddenColumns;
+  return {
+    axis,
+    index,
+    cells,
+    dimensionSize: dimMap.get(index),
+    wasHidden: hiddenSet?.has(index) ?? false,
+    metadata: cloneSheetMetadata(getSheetMetadata(sheet)),
+    floatingImages: sheet.floatingImages.map(cloneFloatingImage),
+    formulaSources,
+    definedNames: [...workbook.definedNames.values()].map((definition) => ({
+      ...definition,
+      reference: {
+        sheetId: definition.reference.sheetId,
+        start: { ...definition.reference.start },
+        end: { ...definition.reference.end },
+      },
+    })),
+    pivotTables: capturePivotTables(workbook),
+    cellCount: sheet.cells.size,
+    subtotalCount: (sheet.subtotalMetadata ?? []).length,
+  };
+}
+
+function recoverDeleteAxisFailure(
+  workbook: Workbook,
+  sheet: SheetWithSubtotals,
+  backup: AxisSliceBackup,
+): void {
+  const mutated =
+    sheet.cells.size !== backup.cellCount ||
+    (sheet.subtotalMetadata ?? []).length !== backup.subtotalCount ||
+    JSON.stringify(getSheetMetadata(sheet)) !== JSON.stringify(backup.metadata);
+  if (!mutated) return;
+  applyWorkbookCommand(
+    workbook,
+    {
+      type: "insertSheetAxis",
+      sheetId: sheet.id,
+      axis: backup.axis,
+      index: backup.index,
+      count: 1,
+    },
+    { fromHistory: true },
+  );
+  for (const sparse of backup.cells) {
+    sheet.cells.set(createCellKey(sparse.address), {
+      ...(sparse.content === undefined ? {} : { content: cloneCellContent(sparse.content) }),
+      ...(sparse.style ? { style: cloneCellStyle(sparse.style) } : {}),
+      ...(sparse.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(sparse.namedStyle) } : {}),
+      ...(sparse.hyperlink ? { hyperlink: cloneCellHyperlink(sparse.hyperlink) } : {}),
+      ...(sparse.note ? { note: cloneCellNote(sparse.note) } : {}),
+      ...(sparse.sparkline ? { sparkline: cloneCellSparkline(sparse.sparkline) } : {}),
+    });
+  }
+  const dimMap = backup.axis === "row" ? sheet.rowHeights : sheet.columnWidths;
+  if (backup.dimensionSize === undefined) dimMap.delete(backup.index);
+  else dimMap.set(backup.index, backup.dimensionSize);
+  const hiddenSet = backup.axis === "row" ? sheet.hiddenRows : sheet.hiddenColumns;
+  if (hiddenSet) {
+    if (backup.wasHidden) hiddenSet.add(backup.index);
+    else hiddenSet.delete(backup.index);
+  }
+  setSheetMetadata(sheet, backup.metadata);
+  sheet.floatingImages = backup.floatingImages;
+  for (const formula of backup.formulaSources) {
+    const targetSheet = workbook.sheets.get(formula.sheetId);
+    const cell = targetSheet?.cells.get(formula.key);
+    if (targetSheet && cell?.content?.kind === "formula") {
+      targetSheet.cells.set(formula.key, {
+        ...cell,
+        content: { kind: "formula", formula: { source: formula.source } },
+      });
+    }
+  }
+  workbook.definedNames.clear();
+  for (const definition of backup.definedNames) {
+    workbook.definedNames.set(definition.id, definition);
+  }
+  restorePivotTables(workbook, backup.pivotTables);
+}
+
+function runTrackedDeleteAxis(
+  workbook: Workbook,
+  sheet: SheetWithSubtotals,
+  axis: SheetDimensionAxis,
+  index: number,
+  rollbackSteps: WorkbookCommand[],
+): void {
+  const backup = captureAxisBackup(workbook, sheet, axis, index);
+  let inverse: WorkbookCommand | null;
+  try {
+    inverse = applySheetAxisCommand(workbook, {
+      type: "deleteSheetAxis",
+      sheetId: sheet.id,
+      axis,
+      index,
+      count: 1,
+    });
+  } catch (error) {
+    recoverDeleteAxisFailure(workbook, sheet, backup);
+    throw error;
+  }
+  if (inverse) rollbackSteps.push(inverse);
+}
+
 type SubtotalLabelPlacement = { source: number; target: number };
 
 function prepareSubtotalLabelColumn(
@@ -80,6 +247,7 @@ function prepareSubtotalLabelColumn(
   sheet: SheetWithSubtotals,
   command: ApplySubtotalsCommand,
   range: CellRange,
+  rollbackSteps: WorkbookCommand[],
 ): {
   command: ApplySubtotalsCommand;
   range: CellRange;
@@ -100,13 +268,14 @@ function prepareSubtotalLabelColumn(
       command.summaryColumns,
       "There is no room to insert a subtotal label column.",
     );
-  applySheetAxisCommand(workbook, {
+  const inverse = applySheetAxisCommand(workbook, {
     type: "insertSheetAxis",
     sheetId: sheet.id,
     axis: "column",
     index: column,
     count: 1,
   });
+  if (inverse) rollbackSteps.push(inverse);
   const shift = (value: number) => (value >= column ? value + 1 : value);
   return {
     command: {
@@ -123,7 +292,8 @@ function prepareSubtotalLabelColumn(
 function removeEmptyGeneratedColumns(
   workbook: Workbook,
   sheet: SheetWithSubtotals,
-  entries: readonly SubtotalMetadata[],
+  entries: readonly SheetSubtotalMetadata[],
+  rollbackSteps: WorkbookCommand[],
   protectedColumns: readonly number[] = [],
 ): number[] {
   const removed: number[] = [];
@@ -137,45 +307,44 @@ function removeEmptyGeneratedColumns(
       [...sheet.cells.keys()].some((key) => parseCellKey(key).column === column)
     )
       continue;
-    applySheetAxisCommand(workbook, {
-      type: "deleteSheetAxis",
-      sheetId: sheet.id,
-      axis: "column",
-      index: column,
-      count: 1,
-    });
+    runTrackedDeleteAxis(workbook, sheet, "column", column, rollbackSteps);
     removed.push(column);
   }
   return removed;
 }
 
-function rollbackWorkbookChanges(
+function pushMetadataCheckpoint(sheet: SheetWithSubtotals, rollbackSteps: WorkbookCommand[]): void {
+  rollbackSteps.push({
+    type: "restoreSubtotalTransaction",
+    sheetId: sheet.id,
+    steps: [],
+    subtotalMetadata: (sheet.subtotalMetadata ?? []).map(cloneSubtotalMetadata),
+    outlineGroups: (sheet.outlineGroups ?? []).map((group) => ({ ...group })),
+  });
+}
+
+function rollbackIncremental(
   workbook: Workbook,
-  sheet: SheetWithSubtotals,
-  state: ReturnType<typeof createSheetSparseState>,
-  formulas: Array<{ sheetId: string; address: { row: number; column: number }; source: string }>,
-  names: DefinedName[],
+  rollbackSteps: readonly WorkbookCommand[],
 ): void {
-  replaceSheetSparseState(sheet, state);
-  for (const formula of formulas) {
-    const target = workbook.sheets.get(formula.sheetId);
-    const cell = target?.cells.get(createCellKey(formula.address));
-    if (target && cell?.content?.kind === "formula")
-      target.cells.set(createCellKey(formula.address), {
-        ...cell,
-        content: { kind: "formula", formula: { source: formula.source } },
-      });
+  for (const step of [...rollbackSteps].reverse()) {
+    applyWorkbookCommand(workbook, step, { fromHistory: true });
   }
-  workbook.definedNames.clear();
-  for (const definition of names)
-    workbook.definedNames.set(definition.id, {
-      ...definition,
-      reference: {
-        sheetId: definition.reference.sheetId,
-        start: { ...definition.reference.start },
-        end: { ...definition.reference.end },
-      },
-    });
+}
+
+function recordWrittenCell(
+  sheet: SheetWithSubtotals,
+  address: CellAddress,
+  changes: CellContentAndStyleRestore[],
+  content: Parameters<typeof setCellContent>[2],
+): void {
+  const previousContent = getCellContent(sheet, address);
+  changes.push({
+    address: { row: address.row, column: address.column },
+    content: previousContent ? cloneCellContent(previousContent) : null,
+    style: cloneCellStyle(getCellStyle(sheet, address)) ?? null,
+  });
+  setCellContent(sheet, address, content);
 }
 
 export function createApplySubtotalsCommand(
@@ -212,8 +381,8 @@ export function createApplySubtotalsCommand(
 export function applyApplySubtotalsCommand(
   workbook: Workbook,
   command: ApplySubtotalsCommand,
-): RestoreFullSheetStateCommand | null {
-  const sheet = getSheetOrThrow(workbook, command.sheetId) as SheetWithSubtotals;
+): RestoreSubtotalTransactionCommand | null {
+  const sheet = getSheetOrThrow(workbook, command.sheetId);
   let range = normalizeRange(command.range);
   assertCellRange(range);
   if (!command.groupByColumns.length || !command.summaryColumns.length)
@@ -226,28 +395,6 @@ export function applyApplySubtotalsCommand(
     )
   )
     throw invalidCommandPayload("columns", columns);
-  const before = createSheetSparseState(sheet);
-  const workbookFormulaSources = [...workbook.sheets.values()].flatMap((sourceSheet) =>
-    [...sourceSheet.cells.entries()].flatMap(([key, cell]) =>
-      sourceSheet.id === command.sheetId || cell.content?.kind !== "formula"
-        ? []
-        : [
-            {
-              sheetId: sourceSheet.id,
-              address: parseCellKey(key),
-              source: cell.content.formula.source,
-            },
-          ],
-    ),
-  );
-  const definedNames = [...workbook.definedNames.values()].map((definition) => ({
-    ...definition,
-    reference: {
-      sheetId: definition.reference.sheetId,
-      start: { ...definition.reference.start },
-      end: { ...definition.reference.end },
-    },
-  }));
   const existingIds = new Set((sheet.subtotalMetadata ?? []).map((entry) => entry.id));
   let sequence = existingIds.size;
   let subtotalId = command.subtotalId ?? `subtotal-${range.start.row}-${range.end.row}-${sequence}`;
@@ -255,6 +402,9 @@ export function applyApplySubtotalsCommand(
     subtotalId = `subtotal-${range.start.row}-${range.end.row}-${++sequence}`;
   if (existingIds.has(subtotalId))
     throw invalidCommandPayload("subtotalId", command.subtotalId, "Subtotal ID already exists.");
+
+  const rollbackSteps: WorkbookCommand[] = [];
+
   try {
     if (command.replaceExisting) {
       const existing = (sheet.subtotalMetadata ?? []).filter(
@@ -283,13 +433,7 @@ export function applyApplySubtotalsCommand(
         };
       }
       for (const row of rows) {
-        applySheetAxisCommand(workbook, {
-          type: "deleteSheetAxis",
-          sheetId: command.sheetId,
-          axis: "row",
-          index: row,
-          count: 1,
-        });
+        runTrackedDeleteAxis(workbook, sheet, "row", row, rollbackSteps);
         range = {
           ...range,
           start: {
@@ -299,15 +443,19 @@ export function applyApplySubtotalsCommand(
           end: { ...range.end, row: row <= range.end.row ? range.end.row - 1 : range.end.row },
         };
       }
+      pushMetadataCheckpoint(sheet, rollbackSteps);
       const ids = new Set(existing.map((entry) => entry.id));
       sheet.subtotalMetadata = (sheet.subtotalMetadata ?? []).filter((entry) => !ids.has(entry.id));
       sheet.outlineGroups = (sheet.outlineGroups ?? []).filter(
         (group) => !existing.some((entry) => group.id.startsWith(`${entry.id}-group-`)),
       );
-      const removedColumns = removeEmptyGeneratedColumns(workbook, sheet, existing, [
-        ...command.groupByColumns,
-        ...command.summaryColumns,
-      ]);
+      const removedColumns = removeEmptyGeneratedColumns(
+        workbook,
+        sheet,
+        existing,
+        rollbackSteps,
+        [...command.groupByColumns, ...command.summaryColumns],
+      );
       for (const column of removedColumns) {
         const shift = (value: number) => (value > column ? value - 1 : value);
         command = {
@@ -337,10 +485,16 @@ export function applyApplySubtotalsCommand(
     );
     const firstDataRow = candidateRows[0];
     if (firstDataRow === undefined) {
-      rollbackWorkbookChanges(workbook, sheet, before, workbookFormulaSources, definedNames);
+      rollbackIncremental(workbook, rollbackSteps);
       return null;
     }
-    const prepared = prepareSubtotalLabelColumn(workbook, sheet, command, range);
+    const prepared = prepareSubtotalLabelColumn(
+      workbook,
+      sheet,
+      command,
+      range,
+      rollbackSteps,
+    );
     command = prepared.command;
     range = prepared.range;
     const labelPlacement = prepared.placement;
@@ -379,78 +533,80 @@ export function applyApplySubtotalsCommand(
         labelPlacement,
         groupLabels,
         generatedColumns,
-        before,
-        workbookFormulaSources,
-        definedNames,
+        rollbackSteps,
       );
     applyBatchInsertSheetRows(workbook, command.sheetId, [
       ...breaks.map((end) => end + 1),
       range.end.row + 1,
     ]);
+    const insertedBelow = breaks.length + 1;
+    const grandTotalRow = range.end.row + insertedBelow;
+    const generatedRows = [...breaks.map((end, index) => end + index + 1), grandTotalRow];
+    rollbackSteps.push(
+      createBatchDeleteSheetAxesCommand(
+        [...new Set(generatedRows)]
+          .sort((a, b) => b - a)
+          .map((row) => createDeleteSheetAxisCommand(sheet.id, "row", row, 1)),
+      ),
+    );
+    const writtenCells: CellContentAndStyleRestore[] = [];
     for (let groupIndex = 0; groupIndex < breaks.length; groupIndex += 1) {
       const subtotalRow = breaks[groupIndex]! + groupIndex + 1;
       const startRow = groupStarts[groupIndex]! + groupIndex;
       const endRow = breaks[groupIndex]! + groupIndex;
       for (const column of command.summaryColumns) {
-        setCellContent(
-          sheet,
-          { row: subtotalRow, column },
-          {
-            kind: "formula",
-            formula: {
-              source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${startRow + 1}:${columnName(column)}${endRow + 1})`,
-            },
+        recordWrittenCell(sheet, { row: subtotalRow, column }, writtenCells, {
+          kind: "formula",
+          formula: {
+            source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${startRow + 1}:${columnName(column)}${endRow + 1})`,
           },
-        );
+        });
       }
       if (command.labels && labelPlacement && groupLabels) {
         const value = groupLabels[groupIndex];
-        setCellContent(
-          sheet,
-          { row: subtotalRow, column: labelPlacement.target },
-          {
-            kind: "literal",
-            value:
-              `${value === null || value === undefined ? "" : String(value)} ${command.labels.subtotal}`.trim(),
-          },
-        );
+        recordWrittenCell(sheet, { row: subtotalRow, column: labelPlacement.target }, writtenCells, {
+          kind: "literal",
+          value:
+            `${value === null || value === undefined ? "" : String(value)} ${command.labels.subtotal}`.trim(),
+        });
       }
     }
-    const insertedBelow = breaks.length + 1;
-    const grandTotalRow = range.end.row + insertedBelow;
     for (const column of command.summaryColumns) {
-      setCellContent(
-        sheet,
-        { row: grandTotalRow, column },
-        {
-          kind: "formula",
-          formula: {
-            source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${firstDataRow + 1}:${columnName(column)}${grandTotalRow})`,
-          },
+      recordWrittenCell(sheet, { row: grandTotalRow, column }, writtenCells, {
+        kind: "formula",
+        formula: {
+          source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${firstDataRow + 1}:${columnName(column)}${grandTotalRow})`,
         },
-      );
+      });
     }
     if (command.labels && labelPlacement)
-      setCellContent(
-        sheet,
-        { row: grandTotalRow, column: labelPlacement.target },
-        { kind: "literal", value: command.labels.grandTotal },
-      );
+      recordWrittenCell(sheet, { row: grandTotalRow, column: labelPlacement.target }, writtenCells, {
+        kind: "literal",
+        value: command.labels.grandTotal,
+      });
+    if (writtenCells.length > 0) {
+      rollbackSteps.push({
+        type: "restoreCellContentAndStyle",
+        sheetId: sheet.id,
+        changes: writtenCells,
+      });
+    }
     // Insertions were made bottom-up; stored row coordinates are already final.
-    const metadata: SubtotalMetadata = {
+    const metadata: SheetSubtotalMetadata = {
       id: subtotalId,
       range: {
         start: { ...range.start },
         end: { row: range.end.row + insertedBelow, column: range.end.column },
       },
       // Earlier inserts shift all lower summary rows; persist their final rows.
-      generatedRows: [...breaks.map((end, index) => end + index + 1), grandTotalRow],
+      generatedRows,
       summaryBelow: true,
       ...(generatedColumns.length ? { generatedColumns } : {}),
       ...(command.pageBreaks
         ? { pageBreakRows: groupStarts.slice(1).map((start, index) => start + index + 1) }
         : {}),
     };
+    pushMetadataCheckpoint(sheet, rollbackSteps);
     sheet.subtotalMetadata = [...(sheet.subtotalMetadata ?? []), metadata];
     sheet.outlineGroups = [
       ...(sheet.outlineGroups ?? []),
@@ -470,14 +626,12 @@ export function applyApplySubtotalsCommand(
       })),
     ];
     return {
-      type: "restoreSheetState",
+      type: "restoreSubtotalTransaction",
       sheetId: command.sheetId,
-      state: before,
-      workbookFormulaSources,
-      definedNames,
+      steps: [...rollbackSteps].reverse().map((step) => ({ kind: "command", command: step })),
     };
   } catch (cause) {
-    rollbackWorkbookChanges(workbook, sheet, before, workbookFormulaSources, definedNames);
+    rollbackIncremental(workbook, rollbackSteps);
     throw cause;
   }
 }
@@ -494,62 +648,58 @@ function applyAboveSubtotals(
   labelPlacement: SubtotalLabelPlacement | null,
   groupLabels: ReturnType<SheetEvaluator["getComputedValue"]>[] | undefined,
   generatedColumns: number[],
-  before: ReturnType<typeof createSheetSparseState>,
-  workbookFormulaSources: Array<{
-    sheetId: string;
-    address: { row: number; column: number };
-    source: string;
-  }>,
-  definedNames: DefinedName[],
-): RestoreFullSheetStateCommand {
+  rollbackSteps: WorkbookCommand[],
+): RestoreSubtotalTransactionCommand {
   applyBatchInsertSheetRows(workbook, command.sheetId, [firstDataRow, ...groupStarts]);
+  const grandRow = firstDataRow;
+  const generatedRows = [grandRow, ...groupStarts.map((start, index) => start + index + 1)];
+  rollbackSteps.push(
+    createBatchDeleteSheetAxesCommand(
+      [...new Set(generatedRows)]
+        .sort((a, b) => b - a)
+        .map((row) => createDeleteSheetAxisCommand(sheet.id, "row", row, 1)),
+    ),
+  );
+  const writtenCells: CellContentAndStyleRestore[] = [];
   for (let index = 0; index < groupStarts.length; index += 1) {
     const row = groupStarts[index]! + index + 1;
     for (const column of command.summaryColumns)
-      setCellContent(
-        sheet,
-        { row, column },
-        {
-          kind: "formula",
-          formula: {
-            source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${row + 2}:${columnName(column)}${breaks[index]! + index + 3})`,
-          },
-        },
-      );
-    if (command.labels && labelPlacement && groupLabels) {
-      const value = groupLabels[index];
-      setCellContent(
-        sheet,
-        { row, column: labelPlacement.target },
-        {
-          kind: "literal",
-          value:
-            `${value === null || value === undefined ? "" : String(value)} ${command.labels.subtotal}`.trim(),
-        },
-      );
-    }
-  }
-  const grandRow = firstDataRow;
-  const totalEnd = range.end.row + groupStarts.length + 1;
-  for (const column of command.summaryColumns)
-    setCellContent(
-      sheet,
-      { row: grandRow, column },
-      {
+      recordWrittenCell(sheet, { row, column }, writtenCells, {
         kind: "formula",
         formula: {
-          source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${grandRow + 2}:${columnName(column)}${totalEnd + 1})`,
+          source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${row + 2}:${columnName(column)}${breaks[index]! + index + 3})`,
         },
+      });
+    if (command.labels && labelPlacement && groupLabels) {
+      const value = groupLabels[index];
+      recordWrittenCell(sheet, { row, column: labelPlacement.target }, writtenCells, {
+        kind: "literal",
+        value:
+          `${value === null || value === undefined ? "" : String(value)} ${command.labels.subtotal}`.trim(),
+      });
+    }
+  }
+  const totalEnd = range.end.row + groupStarts.length + 1;
+  for (const column of command.summaryColumns)
+    recordWrittenCell(sheet, { row: grandRow, column }, writtenCells, {
+      kind: "formula",
+      formula: {
+        source: `=SUBTOTAL(${functionCode(command.operation)},${columnName(column)}${grandRow + 2}:${columnName(column)}${totalEnd + 1})`,
       },
-    );
+    });
   if (command.labels && labelPlacement)
-    setCellContent(
-      sheet,
-      { row: grandRow, column: labelPlacement.target },
-      { kind: "literal", value: command.labels.grandTotal },
-    );
-  const generatedRows = [grandRow, ...groupStarts.map((start, index) => start + index + 1)];
-  const metadata: SubtotalMetadata = {
+    recordWrittenCell(sheet, { row: grandRow, column: labelPlacement.target }, writtenCells, {
+      kind: "literal",
+      value: command.labels.grandTotal,
+    });
+  if (writtenCells.length > 0) {
+    rollbackSteps.push({
+      type: "restoreCellContentAndStyle",
+      sheetId: sheet.id,
+      changes: writtenCells,
+    });
+  }
+  const metadata: SheetSubtotalMetadata = {
     id: subtotalId,
     range: {
       start: { ...range.start },
@@ -562,6 +712,7 @@ function applyAboveSubtotals(
       ? { pageBreakRows: groupStarts.slice(1).map((start, index) => start + index + 2) }
       : {}),
   };
+  pushMetadataCheckpoint(sheet, rollbackSteps);
   sheet.subtotalMetadata = [...(sheet.subtotalMetadata ?? []), metadata];
   sheet.outlineGroups = [
     ...(sheet.outlineGroups ?? []),
@@ -581,11 +732,9 @@ function applyAboveSubtotals(
     })),
   ];
   return {
-    type: "restoreSheetState",
+    type: "restoreSubtotalTransaction",
     sheetId: command.sheetId,
-    state: before,
-    workbookFormulaSources,
-    definedNames,
+    steps: [...rollbackSteps].reverse().map((step) => ({ kind: "command", command: step })),
   };
 }
 
@@ -599,45 +748,22 @@ export function createRemoveSubtotalsCommand(
 export function applyRemoveSubtotalsCommand(
   workbook: Workbook,
   command: RemoveSubtotalsCommand,
-): RestoreFullSheetStateCommand | null {
-  const sheet = getSheetOrThrow(workbook, command.sheetId) as SheetWithSubtotals;
+): RestoreSubtotalTransactionCommand | null {
+  const sheet = getSheetOrThrow(workbook, command.sheetId);
   const entries = (sheet.subtotalMetadata ?? []).filter(
     (entry) => !command.subtotalId || entry.id === command.subtotalId,
   );
   if (!entries.length) return null;
-  const before = createSheetSparseState(sheet);
-  const workbookFormulaSources = [...workbook.sheets.values()].flatMap((sourceSheet) =>
-    [...sourceSheet.cells.entries()].flatMap(([key, cell]) =>
-      sourceSheet.id === command.sheetId || cell.content?.kind !== "formula"
-        ? []
-        : [
-            {
-              sheetId: sourceSheet.id,
-              address: parseCellKey(key),
-              source: cell.content.formula.source,
-            },
-          ],
-    ),
-  );
-  const definedNames = [...workbook.definedNames.values()].map((definition) => ({
-    ...definition,
-    reference: {
-      sheetId: definition.reference.sheetId,
-      start: { ...definition.reference.start },
-      end: { ...definition.reference.end },
-    },
-  }));
+
+  const rollbackSteps: WorkbookCommand[] = [];
+
   try {
     for (const row of [...new Set(entries.flatMap((entry) => entry.generatedRows))].sort(
       (a, b) => b - a,
-    ))
-      applySheetAxisCommand(workbook, {
-        type: "deleteSheetAxis",
-        sheetId: command.sheetId,
-        axis: "row",
-        index: row,
-        count: 1,
-      });
+    )) {
+      runTrackedDeleteAxis(workbook, sheet, "row", row, rollbackSteps);
+    }
+    pushMetadataCheckpoint(sheet, rollbackSteps);
     const removeIds = new Set(entries.map((entry) => entry.id));
     sheet.subtotalMetadata = (sheet.subtotalMetadata ?? []).filter(
       (entry) => !removeIds.has(entry.id),
@@ -645,16 +771,92 @@ export function applyRemoveSubtotalsCommand(
     sheet.outlineGroups = (sheet.outlineGroups ?? []).filter(
       (group) => !entries.some((entry) => group.id.startsWith(`${entry.id}-group-`)),
     );
-    removeEmptyGeneratedColumns(workbook, sheet, entries);
+    removeEmptyGeneratedColumns(workbook, sheet, entries, rollbackSteps);
     return {
-      type: "restoreSheetState",
+      type: "restoreSubtotalTransaction",
       sheetId: command.sheetId,
-      state: before,
-      workbookFormulaSources,
-      definedNames,
+      steps: [...rollbackSteps].reverse().map((step) => ({ kind: "command", command: step })),
     };
   } catch (cause) {
-    rollbackWorkbookChanges(workbook, sheet, before, workbookFormulaSources, definedNames);
+    rollbackIncremental(workbook, rollbackSteps);
     throw cause;
   }
+}
+
+export function applyRestoreSubtotalTransactionCommand(
+  workbook: Workbook,
+  command: RestoreSubtotalTransactionCommand,
+): RestoreSubtotalTransactionCommand | null {
+  const sheet = getSheetOrThrow(workbook, command.sheetId);
+  if (!Array.isArray(command.steps)) {
+    throw invalidCommandPayload("steps", command.steps);
+  }
+  for (const step of command.steps) {
+    if (!step || typeof step !== "object" || step.kind !== "command" || !step.command) {
+      throw invalidCommandPayload("steps", step);
+    }
+  }
+  if (
+    command.subtotalMetadata !== undefined &&
+    command.subtotalMetadata !== null &&
+    !Array.isArray(command.subtotalMetadata)
+  ) {
+    throw invalidCommandPayload("subtotalMetadata", command.subtotalMetadata);
+  }
+  if (command.outlineGroups !== undefined && !Array.isArray(command.outlineGroups)) {
+    throw invalidCommandPayload("outlineGroups", command.outlineGroups);
+  }
+
+  const previousSubtotalMetadata = (sheet.subtotalMetadata ?? []).map(cloneSubtotalMetadata);
+  const previousOutlineGroups = (sheet.outlineGroups ?? []).map((group) => ({ ...group }));
+  const redoSteps: RestoreSubtotalStep[] = [];
+  let changed = false;
+
+  try {
+    for (const step of command.steps) {
+      if (step.kind !== "command") continue;
+      const applied = applyWorkbookCommandDetailed(workbook, step.command, { fromHistory: true });
+      if (applied) {
+        changed = true;
+        redoSteps.push({ kind: "command", command: applied.inverse });
+      }
+    }
+  } catch (error) {
+    for (const redoStep of [...redoSteps].reverse()) {
+      if (redoStep.kind === "command") {
+        applyWorkbookCommand(workbook, redoStep.command, { fromHistory: true });
+      }
+    }
+    sheet.subtotalMetadata = previousSubtotalMetadata;
+    sheet.outlineGroups = previousOutlineGroups;
+    throw error;
+  }
+
+  if (command.subtotalMetadata !== undefined) {
+    const nextMeta =
+      command.subtotalMetadata === null ? [] : command.subtotalMetadata.map(cloneSubtotalMetadata);
+    if (JSON.stringify(sheet.subtotalMetadata ?? []) !== JSON.stringify(nextMeta)) {
+      sheet.subtotalMetadata = nextMeta;
+      changed = true;
+    }
+  }
+  if (command.outlineGroups !== undefined) {
+    const nextGroups = clone(command.outlineGroups);
+    if (JSON.stringify(sheet.outlineGroups ?? []) !== JSON.stringify(nextGroups)) {
+      sheet.outlineGroups = nextGroups;
+      changed = true;
+    }
+  }
+
+  if (!changed) return null;
+
+  return {
+    type: "restoreSubtotalTransaction",
+    sheetId: sheet.id,
+    steps: redoSteps.reverse(),
+    ...(command.subtotalMetadata !== undefined
+      ? { subtotalMetadata: previousSubtotalMetadata }
+      : {}),
+    ...(command.outlineGroups !== undefined ? { outlineGroups: previousOutlineGroups } : {}),
+  };
 }

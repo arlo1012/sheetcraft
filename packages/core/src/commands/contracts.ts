@@ -154,6 +154,52 @@ export type RestoreTableTransactionCommand = {
   definedNames?: DefinedName[];
 };
 
+export type RestoreTableEditCellDelta = {
+  sheetId: string;
+  address: CellAddress;
+  content: CellContent | null;
+  style: CellStyle | null;
+  namedStyle: CellNamedStyleBinding | null;
+  hyperlink: CellHyperlink | null;
+  note: CellNote | null;
+  sparkline: CellSparkline | null;
+};
+
+export type RestoreTableEditStep =
+  | {
+      kind: "cells";
+      cells: RestoreTableEditCellDelta[];
+    }
+  | {
+      kind: "shift";
+      command:
+        | InsertCellsCommand
+        | DeleteCellsCommand
+        | RestoreCellShiftCommand
+        | RestoreCellShiftDeltaCommand;
+      tableHeaderAdjustmentId?: string;
+    };
+
+/** Lightweight delta inverse for table transactions without full-workbook snapshots. */
+export type RestoreTableEditCommand = {
+  type: "restoreTableEdit";
+  sheetTables?: Array<{ sheetId: string; tables: SheetTable[] }>;
+  cellDeltas?: RestoreTableEditCellDelta[];
+  steps?: RestoreTableEditStep[];
+  workbookFormulaSources?: FormulaSourceRestore[];
+  tableCalculatedColumnFormulaSources?: import("../table-calculated-column-references.js").TableCalculatedColumnFormulaSource[];
+  conditionalFormatFormulaSources?: ConditionalFormatFormulaSourceRestore[];
+  drawings?: Array<{ sheetId: string; drawings: SheetDrawing[] }>;
+  pivotTables?: PivotTablesSnapshot;
+  tableStyles?: TableStyleDefinition[];
+  defaultTableStyleId?: string | null;
+  pivotTableStyles?: PivotTableStyleDefinition[];
+  defaultPivotTableStyleId?: string | null;
+  definedNames?: DefinedName[];
+  /** Present on redo inverses so post-shift formulas apply after replaying shifts. */
+  applyFormulasAfterSteps?: true;
+};
+
 export type MoveCellRangeCommand = {
   type: "moveCellRange";
   sheetId: string;
@@ -214,6 +260,35 @@ export type RestoreCellShiftCommand = {
   workbookFormulaSources: FormulaSourceRestore[];
   tableCalculatedColumnFormulaSources?: import("../table-calculated-column-references.js").TableCalculatedColumnFormulaSource[];
   definedNames: DefinedName[];
+};
+
+/** Lightweight in-place delta inverse for insertCells / deleteCells. */
+export type RestoreCellShiftDeltaCommand = {
+  /** Exact changed external owners; structural maintenance alters linked cells only. */
+  externalDrawingCollections?: TextReferenceDrawingState[];
+  pivotTables?: PivotTablesSnapshot;
+  type: "restoreCellShiftDelta";
+  sheetId: string;
+  direction: InsertCellsCommand["direction"] | DeleteCellsCommand["direction"];
+  range: CellRange;
+  operation: "insert" | "delete";
+  deletedCells?: SheetSparseCell[];
+  deletedFloatingImages?: Array<{
+    image: import("../workbook.js").LegacyFloatingImage;
+    index: number;
+  }>;
+  deletedDrawings?: Array<{ drawing: SheetDrawing; index: number }>;
+  changedDrawings?: SheetDrawing[];
+  formulaSources?: Array<{ address: CellAddress; source: string }>;
+  sparklineSources?: Array<{ address: CellAddress; sparkline: CellSparkline }>;
+  tables?: SheetTable[];
+  metadata?: Partial<SheetMetadata>;
+  floatingImageState?: FloatingImage[];
+  workbookFormulaSources?: FormulaSourceRestore[];
+  tableCalculatedColumnFormulaSources?: import("../table-calculated-column-references.js").TableCalculatedColumnFormulaSource[];
+  conditionalFormatFormulaSources?: ConditionalFormatFormulaSourceRestore[];
+  definedNames?: DefinedName[];
+  definedNameRestores?: Array<{ definition: DefinedName; position: number }>;
 };
 
 /** One history entry for disjoint deletions from a single sheet axis. */
@@ -606,7 +681,7 @@ export type SetSheetDrawingsCommand = {
   sheetId: string;
   drawings: SheetDrawing[];
   /** Initializing an option group's new link and editing the options share one history entry. */
-  radioLinkWrite?: SetCellContentsCommand | RestoreTableTransactionCommand;
+  radioLinkWrite?: SetCellContentsCommand | RestoreTableTransactionCommand | RestoreTableEditCommand;
 };
 
 export type SheetDrawingCollectionReplacement = {
@@ -703,6 +778,11 @@ export type DeleteSheetCommand = {
   activeSheetId: string;
 };
 
+export type BatchDeleteSheetsCommand = {
+  type: "batchDeleteSheets";
+  sheetIds: string[];
+};
+
 export type SetSheetPropertiesCommand = {
   type: "setSheetProperties";
   sheetId: string;
@@ -710,6 +790,32 @@ export type SetSheetPropertiesCommand = {
   /** Active sheet to restore when this command is used as an inverse. */
   activeSheetId?: string;
 };
+
+export type BatchSetSheetPropertiesUpdate = {
+  sheetId: string;
+  patch: Partial<SheetProperties>;
+  /** Clears `tabColor` even after JSON roundtrips where `tabColor: undefined` is omitted. */
+  clearTabColor?: boolean;
+};
+
+export type BatchSetSheetPropertiesCommand = {
+  type: "batchSetSheetProperties";
+  updates: BatchSetSheetPropertiesUpdate[];
+  /** Active sheet to restore when this command is used as an inverse. */
+  activeSheetId?: string;
+};
+
+/** Atomic sequential command batch with single-step rollback and undo. */
+export type BatchCommandsCommand =
+  | {
+      type: "batchCommands";
+      commands: WorkbookCommand[];
+    }
+  | {
+      type: "batchCommands";
+      sheetId: string;
+      commands: WorkbookCommand[];
+    };
 
 export type RenameSheetCommand = {
   type: "renameSheet";
@@ -797,6 +903,26 @@ export type MoveSheetAxisCommand = {
   toIndex: number;
   /** `overwrite` is reserved for a future Shift-drag contract. */
   mode?: "insert" | "overwrite";
+};
+
+/** Lightweight in-place inverse for row/column moves without full-sheet snapshots. */
+export type RestoreMoveSheetAxisCommand = {
+  type: "restoreMoveSheetAxis";
+  sheetId: string;
+  axis: SheetDimensionAxis;
+  index: number;
+  count: number;
+  toIndex: number;
+  formulaSources?: Array<{ address: CellAddress; source: string }>;
+  sparklineSources?: Array<{ address: CellAddress; sparkline: CellSparkline }>;
+  metadata?: Partial<SheetMetadata>;
+  tables?: SheetTable[];
+  drawings?: SheetDrawing[];
+  floatingImages?: FloatingImage[];
+  pivotTables?: PivotTablesSnapshot;
+  conditionalFormatFormulaSources?: ConditionalFormatFormulaSourceRestore[];
+  externalDrawingCollections?: TextReferenceDrawingState[];
+  textReferenceTransform?: TextReferenceTransform;
 };
 
 export type RestoreFullSheetStateCommand = {
@@ -944,9 +1070,74 @@ export type RemovePivotTableCommand = {
   tableId: string;
   clearOutput: boolean;
 };
+
+/** Targeted cell + pivot table inverse for setPivotTable and removePivotTable. */
+export type RestorePivotTableStateCommand = {
+  type: "restorePivotTableState";
+  sheetId: string;
+  pivotTables: SheetPivotTable[];
+  cells?: MoveCellRangeDeltaCell[];
+  drawings?: SheetDrawing[];
+};
+
+export type CellContentAndStyleRestore = {
+  address: CellAddress;
+  content: CellContent | null;
+  style: CellStyle | null;
+};
+
+/** Targeted content+style inverse preserving hyperlink, note, sparkline, and namedStyle. */
+export type RestoreCellContentAndStyleCommand = {
+  type: "restoreCellContentAndStyle";
+  sheetId: string;
+  changes: CellContentAndStyleRestore[];
+};
+
+export type SubtotalBatchInsertRowsDiff = {
+  formulaSources?: Array<{ address: CellAddress; source: string }>;
+  sparklineSources?: Array<{ address: CellAddress; sparkline: CellSparkline }>;
+  metadata?: Partial<SheetMetadata>;
+  tables?: SheetTable[];
+  drawings?: SheetDrawing[];
+  floatingImages?: FloatingImage[];
+  workbookFormulaSources?: FormulaSourceRestore[];
+  conditionalFormatFormulaSources?: ConditionalFormatFormulaSourceRestore[];
+  tableCalculatedColumnFormulaSources?: import("../table-calculated-column-references.js").TableCalculatedColumnFormulaSource[];
+  definedNames?: DefinedName[];
+  pivotTables?: PivotTablesSnapshot;
+  externalDrawingCollections?: TextReferenceDrawingState[];
+};
+
+export type RestoreSubtotalStep =
+  | {
+      kind: "command";
+      command: WorkbookCommand;
+    }
+  | {
+      kind: "deleteInsertedRows";
+      rows: Array<{ index: number; count: number }>;
+      hiddenRows: number[];
+      diff?: SubtotalBatchInsertRowsDiff;
+    }
+  | {
+      kind: "insertRows";
+      rows: Array<{ index: number; count: number }>;
+      hiddenRows: number[];
+    };
+
+/** Lightweight transactional inverse for applySubtotals / removeSubtotals. */
+export type RestoreSubtotalTransactionCommand = {
+  type: "restoreSubtotalTransaction";
+  sheetId: string;
+  steps: RestoreSubtotalStep[];
+  subtotalMetadata?: SheetMetadata["subtotalMetadata"] | null;
+  outlineGroups?: SheetOutlineGroup[];
+};
+
 export type WorkbookCommand =
   | SetPivotTableCommand
   | RemovePivotTableCommand
+  | RestorePivotTableStateCommand
   | SetSheetProtectionCommand
   | SetWorkbookStructureProtectionCommand
   | SetWorkbookDateSystemCommand
@@ -964,12 +1155,15 @@ export type WorkbookCommand =
   | SetWorkbookPivotTableStylesCommand
   | SetWorkbookCellStylesCommand
   | RestoreTableTransactionCommand
+  | RestoreTableEditCommand
   | MoveCellRangeCommand
   | RestoreMoveCellRangeCommand
   | InsertCellsCommand
   | DeleteCellsCommand
   | RestoreCellShiftCommand
+  | RestoreCellShiftDeltaCommand
   | BatchDeleteSheetAxesCommand
+  | BatchCommandsCommand
   | ApplyCellStyleCommand
   | SetCellHyperlinkCommand
   | SetCellSparklinesCommand
@@ -996,8 +1190,10 @@ export type WorkbookCommand =
   | AdvancedFilterCommand
   | SplitColumnCommand
   | RemoveDuplicatesCommand
+  | RestoreCellContentAndStyleCommand
   | ApplySubtotalsCommand
   | RemoveSubtotalsCommand
+  | RestoreSubtotalTransactionCommand
   | SetSheetDataValidationsCommand
   | SetSheetDuplicateRulesCommand
   | ClearSheetDuplicateRulesCommand
@@ -1030,7 +1226,9 @@ export type WorkbookCommand =
   | RestoreFloatingImageToCellCommand
   | AddSheetCommand
   | DeleteSheetCommand
+  | BatchDeleteSheetsCommand
   | SetSheetPropertiesCommand
+  | BatchSetSheetPropertiesCommand
   | RenameSheetCommand
   | ReorderDefinedNamesCommand
   | UpsertDefinedNameCommand
@@ -1039,6 +1237,7 @@ export type WorkbookCommand =
   | InsertSheetAxisCommand
   | DeleteSheetAxisCommand
   | MoveSheetAxisCommand
+  | RestoreMoveSheetAxisCommand
   | RestoreSheetStateCommand;
 
 export type WorkbookOperation =
@@ -1128,6 +1327,7 @@ export function getWorkbookOperation(command: WorkbookCommand): WorkbookOperatio
     case "setWorkbookPivotTableStyles":
       return "table.styles";
     case "restoreTableTransaction":
+    case "restoreTableEdit":
       return "history.restore";
     case "moveCellRange":
       return "cells.move";
@@ -1138,9 +1338,16 @@ export function getWorkbookOperation(command: WorkbookCommand): WorkbookOperatio
     case "deleteCells":
       return "cells.delete";
     case "restoreCellShift":
+    case "restoreCellShiftDelta":
       return "history.restore";
     case "batchDeleteSheetAxes":
       return "history.restore";
+    case "batchCommands": {
+      const nonRestore = command.commands.find(
+        (nested) => getWorkbookOperation(nested) !== "history.restore",
+      );
+      return nonRestore ? getWorkbookOperation(nonRestore) : "history.restore";
+    }
     case "applyCellStyle":
     case "setCellHyperlink":
     case "markCellHyperlinkVisited":
@@ -1192,6 +1399,11 @@ export function getWorkbookOperation(command: WorkbookCommand): WorkbookOperatio
       return "data.sort";
     case "advancedFilter":
       return "data.filter";
+    case "restorePivotTableState":
+    case "restoreCellContentAndStyle":
+    case "restoreSubtotalTransaction":
+    case "restoreMoveSheetAxis":
+      return "history.restore";
     case "splitColumn":
     case "removeDuplicates":
       return "data.transform";
@@ -1236,8 +1448,10 @@ export function getWorkbookOperation(command: WorkbookCommand): WorkbookOperatio
     case "addSheet":
       return "sheets.add";
     case "deleteSheet":
+    case "batchDeleteSheets":
       return "sheets.delete";
     case "setSheetProperties":
+    case "batchSetSheetProperties":
       return "sheets.properties";
     case "renameSheet":
       return "sheets.rename";

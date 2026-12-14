@@ -43,10 +43,15 @@ import {
   removeSheet,
   renameSheet,
   setActiveSheet,
+  type SheetProperties,
   type Workbook,
 } from "../workbook.js";
 import type {
   AddSheetCommand,
+  BatchCommandsCommand,
+  BatchDeleteSheetsCommand,
+  BatchSetSheetPropertiesCommand,
+  BatchSetSheetPropertiesUpdate,
   DeleteSheetCommand,
   MoveSheetCommand,
   RenameSheetCommand,
@@ -682,6 +687,256 @@ export function applySetSheetPropertiesCommand(
     sheetId: sheet.id,
     properties: previous,
     activeSheetId: previousActiveSheetId,
+  };
+}
+
+function areSheetPropertiesEqual(left: SheetProperties, right: SheetProperties): boolean {
+  return (
+    left.tabColor === right.tabColor &&
+    left.pinned === right.pinned &&
+    left.hidden === right.hidden &&
+    left.protected === right.protected
+  );
+}
+
+export function createBatchSetSheetPropertiesCommand(
+  updates: readonly BatchSetSheetPropertiesUpdate[],
+  activeSheetId?: string,
+): BatchSetSheetPropertiesCommand {
+  if (!Array.isArray(updates)) {
+    throw invalidCommandPayload("updates", updates, "Expected an array of updates.");
+  }
+  return {
+    type: "batchSetSheetProperties",
+    updates: updates.map((entry) => {
+      const clearTabColor =
+        entry.clearTabColor === true ||
+        (Object.hasOwn(entry.patch, "tabColor") && entry.patch.tabColor === undefined);
+      const patch = { ...entry.patch };
+      if (clearTabColor) delete patch.tabColor;
+      return {
+        sheetId: entry.sheetId,
+        patch,
+        ...(clearTabColor ? { clearTabColor: true } : {}),
+      };
+    }),
+    ...(activeSheetId !== undefined ? { activeSheetId } : {}),
+  };
+}
+
+export function applyBatchSetSheetPropertiesCommand(
+  workbook: Workbook,
+  command: BatchSetSheetPropertiesCommand,
+): BatchSetSheetPropertiesCommand | null {
+  if (!Array.isArray(command.updates)) {
+    throw invalidCommandPayload("updates", command.updates, "Expected an array of updates.");
+  }
+  const initialProperties = new Map<string, SheetProperties>();
+  const stagedProperties = new Map<string, SheetProperties>();
+  const updateOrder: string[] = [];
+
+  for (const entry of command.updates) {
+    if (!entry || typeof entry !== "object") {
+      throw invalidCommandPayload("updates", entry);
+    }
+    const sheet = workbook.sheets.get(entry.sheetId);
+    if (!sheet) throw sheetNotFound(entry.sheetId);
+    if (!entry.patch || typeof entry.patch !== "object" || Array.isArray(entry.patch)) {
+      throw invalidCommandPayload("updates.patch", entry.patch);
+    }
+    const base = stagedProperties.get(entry.sheetId) ?? sheet.properties;
+    if (!initialProperties.has(entry.sheetId)) {
+      initialProperties.set(entry.sheetId, { ...sheet.properties });
+      updateOrder.push(entry.sheetId);
+    }
+    const candidate: SheetProperties = { ...base };
+    if (entry.clearTabColor) {
+      delete candidate.tabColor;
+    } else if (Object.hasOwn(entry.patch, "tabColor")) {
+      if (entry.patch.tabColor === undefined) {
+        delete candidate.tabColor;
+      } else {
+        candidate.tabColor = entry.patch.tabColor;
+      }
+    }
+    for (const key of ["pinned", "hidden", "protected"] as const) {
+      if (Object.hasOwn(entry.patch, key) && entry.patch[key] !== undefined) {
+        candidate[key] = entry.patch[key]!;
+      }
+    }
+    stagedProperties.set(entry.sheetId, normalizeSheetProperties(candidate));
+  }
+
+  const allSheets = getWorkbookSheets(workbook);
+  if (
+    !allSheets.some(
+      (sheet) => !(stagedProperties.get(sheet.id)?.hidden ?? sheet.properties.hidden),
+    )
+  ) {
+    const firstHiddenTarget = updateOrder.find((id) => stagedProperties.get(id)?.hidden);
+    throw new WorkbookDomainError(
+      {
+        code: "last_visible_sheet",
+        details: { sheetId: toWorkbookErrorDetail(firstHiddenTarget ?? workbook.activeSheetId) },
+      },
+      "A workbook must contain a visible sheet.",
+    );
+  }
+
+  const previousActiveSheetId = workbook.activeSheetId;
+  let nextActiveSheetId = command.activeSheetId;
+  if (nextActiveSheetId !== undefined) {
+    const requestedActive = workbook.sheets.get(nextActiveSheetId);
+    if (!requestedActive) throw sheetNotFound(nextActiveSheetId);
+    const effectiveHidden =
+      stagedProperties.get(nextActiveSheetId)?.hidden ?? requestedActive.properties.hidden;
+    if (effectiveHidden) {
+      throw invalidCommandPayload("activeSheetId", nextActiveSheetId);
+    }
+  } else if (stagedProperties.get(previousActiveSheetId)?.hidden) {
+    const activeSheet = workbook.sheets.get(previousActiveSheetId);
+    const activeIndex = activeSheet ? allSheets.indexOf(activeSheet) : -1;
+    const rotated =
+      activeIndex >= 0
+        ? allSheets.slice(activeIndex + 1).concat(allSheets.slice(0, activeIndex))
+        : allSheets;
+    nextActiveSheetId = rotated.find(
+      (sheet) => !(stagedProperties.get(sheet.id)?.hidden ?? sheet.properties.hidden),
+    )?.id;
+    if (!nextActiveSheetId) {
+      throw new WorkbookDomainError(
+        {
+          code: "last_visible_sheet",
+          details: { sheetId: toWorkbookErrorDetail(previousActiveSheetId) },
+        },
+        "A workbook must contain a visible sheet.",
+      );
+    }
+  }
+
+  const inverseUpdates: BatchSetSheetPropertiesUpdate[] = [];
+  for (const sheetId of updateOrder) {
+    const prev = initialProperties.get(sheetId)!;
+    const next = stagedProperties.get(sheetId)!;
+    if (areSheetPropertiesEqual(prev, next)) continue;
+    const patch: Partial<SheetProperties> = {
+      pinned: prev.pinned,
+      hidden: prev.hidden,
+      protected: prev.protected,
+      ...(prev.tabColor === undefined ? {} : { tabColor: prev.tabColor }),
+    };
+    inverseUpdates.push({
+      sheetId,
+      patch,
+      ...(prev.tabColor === undefined && next.tabColor !== undefined
+        ? { clearTabColor: true }
+        : {}),
+    });
+  }
+
+  const activeChanged =
+    nextActiveSheetId !== undefined && nextActiveSheetId !== previousActiveSheetId;
+  if (inverseUpdates.length === 0 && !activeChanged) return null;
+
+  for (const sheetId of updateOrder) {
+    const sheet = workbook.sheets.get(sheetId)!;
+    sheet.properties = { ...stagedProperties.get(sheetId)! };
+  }
+  if (nextActiveSheetId !== undefined) {
+    workbook.activeSheetId = nextActiveSheetId;
+  }
+
+  return {
+    type: "batchSetSheetProperties",
+    updates: inverseUpdates,
+    ...(activeChanged ? { activeSheetId: previousActiveSheetId } : {}),
+  };
+}
+
+export function createBatchDeleteSheetsCommand(
+  sheetIds: readonly string[],
+): BatchDeleteSheetsCommand {
+  if (!Array.isArray(sheetIds)) {
+    throw invalidCommandPayload("sheetIds", sheetIds, "Expected an array of sheet IDs.");
+  }
+  return {
+    type: "batchDeleteSheets",
+    sheetIds: [...sheetIds],
+  };
+}
+
+export function applyBatchDeleteSheetsCommand(
+  workbook: Workbook,
+  command: BatchDeleteSheetsCommand,
+): BatchCommandsCommand | null {
+  if (!Array.isArray(command.sheetIds)) {
+    throw invalidCommandPayload("sheetIds", command.sheetIds, "Expected an array of sheet IDs.");
+  }
+  if (command.sheetIds.length === 0) return null;
+
+  const deleteSet = new Set<string>();
+  for (const sheetId of command.sheetIds) {
+    if (typeof sheetId !== "string" || !sheetId.trim()) {
+      throw invalidCommandPayload("sheetIds", command.sheetIds);
+    }
+    if (deleteSet.has(sheetId)) {
+      throw invalidCommandPayload("sheetIds", command.sheetIds, "Duplicate sheet ID in batch.");
+    }
+    if (!workbook.sheets.has(sheetId)) {
+      throw sheetNotFound(sheetId);
+    }
+    deleteSet.add(sheetId);
+  }
+
+  const allSheets = getWorkbookSheets(workbook);
+  const survivingVisible = allSheets.filter(
+    (sheet) => !deleteSet.has(sheet.id) && !sheet.properties.hidden,
+  );
+  if (survivingVisible.length === 0) {
+    throw new WorkbookDomainError(
+      {
+        code: "last_sheet_removal",
+        details: { sheetId: toWorkbookErrorDetail(command.sheetIds[0]!) },
+      },
+      "A workbook must contain at least one sheet.",
+    );
+  }
+
+  const activeIndex = allSheets.findIndex((sheet) => sheet.id === workbook.activeSheetId);
+  const rotated =
+    activeIndex >= 0
+      ? allSheets.slice(activeIndex + 1).concat(allSheets.slice(0, activeIndex))
+      : allSheets;
+  const fallbackActiveSheetId = rotated.find(
+    (sheet) => !deleteSet.has(sheet.id) && !sheet.properties.hidden,
+  )!.id;
+
+  const inverses: AddSheetCommand[] = [];
+  try {
+    for (const sheetId of command.sheetIds) {
+      const currentActiveSheet = workbook.sheets.get(workbook.activeSheetId);
+      const targetActiveSheetId =
+        sheetId === workbook.activeSheetId || !currentActiveSheet || currentActiveSheet.properties.hidden
+          ? fallbackActiveSheetId
+          : workbook.activeSheetId;
+      inverses.push(
+        applyDeleteSheetCommand(workbook, {
+          type: "deleteSheet",
+          sheetId,
+          activeSheetId: targetActiveSheetId,
+        }),
+      );
+    }
+  } catch (error) {
+    for (const inverse of inverses.reverse()) {
+      applyAddSheetCommand(workbook, inverse);
+    }
+    throw error;
+  }
+
+  return {
+    type: "batchCommands",
+    commands: inverses.reverse(),
   };
 }
 

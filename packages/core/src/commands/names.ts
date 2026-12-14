@@ -32,6 +32,10 @@ function isName(value: unknown): value is string {
   );
 }
 
+export function isDefinedNameValid(name: string): boolean {
+  return isName(name);
+}
+
 function isComment(value: unknown): value is string {
   return typeof value === "string" && value.length <= MAX_DEFINED_NAME_COMMENT_LENGTH;
 }

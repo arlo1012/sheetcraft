@@ -17,6 +17,7 @@ export * from "./names.js";
 export * from "./names-from-selection.js";
 export * from "./sheets.js";
 export * from "./structure.js";
+export { applyRestoreMoveSheetAxisCommand } from "./axis-move.js";
 export * from "./sort.js";
 export * from "./values.js";
 export * from "../tables.js";
