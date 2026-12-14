@@ -1,4 +1,12 @@
-import { addLocale, format, formatColor, getFormatDateInfo, getLocale, isTextFormat } from "numfmt";
+import {
+  addLocale,
+  format,
+  formatColor,
+  getFormatDateInfo,
+  getLocale,
+  isDateFormat,
+  isTextFormat,
+} from "numfmt";
 import { FORMULA_ERROR_TOKENS, isFormulaError, type FormulaValue } from "./formula/types.js";
 import type { ExcelDateSystem } from "./formula/date-system.js";
 import {
@@ -32,6 +40,7 @@ export type CellNumberFormatPresentation = Readonly<{
 export type CellNumberFormatOptions = Readonly<{
   locale?: string;
   dateSystem?: ExcelDateSystem;
+  dateErrorThrows?: boolean;
 }>;
 
 const DEFAULT_LOCALE = "en-US";
@@ -214,7 +223,24 @@ export function formatCellNumberValue(
   const code = localizeDateLocaleCodes(toCellNumberFormatCode(cellFormat, options.locale));
   const locale =
     cellFormat?.kind === "text" ? options.locale : (cellFormat?.locale ?? options.locale);
-  const formatterOptions = { locale: locale ?? DEFAULT_LOCALE, throws: true, nbsp: false } as const;
+  const formatterOptions: FormatterOptions = {
+    locale: locale ?? DEFAULT_LOCALE,
+    throws: true,
+    nbsp: false,
+    dateErrorNumber: false,
+    dateSpanLarge: false,
+    ...(options.dateErrorThrows ? { dateErrorThrows: true } : {}),
+  };
+  if (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value < 0 &&
+    isDateFormat(code) &&
+    isNegativeDateOrTime(code, value, formatterOptions)
+  ) {
+    if (options.dateErrorThrows) throw new RangeError("Negative date/time value.");
+    return { text: "######" };
+  }
   const rendering = selectFormatRendering(code, value, options.dateSystem, formatterOptions);
   const text = format(rendering.code, rendering.value, formatterOptions);
   const color = formatColor(rendering.code, rendering.value, formatterOptions);
@@ -312,9 +338,36 @@ function localizeDateLocaleCodes(code: string): string {
 /** Returns false for malformed codes and intentionally unsupported native-number modifiers. */
 export const validateCellNumberFormatCode = validateFormatCode;
 
-type FormatterOptions = Readonly<{ locale: string; throws: true; nbsp: false }>;
+type FormatterOptions = Readonly<{
+  locale: string;
+  throws: true;
+  nbsp: false;
+  dateErrorNumber: false;
+  dateSpanLarge: false;
+  dateErrorThrows?: boolean;
+}>;
 type SelectedDbNum = Readonly<{ modifier: "1" | "2"; section: string }>;
 type SelectedFill = Readonly<{ before: string; after: string; character: string }>;
+
+function isNegativeDateOrTime(code: string, value: number, options: FormatterOptions): boolean {
+  const sections = splitFormatSections(code);
+  const markers = sections.map((_, index) => createMarker(code, value, "negdate", index));
+  const overflowMarker = createMarker(code, value, "negoverflow", 0);
+  const markedCode = sections
+    .map((section, index) => `${section}"${markers[index] ?? ""}"`)
+    .join(";");
+  const markedText = format(markedCode, value, {
+    ...options,
+    dateErrorThrows: false,
+    overflow: overflowMarker,
+  });
+  if (markedText === overflowMarker) {
+    return isDateFormat(code);
+  }
+  const selectedIndex = markers.findIndex((marker) => markedText.includes(marker));
+  const selectedSection = selectedIndex >= 0 ? sections[selectedIndex] : undefined;
+  return Boolean(selectedSection && isDateFormat(selectedSection));
+}
 
 function findSelectedDbNumModifier(
   code: string,

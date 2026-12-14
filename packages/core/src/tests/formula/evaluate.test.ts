@@ -113,14 +113,12 @@ describe("formula evaluation", () => {
     expect(evaluateFormula("=IF(FALSE,#REF!,42)", resolver(new Map()))).toBe(42);
   });
 
-  test.each(["text", true] as const)(
-    "returns VALUE when arithmetic receives %j from a scalar reference",
-    (value) => {
-      expect(evaluateFormula("=A1 + 1", resolver(new Map([["0:0", value]])))).toEqual(
-        createFormulaError("VALUE"),
-      );
-    },
-  );
+  test("coerces boolean true to 1 and returns VALUE for non-numeric text in arithmetic", () => {
+    expect(evaluateFormula("=A1 + 1", resolver(new Map([["0:0", true]])))).toBe(2);
+    expect(evaluateFormula("=A1 + 1", resolver(new Map([["0:0", "text"]])))).toEqual(
+      createFormulaError("VALUE"),
+    );
+  });
 
   test("coerces a blank scalar reference to zero for arithmetic", () => {
     expect(evaluateFormula("=A1 + 1", resolver(new Map()))).toBe(1);

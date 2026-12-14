@@ -45,6 +45,7 @@ export function excelSerialToDateParts(
   if (!Number.isFinite(serial) || serial < 0) {
     throw new RangeError("Excel serial must be a finite non-negative number.");
   }
+  serial = serial === 0 ? 0 : serial;
 
   const totalMilliseconds = Math.round(serial * MILLISECONDS_PER_DAY);
   if (!Number.isSafeInteger(totalMilliseconds)) {

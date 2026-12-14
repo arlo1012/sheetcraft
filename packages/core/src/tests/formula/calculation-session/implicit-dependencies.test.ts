@@ -115,15 +115,42 @@ describe("implicit formula dependencies", () => {
       name: "SourceValue",
       reference: { sheetId: sheet.id, start: address, end: address },
     });
+    workbook.definedNames.set("multi", {
+      id: "multi",
+      name: "MultiSource",
+      reference: { sheetId: sheet.id, start: address, end: { row: 1, column: 0 } },
+    });
     edit(0, 0, 1);
+    setCellContent(sheet, { row: 1, column: 0 }, { kind: "formula", formula: { source: "=1/0" } });
     edit(1, 0, 10);
     formula(2, "=SUM(IFERROR(SourceValue,B1))");
     formula(3, "=SUM(IFERROR(IFS(SourceValue,D1,TRUE,1),B1))");
     formula(4, "=SUM(IFERROR(SWITCH(SourceValue,1,E1,3),B1))");
     formula(5, "=SUM(IF(SourceValue,B1,F1))");
-    expect(read(2, 3, 4, 5)).toEqual([10, 10, 10, 10]);
+    formula(6, "=SUM(IFERROR(MultiSource,B1))");
+    formula(7, "=SUM(IFERROR(IFS(MultiSource,B1,TRUE,1),B1))");
+    formula(8, "=SUM(IFERROR(SWITCH(MultiSource,1,B1,3),B1))");
+    expect(read(2, 3, 4, 5, 6, 7, 8)).toEqual([
+      1,
+      expect.objectContaining({ code: "CYCLE" }),
+      expect.objectContaining({ code: "CYCLE" }),
+      10,
+      11,
+      20,
+      20,
+    ]);
     edit(1, 0, 15);
-    expect(read(2, 3, 4, 5)).toEqual([15, 15, 15, 15]);
+    expect(read(2, 3, 4, 5, 6, 7, 8)).toEqual([
+      1,
+      expect.objectContaining({ code: "CYCLE" }),
+      expect.objectContaining({ code: "CYCLE" }),
+      15,
+      16,
+      30,
+      30,
+    ]);
+    edit(0, 0, 0);
+    expect(read(2, 3, 4, 5)).toEqual([0, 1, 3, expect.objectContaining({ code: "CYCLE" })]);
   });
 
   test("retains earlier failed IFS tests and SWITCH cases when a later result wins", () => {

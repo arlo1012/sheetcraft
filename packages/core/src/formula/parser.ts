@@ -152,14 +152,14 @@ class FormulaParser {
   }
 
   private parseMultiplicative(): FormulaExpression | null {
-    let expression = this.parseUnary();
+    let expression = this.parsePower();
     if (!expression) return null;
     while (true) {
       this.skipWhitespace();
       const operator = this.peek();
       if (operator !== "*" && operator !== "/") return expression;
       this.offset += 1;
-      const right = this.parseUnary();
+      const right = this.parsePower();
       if (!right) return null;
       expression = {
         kind: "binary",
@@ -168,6 +168,45 @@ class FormulaParser {
         right,
         start: expression.start,
         end: right.end,
+      };
+    }
+  }
+
+  private parsePower(): FormulaExpression | null {
+    let expression = this.parsePercent();
+    if (!expression) return null;
+    while (true) {
+      this.skipWhitespace();
+      if (this.peek() !== "^") return expression;
+      this.offset += 1;
+      const right = this.parsePercent();
+      if (!right) return null;
+      expression = {
+        kind: "binary",
+        operator: "^",
+        left: expression,
+        right,
+        start: expression.start,
+        end: right.end,
+      };
+    }
+  }
+
+  private parsePercent(): FormulaExpression | null {
+    let expression = this.parseUnary();
+    if (!expression) return null;
+    while (true) {
+      this.skipWhitespace();
+      if (this.peek() !== "%") return expression;
+      const start: number = expression.start;
+      this.offset += 1;
+      expression = {
+        kind: "binary",
+        operator: "*",
+        left: expression,
+        right: { kind: "number", value: 0.01, start: this.offset - 1, end: this.offset },
+        start,
+        end: this.offset,
       };
     }
   }
@@ -181,32 +220,7 @@ class FormulaParser {
       const operand = this.parseUnary();
       return operand ? { kind: "unary", operator, operand, start, end: operand.end } : null;
     }
-    return this.parsePower();
-  }
-
-  private parsePower(): FormulaExpression | null {
-    let left = this.parsePrimary();
-    if (!left) return null;
-    this.skipWhitespace();
-    while (this.peek() === "%") {
-      const start: number = left.start;
-      this.offset += 1;
-      left = {
-        kind: "binary",
-        operator: "*",
-        left,
-        right: { kind: "number", value: 0.01, start: this.offset - 1, end: this.offset },
-        start,
-        end: this.offset,
-      };
-      this.skipWhitespace();
-    }
-    if (this.peek() !== "^") return left;
-    this.offset += 1;
-    const right = this.parseUnary();
-    return right
-      ? { kind: "binary", operator: "^", left, right, start: left.start, end: right.end }
-      : null;
+    return this.parsePrimary();
   }
 
   private parsePrimary(): FormulaExpression | null {

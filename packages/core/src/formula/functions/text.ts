@@ -661,7 +661,7 @@ export const TEXT_FUNCTIONS = [
         return formatCellNumberValue(
           value,
           { kind: "custom", code: formatText },
-          { dateSystem: context.dateSystem },
+          { dateSystem: context.dateSystem, dateErrorThrows: true },
         ).text;
       } catch {
         return formulaError("VALUE");

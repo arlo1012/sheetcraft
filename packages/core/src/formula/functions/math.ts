@@ -585,7 +585,7 @@ function subtotal(
   if (isFormulaError(option)) return option;
   const code = Math.trunc(functionNumber);
   const optionCode = Math.trunc(option);
-  const operation = code >= 100 ? code - 100 : code;
+  const operation = !aggregateMode && code >= 100 ? code - 100 : code;
   if (
     !Number.isInteger(functionNumber) ||
     !Number.isInteger(option) ||

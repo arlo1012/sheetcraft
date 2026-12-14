@@ -27,6 +27,26 @@ export type FormulaEvaluationOptions = Readonly<{
   address?: { row: number; column: number };
 }>;
 
+export const MAX_MATRIX_CELLS = 100_000;
+
+const ARITHMETIC_NUMBER_RE =
+  /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?(?:[eE][+-]?\d+)?$|^[+-]?\.\d+(?:[eE][+-]?\d+)?$/;
+
+/** Parses strict Excel numeric text for arithmetic operators (`"5"`, `"-1,000"`, `"50%"`, `"1e3"`). */
+export function parseArithmeticString(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const percent = trimmed.endsWith("%");
+  const body = percent ? trimmed.slice(0, -1) : trimmed;
+  if (!ARITHMETIC_NUMBER_RE.test(body)) return null;
+  const normalized = body.includes(",") ? body.replaceAll(",", "") : body;
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed)) return null;
+  const value = percent ? parsed / 100 : parsed;
+  if (!Number.isFinite(value)) return null;
+  return value === 0 ? 0 : value;
+}
+
 function finite(value: FormulaValue): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
@@ -39,6 +59,11 @@ function arithmetic(value: FormulaValue): number | ReturnType<typeof createFormu
   value = validate(value);
   if (isFormulaError(value)) return value;
   if (value === null) return 0;
+  if (typeof value === "boolean") return value ? 1 : 0;
+  if (typeof value === "string") {
+    const parsed = parseArithmeticString(value);
+    return parsed === null ? createFormulaError("VALUE") : parsed;
+  }
   return finite(value) ? value : createFormulaError("VALUE");
 }
 
@@ -68,7 +93,7 @@ function evaluateRange(
 ): FormulaRuntimeValue {
   const rows = bounds.end.row - bounds.start.row + 1,
     columns = bounds.end.column - bounds.start.column + 1;
-  if (rows * columns > 100_000) return createFormulaError("CALC");
+  if (rows * columns > MAX_MATRIX_CELLS) return createFormulaError("CALC");
   return formulaArray(
     Array.from({ length: rows }, (_, row) =>
       Array.from({ length: columns }, (_, column) =>
@@ -107,6 +132,12 @@ function blankFor(value: Exclude<FormulaValue, null>): FormulaValue {
   return typeof value === "number" ? 0 : typeof value === "string" ? "" : false;
 }
 
+/** Strict Excel `=` equality (`number ===`, case-insensitive string, boolean `===`, blank matches `0`/`""`/`false`). */
+export function formulaValuesEqual(left: FormulaValue, right: FormulaValue): FormulaValue {
+  const compared = compare(left, right);
+  return isFormulaError(compared) ? compared : compared === 0;
+}
+
 function rank(value: Exclude<FormulaValue, null>): number {
   return typeof value === "number" ? 0 : typeof value === "string" ? 1 : 2;
 }
@@ -124,33 +155,45 @@ function isComparison(operator: string): boolean {
   return ["=", "<>", "<", "<=", ">", ">="].includes(operator);
 }
 
-function broadcast(
+export function broadcastCell(
+  value: FormulaRuntimeValue,
+  row: number,
+  column: number,
+): FormulaValue {
+  if (!isFormulaArray(value)) return value;
+  const rows = value.rows.length;
+  const columns = value.rows[0]?.length ?? 0;
+  if (rows === 0 || columns === 0) return createFormulaError("VALUE");
+  const r = rows === 1 ? 0 : row;
+  const c = columns === 1 ? 0 : column;
+  return r < rows && c < columns
+    ? (value.rows[r]?.[c] ?? createFormulaError("NA"))
+    : createFormulaError("NA");
+}
+
+function runtimeDimensions(value: FormulaRuntimeValue): readonly [number, number] {
+  return isFormulaArray(value) ? [value.rows.length, value.rows[0]?.length ?? 0] : [1, 1];
+}
+
+export function broadcast(
   left: FormulaRuntimeValue,
   right: FormulaRuntimeValue,
   operation: (left: FormulaValue, right: FormulaValue) => FormulaValue,
 ): FormulaRuntimeValue {
   if (!isFormulaArray(left) && !isFormulaArray(right)) return operation(left, right);
-  const leftRows = isFormulaArray(left) ? left.rows : [[left]];
-  const rightRows = isFormulaArray(right) ? right.rows : [[right]];
-  const rows = Math.max(leftRows.length, rightRows.length);
-  const columns = Math.max(leftRows[0]?.length ?? 0, rightRows[0]?.length ?? 0);
-  if (
-    (!isFormulaArray(left) || leftRows.length === rows) &&
-    (!isFormulaArray(right) || rightRows.length === rows) &&
-    (!isFormulaArray(left) || (leftRows[0]?.length ?? 0) === columns) &&
-    (!isFormulaArray(right) || (rightRows[0]?.length ?? 0) === columns)
-  )
-    return formulaArray(
-      Array.from({ length: rows }, (_, row) =>
-        Array.from({ length: columns }, (_, column) =>
-          operation(
-            leftRows[isFormulaArray(left) ? row : 0]![isFormulaArray(left) ? column : 0]!,
-            rightRows[isFormulaArray(right) ? row : 0]![isFormulaArray(right) ? column : 0]!,
-          ),
-        ),
+  const [leftRows, leftColumns] = runtimeDimensions(left);
+  const [rightRows, rightColumns] = runtimeDimensions(right);
+  const rows = Math.max(leftRows, rightRows);
+  const columns = Math.max(leftColumns, rightColumns);
+  if (rows === 0 || columns === 0) return createFormulaError("VALUE");
+  if (rows * columns > MAX_MATRIX_CELLS) return createFormulaError("CALC");
+  return formulaArray(
+    Array.from({ length: rows }, (_, row) =>
+      Array.from({ length: columns }, (_, column) =>
+        operation(broadcastCell(left, row, column), broadcastCell(right, row, column)),
       ),
-    );
-  return createFormulaError("VALUE");
+    ),
+  );
 }
 
 function binaryScalar(
@@ -176,6 +219,17 @@ function binaryScalar(
   if (operator === "*") return result(first * second);
   if (operator === "^") return result(first ** second);
   return second === 0 ? createFormulaError("DIV0") : result(first / second);
+}
+
+function unaryScalar(operator: "+" | "-", value: FormulaValue): FormulaValue {
+  if (operator === "+") {
+    const validated = validate(value);
+    if (isFormulaError(validated)) return validated;
+    if (validated === null) return 0;
+    return typeof validated === "number" ? result(validated) : validated;
+  }
+  const operand = arithmetic(value);
+  return isFormulaError(operand) ? operand : result(-operand);
 }
 
 function ifCondition(value: FormulaValue): boolean | FormulaValue {
@@ -312,21 +366,9 @@ function evaluateExpression(
     const value = evaluateExpression(expression.operand, resolver, registry, options);
     return isFormulaArray(value)
       ? formulaArray(
-          value.rows.map((row) =>
-            row.map((item) => {
-              const operand = arithmetic(item);
-              return isFormulaError(operand)
-                ? operand
-                : result(expression.operator === "-" ? -operand : operand);
-            }),
-          ),
+          value.rows.map((row) => row.map((item) => unaryScalar(expression.operator, item))),
         )
-      : (() => {
-          const operand = arithmetic(value);
-          return isFormulaError(operand)
-            ? operand
-            : result(expression.operator === "-" ? -operand : operand);
-        })();
+      : unaryScalar(expression.operator, value);
   }
   if (expression.kind === "binary") {
     return broadcast(
@@ -519,7 +561,8 @@ function functionArgument(
 }
 
 function result(value: number): FormulaValue {
-  return Number.isFinite(value) ? value : createFormulaError("VALUE");
+  if (!Number.isFinite(value)) return createFormulaError("VALUE");
+  return value === 0 ? 0 : value;
 }
 
 export function evaluateFormulaAst(
