@@ -1,10 +1,11 @@
 import {
   cloneSheetPageSetup,
+  DEFAULT_SHEET_PAGE_SETUP,
   normalizeSheetPageSetup,
   type SheetPageSetup,
 } from "../page-setup.js";
-import { createSheetSparseState, replaceSheetSparseState, type Workbook } from "../workbook.js";
-import type { RestoreFullSheetStateCommand, SetSheetPageSetupCommand } from "./contracts.js";
+import type { Workbook } from "../workbook.js";
+import type { SetSheetPageSetupCommand } from "./contracts.js";
 import { getSheetOrThrow, validateCommandPayload } from "./helpers.js";
 
 export function createSetSheetPageSetupCommand(
@@ -17,13 +18,13 @@ export function createSetSheetPageSetupCommand(
 export function applySetSheetPageSetupCommand(
   workbook: Workbook,
   command: SetSheetPageSetupCommand,
-): RestoreFullSheetStateCommand | null {
+): SetSheetPageSetupCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
   const pageSetup = validateCommandPayload("pageSetup", command.pageSetup, () =>
     normalizeSheetPageSetup(command.pageSetup),
   );
-  const previous = createSheetSparseState(sheet);
-  return replaceSheetSparseState(sheet, { ...previous, pageSetup })
-    ? { type: "restoreSheetState", sheetId: command.sheetId, state: previous }
-    : null;
+  const previous = cloneSheetPageSetup(sheet.pageSetup ?? DEFAULT_SHEET_PAGE_SETUP);
+  if (JSON.stringify(previous) === JSON.stringify(pageSetup)) return null;
+  sheet.pageSetup = pageSetup;
+  return createSetSheetPageSetupCommand(command.sheetId, previous);
 }

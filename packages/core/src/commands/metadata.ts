@@ -4,38 +4,54 @@ import {
   normalizeMergedCellRange,
   validateMergedCellRanges,
 } from "../merged-cells.js";
+import { normalizeSheetFilterForSheet } from "../sheet-metadata.js";
+import { cloneCellSparkline } from "../sparklines.js";
 import {
-  createSheetSparseState,
+  areCellContentsEqual,
+  cloneCellContent,
+  cloneCellHyperlink,
+  cloneCellNamedStyleBinding,
+  cloneCellNote,
+  createCellKey,
   createSheetEvaluator,
   createWorkbookEvaluator,
   getCellContent,
   getCellStyle,
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
-  replaceSheetSparseState,
+  normalizeCellContent,
+  normalizeCellStyleForBinding,
+  type Cell,
   type CellAddress,
   type CellRange,
   type FreezePanes,
   type Sheet,
   type SheetEvaluator,
-  type SheetSparseState,
   type Workbook,
 } from "../workbook.js";
-import { MAX_CELL_STYLE_PATCH_CELLS, type CellStyle } from "../style.js";
+import {
+  areCellStylesEqual,
+  cloneCellStyle,
+  MAX_CELL_STYLE_PATCH_CELLS,
+  type CellStyle,
+} from "../style.js";
 import { formatCellNumberValue } from "../number-format.js";
-import { isFormulaError } from "../formula/types.js";
+import { isFormulaError, type CellContent } from "../formula/types.js";
 import type {
   CellMergeMode,
   MergeCellsCommand,
-  RestoreFullSheetStateCommand,
+  MoveCellRangeDeltaCell,
+  RestoreMergedCellsCommand,
   SetSheetFreezePanesCommand,
   UnmergeCellsCommand,
 } from "./contracts.js";
 import {
+  assertCellAddress,
   assertCellRange,
   getSheetOrThrow,
   invalidCommandPayload,
   normalizeRange,
+  parseCellKey,
   validateCommandPayload,
 } from "./helpers.js";
 
@@ -48,7 +64,7 @@ function cloneRange(range: CellRange): CellRange {
 }
 
 function cloneFreezePanes(freezePanes: FreezePanes): FreezePanes {
-  return { rows: freezePanes.rows, columns: freezePanes.columns };
+  return { rows: freezePanes.rows || 0, columns: freezePanes.columns || 0 };
 }
 
 function validateFreezePanes(value: unknown): FreezePanes {
@@ -67,17 +83,62 @@ function validateFreezePanes(value: unknown): FreezePanes {
   return cloneFreezePanes(freezePanes);
 }
 
-function createRestore(
-  sheetId: string,
-  state: ReturnType<typeof createSheetSparseState>,
-): RestoreFullSheetStateCommand {
-  return { type: "restoreSheetState", sheetId, state };
+function assertFreezePanesDoNotCutMerges(
+  mergedCells: readonly CellRange[],
+  freezePanes: FreezePanes,
+): void {
+  for (const rawRange of mergedCells) {
+    const range = normalizeMergedCellRange(rawRange);
+    if (
+      (range.start.row < freezePanes.rows && range.end.row >= freezePanes.rows) ||
+      (range.start.column < freezePanes.columns && range.end.column >= freezePanes.columns)
+    ) {
+      throw new RangeError("A frozen pane boundary cannot cut through a merged cell range.");
+    }
+  }
+}
+
+function captureDeltaCell(address: CellAddress, cell: Cell | undefined): MoveCellRangeDeltaCell {
+  return {
+    address: cloneAddress(address),
+    content: cell?.content ? cloneCellContent(cell.content) : null,
+    style: cloneCellStyle(cell?.style) ?? null,
+    namedStyle: cloneCellNamedStyleBinding(cell?.namedStyle) ?? null,
+    hyperlink: cloneCellHyperlink(cell?.hyperlink) ?? null,
+    note: cloneCellNote(cell?.note) ?? null,
+    sparkline: cloneCellSparkline(cell?.sparkline) ?? null,
+  };
+}
+
+function areMergedCellListsEqual(left: readonly CellRange[], right: readonly CellRange[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every(
+      (range, index) =>
+        range.start.row === right[index]!.start.row &&
+        range.start.column === right[index]!.start.column &&
+        range.end.row === right[index]!.end.row &&
+        range.end.column === right[index]!.end.column,
+    )
+  );
+}
+
+function isCellMatchingSnapshot(cell: Cell | undefined, snapshot: MoveCellRangeDeltaCell): boolean {
+  return (
+    areCellContentsEqual(cell?.content, snapshot.content ?? undefined) &&
+    areCellStylesEqual(cell?.style, snapshot.style ?? undefined) &&
+    JSON.stringify(cell?.namedStyle ?? null) === JSON.stringify(snapshot.namedStyle) &&
+    JSON.stringify(cell?.hyperlink ?? null) === JSON.stringify(snapshot.hyperlink) &&
+    JSON.stringify(cell?.note ?? null) === JSON.stringify(snapshot.note) &&
+    JSON.stringify(cell?.sparkline ?? null) === JSON.stringify(snapshot.sparkline)
+  );
 }
 
 type MergePerimeter = Pick<CellStyle, "borderTop" | "borderRight" | "borderBottom" | "borderLeft">;
 type MergeCandidate = {
   range: CellRange;
-  anchorCell?: SheetSparseState["cells"][number];
+  anchorCell?: Cell;
+  existingCells: Array<{ key: string; address: CellAddress; cell: Cell }>;
   perimeter: MergePerimeter;
   topColumn: number;
   rightRow: number;
@@ -92,6 +153,7 @@ function mergeRangeKey(range: CellRange): string {
 function createMergeCandidate(range: CellRange): MergeCandidate {
   return {
     range,
+    existingCells: [],
     perimeter: {},
     topColumn: Number.POSITIVE_INFINITY,
     rightRow: Number.POSITIVE_INFINITY,
@@ -102,10 +164,13 @@ function createMergeCandidate(range: CellRange): MergeCandidate {
 
 function collectMergedPerimeter(
   candidate: MergeCandidate,
-  cell: SheetSparseState["cells"][number],
+  key: string,
+  address: CellAddress,
+  cell: Cell,
 ): void {
-  const { row, column } = cell.address;
+  const { row, column } = address;
   const { range, perimeter } = candidate;
+  candidate.existingCells.push({ key, address, cell });
   if (row === range.start.row && column === range.start.column) candidate.anchorCell = cell;
   const style = cell.style;
   if (row === range.start.row && column < candidate.topColumn && style?.borderTop) {
@@ -123,28 +188,6 @@ function collectMergedPerimeter(
   if (column === range.start.column && row < candidate.leftRow && style?.borderLeft) {
     perimeter.borderLeft = { ...style.borderLeft };
     candidate.leftRow = row;
-  }
-}
-
-function preserveMergedPerimeterBorders(
-  state: SheetSparseState,
-  candidates: Iterable<MergeCandidate>,
-): void {
-  for (const candidate of candidates) {
-    const anchorStyle = candidate.anchorCell?.style;
-    const {
-      borderTop: _top,
-      borderRight: _right,
-      borderBottom: _bottom,
-      borderLeft: _left,
-      ...rest
-    } = anchorStyle ?? {};
-    const nextStyle: CellStyle = { ...rest, ...candidate.perimeter };
-    if (candidate.anchorCell) {
-      candidate.anchorCell.style = Object.keys(nextStyle).length > 0 ? nextStyle : undefined;
-    } else if (Object.keys(nextStyle).length > 0) {
-      state.cells.push({ address: cloneAddress(candidate.range.start), style: nextStyle });
-    }
   }
 }
 
@@ -183,27 +226,29 @@ export function createUnmergeCellsCommand(sheetId: string, range: CellRange): Un
 export function applySetSheetFreezePanesCommand(
   workbook: Workbook,
   command: SetSheetFreezePanesCommand,
-): RestoreFullSheetStateCommand | null {
+): SetSheetFreezePanesCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
   const freezePanes = validateCommandPayload("freezePanes", command.freezePanes, () =>
     validateFreezePanes(command.freezePanes),
   );
-  const previous = createSheetSparseState(sheet);
-  const state = {
-    ...previous,
-    freezePanes,
-  };
-  return validateCommandPayload("freezePanes", command.freezePanes, () =>
-    replaceSheetSparseState(sheet, state),
-  )
-    ? createRestore(command.sheetId, previous)
-    : null;
+  validateCommandPayload("freezePanes", command.freezePanes, () =>
+    assertFreezePanesDoNotCutMerges(sheet.mergedCells, freezePanes),
+  );
+  if (
+    sheet.freezePanes.rows === freezePanes.rows &&
+    sheet.freezePanes.columns === freezePanes.columns
+  ) {
+    return null;
+  }
+  const previous = cloneFreezePanes(sheet.freezePanes);
+  sheet.freezePanes = freezePanes;
+  return createSetSheetFreezePanesCommand(command.sheetId, previous);
 }
 
 export function applyMergeCellsCommand(
   workbook: Workbook,
   command: MergeCellsCommand,
-): RestoreFullSheetStateCommand | null {
+): RestoreMergedCellsCommand | null {
   const normalized = validateCommandPayload("range", command.range, () => {
     const range = normalizeRange(command.range);
     assertCellRange(range);
@@ -224,18 +269,119 @@ export function applyMergeCellsCommand(
     createWorkbookEvaluator(workbook, sheet.id),
   );
   if (!ranges.length) return null;
-  const previous = createSheetSparseState(sheet);
-  validateMergePlan(sheet, ranges, command.range);
-  const state = createSheetSparseState(sheet);
-  const content =
+  const nextMergedCells = validateMergePlan(sheet, ranges, command.range);
+  const mergedContent =
     mode === "content" ? getMergedContentText(workbook, sheet, normalized, locale) : undefined;
-  applyMergeRangesToState(state, ranges);
-  if (mode === "center") centerMergeAnchor(state, normalized.start);
-  if (mode === "content") setMergeAnchorContent(state, normalized.start, content ?? "");
-  state.mergedCells = validateMergedCellRanges([...state.mergedCells, ...ranges]);
-  return validateCommandPayload("range", command.range, () => replaceSheetSparseState(sheet, state))
-    ? createRestore(command.sheetId, previous)
-    : null;
+
+  const candidates = new Map<string, MergeCandidate>(
+    ranges.map((range) => [mergeRangeKey(range), createMergeCandidate(range)]),
+  );
+  let totalArea = 0;
+  for (const range of ranges) {
+    totalArea +=
+      (range.end.row - range.start.row + 1) * (range.end.column - range.start.column + 1);
+    if (totalArea > sheet.cells.size) break;
+  }
+  if (totalArea <= sheet.cells.size) {
+    for (const range of ranges) {
+      const candidate = candidates.get(mergeRangeKey(range))!;
+      for (let row = range.start.row; row <= range.end.row; row += 1) {
+        for (let column = range.start.column; column <= range.end.column; column += 1) {
+          const address = { row, column };
+          const key = createCellKey(address);
+          const cell = sheet.cells.get(key);
+          if (cell) collectMergedPerimeter(candidate, key, address, cell);
+        }
+      }
+    }
+  } else {
+    const resolver = new MergedCellRangeResolver(ranges);
+    for (const [key, cell] of sheet.cells) {
+      const address = parseCellKey(key);
+      const range = resolver.getRangeAtAddress(address);
+      if (!range) continue;
+      const candidate = candidates.get(mergeRangeKey(range));
+      if (!candidate) throw new Error("Missing merge candidate.");
+      collectMergedPerimeter(candidate, key, address, cell);
+    }
+  }
+
+  const previousMergedCells = sheet.mergedCells.map(cloneRange);
+  const deltaCells: MoveCellRangeDeltaCell[] = [];
+  const anchorWrites: Array<{ key: string; cell: Cell | undefined }> = [];
+  const subordinateDeletes: string[] = [];
+
+  for (const candidate of candidates.values()) {
+    const anchor = candidate.range.start;
+    const anchorKey = createCellKey(anchor);
+    for (const existing of candidate.existingCells) {
+      deltaCells.push(captureDeltaCell(existing.address, existing.cell));
+      if (existing.key !== anchorKey) subordinateDeletes.push(existing.key);
+    }
+
+    const existingAnchor = candidate.anchorCell;
+    const isPrimaryAnchor =
+      anchor.row === normalized.start.row && anchor.column === normalized.start.column;
+    let content: CellContent | undefined =
+      existingAnchor?.content !== undefined ? cloneCellContent(existingAnchor.content) : undefined;
+    if (mode === "content" && isPrimaryAnchor) {
+      content = mergedContent ? { kind: "literal", value: mergedContent } : undefined;
+    }
+
+    const namedStyle = cloneCellNamedStyleBinding(existingAnchor?.namedStyle);
+    const {
+      borderTop: _top,
+      borderRight: _right,
+      borderBottom: _bottom,
+      borderLeft: _left,
+      ...restStyle
+    } = existingAnchor?.style ?? {};
+    const rawStyle: CellStyle = {
+      ...restStyle,
+      ...candidate.perimeter,
+      ...(mode === "center" && isPrimaryAnchor ? { horizontalAlign: "center" as const } : {}),
+    };
+    const style = normalizeCellStyleForBinding(
+      Object.keys(rawStyle).length > 0 ? rawStyle : undefined,
+      namedStyle,
+    );
+    const hyperlink = cloneCellHyperlink(existingAnchor?.hyperlink);
+    const note = cloneCellNote(existingAnchor?.note);
+    const sparkline = cloneCellSparkline(existingAnchor?.sparkline);
+
+    const nextCell: Cell | undefined =
+      content !== undefined || style || namedStyle || hyperlink || note || sparkline
+        ? {
+            ...(content === undefined ? {} : { content }),
+            ...(style ? { style } : {}),
+            ...(namedStyle ? { namedStyle } : {}),
+            ...(hyperlink ? { hyperlink } : {}),
+            ...(note ? { note } : {}),
+            ...(sparkline ? { sparkline } : {}),
+          }
+        : undefined;
+
+    if (!existingAnchor && nextCell) {
+      deltaCells.push(captureDeltaCell(anchor, undefined));
+    }
+    if (existingAnchor || nextCell) {
+      anchorWrites.push({ key: anchorKey, cell: nextCell });
+    }
+  }
+
+  sheet.mergedCells = nextMergedCells;
+  for (const key of subordinateDeletes) sheet.cells.delete(key);
+  for (const write of anchorWrites) {
+    if (write.cell) sheet.cells.set(write.key, write.cell);
+    else sheet.cells.delete(write.key);
+  }
+
+  return {
+    type: "restoreMergedCells",
+    sheetId: command.sheetId,
+    mergedCells: previousMergedCells,
+    ...(deltaCells.length ? { cells: deltaCells } : {}),
+  };
 }
 
 function normalizeCellMergeMode(value: unknown): CellMergeMode {
@@ -366,85 +512,22 @@ function assertNoCellImages(sheet: Sheet, range: CellRange): void {
   }
 }
 
-function validateMergePlan(sheet: Sheet, ranges: readonly CellRange[], payload: unknown): void {
+function validateMergePlan(
+  sheet: Sheet,
+  ranges: readonly CellRange[],
+  payload: unknown,
+): CellRange[] {
   try {
-    validateMergedCellRanges([...sheet.mergedCells, ...ranges]);
-    const filter = sheet.filter;
-    for (const range of ranges) {
-      if (
-        (range.start.row < sheet.freezePanes.rows && range.end.row >= sheet.freezePanes.rows) ||
-        (range.start.column < sheet.freezePanes.columns &&
-          range.end.column >= sheet.freezePanes.columns)
-      ) {
-        throw new RangeError("A frozen pane boundary cannot cut through a merged cell range.");
-      }
-      const filterHasRelevantMergedCell = filter?.columns.some(
-        (column) =>
-          range.end.row >= filter.range.start.row + 1 &&
-          range.start.row <= filter.range.end.row &&
-          column.column >= range.start.column &&
-          column.column <= range.end.column,
-      );
-      if (
-        filter &&
-        (filter.allowMergedCells === undefined
-          ? doMergedCellRangesIntersect(range, filter.range)
-          : filter.allowMergedCells === false && filterHasRelevantMergedCell)
-      ) {
-        throw new RangeError("A filter range cannot intersect merged cells.");
-      }
-    }
+    const nextMergedCells = validateMergedCellRanges([...sheet.mergedCells, ...ranges]);
+    assertFreezePanesDoNotCutMerges(nextMergedCells, sheet.freezePanes);
+    normalizeSheetFilterForSheet(sheet.filter, nextMergedCells);
+    return nextMergedCells;
   } catch (error) {
     throw invalidCommandPayload(
       "range",
       payload,
       error instanceof Error ? error.message : "Invalid merged cell ranges.",
     );
-  }
-}
-
-function applyMergeRangesToState(state: SheetSparseState, ranges: readonly CellRange[]): void {
-  const resolver = new MergedCellRangeResolver(ranges);
-  const candidates = new Map<string, MergeCandidate>(
-    ranges.map((range) => [mergeRangeKey(range), createMergeCandidate(range)]),
-  );
-  const retained: SheetSparseState["cells"] = [];
-  for (const cell of state.cells) {
-    const range = resolver.getRangeAtAddress(cell.address);
-    if (!range) {
-      retained.push(cell);
-      continue;
-    }
-    const candidate = candidates.get(mergeRangeKey(range));
-    if (!candidate) throw new Error("Missing merge candidate.");
-    collectMergedPerimeter(candidate, cell);
-    if (cell.address.row === range.start.row && cell.address.column === range.start.column) {
-      retained.push(cell);
-    }
-  }
-  state.cells = retained;
-  preserveMergedPerimeterBorders(state, candidates.values());
-}
-
-function findStateCell(state: SheetSparseState, address: CellAddress) {
-  return state.cells.find(
-    (cell) => cell.address.row === address.row && cell.address.column === address.column,
-  );
-}
-
-function centerMergeAnchor(state: SheetSparseState, address: CellAddress): void {
-  const cell = findStateCell(state, address);
-  if (cell) cell.style = { ...cell.style, horizontalAlign: "center" };
-  else state.cells.push({ address: cloneAddress(address), style: { horizontalAlign: "center" } });
-}
-
-function setMergeAnchorContent(state: SheetSparseState, address: CellAddress, text: string): void {
-  const cell = findStateCell(state, address);
-  if (cell) {
-    if (text) cell.content = { kind: "literal", value: text };
-    else delete cell.content;
-  } else if (text) {
-    state.cells.push({ address: cloneAddress(address), content: { kind: "literal", value: text } });
   }
 }
 
@@ -473,18 +556,134 @@ function getMergedContentText(
 export function applyUnmergeCellsCommand(
   workbook: Workbook,
   command: UnmergeCellsCommand,
-): RestoreFullSheetStateCommand | null {
+): RestoreMergedCellsCommand | null {
   const range = normalizeRange(command.range);
   assertCellRange(range);
   const sheet = getSheetOrThrow(workbook, command.sheetId);
-  const previous = createSheetSparseState(sheet);
   const mergedCells = sheet.mergedCells.filter(
     (merged) => !doMergedCellRangesIntersect(merged, range),
   );
   if (mergedCells.length === sheet.mergedCells.length) return null;
-  return validateCommandPayload("range", command.range, () =>
-    replaceSheetSparseState(sheet, { ...previous, mergedCells }),
-  )
-    ? createRestore(command.sheetId, previous)
-    : null;
+  const previousMergedCells = sheet.mergedCells.map(cloneRange);
+  sheet.mergedCells = validateCommandPayload("range", command.range, () =>
+    validateMergedCellRanges(mergedCells),
+  );
+  return {
+    type: "restoreMergedCells",
+    sheetId: command.sheetId,
+    mergedCells: previousMergedCells,
+  };
+}
+
+export function applyRestoreMergedCellsCommand(
+  workbook: Workbook,
+  command: RestoreMergedCellsCommand,
+): RestoreMergedCellsCommand | null {
+  const sheet = getSheetOrThrow(workbook, command.sheetId);
+  const nextMergedCells = validateCommandPayload("mergedCells", command.mergedCells, () => {
+    const validated = validateMergedCellRanges(command.mergedCells);
+    assertFreezePanesDoNotCutMerges(validated, sheet.freezePanes);
+    normalizeSheetFilterForSheet(sheet.filter, validated);
+    return validated;
+  });
+  if (command.cells !== undefined && !Array.isArray(command.cells)) {
+    throw invalidCommandPayload("cells", command.cells);
+  }
+  const rawCells = command.cells ?? [];
+  const seenKeys = new Set<string>();
+  const normalizedCells: Array<{
+    key: string;
+    address: CellAddress;
+    cell: Cell | undefined;
+    snapshot: MoveCellRangeDeltaCell;
+  }> = [];
+  for (let index = 0; index < rawCells.length; index += 1) {
+    const entry = rawCells[index];
+    if (
+      !entry ||
+      typeof entry !== "object" ||
+      !entry.address ||
+      typeof entry.address !== "object"
+    ) {
+      throw invalidCommandPayload(`cells.${index}`, entry);
+    }
+    assertCellAddress(entry.address);
+    const address = cloneAddress(entry.address);
+    const key = createCellKey(address);
+    if (seenKeys.has(key)) {
+      throw invalidCommandPayload(
+        `cells.${index}.address`,
+        entry.address,
+        `Duplicate cell ${key}.`,
+      );
+    }
+    seenKeys.add(key);
+    const content = validateCommandPayload(`cells.${index}.content`, entry.content, () =>
+      normalizeCellContent(entry.content),
+    );
+    const namedStyle = validateCommandPayload(`cells.${index}.namedStyle`, entry.namedStyle, () =>
+      cloneCellNamedStyleBinding(entry.namedStyle),
+    );
+    const style = validateCommandPayload(`cells.${index}.style`, entry.style, () =>
+      normalizeCellStyleForBinding(entry.style, namedStyle),
+    );
+    const hyperlink = validateCommandPayload(`cells.${index}.hyperlink`, entry.hyperlink, () =>
+      cloneCellHyperlink(entry.hyperlink),
+    );
+    const note = validateCommandPayload(`cells.${index}.note`, entry.note, () =>
+      cloneCellNote(entry.note),
+    );
+    const sparkline = validateCommandPayload(`cells.${index}.sparkline`, entry.sparkline, () =>
+      cloneCellSparkline(entry.sparkline),
+    );
+    const nextCell: Cell | undefined =
+      content !== undefined || style || namedStyle || hyperlink || note || sparkline
+        ? {
+            ...(content === undefined ? {} : { content }),
+            ...(style ? { style } : {}),
+            ...(namedStyle ? { namedStyle } : {}),
+            ...(hyperlink ? { hyperlink } : {}),
+            ...(note ? { note } : {}),
+            ...(sparkline ? { sparkline } : {}),
+          }
+        : undefined;
+    normalizedCells.push({
+      key,
+      address,
+      cell: nextCell,
+      snapshot: {
+        address,
+        content: content ?? null,
+        style: style ?? null,
+        namedStyle: namedStyle ?? null,
+        hyperlink: hyperlink ?? null,
+        note: note ?? null,
+        sparkline: sparkline ?? null,
+      },
+    });
+  }
+
+  const mergedCellsChanged = !areMergedCellListsEqual(sheet.mergedCells, nextMergedCells);
+  const cellsChanged = normalizedCells.some(
+    (item) => !isCellMatchingSnapshot(sheet.cells.get(item.key), item.snapshot),
+  );
+  if (!mergedCellsChanged && !cellsChanged) return null;
+
+  const redoMergedCells = sheet.mergedCells.map(cloneRange);
+  const redoCells: MoveCellRangeDeltaCell[] = normalizedCells.map((item) =>
+    captureDeltaCell(item.address, sheet.cells.get(item.key)),
+  );
+
+  sheet.mergedCells = nextMergedCells;
+  for (const item of normalizedCells) {
+    if (item.cell) sheet.cells.set(item.key, item.cell);
+    else sheet.cells.delete(item.key);
+  }
+
+  return {
+    type: "restoreMergedCells",
+    sheetId: command.sheetId,
+    mergedCells: redoMergedCells,
+    ...(redoCells.length ? { cells: redoCells } : {}),
+  };
 }

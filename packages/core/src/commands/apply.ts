@@ -72,6 +72,7 @@ import {
   applyAddSheetOutlineGroupCommand,
   applyClearSheetOutlineCommand,
   applyRemoveSheetOutlineGroupCommand,
+  applyRestoreSheetOutlineStateCommand,
   applySetSheetOutlineGroupCollapsedCommand,
   applySetSheetOutlineGroupsCollapsedCommand,
   applySetSheetOutlineLevelCommand,
@@ -79,6 +80,7 @@ import {
 } from "./outline.js";
 import {
   applyMergeCellsCommand,
+  applyRestoreMergedCellsCommand,
   applySetSheetFreezePanesCommand,
   applyUnmergeCellsCommand,
 } from "./metadata.js";
@@ -255,6 +257,7 @@ function assertCommandDoesNotModifyProtectedSheet(
     case "setWorkbookWatermarkPresets":
     case "mergeCells":
     case "unmergeCells":
+    case "restoreMergedCells":
     case "setSheetFilter":
     case "advancedFilter":
     case "sortSheetRange":
@@ -275,6 +278,7 @@ function assertCommandDoesNotModifyProtectedSheet(
     case "setSheetOutlineLevel":
     case "clearSheetOutline":
     case "ungroupSheetRange":
+    case "restoreSheetOutlineState":
     case "setSheetDrawings":
     case "replaceSheetDrawingCollections":
     case "setSheetFloatingImages":
@@ -437,6 +441,8 @@ export function applyWorkbookCommand(
         return applyMergeCellsCommand(workbook, command);
       case "unmergeCells":
         return applyUnmergeCellsCommand(workbook, command);
+      case "restoreMergedCells":
+        return applyRestoreMergedCellsCommand(workbook, command);
       case "setSheetFilter":
         return applySetSheetFilterCommand(workbook, command);
       case "advancedFilter":
@@ -477,6 +483,8 @@ export function applyWorkbookCommand(
         return applyClearSheetOutlineCommand(workbook, command);
       case "ungroupSheetRange":
         return applyUngroupSheetRangeCommand(workbook, command);
+      case "restoreSheetOutlineState":
+        return applyRestoreSheetOutlineStateCommand(workbook, command);
       case "setSheetDrawings":
         return applySetSheetDrawingsCommand(workbook, command, (edit) =>
           applyWorkbookCommand(workbook, edit, options),

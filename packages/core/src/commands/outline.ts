@@ -4,10 +4,11 @@ import {
   normalizeOutlineGroups,
   type HiddenAxisInterval,
 } from "../data-outline.js";
+import { assertPictureObjectsForSheet } from "../picture-object-sheet.js";
+import { assertShapeObjectsForSheet } from "../shape-object-sheet.js";
 import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from "../sheet-limits.js";
 import {
-  createSheetSparseState,
-  replaceSheetSparseState,
+  type Sheet,
   type SheetDimensionAxis,
   type SheetOutlineGroup,
   type Workbook,
@@ -16,39 +17,118 @@ import type {
   AddSheetOutlineGroupCommand,
   ClearSheetOutlineCommand,
   RemoveSheetOutlineGroupCommand,
-  RestoreFullSheetStateCommand,
+  RestoreSheetOutlineStateCommand,
   SetSheetOutlineGroupCollapsedCommand,
   SetSheetOutlineGroupsCollapsedCommand,
   SetSheetOutlineLevelCommand,
   UngroupSheetRangeCommand,
 } from "./contracts.js";
-import { getSheetOrThrow, validateCommandPayload } from "./helpers.js";
+import { getSheetOrThrow, invalidCommandPayload, validateCommandPayload } from "./helpers.js";
+
+function areOutlineGroupsEqual(
+  left: readonly SheetOutlineGroup[],
+  right: readonly SheetOutlineGroup[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((group, index) => {
+      const other = right[index]!;
+      return (
+        group.id === other.id &&
+        group.axis === other.axis &&
+        group.start === other.start &&
+        group.end === other.end &&
+        group.collapsed === other.collapsed
+      );
+    })
+  );
+}
+
+function areNumberArraysEqual(left: readonly number[], right: readonly number[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+function getSortedHiddenIndexes(indexes: ReadonlySet<number> | undefined): number[] {
+  return [...(indexes ?? [])].sort((left, right) => left - right);
+}
+
+function normalizeHiddenAxisIndexes(
+  field: "hiddenRows" | "hiddenColumns",
+  indexes: unknown,
+  maximum: number,
+): number[] {
+  if (!Array.isArray(indexes)) throw invalidCommandPayload(field, indexes);
+  const seen = new Set<number>();
+  for (const index of indexes) {
+    if (!Number.isInteger(index) || index < 0 || index >= maximum) {
+      throw invalidCommandPayload(field, indexes);
+    }
+    if (seen.has(index)) throw invalidCommandPayload(field, indexes);
+    seen.add(index);
+  }
+  return [...seen].sort((left, right) => left - right);
+}
+
+function preflightHiddenAxes(
+  sheet: Sheet,
+  hiddenRows: readonly number[],
+  hiddenColumns: readonly number[],
+): void {
+  const shadow: Sheet = {
+    ...sheet,
+    rowHeights: new Map(sheet.rowHeights),
+    columnWidths: new Map(sheet.columnWidths),
+    hiddenRows: new Set(hiddenRows),
+    hiddenColumns: new Set(hiddenColumns),
+  };
+  assertPictureObjectsForSheet(shadow.floatingImages, shadow);
+  assertShapeObjectsForSheet(shadow.drawings, shadow);
+}
+
 function apply(
   workbook: Workbook,
   sheetId: string,
   groups: SheetOutlineGroup[],
-): RestoreFullSheetStateCommand | null {
-  const sheet = getSheetOrThrow(workbook, sheetId),
-    state = createSheetSparseState(sheet);
-  validateCommandPayload("outlineGroups", groups, () => normalizeOutlineGroups(groups));
-  if (JSON.stringify(state.outlineGroups) === JSON.stringify(groups)) return null;
-  replaceSheetSparseState(sheet, { ...state, outlineGroups: groups });
-  return { type: "restoreSheetState", sheetId, state };
+): RestoreSheetOutlineStateCommand | null {
+  const sheet = getSheetOrThrow(workbook, sheetId);
+  const next = validateCommandPayload("outlineGroups", groups, () =>
+    normalizeOutlineGroups(groups),
+  );
+  const previous = normalizeOutlineGroups(sheet.outlineGroups ?? []);
+  if (areOutlineGroupsEqual(previous, next)) return null;
+  sheet.outlineGroups = next;
+  return { type: "restoreSheetOutlineState", sheetId, outlineGroups: previous };
 }
 
-function applyState(
-  workbook: Workbook,
-  sheetId: string,
-  next: ReturnType<typeof createSheetSparseState>,
-): RestoreFullSheetStateCommand | null {
-  const sheet = getSheetOrThrow(workbook, sheetId),
-    state = createSheetSparseState(sheet),
-    outlineGroups = normalizeOutlineGroups(next.outlineGroups ?? []),
-    normalizedNext = { ...next, outlineGroups };
-  validateCommandPayload("outlineGroups", next.outlineGroups ?? [], () => outlineGroups);
-  if (JSON.stringify(state) === JSON.stringify(normalizedNext)) return null;
-  replaceSheetSparseState(sheet, normalizedNext);
-  return { type: "restoreSheetState", sheetId, state };
+function applyOutlineState(
+  sheet: Sheet,
+  nextRawGroups: readonly SheetOutlineGroup[],
+  nextHiddenRows: number[],
+  nextHiddenColumns: number[],
+): RestoreSheetOutlineStateCommand | null {
+  const nextGroups = validateCommandPayload("outlineGroups", nextRawGroups, () =>
+    normalizeOutlineGroups(nextRawGroups),
+  );
+  const previousGroups = normalizeOutlineGroups(sheet.outlineGroups ?? []);
+  const previousHiddenRows = getSortedHiddenIndexes(sheet.hiddenRows);
+  const previousHiddenColumns = getSortedHiddenIndexes(sheet.hiddenColumns);
+  const groupsChanged = !areOutlineGroupsEqual(previousGroups, nextGroups);
+  const hiddenRowsChanged = !areNumberArraysEqual(previousHiddenRows, nextHiddenRows);
+  const hiddenColumnsChanged = !areNumberArraysEqual(previousHiddenColumns, nextHiddenColumns);
+  if (!groupsChanged && !hiddenRowsChanged && !hiddenColumnsChanged) return null;
+  if (hiddenRowsChanged || hiddenColumnsChanged) {
+    preflightHiddenAxes(sheet, nextHiddenRows, nextHiddenColumns);
+  }
+  sheet.outlineGroups = nextGroups;
+  if (hiddenRowsChanged) sheet.hiddenRows = new Set(nextHiddenRows);
+  if (hiddenColumnsChanged) sheet.hiddenColumns = new Set(nextHiddenColumns);
+  return {
+    type: "restoreSheetOutlineState",
+    sheetId: sheet.id,
+    outlineGroups: previousGroups,
+    ...(hiddenRowsChanged ? { hiddenRows: previousHiddenRows } : {}),
+    ...(hiddenColumnsChanged ? { hiddenColumns: previousHiddenColumns } : {}),
+  };
 }
 export function createAddSheetOutlineGroupCommand(
   sheetId: string,
@@ -159,18 +239,17 @@ export function applySetSheetOutlineLevelCommand(w: Workbook, c: SetSheetOutline
 }
 
 export function applyClearSheetOutlineCommand(w: Workbook, c: ClearSheetOutlineCommand) {
-  const sheet = getSheetOrThrow(w, c.sheetId),
-    state = createSheetSparseState(sheet),
-    groups = sheet.outlineGroups ?? [];
-  return applyState(w, c.sheetId, {
-    ...state,
-    hiddenRows: addIntervals(state.hiddenRows ?? [], getOutlineHiddenIntervals(groups, "row")),
-    hiddenColumns: addIntervals(
-      state.hiddenColumns ?? [],
-      getOutlineHiddenIntervals(groups, "column"),
-    ),
-    outlineGroups: [],
-  });
+  const sheet = getSheetOrThrow(w, c.sheetId);
+  const groups = sheet.outlineGroups ?? [];
+  const hiddenRows = addIntervals(
+    getSortedHiddenIndexes(sheet.hiddenRows),
+    getOutlineHiddenIntervals(groups, "row"),
+  );
+  const hiddenColumns = addIntervals(
+    getSortedHiddenIndexes(sheet.hiddenColumns),
+    getOutlineHiddenIntervals(groups, "column"),
+  );
+  return applyOutlineState(sheet, [], hiddenRows, hiddenColumns);
 }
 
 function assertOutlineRange(axis: SheetDimensionAxis, start: number, end: number): void {
@@ -336,7 +415,6 @@ function rebuildGroupsAtLoweredDepth(
 export function applyUngroupSheetRangeCommand(w: Workbook, c: UngroupSheetRangeCommand) {
   assertOutlineRange(c.axis, c.start, c.end);
   const sheet = getSheetOrThrow(w, c.sheetId),
-    state = createSheetSparseState(sheet),
     groups = sheet.outlineGroups ?? [];
   if (
     !groups.some((group) => group.axis === c.axis && group.start <= c.end && group.end >= c.start)
@@ -348,11 +426,63 @@ export function applyUngroupSheetRangeCommand(w: Workbook, c: UngroupSheetRangeC
     ],
     oldHidden = getOutlineHiddenIntervals(groups, c.axis),
     retainedHidden = getOutlineHiddenIntervals(nextGroups, c.axis),
-    newlyManual = subtractIntervals(oldHidden, retainedHidden),
-    hiddenKey = c.axis === "row" ? "hiddenRows" : "hiddenColumns";
-  return applyState(w, c.sheetId, {
-    ...state,
-    [hiddenKey]: addIntervals(state[hiddenKey] ?? [], newlyManual),
-    outlineGroups: nextGroups,
-  });
+    newlyManual = subtractIntervals(oldHidden, retainedHidden);
+  const previousHiddenRows = getSortedHiddenIndexes(sheet.hiddenRows);
+  const previousHiddenColumns = getSortedHiddenIndexes(sheet.hiddenColumns);
+  const nextHiddenRows =
+    c.axis === "row" ? addIntervals(previousHiddenRows, newlyManual) : previousHiddenRows;
+  const nextHiddenColumns =
+    c.axis === "column" ? addIntervals(previousHiddenColumns, newlyManual) : previousHiddenColumns;
+  return applyOutlineState(sheet, nextGroups, nextHiddenRows, nextHiddenColumns);
+}
+
+export function applyRestoreSheetOutlineStateCommand(
+  workbook: Workbook,
+  command: RestoreSheetOutlineStateCommand,
+): RestoreSheetOutlineStateCommand | null {
+  const sheet = getSheetOrThrow(workbook, command.sheetId);
+  const nextGroups = validateCommandPayload("outlineGroups", command.outlineGroups, () =>
+    normalizeOutlineGroups(command.outlineGroups),
+  );
+  const nextHiddenRows =
+    command.hiddenRows === undefined
+      ? undefined
+      : normalizeHiddenAxisIndexes("hiddenRows", command.hiddenRows, MAX_SHEET_ROWS);
+  const nextHiddenColumns =
+    command.hiddenColumns === undefined
+      ? undefined
+      : normalizeHiddenAxisIndexes("hiddenColumns", command.hiddenColumns, MAX_SHEET_COLUMNS);
+
+  const previousGroups = normalizeOutlineGroups(sheet.outlineGroups ?? []);
+  const previousHiddenRows = getSortedHiddenIndexes(sheet.hiddenRows);
+  const previousHiddenColumns = getSortedHiddenIndexes(sheet.hiddenColumns);
+
+  const groupsChanged = !areOutlineGroupsEqual(previousGroups, nextGroups);
+  const hiddenRowsChanged =
+    nextHiddenRows !== undefined && !areNumberArraysEqual(previousHiddenRows, nextHiddenRows);
+  const hiddenColumnsChanged =
+    nextHiddenColumns !== undefined &&
+    !areNumberArraysEqual(previousHiddenColumns, nextHiddenColumns);
+
+  if (!groupsChanged && !hiddenRowsChanged && !hiddenColumnsChanged) return null;
+
+  if (hiddenRowsChanged || hiddenColumnsChanged) {
+    preflightHiddenAxes(
+      sheet,
+      nextHiddenRows ?? previousHiddenRows,
+      nextHiddenColumns ?? previousHiddenColumns,
+    );
+  }
+
+  if (groupsChanged) sheet.outlineGroups = nextGroups;
+  if (hiddenRowsChanged) sheet.hiddenRows = new Set(nextHiddenRows);
+  if (hiddenColumnsChanged) sheet.hiddenColumns = new Set(nextHiddenColumns);
+
+  return {
+    type: "restoreSheetOutlineState",
+    sheetId: command.sheetId,
+    outlineGroups: previousGroups,
+    ...(hiddenRowsChanged ? { hiddenRows: previousHiddenRows } : {}),
+    ...(hiddenColumnsChanged ? { hiddenColumns: previousHiddenColumns } : {}),
+  };
 }

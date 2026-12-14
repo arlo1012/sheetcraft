@@ -400,6 +400,14 @@ export type UnmergeCellsCommand = {
   range: CellRange;
 };
 
+/** Targeted delta inverse for mergeCells / unmergeCells (avoids full-sheet cell snapshots). */
+export type RestoreMergedCellsCommand = {
+  type: "restoreMergedCells";
+  sheetId: string;
+  mergedCells: CellRange[];
+  cells?: MoveCellRangeDeltaCell[];
+};
+
 export type SetSheetFilterCommand = {
   type: "setSheetFilter";
   sheetId: string;
@@ -566,6 +574,15 @@ export type UngroupSheetRangeCommand = {
   axis: SheetDimensionAxis;
   start: number;
   end: number;
+};
+
+/** Targeted delta inverse for outline commands without full-sheet snapshots. */
+export type RestoreSheetOutlineStateCommand = {
+  type: "restoreSheetOutlineState";
+  sheetId: string;
+  outlineGroups: SheetOutlineGroup[];
+  hiddenRows?: number[];
+  hiddenColumns?: number[];
 };
 
 export type AddSheetCommand = {
@@ -973,6 +990,7 @@ export type WorkbookCommand =
   | SetSheetFreezePanesCommand
   | MergeCellsCommand
   | UnmergeCellsCommand
+  | RestoreMergedCellsCommand
   | SetSheetFilterCommand
   | SortSheetRangeCommand
   | AdvancedFilterCommand
@@ -998,6 +1016,7 @@ export type WorkbookCommand =
   | SetSheetOutlineLevelCommand
   | ClearSheetOutlineCommand
   | UngroupSheetRangeCommand
+  | RestoreSheetOutlineStateCommand
   | SetSheetDrawingsCommand
   | ReplaceSheetDrawingCollectionsCommand
   | SetSheetFloatingImagesCommand
@@ -1165,6 +1184,8 @@ export function getWorkbookOperation(command: WorkbookCommand): WorkbookOperatio
       return "cells.merge";
     case "unmergeCells":
       return "cells.unmerge";
+    case "restoreMergedCells":
+      return "history.restore";
     case "setSheetFilter":
       return "data.filter";
     case "sortSheetRange":
@@ -1194,6 +1215,8 @@ export function getWorkbookOperation(command: WorkbookCommand): WorkbookOperatio
     case "clearSheetOutline":
     case "ungroupSheetRange":
       return "data.outline";
+    case "restoreSheetOutlineState":
+      return "history.restore";
     case "setSheetDrawings":
     case "replaceSheetDrawingCollections":
     case "setSheetFloatingImages":
