@@ -4,6 +4,7 @@ import { Button } from "tdesign-vue-next/es/button";
 import { Select } from "tdesign-vue-next/es/select";
 import { getSheetFilterValue, getSheetFilterValueKey } from "@sheetcraft/core/commands";
 import { isFormulaError } from "@sheetcraft/core/formula";
+import { formatCellNumberValue } from "@sheetcraft/core/number-format";
 import {
   getPivotTableSource,
   normalizePivotTable,
@@ -12,6 +13,7 @@ import {
   type SheetPivotTable,
 } from "@sheetcraft/core/pivot-tables";
 import type { CellValue, SheetFilterValue, Workbook } from "@sheetcraft/core/workbook";
+import { resolvePivotDateFieldFormat } from "../pivot-field-edits";
 import { useAppI18n } from "../../../shared/i18n";
 import FloatingPanelSurface from "../../../shared/floating/FloatingPanelSurface.vue";
 import { useDismissibleFloatingPanel } from "../../../shared/floating/useDismissibleFloatingPanel";
@@ -70,7 +72,11 @@ const dimensions = computed(() =>
         label: source.value.headers[value]!,
       })),
 );
+const dateFieldFormat = computed(() =>
+  resolvePivotDateFieldFormat(props.workbook, props.table, field.value),
+);
 const choices = computed(() => {
+  const dateFormat = dateFieldFormat.value;
   const members = new Map<
     string,
     { key: SheetFilterValue; value: CellValue; label: string; count: number }
@@ -87,18 +93,26 @@ const choices = computed(() => {
       members.set(identity, {
         key,
         value,
-        label: value === null || value === "" ? t("pivot.empty") : String(value),
+        label:
+          value === null || value === ""
+            ? t("pivot.empty")
+            : dateFormat && typeof value === "number"
+              ? formatCellNumberValue(value, dateFormat, {
+                  dateSystem: props.workbook.dateSystem,
+                }).text
+              : String(value),
         count: 1,
       });
   }
   return [...members.values()];
 });
-const labelKind = computed(() =>
-  choices.value.some((item) => item.key.kind === "number") &&
-  choices.value.every((item) => item.key.kind === "number" || item.key.kind === "blank")
-    ? "number"
-    : "text",
-);
+const labelKind = computed<"text" | "number" | "date">(() => {
+  const numeric =
+    choices.value.some((item) => item.key.kind === "number") &&
+    choices.value.every((item) => item.key.kind === "number" || item.key.kind === "blank");
+  if (!numeric) return "text";
+  return dateFieldFormat.value ? "date" : "number";
+});
 const matchingChoices = computed(() =>
   getMatchingFilterValues(choices.value, query.value, searchOptions.value),
 );

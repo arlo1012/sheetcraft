@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { placePivotField, removePivotField } from "../../../modules/pivot-tables/pivot-field-edits";
+import {
+  placePivotField,
+  removePivotField,
+  setPivotValuesPlacement,
+} from "../../../modules/pivot-tables/pivot-field-edits";
 import { fixture } from "./fixture";
 import type { SheetPivotTable } from "@sheetcraft/core/pivot-tables";
 const caption = (aggregate: string, field: string) => `${aggregate} ${field}`;
@@ -266,5 +270,26 @@ describe("pivot field placement", () => {
       { field: 1, values: [], all: true },
       { field: 0, values: ["East"], all: false },
     ]);
+  });
+
+  test("setPivotValuesPlacement switches dataOnRows, clamps dataPosition, and survives shrinking rowFields", () => {
+    const original = filteredTable();
+    const onRows = setPivotValuesPlacement(original, true);
+    expect(onRows.dataOnRows).toBe(true);
+    expect(onRows.dataPosition).toBe(2);
+
+    const middle = setPivotValuesPlacement(original, true, 1);
+    expect(middle.dataPosition).toBe(1);
+    const clamped = setPivotValuesPlacement(original, true, 99);
+    expect(clamped.dataPosition).toBe(2);
+
+    const shrunk = removePivotField(onRows, "rows", 0);
+    expect(shrunk.rowFields).toEqual([1]);
+    expect(shrunk.dataOnRows).toBe(true);
+    expect(shrunk.dataPosition).toBe(1);
+
+    const onCols = setPivotValuesPlacement(middle, false);
+    expect(onCols.dataOnRows).toBeUndefined();
+    expect(onCols.dataPosition).toBeUndefined();
   });
 });

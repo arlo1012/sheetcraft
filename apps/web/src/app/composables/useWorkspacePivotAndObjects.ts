@@ -448,6 +448,10 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
   return {
     pivotActions,
     pivotDialog,
+    calculatedDialog: pivotActions.calculatedDialog,
+    openCalculatedFields: pivotActions.openCalculatedFields,
+    closeCalculatedFields: pivotActions.closeCalculatedFields,
+    confirmCalculatedFields: pivotActions.confirmCalculatedFields,
     editingPivot,
     pivotError,
     pivotErrorReason,

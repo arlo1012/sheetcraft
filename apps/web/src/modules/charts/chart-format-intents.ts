@@ -156,6 +156,9 @@ export function applyChartFormatIntent(
   } else if (intent.kind === "categoryAxis") {
     if (intent.format === undefined) delete format.categoryAxis;
     else format.categoryAxis = intent.format;
+  } else if (intent.kind === "xValueAxis") {
+    if (intent.format === undefined) delete format.xValueAxis;
+    else format.xValueAxis = intent.format;
   } else if (intent.kind === "valueAxis") {
     if (chart.presentation?.percentStacked && intent.format?.linkedToSource === true)
       throw new TypeError("A percentage axis uses ratios, not the source cell number format.");

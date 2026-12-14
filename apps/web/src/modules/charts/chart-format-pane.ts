@@ -27,6 +27,7 @@ export type ChartFormatTarget =
         | "legend"
         | "plot"
         | "categoryAxis"
+        | "xValueAxis"
         | "valueAxis"
         | "secondaryValueAxis";
     }
@@ -38,6 +39,7 @@ export const chartFormatTargetLabelKeys = {
   legend: "chart.legend",
   plot: "chart.formatPlotArea",
   categoryAxis: "chart.formatCategoryAxis",
+  xValueAxis: "chart.formatXValueAxis",
   valueAxis: "chart.formatValueAxis",
   secondaryValueAxis: "chart.formatSecondaryValueAxis",
 } as const satisfies Record<Exclude<ChartFormatTarget["kind"], "series">, string>;
@@ -47,7 +49,10 @@ export type ChartFormatIntent =
   | { kind: "title"; format: ChartTextFormat | undefined }
   | { kind: "plot"; format: ChartSurfaceFormat | undefined }
   | { kind: "categoryAxis"; format: ChartCategoryAxisFormat | undefined }
-  | { kind: "valueAxis" | "secondaryValueAxis"; format: ChartValueAxisFormat | undefined }
+  | {
+      kind: "valueAxis" | "xValueAxis" | "secondaryValueAxis";
+      format: ChartValueAxisFormat | undefined;
+    }
   | { kind: "series"; seriesId: string; format: Omit<ChartSeriesFormat, "id"> | undefined }
   | { kind: "elements"; patch: ChartElementPatch }
   | { kind: "legend"; reset: true }
@@ -137,6 +142,7 @@ export function getChartFormatCapabilities(
   const bars = chart.type === "column" || chart.type === "bar";
   const lines = chart.type === "line" || chart.type === "area";
   const combo = chart.type === "combo";
+  const radar = chart.type === "radar";
   const selectedCombo =
     combo && target?.kind === "series"
       ? resolveChartComboSeriesSettings(
@@ -166,10 +172,13 @@ export function getChartFormatCapabilities(
     hasData,
     legend: hasData && chart.legend && getChartElementCapabilities(chart.type).legend,
     title: !!chart.title.trim() && chart.elements?.titlePosition !== "none",
-    plot: hasData && cartesian,
+    plot: hasData && (cartesian || radar),
     categoryAxis:
-      hasData && (bars || lines || combo) && (data === undefined || data.categories.length > 0),
-    valueAxis: hasData && cartesian,
+      hasData &&
+      (bars || lines || combo || radar) &&
+      (data === undefined || data.categories.length > 0),
+    xValueAxis: hasData && isXYChart(chart.type),
+    valueAxis: hasData && (cartesian || radar),
     secondaryValueAxis:
       hasData &&
       (bars || lines || combo) &&
@@ -181,11 +190,11 @@ export function getChartFormatCapabilities(
           ),
       ),
     bar: hasData && (bars || comboColumn),
-    series: hasData && series.length > 0 && (bars || lines || combo || chart.type === "radar"),
+    series: hasData && series.length > 0 && (bars || lines || combo || radar),
     seriesAxis: bars || lines || combo,
-    seriesStroke: lines || comboLine || chart.type === "radar",
+    seriesStroke: lines || comboLine || radar,
     seriesSmooth: lines,
-    seriesMarkers: lines || comboLine || chart.type === "radar",
+    seriesMarkers: lines || comboLine || radar,
     seriesMarkerSize: chart.type === "line",
     seriesMarkerSymbol: chart.type === "line",
   };
@@ -202,6 +211,7 @@ export function getChartFormatTargets(
   if (capabilities.legend) targets.push({ kind: "legend" });
   if (capabilities.plot) targets.push({ kind: "plot" });
   if (capabilities.categoryAxis) targets.push({ kind: "categoryAxis" });
+  if (capabilities.xValueAxis) targets.push({ kind: "xValueAxis" });
   if (capabilities.valueAxis) targets.push({ kind: "valueAxis" });
   if (capabilities.secondaryValueAxis) targets.push({ kind: "secondaryValueAxis" });
   // Hidden definitions remain format targets; painted axes follow only visible data.
@@ -267,6 +277,9 @@ export function getChartFormatIntentSettings(
         case "categoryAxis":
           result.categoryAxis = cloneAxis(intent.format);
           break;
+        case "xValueAxis":
+          result.xValueAxis = cloneAxis(intent.format);
+          break;
         case "valueAxis":
           result.valueAxis = cloneAxis(intent.format);
           break;
@@ -308,7 +321,7 @@ export function cloneChartTextFormat(text: ChartTextFormat): ChartTextFormat {
 export function initializeChartAxisTitle<T extends ChartCategoryAxisFormat | ChartValueAxisFormat>(
   axis: T,
   type: SheetChart["type"],
-  kind: "categoryAxis" | "valueAxis" | "secondaryValueAxis",
+  kind: "categoryAxis" | "xValueAxis" | "valueAxis" | "secondaryValueAxis",
   title: string,
 ): T & { title: string; titleText: ChartTextFormat; titleRotation: number } {
   return {
@@ -326,7 +339,9 @@ export function initializeChartAxisTitle<T extends ChartCategoryAxisFormat | Cha
         },
       },
     ),
-    titleRotation: axis.titleRotation ?? ((kind === "categoryAxis") === (type !== "bar") ? 0 : -90),
+    titleRotation:
+      axis.titleRotation ??
+      ((kind === "categoryAxis" || kind === "xValueAxis") === (type !== "bar") ? 0 : -90),
   };
 }
 

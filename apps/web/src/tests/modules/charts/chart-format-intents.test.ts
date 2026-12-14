@@ -66,6 +66,16 @@ const branchIntents: Exclude<ChartFormatIntent, { kind: "series" | "elements" | 
   { kind: "title", format: { fontSize: 24, color: "#abcdef" } },
   { kind: "plot", format: { fill: "#abcdef", strokeWidth: 0 } },
   { kind: "categoryAxis", format: { show: false, labelAngle: -45 } },
+  {
+    kind: "xValueAxis",
+    format: {
+      min: 0,
+      max: 500,
+      majorUnit: 100,
+      minorUnit: 25,
+      numberFormat: { kind: "currency", currency: "USD", fractionDigits: 0 },
+    },
+  },
   { kind: "valueAxis", format: { min: -10, max: 100, majorUnit: 20, minorUnit: 5 } },
   { kind: "secondaryValueAxis", format: { reverse: true, linkedToSource: false } },
   { kind: "chart", format: { gapWidth: 125, overlap: -25 } },

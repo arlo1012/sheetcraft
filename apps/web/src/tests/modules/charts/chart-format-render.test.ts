@@ -952,3 +952,147 @@ describe("ordinary line circle/square marker geometry", () => {
     },
   );
 });
+
+describe("scatter xValueAxis and radar axis formatting", () => {
+  test("scatter and bubble xValueAxis applies bounds, units, titles, reverse, gridlines, and number formatting", () => {
+    const scatterData = frozenData([
+      {
+        id: "x",
+        name: "Time",
+        values: [1000, 3000],
+        numberFormat: { kind: "number", fractionDigits: 0 },
+      },
+      { id: "y", name: "Score", values: [10, 50] },
+    ]);
+    const option = createChartOption(
+      {
+        ...chart,
+        type: "scatter",
+        format: {
+          xValueAxis: {
+            min: 0,
+            max: 4000,
+            majorUnit: 1000,
+            minorUnit: 250,
+            reverse: true,
+            title: "Elapsed (K)",
+            titleRotation: 0,
+            displayUnit: "thousands",
+            majorGridlines: false,
+            minorGridlines: true,
+            numberFormat: { kind: "number", fractionDigits: 1 },
+            linkedToSource: false,
+            text: { color: "#112233", fontSize: 13 },
+            line: { stroke: "#445566", strokeWidth: 2 },
+          },
+        },
+      },
+      scatterData,
+      dimensions,
+    );
+    const x = axis(option, "xAxis");
+    expect(x).toMatchObject({
+      type: "value",
+      min: 0,
+      max: 4000,
+      interval: 1000,
+      inverse: true,
+      name: "Elapsed (K)",
+      nameRotate: 0,
+      splitLine: { show: false },
+      minorSplitLine: { show: true },
+      minorTick: { show: true, splitNumber: 4 },
+      axisLine: { show: true, lineStyle: { color: "#445566", width: 2 } },
+      axisLabel: { color: expect.any(Function), fontSize: 13 },
+    });
+    expect(axisLabel(x, 2000)).toBe("2.0");
+    render(option, (instance, svg) => {
+      const texts = textElements(svg).map((entry) => entry.textContent);
+      expect(texts).toContain("Elapsed (K)");
+      expect(texts).toContain("2.0");
+      expect(instance.convertToPixel({ xAxisIndex: 0 }, 3000)).toBeLessThan(
+        instance.convertToPixel({ xAxisIndex: 0 }, 1000),
+      );
+    });
+
+    const bubbleData = frozenData([
+      { id: "y", name: "Y", values: [20, 40] },
+      { id: "size", name: "Size", values: [5, 10] },
+    ]);
+    const bubbleOpt = createChartOption(
+      {
+        ...chart,
+        type: "bubble",
+        format: { xValueAxis: { min: 0, max: 5, majorUnit: 1 } },
+      },
+      bubbleData,
+      dimensions,
+    );
+    expect(axis(bubbleOpt, "xAxis")).toMatchObject({
+      type: "value",
+      boundaryGap: ["8%", "8%"],
+      min: 0,
+      max: 5,
+      interval: 1,
+    });
+  });
+
+  test("radar chart wires plot area, categoryAxis, and valueAxis formatting into option and SVG", () => {
+    const radarData = frozenData(
+      [
+        { id: "a", name: "Plan", values: [40, 80, 60] },
+        { id: "b", name: "Actual", values: [30, 50, 70] },
+      ],
+      ["Speed", "Quality", "Cost"],
+    );
+    const option = createChartOption(
+      sourceChart(radarData.series, {
+        type: "radar",
+        format: {
+          plot: { fill: "#eef2ff", stroke: "#cbd5e1", strokeWidth: 2 },
+          categoryAxis: {
+            show: true,
+            reverse: true,
+            labelAngle: 15,
+            text: { color: "#1e293b", bold: true, fontSize: 13 },
+          },
+          valueAxis: {
+            show: true,
+            min: 0,
+            max: 100,
+            majorUnit: 25,
+            majorGridlines: true,
+            numberFormat: { kind: "percent", fractionDigits: 0 },
+            linkedToSource: false,
+            text: { color: "#0f172a" },
+            line: { stroke: "#334155", strokeWidth: 2 },
+          },
+        },
+      }),
+      radarData,
+      dimensions,
+    );
+    const radar = Array.isArray(option.radar) ? option.radar[0]! : option.radar!;
+    expect(radar).toMatchObject({
+      clockwise: false,
+      splitNumber: 4,
+      splitArea: { show: true, areaStyle: { color: ["#eef2ff"] } },
+      splitLine: { show: true, lineStyle: { color: "#cbd5e1", width: 2 } },
+      axisName: { show: true, rotate: 15, color: "#1e293b", fontWeight: "bold", fontSize: 13 },
+      axisLine: { show: true, lineStyle: { color: "#334155", width: 2 } },
+      axisLabel: { show: true },
+    });
+    expect(radar.indicator).toEqual([
+      { name: "Speed", min: 0, max: 100 },
+      { name: "Quality", min: 0, max: 100 },
+      { name: "Cost", min: 0, max: 100 },
+    ]);
+    const formatter = radar.axisLabel?.formatter as (v: number) => string;
+    expect(formatter(0.5)).toBe("50%");
+    render(option, (_instance, svg) => {
+      const texts = textElements(svg).map((entry) => entry.textContent);
+      expect(texts).toContain("Speed");
+      expect(texts).toContain("Quality");
+    });
+  });
+});

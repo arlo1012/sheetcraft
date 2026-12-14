@@ -73,6 +73,9 @@ const AttachmentDialog = defineAsyncComponent(
 const PivotGroupingDialog = defineAsyncComponent(
   () => import("../../modules/pivot-tables/components/PivotGroupingDialog.vue"),
 );
+const PivotCalculatedFieldDialog = defineAsyncComponent(
+  () => import("../../modules/pivot-tables/components/PivotCalculatedFieldDialog.vue"),
+);
 const PivotTableDialog = defineAsyncComponent(
   () => import("../../modules/pivot-tables/components/PivotTableDialog.vue"),
 );
@@ -164,6 +167,12 @@ const workbookTheme = computed(() => {
 const workbookDateSystem = computed(() => {
   void props.workbookRevision;
   return props.workbook.dateSystem;
+});
+const pivotCalculatedDialogTable = computed(() => {
+  void props.workbookRevision;
+  const target = props.pivotAndObjects.calculatedDialog.value;
+  if (!target) return undefined;
+  return props.activeSheet.pivotTables?.find((table) => table.id === target.tableId);
 });
 const canEditObjects = computed(() => {
   void props.workbookRevision;
@@ -410,6 +419,16 @@ function canUseTargetSheetObjects(sheet: Sheet): boolean {
     :disabled="pivotAndObjects.pivotDisabled.value"
     @apply="pivotAndObjects.pivotGrouping.apply"
     @close="pivotAndObjects.pivotGrouping.close"
+  />
+  <PivotCalculatedFieldDialog
+    v-if="pivotCalculatedDialogTable"
+    :table="pivotCalculatedDialogTable"
+    :workbook="workbook"
+    :revision="workbookRevision"
+    :disabled="pivotAndObjects.pivotDisabled.value"
+    :active-field="pivotAndObjects.calculatedDialog.value?.activeField"
+    @confirm="pivotAndObjects.confirmCalculatedFields"
+    @close="pivotAndObjects.closeCalculatedFields"
   />
   <DialogSession :session="pivotAndObjects.pivotDialog.value" v-slot="{ session }">
     <PivotTableDialog

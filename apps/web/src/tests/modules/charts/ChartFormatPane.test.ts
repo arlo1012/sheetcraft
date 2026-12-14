@@ -1826,3 +1826,66 @@ describe("per-series marker shape", () => {
     },
   );
 });
+
+describe("scatter xValueAxis and radar axis pane editing", () => {
+  test("scatter pane selects xValueAxis, commits bounds/title/number edits, and resets only xValueAxis", async () => {
+    const scatterDrawing = drawing({
+      type: "scatter",
+      format: {
+        xValueAxis: {
+          min: 0,
+          max: 100,
+          majorUnit: 20,
+          numberFormat: { kind: "number", fractionDigits: 1 },
+          linkedToSource: false,
+        },
+        valueAxis: { min: 10, max: 90 },
+      },
+    });
+    const { wrapper, apply } = fixture({ kind: "xValueAxis" }, { drawing: scatterDrawing });
+    const options = select(wrapper, "Chart element").props("options") as {
+      value: string;
+      label: string;
+    }[];
+    expect(options.map((entry) => entry.value)).toEqual([
+      "chart",
+      "title",
+      "legend",
+      "plot",
+      "xValueAxis",
+      "valueAxis",
+    ]);
+    const minField = input(wrapper, "min");
+    await minField.setValue("-10");
+    await minField.trigger("keydown", { key: "Enter" });
+    expect(apply).toHaveBeenLastCalledWith({
+      kind: "xValueAxis",
+      format: {
+        min: -10,
+        max: 100,
+        majorUnit: 20,
+        numberFormat: { kind: "number", fractionDigits: 1 },
+        linkedToSource: false,
+      },
+    });
+    await wrapper.get('[data-chart-format-reset="element"]').trigger("click");
+    expect(apply).toHaveBeenLastCalledWith({ kind: "xValueAxis", format: undefined });
+  });
+
+  test("radar pane exposes plot, categoryAxis, and valueAxis targets and applies axis edits", async () => {
+    const radarDrawing = drawing({ type: "radar" });
+    const { wrapper, apply } = fixture({ kind: "categoryAxis" }, { drawing: radarDrawing });
+    const options = select(wrapper, "Chart element").props("options") as {
+      value: string;
+      label: string;
+    }[];
+    expect(options.map((entry) => entry.value)).toContain("plot");
+    expect(options.map((entry) => entry.value)).toContain("categoryAxis");
+    expect(options.map((entry) => entry.value)).toContain("valueAxis");
+    checkbox(wrapper, "Reverse order").vm.$emit("change", true);
+    expect(apply).toHaveBeenLastCalledWith({
+      kind: "categoryAxis",
+      format: { reverse: true },
+    });
+  });
+});

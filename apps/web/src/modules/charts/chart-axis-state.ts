@@ -172,13 +172,41 @@ export function effectiveChartMinorGridlines(
   return settings?.minorGridlines ?? (minorDivisions !== undefined && minorDivisions > 1);
 }
 
+/** Explicit X value series for scatter/bubble charts (used for source formatting). */
+export function chartXValueSeries(chart: SheetChart, data: ChartData): ChartSeries[] {
+  if (chart.type === "scatter") return data.series[0] ? [data.series[0]] : [];
+  if (chart.type === "bubble" && data.series.length > 1 && data.series.length % 2 === 1)
+    return [data.series[0]!];
+  return [];
+}
+
+/** Value series for X-axis bound/interval derivation, including implicit 1..N bubble X. */
+export function chartXAxisIntervalSeries(chart: SheetChart, data: ChartData): ChartSeries[] {
+  const explicit = chartXValueSeries(chart, data);
+  if (explicit.length || chart.type !== "bubble") return explicit;
+  const firstY = chartPlotSeries(chart, data)[0];
+  if (!firstY) return [];
+  return [{ name: "X", values: firstY.values.map((_, index) => index + 1) }];
+}
+
 /** Read-only effective state; never materialize derived defaults in the workbook. */
 export function chartMinorGridlinesForAxis(
   chart: SheetChart,
   visibleData: ChartData,
-  secondary: boolean,
+  axis: boolean | "valueAxis" | "xValueAxis" | "secondaryValueAxis",
 ): boolean {
   const format = chart.format;
+  const axisKind = typeof axis === "boolean" ? (axis ? "secondaryValueAxis" : "valueAxis") : axis;
+  if (axisKind === "xValueAxis") {
+    const state = resolveChartValueAxisState(
+      format?.xValueAxis,
+      chartXAxisIntervalSeries(chart, visibleData),
+      false,
+      false,
+    );
+    return effectiveChartMinorGridlines(state.settings, state.intervals.minorDivisions);
+  }
+  const secondary = axisKind === "secondaryValueAxis";
   const settings = secondary ? format?.secondaryValueAxis : format?.valueAxis;
   const entries = chartPlotSeries(chart, visibleData).filter(
     (entry) => isChartSecondaryAxisSeries(chart, entry, format) === secondary,

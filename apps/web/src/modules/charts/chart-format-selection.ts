@@ -1,4 +1,5 @@
 import { chartSeriesSlotIndex } from "./chart-series-render-order";
+import { isXYChart } from "./chart-bubble";
 import type { SheetChartDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { ChartData, SheetChart } from "@sheetcraft/core/sheet-charts";
 import {
@@ -22,10 +23,16 @@ export function getChartFormatClickTarget(
   if (record.componentType === "legend") target = { kind: "legend" };
   else if (record.componentType === "title") target = { kind: "title" };
   else if (record.componentType === "xAxis" || record.componentType === "yAxis") {
-    const value = (chart.type === "bar") === (record.componentType === "xAxis");
-    target = value
-      ? { kind: record.componentIndex === 1 ? "secondaryValueAxis" : "valueAxis" }
-      : { kind: "categoryAxis" };
+    if (isXYChart(chart.type)) {
+      target = { kind: record.componentType === "xAxis" ? "xValueAxis" : "valueAxis" };
+    } else {
+      const value = (chart.type === "bar") === (record.componentType === "xAxis");
+      target = value
+        ? { kind: record.componentIndex === 1 ? "secondaryValueAxis" : "valueAxis" }
+        : { kind: "categoryAxis" };
+    }
+  } else if (record.componentType === "radar") {
+    target = { kind: "categoryAxis" };
   } else if (record.componentType === "series") {
     const item = record.data;
     const id =

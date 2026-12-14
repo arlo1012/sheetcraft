@@ -3,6 +3,7 @@ import { measureChartTextWidth } from "./chart-text-format";
 import type { ChartTextFormat } from "@sheetcraft/core/chart-format";
 import type { SheetChart } from "@sheetcraft/core/sheet-charts";
 import { createChartTextPlan, measureChartText, type ChartFontContext } from "./chart-script-fonts";
+import { isXYChart } from "./chart-bubble";
 
 type AxisTitle = {
   title?: string;
@@ -83,9 +84,11 @@ export function reserveChartAxisTitles(
       const settings =
         axis.type === "category"
           ? chart.format?.categoryAxis
-          : index > 0 && horizontal === (chart.type === "bar")
-            ? chart.format?.secondaryValueAxis
-            : chart.format?.valueAxis;
+          : horizontal && isXYChart(chart.type)
+            ? chart.format?.xValueAxis
+            : index > 0 && horizontal === (chart.type === "bar")
+              ? chart.format?.secondaryValueAxis
+              : chart.format?.valueAxis;
       if (
         !settings ||
         !axis.name ||

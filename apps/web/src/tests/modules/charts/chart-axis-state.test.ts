@@ -306,4 +306,27 @@ describe("effective minor gridline state", () => {
     expect(apply).not.toHaveBeenCalled();
     expect(() => resolveChartAxisIntervals(item.chart.format!.valueAxis, [40])).toThrow(/2048/);
   });
+
+  test("scatter and bubble xValueAxis computes effective minor gridlines from X series", () => {
+    const scatter = drawing({
+      type: "scatter",
+      format: { xValueAxis: { min: 0, max: 100, majorUnit: 20, minorUnit: 5 } },
+    });
+    delete scatter.chart.source;
+    expect(chartMinorGridlinesForAxis(scatter.chart, data, "xValueAxis")).toBe(true);
+    const { wrapper } = fixture({ kind: "xValueAxis" }, { drawing: scatter });
+    expect(gridControl(wrapper).props("checked")).toBe(true);
+    const option = createChartOption(scatter.chart, data);
+    expect(Array.isArray(option.xAxis) ? option.xAxis[0] : option.xAxis).toMatchObject({
+      minorSplitLine: { show: true },
+      minorTick: { show: true, splitNumber: 4 },
+    });
+
+    const bubble = drawing({
+      type: "bubble",
+      format: { xValueAxis: { min: 1, max: 5, majorUnit: 1, minorGridlines: false } },
+    });
+    delete bubble.chart.source;
+    expect(chartMinorGridlinesForAxis(bubble.chart, data, "xValueAxis")).toBe(false);
+  });
 });

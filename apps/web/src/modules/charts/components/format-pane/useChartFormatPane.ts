@@ -38,7 +38,7 @@ import type {
 } from "../../../../shared/text-format/TextStyleToggleGroup.vue";
 import { useAppI18n, type MessageKey } from "../../../../shared/i18n";
 import { getChartElementSettings } from "../../chart-elements";
-import { chartMinorGridlinesForAxis } from "../../chart-axis-state";
+import { chartMinorGridlinesForAxis, chartXValueSeries } from "../../chart-axis-state";
 import type { ChartElementPatch } from "../../chart-element-controls";
 import {
   chartAxisDraftErrorKeys as axisDraftErrorKeys,
@@ -287,9 +287,14 @@ export function useChartFormatPane(
   );
   const kind = computed(() => (available.value ? props.target.kind : "chart"));
   const isValueAxis = computed(
-    () => kind.value === "valueAxis" || kind.value === "secondaryValueAxis",
+    () =>
+      kind.value === "valueAxis" ||
+      kind.value === "xValueAxis" ||
+      kind.value === "secondaryValueAxis",
   );
-  const percentageAxis = computed(() => !!chart.value.presentation?.percentStacked);
+  const percentageAxis = computed(
+    () => !!chart.value.presentation?.percentStacked && kind.value !== "xValueAxis",
+  );
   // Keep native-number interaction changes scoped to verified ordinary primary axes.
   const ordinaryPrimaryValueAxis = computed(
     () =>
@@ -303,16 +308,23 @@ export function useChartFormatPane(
   const valueAxis = computed<ChartValueAxisFormat>(() =>
     kind.value === "secondaryValueAxis"
       ? (chart.value.format?.secondaryValueAxis ?? {})
-      : (chart.value.format?.valueAxis ?? {}),
+      : kind.value === "xValueAxis"
+        ? (chart.value.format?.xValueAxis ?? {})
+        : (chart.value.format?.valueAxis ?? {}),
   );
   const minorGridlinesState = computed(() => {
-    if (!isValueAxis.value) return { checked: false, invalid: false };
+    if (
+      kind.value !== "valueAxis" &&
+      kind.value !== "xValueAxis" &&
+      kind.value !== "secondaryValueAxis"
+    )
+      return { checked: false, invalid: false };
     try {
       return {
         checked: chartMinorGridlinesForAxis(
           chart.value,
           props.visibleData ?? props.data,
-          kind.value === "secondaryValueAxis",
+          kind.value,
         ),
         invalid: false,
       };
@@ -511,16 +523,18 @@ export function useChartFormatPane(
     }
   }
 
-  const sourceSeries = computed(() =>
-    chartPlotSeries(chart.value, props.visibleData ?? props.data).filter((entry) => {
+  const sourceSeries = computed(() => {
+    const visible = props.visibleData ?? props.data;
+    if (kind.value === "xValueAxis") return chartXValueSeries(chart.value, visible);
+    return chartPlotSeries(chart.value, visible).filter((entry) => {
       const secondary =
         !!entry.id &&
         chart.value.format?.series?.some(
           (format) => format.id === entry.id && format.axis === "secondary",
         );
       return kind.value === "secondaryValueAxis" ? secondary : !secondary;
-    }),
-  );
+    });
+  });
   const linkedToSource = computed(
     () =>
       !percentageAxis.value &&
@@ -677,9 +691,12 @@ export function useChartFormatPane(
   function axisIntent(
     next: ChartCategoryAxisFormat | ChartValueAxisFormat,
   ): ChartFormatIntent | undefined {
-    if (kind.value === "categoryAxis")
-      return { kind: "categoryAxis", format: compactChartAxis(next) };
-    if (kind.value === "valueAxis" || kind.value === "secondaryValueAxis")
+    if (
+      kind.value === "categoryAxis" ||
+      kind.value === "xValueAxis" ||
+      kind.value === "valueAxis" ||
+      kind.value === "secondaryValueAxis"
+    )
       return { kind: kind.value, format: compactChartAxis(next) };
     return undefined;
   }
@@ -921,7 +938,7 @@ export function useChartFormatPane(
       format = initializeChartAxisTitle(
         format,
         chart.value.type,
-        kind.value as "categoryAxis" | "valueAxis" | "secondaryValueAxis",
+        kind.value as "categoryAxis" | "xValueAxis" | "valueAxis" | "secondaryValueAxis",
         t("chart.axisTitlePlaceholder"),
       );
     const intent = axisIntent(format);
@@ -954,7 +971,7 @@ export function useChartFormatPane(
             ? initializeChartAxisTitle(
                 axis.value,
                 chart.value.type,
-                kind.value as "categoryAxis" | "valueAxis" | "secondaryValueAxis",
+                kind.value as "categoryAxis" | "xValueAxis" | "valueAxis" | "secondaryValueAxis",
                 draft.text,
               )
             : axis.value,
@@ -1161,6 +1178,7 @@ export function useChartFormatPane(
       kind.value === "title" ||
       kind.value === "plot" ||
       kind.value === "categoryAxis" ||
+      kind.value === "xValueAxis" ||
       kind.value === "valueAxis" ||
       kind.value === "secondaryValueAxis"
     ) {

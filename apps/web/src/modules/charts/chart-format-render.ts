@@ -17,6 +17,7 @@ import type {
 import {
   normalizeChartFormat,
   type ChartAxisDisplayUnit,
+  type ChartFormatSettings,
   type ChartTextFormat,
   type ChartValueAxisFormat,
 } from "@sheetcraft/core/chart-format";
@@ -26,6 +27,8 @@ import type { ChartData, ChartSeries, SheetChart } from "@sheetcraft/core/sheet-
 import type { ChartPresentationSettings } from "@sheetcraft/core/chart-presentation";
 import type { ChartComboSeriesChange } from "@sheetcraft/core/chart-combo";
 import {
+  chartXAxisIntervalSeries,
+  chartXValueSeries,
   effectiveChartMinorGridlines,
   getChartComboDataSeriesSettings,
   isChartSecondaryAxisSeries,
@@ -40,6 +43,7 @@ import {
 type AxisWithoutMainType<T> = T extends unknown ? Omit<T, "mainType"> : never;
 type AxisOption = AxisWithoutMainType<XAXisComponentOption | YAXisComponentOption>;
 type ValueAxisOption = Extract<AxisOption, { type?: "value" }>;
+type RadarComponent = NonNullable<Exclude<EChartsOption["radar"], unknown[]>>;
 function textStyle(format?: ChartTextFormat) {
   return {
     ...(format?.fontFamily !== undefined ? { fontFamily: format.fontFamily } : {}),
@@ -78,17 +82,12 @@ const DISPLAY_UNIT_SUFFIX: Record<Exclude<ChartAxisDisplayUnit, "none">, string>
   hundredMillions: "×100M",
 };
 
-function valueAxis(
-  base: ValueAxisOption,
+function valueAxisNumberConfig(
   settings: ChartValueAxisFormat | undefined,
   entries: ChartSeries[],
-  stacked: boolean,
-  sourceGroupChanged = false,
-  percent = false,
-): ValueAxisOption {
-  const state = resolveChartValueAxisState(settings, entries, stacked, percent);
-  settings = state.settings;
-  const { percentageDomain, intervals } = state;
+  sourceGroupChanged: boolean,
+  percent: boolean,
+) {
   const displayUnit =
     !percent && settings?.displayUnit && settings.displayUnit !== "none"
       ? settings.displayUnit
@@ -108,6 +107,145 @@ function valueAxis(
       ? uniformFormat(entries)
       : (settings?.numberFormat ??
         (settings?.linkedToSource === false ? undefined : uniformFormat(entries)));
+  return { displayUnit, unitDivisor, overrideNumber, numberFormat };
+}
+
+function valueAxisLabelProps(
+  settings: ChartValueAxisFormat | undefined,
+  number: ReturnType<typeof valueAxisNumberConfig>,
+) {
+  return {
+    ...textStyle(settings?.text),
+    ...(number.overrideNumber
+      ? {
+          formatter: (value: number | string) => {
+            const parsed = typeof value === "number" ? value : Number(value);
+            return formatCellNumberValue(parsed / number.unitDivisor, number.numberFormat).text;
+          },
+        }
+      : {}),
+    ...(number.overrideNumber && number.numberFormat
+      ? {
+          color: (value?: string | number) => {
+            const parsed = typeof value === "number" ? value : Number(value);
+            return Number.isFinite(parsed)
+              ? (formatCellNumberValue(parsed / number.unitDivisor, number.numberFormat).color ??
+                  settings?.text?.color ??
+                  "#6e7079")
+              : (settings?.text?.color ?? "#6e7079");
+          },
+        }
+      : {}),
+  };
+}
+
+function axisLineProps(
+  line: { stroke?: string; strokeWidth?: number } | undefined,
+  base?: NonNullable<AxisOption["axisLine"]>,
+) {
+  if (!line) return {};
+  return {
+    axisLine: {
+      ...base,
+      show: line.stroke !== "transparent" && line.strokeWidth !== 0,
+      lineStyle: {
+        ...base?.lineStyle,
+        ...(line.stroke ? { color: line.stroke } : {}),
+        ...(line.strokeWidth !== undefined ? { width: line.strokeWidth } : {}),
+      },
+    },
+  };
+}
+
+function applyRadarFormat(
+  radar: RadarComponent,
+  format: ChartFormatSettings,
+  data: ChartData,
+): RadarComponent {
+  const next: RadarComponent = { ...radar };
+  const plot = format.plot;
+  if (plot) {
+    if (plot.fill !== undefined)
+      next.splitArea = {
+        ...radar.splitArea,
+        show: plot.fill !== "transparent",
+        ...(plot.fill !== "transparent"
+          ? { areaStyle: { ...radar.splitArea?.areaStyle, color: [plot.fill] } }
+          : {}),
+      };
+    if (plot.stroke !== undefined || plot.strokeWidth !== undefined)
+      next.splitLine = {
+        ...next.splitLine,
+        show:
+          (radar.splitLine?.show ?? true) &&
+          plot.stroke !== "transparent" &&
+          plot.strokeWidth !== 0,
+        lineStyle: {
+          ...radar.splitLine?.lineStyle,
+          ...(plot.stroke ? { color: plot.stroke } : {}),
+          ...(plot.strokeWidth !== undefined ? { width: plot.strokeWidth } : {}),
+        },
+      };
+  }
+  const category = format.categoryAxis;
+  if (category) {
+    if (category.reverse !== undefined) next.clockwise = !category.reverse;
+    next.axisName = {
+      ...radar.axisName,
+      ...(category.show !== undefined ? { show: category.show } : {}),
+      ...textStyle(category.text),
+      ...(category.labelAngle !== undefined ? { rotate: category.labelAngle } : {}),
+    };
+  }
+  const val = format.valueAxis;
+  if (val) {
+    const state = resolveChartValueAxisState(val, data.series, false, false);
+    const effective = state.settings ?? val;
+    const number = valueAxisNumberConfig(effective, data.series, false, false);
+    const existingMax =
+      radar.indicator?.reduce((max, item) => Math.max(max, item.max ?? 1), 1) ?? 1;
+    const min = state.intervals.min ?? effective.min;
+    const max = state.intervals.max ?? effective.max;
+    if (radar.indicator && (min !== undefined || max !== undefined))
+      next.indicator = radar.indicator.map((item) => ({
+        ...item,
+        ...(min !== undefined ? { min } : {}),
+        ...(max !== undefined ? { max } : {}),
+      }));
+    if (state.intervals.interval !== undefined) {
+      const spanMin = min ?? 0;
+      const spanMax = max ?? existingMax;
+      next.splitNumber = Math.max(
+        1,
+        Math.min(200, Math.round((spanMax - spanMin) / state.intervals.interval)),
+      );
+    }
+    if (effective.majorGridlines !== undefined)
+      next.splitLine = { ...next.splitLine, show: effective.majorGridlines };
+    if (effective.show !== undefined || effective.text !== undefined || number.overrideNumber)
+      next.axisLabel = {
+        ...radar.axisLabel,
+        show: effective.show ?? true,
+        ...valueAxisLabelProps(effective, number),
+      };
+  }
+  Object.assign(next, axisLineProps(val?.line ?? category?.line, radar.axisLine));
+  return next;
+}
+
+function valueAxis(
+  base: ValueAxisOption,
+  settings: ChartValueAxisFormat | undefined,
+  entries: ChartSeries[],
+  stacked: boolean,
+  sourceGroupChanged = false,
+  percent = false,
+  intervalEntries: ChartSeries[] = entries,
+): ValueAxisOption {
+  const state = resolveChartValueAxisState(settings, intervalEntries, stacked, percent);
+  settings = state.settings;
+  const { percentageDomain, intervals } = state;
+  const number = valueAxisNumberConfig(settings, entries, sourceGroupChanged, percent);
   const { minorDivisions, ...domain } = intervals;
   const explicitAxisName =
     settings?.titleVisible === false
@@ -118,8 +256,8 @@ function valueAxis(
   const axisName =
     explicitAxisName !== undefined
       ? explicitAxisName
-      : displayUnit
-        ? DISPLAY_UNIT_SUFFIX[displayUnit]
+      : number.displayUnit
+        ? DISPLAY_UNIT_SUFFIX[number.displayUnit]
         : undefined;
   const result: ValueAxisOption = {
     ...base,
@@ -143,41 +281,9 @@ function valueAxis(
       : {}),
     axisLabel: {
       ...base.axisLabel,
-      ...textStyle(settings?.text),
-      ...(overrideNumber
-        ? {
-            formatter: (value: number) =>
-              formatCellNumberValue(value / unitDivisor, numberFormat).text,
-          }
-        : {}),
-      ...(overrideNumber && numberFormat
-        ? {
-            color: (value?: string | number) => {
-              const number = typeof value === "number" ? value : Number(value);
-              return Number.isFinite(number)
-                ? (formatCellNumberValue(number / unitDivisor, numberFormat).color ??
-                    settings?.text?.color ??
-                    "#6e7079")
-                : (settings?.text?.color ?? "#6e7079");
-            },
-          }
-        : {}),
+      ...valueAxisLabelProps(settings, number),
     },
-    ...(settings?.line
-      ? {
-          axisLine: {
-            ...base.axisLine,
-            show: settings.line.stroke !== "transparent" && settings.line.strokeWidth !== 0,
-            lineStyle: {
-              ...base.axisLine?.lineStyle,
-              ...(settings.line.stroke ? { color: settings.line.stroke } : {}),
-              ...(settings.line.strokeWidth !== undefined
-                ? { width: settings.line.strokeWidth }
-                : {}),
-            },
-          },
-        }
-      : {}),
+    ...axisLineProps(settings?.line, base.axisLine),
     ...(minorDivisions !== undefined
       ? {
           minorTick: { show: minorDivisions > 1, splitNumber: minorDivisions },
@@ -369,33 +475,39 @@ export function applyChartCommonFormat(
       borderWidth: format.plot.strokeWidth ?? (format.plot.stroke ? 1 : 0),
     };
   if (!cartesian) {
-    if (chart.type === "radar" && Array.isArray(option.series))
-      next.series = option.series.map((series) =>
-        series.type !== "radar"
-          ? series
-          : {
-              ...series,
-              data: series.data?.map((item, index) => {
-                const settings = selectedFormat(data.series[index]);
-                if (!settings || !item || typeof item !== "object" || Array.isArray(item))
-                  return item;
-                return {
-                  ...item,
-                  ...(settings.color
-                    ? { itemStyle: { ...item.itemStyle, color: settings.color } }
-                    : {}),
-                  lineStyle: {
-                    ...item.lineStyle,
-                    ...(settings.color ? { color: settings.color } : {}),
-                    ...(settings.strokeWidth !== undefined ? { width: settings.strokeWidth } : {}),
-                  },
-                  ...(settings.markers !== undefined
-                    ? { symbol: settings.markers ? "circle" : "none" }
-                    : {}),
-                };
-              }),
-            },
-      );
+    if (chart.type === "radar") {
+      if (option.radar && !Array.isArray(option.radar))
+        next.radar = applyRadarFormat(option.radar, format, data);
+      if (Array.isArray(option.series))
+        next.series = option.series.map((series) =>
+          series.type !== "radar"
+            ? series
+            : {
+                ...series,
+                data: series.data?.map((item, index) => {
+                  const settings = selectedFormat(data.series[index]);
+                  if (!settings || !item || typeof item !== "object" || Array.isArray(item))
+                    return item;
+                  return {
+                    ...item,
+                    ...(settings.color
+                      ? { itemStyle: { ...item.itemStyle, color: settings.color } }
+                      : {}),
+                    lineStyle: {
+                      ...item.lineStyle,
+                      ...(settings.color ? { color: settings.color } : {}),
+                      ...(settings.strokeWidth !== undefined
+                        ? { width: settings.strokeWidth }
+                        : {}),
+                    },
+                    ...(settings.markers !== undefined
+                      ? { symbol: settings.markers ? "circle" : "none" }
+                      : {}),
+                  };
+                }),
+              },
+        );
+    }
     return next;
   }
   const x = option.xAxis,
@@ -418,7 +530,17 @@ export function applyChartCommonFormat(
     throw new TypeError("Chart formatting requires an actual value axis.");
   const mainAxis = valueAxis(mainBase, format.valueAxis, primary, isStacked, hasSecondary, percent);
   let category: AxisOption = horizontal ? y : x;
-  if (format.categoryAxis && chart.type !== "scatter" && category.type === "category") {
+  if (isXYChart(chart.type) && category.type === "value") {
+    category = valueAxis(
+      category,
+      format.xValueAxis,
+      chartXValueSeries(chart, data),
+      false,
+      false,
+      false,
+      chartXAxisIntervalSeries(chart, data),
+    );
+  } else if (format.categoryAxis && !isXYChart(chart.type) && category.type === "category") {
     const settings = format.categoryAxis;
     category = {
       ...category,
@@ -680,11 +802,63 @@ export function applyChartScriptFontFormat(
         entry,
         entry.type === "category"
           ? f.categoryAxis
-          : index > 0 && horizontal === (chart.type === "bar")
-            ? f.secondaryValueAxis
-            : f.valueAxis,
+          : horizontal && isXYChart(chart.type)
+            ? f.xValueAxis
+            : index > 0 && horizontal === (chart.type === "bar")
+              ? f.secondaryValueAxis
+              : f.valueAxis,
       );
     return Array.isArray(entries) ? entries.map(apply) : apply(entries, 0);
+  };
+  const radarOption = (): EChartsOption["radar"] => {
+    if (!option.radar || Array.isArray(option.radar)) return option.radar;
+    const catText = f.categoryAxis?.text;
+    const valText = f.valueAxis?.text;
+    if (!catText?.scriptFonts && !valText?.scriptFonts) return option.radar;
+    const r = option.radar;
+    const labelFmt = r.axisLabel?.formatter;
+    const nameFmt = r.axisName?.formatter;
+    return {
+      ...r,
+      ...(catText?.scriptFonts
+        ? {
+            axisName: {
+              ...r.axisName,
+              ...rich(catText, r.axisName),
+              formatter: (name?: string, indicator?: unknown) =>
+                paint(
+                  typeof nameFmt === "function"
+                    ? nameFmt(name, indicator as never)
+                    : typeof nameFmt === "string"
+                      ? nameFmt.replaceAll("{value}", name ?? "")
+                      : (name ?? ""),
+                  catText,
+                  r.axisName,
+                ),
+            },
+          }
+        : {}),
+      ...(valText?.scriptFonts
+        ? {
+            axisLabel: {
+              ...r.axisLabel,
+              ...rich(valText, r.axisLabel),
+              formatter: (value: string | number, index: number, extra?: unknown) =>
+                paint(
+                  typeof labelFmt === "function"
+                    ? labelFmt(value as never, index, extra as never)
+                    : typeof labelFmt === "string"
+                      ? labelFmt.replaceAll("{value}", String(value))
+                      : typeof value === "number"
+                        ? formatChartCommas(value)
+                        : String(value),
+                  valText,
+                  r.axisLabel,
+                ),
+            },
+          }
+        : {}),
+    };
   };
   const legend = (entry: ScrollableLegendComponentOption): ScrollableLegendComponentOption => {
     const settings = f.legend?.text;
@@ -721,5 +895,6 @@ export function applyChartScriptFontFormat(
       : {}),
     ...(option.xAxis ? { xAxis: axes(option.xAxis, true) as EChartsOption["xAxis"] } : {}),
     ...(option.yAxis ? { yAxis: axes(option.yAxis, false) as EChartsOption["yAxis"] } : {}),
+    ...(option.radar ? { radar: radarOption() } : {}),
   };
 }

@@ -19,6 +19,7 @@ import {
   setChartTextFontFamily,
   syncChartFormatDraft,
 } from "../../../modules/charts/chart-format-pane";
+import { getChartFormatClickTarget } from "../../../modules/charts/chart-format-selection";
 
 function chart(changes: Partial<SheetChart> = {}): SheetChart {
   return {
@@ -137,7 +138,33 @@ describe("chart format applicability and stable target identity", () => {
     ).toBe(false);
     expect(
       getChartFormatCapabilities(chart({ type: "scatter", source: undefined }), data),
-    ).toMatchObject({ categoryAxis: false, valueAxis: true, bar: false, series: false });
+    ).toMatchObject({
+      categoryAxis: false,
+      xValueAxis: true,
+      valueAxis: true,
+      plot: true,
+      bar: false,
+      series: false,
+    });
+    expect(
+      getChartFormatCapabilities(chart({ type: "radar", source: undefined }), data),
+    ).toMatchObject({
+      categoryAxis: true,
+      xValueAxis: false,
+      valueAxis: true,
+      plot: true,
+      bar: false,
+    });
+    expect(
+      getChartFormatTargets(chart({ type: "scatter", source: undefined }), data).map(
+        chartFormatTargetKey,
+      ),
+    ).toEqual(["chart", "title", "legend", "plot", "xValueAxis", "valueAxis"]);
+    expect(
+      getChartFormatTargets(chart({ type: "radar", source: undefined }), data).map(
+        chartFormatTargetKey,
+      ),
+    ).toEqual(["chart", "title", "legend", "plot", "categoryAxis", "valueAxis"]);
     expect(
       getChartFormatCapabilities(chart({ type: "wordCloud", source: undefined }), data),
     ).toMatchObject({ categoryAxis: false, valueAxis: false, plot: false, title: true });
@@ -271,6 +298,14 @@ describe("sparse branch replacement", () => {
         { kind: "valueAxis", format: undefined },
       ),
     ).toBeUndefined();
+    const withX = getChartFormatIntentSettings(undefined, {
+      kind: "xValueAxis",
+      format: { min: 0, max: 100, majorUnit: 20 },
+    });
+    expect(withX).toEqual({ xValueAxis: { min: 0, max: 100, majorUnit: 20 } });
+    expect(
+      getChartFormatIntentSettings(withX, { kind: "xValueAxis", format: undefined }),
+    ).toBeUndefined();
   });
 });
 
@@ -292,6 +327,7 @@ test("Ribbon and pane share exhaustive, distinct labels for every non-series tar
     legend: "chart.legend",
     plot: "chart.formatPlotArea",
     categoryAxis: "chart.formatCategoryAxis",
+    xValueAxis: "chart.formatXValueAxis",
     valueAxis: "chart.formatValueAxis",
     secondaryValueAxis: "chart.formatSecondaryValueAxis",
   });
@@ -369,6 +405,14 @@ describe("axis title typography model", () => {
       -90,
     );
     expect(initializeChartAxisTitle({}, "bar", "valueAxis", "Values").titleRotation).toBe(0);
+    expect(initializeChartAxisTitle({}, "scatter", "xValueAxis", "X Values").titleRotation).toBe(0);
+    expect(
+      getChartFormatClickTarget(
+        { componentType: "xAxis", componentIndex: 0 },
+        chart({ type: "scatter", source: undefined }),
+        data,
+      ),
+    ).toEqual({ kind: "xValueAxis" });
     expect(
       initializeChartAxisTitle(
         { titleText: {}, titleRotation: 45 },

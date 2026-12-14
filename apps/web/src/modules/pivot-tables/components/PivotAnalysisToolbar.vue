@@ -14,6 +14,7 @@ import {
   ListTree,
   ListX,
   ListFilter,
+  Calculator,
 } from "lucide-vue-next";
 import type { SheetPivotTable } from "@sheetcraft/core/pivot-tables";
 import { useAppI18n } from "../../../shared/i18n";
@@ -34,6 +35,7 @@ export interface PivotAnalysisToolbarActions {
   convert(): void;
   group(): void;
   ungroup(): void;
+  calculatedFields?(): void;
 }
 
 const props = defineProps<{
@@ -109,6 +111,15 @@ function rename(value: string): void {
         :disabled="disabled || !ungroupEnabled"
         @activate="actions.ungroup"
         ><ListX
+      /></RibbonButton>
+      <RibbonButton
+        variant="tall"
+        :label="t('pivot.calculatedFields')"
+        :text="t('pivot.calculatedFields')"
+        :disabled="disabled || !actions.calculatedFields"
+        data-pivot-action="calculated-fields"
+        @activate="actions.calculatedFields?.()"
+        ><Calculator
       /></RibbonButton>
     </section>
     <section class="pivot-analysis__group">

@@ -22,17 +22,29 @@ const props = defineProps<{
   dateSystem: ExcelDateSystem;
   disabled?: boolean;
 }>();
-const emit = defineEmits<{ apply: [group: PivotFieldGroup]; close: [] }>();
+const emit = defineEmits<{
+  apply: [group: PivotFieldGroup | PivotFieldGroup[]];
+  close: [];
+}>();
 const { t, locale } = useAppI18n();
 const root = ref<HTMLElement>();
 const popupProps = { attach: () => root.value ?? document.body };
+const DATE_UNIT_ORDER: readonly PivotDateGroupUnit[] = [
+  "years",
+  "quarters",
+  "months",
+  "days",
+  "hours",
+  "minutes",
+  "seconds",
+];
 const kind = ref<"number" | "date">("number");
 const start = ref("");
 const end = ref("");
 const interval = ref("1");
 const autoStart = ref(false);
 const autoEnd = ref(false);
-const unit = ref<PivotDateGroupUnit>("months");
+const units = ref<PivotDateGroupUnit[]>(["months"]);
 const dateText = (serial: number) => {
   const p = excelSerialToDateParts(serial, props.dateSystem);
   return `${String(p.year).padStart(4, "0")}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
@@ -58,7 +70,12 @@ function reset(): void {
   kind.value = initial.kind;
   autoStart.value = initial.autoStart ?? false;
   autoEnd.value = initial.autoEnd ?? false;
-  unit.value = initial.kind === "date" ? initial.unit : "months";
+  units.value =
+    initial.kind === "date"
+      ? props.draft.initialUnits?.length
+        ? DATE_UNIT_ORDER.filter((unit) => props.draft.initialUnits!.includes(unit))
+        : [initial.unit]
+      : ["months"];
   start.value = initial.kind === "date" ? dateText(initial.start) : String(initial.start);
   end.value = initial.kind === "date" ? dateText(initial.end) : String(initial.end);
   interval.value = String(initial.interval);
@@ -83,7 +100,8 @@ function changeKind(value: string | number | boolean): void {
     interval.value = String(initial.interval);
   }
 }
-const group = computed<PivotFieldGroup | undefined>(() => {
+const orderedUnits = computed(() => DATE_UNIT_ORDER.filter((entry) => units.value.includes(entry)));
+const result = computed<PivotFieldGroup | PivotFieldGroup[] | undefined>(() => {
   try {
     if (
       (!autoStart.value && !start.value.trim()) ||
@@ -101,43 +119,71 @@ const group = computed<PivotFieldGroup | undefined>(() => {
       : kind.value === "date"
         ? parseDate(end.value) + 1 - 1 / 86400000
         : Number(end.value);
-    const step = kind.value === "date" && unit.value !== "days" ? 1 : Number(interval.value);
+    if (kind.value === "number") {
+      const step = Number(interval.value);
+      if (
+        !Number.isFinite(from) ||
+        !Number.isFinite(to) ||
+        from > to ||
+        !Number.isFinite(step) ||
+        step <= 0
+      )
+        return;
+      const value: PivotFieldGroup = {
+        field: props.draft.field,
+        kind: "number",
+        start: from,
+        end: to,
+        interval: step,
+      };
+      if (autoStart.value) value.autoStart = true;
+      if (autoEnd.value) value.autoEnd = true;
+      getPivotGroupLabels(value, props.dateSystem);
+      return value;
+    }
+    if (!orderedUnits.value.length) return;
+    const dayStep = orderedUnits.value.includes("days") ? Number(interval.value) : 1;
     if (
       !Number.isFinite(from) ||
       !Number.isFinite(to) ||
       from > to ||
-      !Number.isFinite(step) ||
-      step <= 0 ||
-      (kind.value === "date" && !Number.isInteger(step))
+      !Number.isFinite(dayStep) ||
+      dayStep <= 0 ||
+      !Number.isInteger(dayStep)
     )
       return;
-    const value: PivotFieldGroup =
-      kind.value === "date"
-        ? {
-            field: props.draft.field,
-            kind: "date",
-            unit: unit.value,
-            start: from,
-            end: to,
-            interval: step,
-          }
-        : { field: props.draft.field, kind: "number", start: from, end: to, interval: step };
-    if (autoStart.value) value.autoStart = true;
-    if (autoEnd.value) value.autoEnd = true;
-    const labels = getPivotGroupLabels(value, props.dateSystem);
-    if (value.kind === "date" && value.unit === "months") {
-      const formatter = new Intl.DateTimeFormat(locale.value, { month: "short", timeZone: "UTC" });
-      for (let month = 0; month < 12; month++)
-        labels[month + 1] = formatter.format(new Date(Date.UTC(2000, month, 1)));
-      value.labels = labels;
-    }
-    return value;
+    const groups = orderedUnits.value.map((entry, index): PivotFieldGroup => {
+      const group: PivotFieldGroup = {
+        field: props.draft.field,
+        ...(orderedUnits.value.length > 1 ? { baseField: props.draft.field } : {}),
+        ...(index > 0 ? { parentUnit: orderedUnits.value[index - 1] } : {}),
+        kind: "date",
+        unit: entry,
+        start: from,
+        end: to,
+        interval: entry === "days" ? dayStep : 1,
+      };
+      if (autoStart.value) group.autoStart = true;
+      if (autoEnd.value) group.autoEnd = true;
+      const labels = getPivotGroupLabels(group, props.dateSystem);
+      if (group.kind === "date" && group.unit === "months") {
+        const formatter = new Intl.DateTimeFormat(locale.value, {
+          month: "short",
+          timeZone: "UTC",
+        });
+        for (let month = 0; month < 12; month++)
+          labels[month + 1] = formatter.format(new Date(Date.UTC(2000, month, 1)));
+        group.labels = labels;
+      }
+      return group;
+    });
+    return groups.length === 1 ? groups[0] : groups;
   } catch {
     return;
   }
 });
 function apply(): void {
-  if (group.value && !props.disabled) emit("apply", group.value);
+  if (result.value && !props.disabled) emit("apply", result.value);
 }
 </script>
 <template>
@@ -147,7 +193,7 @@ function apply(): void {
     width="min(400px, calc(100vw - 32px))"
     :close-on-overlay-click="false"
     :confirm-on-enter="false"
-    :confirm-btn="{ content: t('dataTools.common.confirm'), disabled: !group || disabled }"
+    :confirm-btn="{ content: t('dataTools.common.confirm'), disabled: !result || disabled }"
     :cancel-btn="t('dataTools.common.cancel')"
     @confirm="apply"
     @close="emit('close')"
@@ -197,7 +243,9 @@ function apply(): void {
       <label v-if="kind === 'date'" class="pivot-group-dialog__row">
         <span>{{ t("pivot.groupUnit") }}</span>
         <Select
-          v-model="unit"
+          v-model="units"
+          multiple
+          :min-collapsed-num="2"
           :disabled="disabled"
           :popup-props="popupProps"
           :options="[
@@ -211,11 +259,14 @@ function apply(): void {
           ]"
         />
       </label>
-      <label v-if="kind === 'number' || unit === 'days'" class="pivot-group-dialog__row">
+      <label
+        v-if="kind === 'number' || (kind === 'date' && units.includes('days'))"
+        class="pivot-group-dialog__row"
+      >
         <span>{{ t("pivot.groupInterval") }}</span>
         <Input v-model="interval" :disabled="disabled" />
       </label>
-      <p v-if="!group" role="status">{{ t("pivot.groupInvalid") }}</p>
+      <p v-if="!result" role="status">{{ t("pivot.groupInvalid") }}</p>
     </div>
   </Dialog>
 </template>

@@ -160,6 +160,8 @@ const scriptFontLimited = computed(() => {
     limited(f?.categoryAxis?.titleText ?? f?.categoryAxis?.text, [f?.categoryAxis?.title ?? ""]) ||
     limited(f?.valueAxis?.text, numeric(f?.valueAxis)) ||
     limited(f?.valueAxis?.titleText ?? f?.valueAxis?.text, [f?.valueAxis?.title ?? ""]) ||
+    limited(f?.xValueAxis?.text, numeric(f?.xValueAxis)) ||
+    limited(f?.xValueAxis?.titleText ?? f?.xValueAxis?.text, [f?.xValueAxis?.title ?? ""]) ||
     limited(f?.secondaryValueAxis?.text, numeric(f?.secondaryValueAxis)) ||
     limited(f?.secondaryValueAxis?.titleText ?? f?.secondaryValueAxis?.text, [
       f?.secondaryValueAxis?.title ?? "",

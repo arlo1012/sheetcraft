@@ -1,7 +1,8 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test } from "vitest";
-import { setCellContent } from "@sheetcraft/core/workbook";
+import { setCellContent, setCellStyle } from "@sheetcraft/core/workbook";
 import type { SheetPivotTable } from "@sheetcraft/core/pivot-tables";
+import { datePartsToExcelSerial } from "@sheetcraft/core/formula";
 import PivotValueFilterDialog from "../../../modules/pivot-tables/components/PivotValueFilterDialog.vue";
 import PivotFieldFilterPanel from "../../../modules/pivot-tables/components/PivotFieldFilterPanel.vue";
 import PivotFieldFilterConditions from "../../../modules/pivot-tables/components/PivotFieldFilterConditions.vue";
@@ -277,5 +278,69 @@ describe("pivot field filter panel", () => {
         .findAll('input[type="checkbox"]')
         .every((node) => (node.element as HTMLInputElement).disabled),
     ).toBe(true);
+  });
+
+  test("detects date label kind for date-formatted ungrouped fields and number for grouped years", async () => {
+    const f = fixture();
+    const dates = [
+      datePartsToExcelSerial(
+        { year: 2026, month: 1, day: 15, hour: 0, minute: 0, second: 0, millisecond: 0 },
+        "1900",
+      ),
+      datePartsToExcelSerial(
+        { year: 2026, month: 2, day: 20, hour: 0, minute: 0, second: 0, millisecond: 0 },
+        "1900",
+      ),
+      datePartsToExcelSerial(
+        { year: 2025, month: 12, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0 },
+        "1900",
+      ),
+    ];
+    dates.forEach((value, index) => {
+      setCellContent(f.source, { row: index + 1, column: 2 }, { kind: "literal", value });
+      setCellStyle(
+        f.source,
+        { row: index + 1, column: 2 },
+        { numberFormat: { kind: "date", code: "yyyy-mm-dd" } },
+      );
+    });
+    f.actions.open();
+    const baseTable: SheetPivotTable = {
+      ...f.actions.editing.value!.table,
+      source: { start: { row: 0, column: 0 }, end: { row: 3, column: 2 } },
+      rowFields: [2],
+      columnFields: [],
+      filters: [],
+      values: [{ field: 2, aggregate: "count", caption: "Count" }],
+    };
+    const trigger = document.createElement("button");
+    trigger.dataset.testTrigger = "true";
+    document.body.append(trigger);
+    const wrapper = mount(PivotFieldFilterPanel, {
+      attachTo: document.body,
+      props: {
+        table: baseTable,
+        workbook: f.workbook,
+        area: "rows",
+        index: 0,
+        trigger,
+        disabled: false,
+      },
+      global: { plugins: [createAppI18n("en-US")] },
+    });
+    mounted.push(wrapper);
+    expect(wrapper.findComponent(PivotFieldFilterConditions).props("kind")).toBe("date");
+    const choices = wrapper.findComponent(FilterValueList).props("values");
+    expect(choices.map((entry) => entry.label)).toEqual(["2026-01-15", "2026-02-20", "2025-12-01"]);
+
+    await wrapper.setProps({
+      table: {
+        ...baseTable,
+        groups: [
+          { field: 2, kind: "date", unit: "years", start: dates[2]!, end: dates[1]!, interval: 1 },
+        ],
+      },
+    });
+    expect(wrapper.findComponent(PivotFieldFilterConditions).props("kind")).toBe("text");
   });
 });

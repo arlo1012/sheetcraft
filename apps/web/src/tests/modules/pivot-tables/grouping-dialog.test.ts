@@ -285,4 +285,37 @@ describe("pivot grouping dialog", () => {
       disabled: true,
     });
   });
+
+  test("supports multi-level date unit selection with canonical parentUnit hierarchy", async () => {
+    const start = serial(2025, 1, 1, "1900"),
+      end = serial(2026, 6, 30, "1900");
+    const wrapper = setup(
+      { field: 2, kind: "date", unit: "months", start, end, interval: 1 },
+      "1900",
+    );
+    const select = wrapper.findComponent(Select);
+    expect(select.props("multiple")).toBe(true);
+    select.vm.$emit("update:modelValue", ["months", "years", "quarters"]);
+    await flushPromises();
+    await confirm(wrapper);
+    const applied = wrapper.emitted("apply")?.[0]?.[0] as PivotFieldGroup[];
+    expect(applied).toHaveLength(3);
+    expect(
+      applied.map((entry) => [
+        entry.kind,
+        entry.kind === "date" ? entry.unit : "",
+        entry.baseField,
+        entry.parentUnit,
+      ]),
+    ).toEqual([
+      ["date", "years", 2, undefined],
+      ["date", "quarters", 2, "years"],
+      ["date", "months", 2, "quarters"],
+    ]);
+    expect(applied[2]!.labels?.[1]).toBe("Jan");
+
+    select.vm.$emit("update:modelValue", []);
+    await flushPromises();
+    expect(wrapper.findComponent(Dialog).props("confirmBtn")).toMatchObject({ disabled: true });
+  });
 });

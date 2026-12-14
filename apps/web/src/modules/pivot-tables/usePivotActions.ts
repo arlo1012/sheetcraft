@@ -93,6 +93,7 @@ export function usePivotActions(options: {
   onDetailsError?: (reason: "cache" | "protected" | "invalid") => void;
 }) {
   const dialog = shallowRef<PivotDialogTarget>();
+  const calculatedDialog = shallowRef<{ tableId: string; activeField?: number }>();
   const editing = computed(() => dialog.value?.initial);
   const error = ref(false);
   const errorReason = ref<
@@ -725,11 +726,29 @@ export function usePivotActions(options: {
     const table = selected();
     if (table) update(table, true);
   }
+  function openCalculatedFields(id?: string, activeField?: number): void {
+    if (options.isBusy() || !options.flush()) return;
+    const table = selected(id);
+    if (!table || !canUseSheetPermission(options.getSheet(), "pivotTables")) return;
+    calculatedDialog.value = {
+      tableId: table.id,
+      ...(activeField !== undefined ? { activeField } : {}),
+    };
+  }
+  function closeCalculatedFields(): void {
+    calculatedDialog.value = undefined;
+  }
+  function confirmCalculatedFields(table: SheetPivotTable): boolean {
+    const accepted = update(table);
+    if (accepted) closeCalculatedFields();
+    return accepted;
+  }
   function closeOnSheetChange() {
     // A new-sheet command activates its own destination before confirm can finish.
     // Other navigation and explicit close/cancel still invalidate the dialog.
     if (confirming && confirmingSheetId === options.getSheet().id) return;
     close();
+    closeCalculatedFields();
   }
   function close(target = dialog.value) {
     if (target !== dialog.value) return;
@@ -739,6 +758,7 @@ export function usePivotActions(options: {
   }
   return {
     dialog,
+    calculatedDialog,
     editing,
     error,
     errorReason,
@@ -750,6 +770,9 @@ export function usePivotActions(options: {
     selected,
     close,
     closeOnSheetChange,
+    openCalculatedFields,
+    closeCalculatedFields,
+    confirmCalculatedFields,
     update,
     clear,
     source,

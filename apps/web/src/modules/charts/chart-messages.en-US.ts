@@ -227,6 +227,7 @@ export const chartsEnUS = {
   "chart.formatChartArea": "Chart",
   "chart.formatPlotArea": "Plot area",
   "chart.formatCategoryAxis": "Category axis",
+  "chart.formatXValueAxis": "X value axis",
   "chart.formatValueAxis": "Value axis",
   "chart.formatSecondaryValueAxis": "Secondary value axis",
   "chart.formatHiddenSeriesName": "Series: {name} (hidden)",

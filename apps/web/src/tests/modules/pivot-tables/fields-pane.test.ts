@@ -1,4 +1,6 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
+import { RadioGroup } from "tdesign-vue-next/es/radio";
+import { Select } from "tdesign-vue-next/es/select";
 import { defineComponent, h, shallowRef } from "vue";
 import { afterEach, describe, expect, test } from "vitest";
 import type { SheetPivotTable } from "@sheetcraft/core/pivot-tables";
@@ -113,5 +115,60 @@ describe("pivot fields pane", () => {
     await f.wrapper.get('[data-pivot-area="rows"] ul').trigger("drop");
     expect(f.execute).toHaveBeenCalledTimes(before);
     expect(f.table.value.rowFields).toEqual([]);
+  });
+
+  test("toggles Values placement between Columns and Rows and sets dataPosition", async () => {
+    const f = paneFixture();
+    f.actions.update({
+      ...f.table.value,
+      rowFields: [0, 1],
+      values: [
+        { field: 2, aggregate: "sum", caption: "Sum Amount" },
+        { field: 2, aggregate: "count", caption: "Count Amount" },
+      ],
+    });
+    f.table.value = f.sheet.pivotTables![0]!;
+    await flushPromises();
+
+    const placement = f.wrapper.get("[data-pivot-values-placement]");
+    await placement.get('.t-radio-button[value="rows"], input[value="rows"]').trigger("click");
+    await flushPromises();
+    if (!f.table.value.dataOnRows) {
+      f.wrapper.findAllComponents(RadioGroup).at(-1)!.vm.$emit("change", "rows");
+      await flushPromises();
+    }
+    expect(f.table.value.dataOnRows).toBe(true);
+    expect(f.table.value.dataPosition).toBe(2);
+
+    const posSelect = f.wrapper.findAllComponents(Select).at(-1)!;
+    posSelect.vm.$emit("change", 0);
+    await flushPromises();
+    expect(f.table.value.dataPosition).toBe(0);
+    expect(getCellValue(f.sheet, { row: 2, column: 0 })).toBe("Values");
+  });
+
+  test("filter settings choices use grouped labels from getPivotTableSource", async () => {
+    const f = paneFixture();
+    f.actions.update({
+      ...f.table.value,
+      filters: [{ field: 2, all: true, values: [] }],
+      groups: [{ field: 2, kind: "number", start: 0, end: 49, interval: 25 }],
+      values: [{ field: 2, aggregate: "count", caption: "Count" }],
+    });
+    f.table.value = f.sheet.pivotTables![0]!;
+    await flushPromises();
+
+    await f.wrapper.get('[data-pivot-area="filters"] .pivot-area__label').trigger("click");
+    await flushPromises();
+    const settings = new DOMWrapper(document.querySelector(".pivot-field-settings")!);
+    await settings.get('input[type="checkbox"]').setValue(false);
+    await settings.get(".t-input__inner").trigger("keydown", { code: "ArrowDown" });
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll<HTMLElement>(".t-select-option")].map((item) =>
+          item.textContent?.trim(),
+        ),
+      )
+      .toContain("0-24");
   });
 });

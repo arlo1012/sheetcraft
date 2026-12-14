@@ -5,8 +5,10 @@ import { Alert as TAlert } from "tdesign-vue-next/es/alert";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Input } from "tdesign-vue-next/es/input";
 import { Checkbox } from "tdesign-vue-next/es/checkbox";
+import { RadioGroup, RadioButton } from "tdesign-vue-next/es/radio";
+import { Select as TSelect } from "tdesign-vue-next/es/select";
 import {
-  getRawPivotTableSource,
+  getPivotTableSource,
   normalizePivotTable,
   type PivotAggregate,
   type SheetPivotTable,
@@ -21,6 +23,7 @@ import {
   placePivotField,
   pivotAreaFields,
   removePivotField,
+  setPivotValuesPlacement,
   type PivotArea,
   type PivotFieldChoice,
   type PivotFieldDrag,
@@ -44,7 +47,7 @@ const settings = ref<{ area: PivotArea; index: number }>();
 const source = computed(() => {
   void props.revision;
   try {
-    return getRawPivotTableSource(props.workbook, props.table);
+    return getPivotTableSource(props.workbook, props.table);
   } catch {
     return undefined;
   }
@@ -75,9 +78,22 @@ const used = computed(
     new Set([
       ...props.table.rowFields,
       ...props.table.columnFields,
-      ...props.table.values.map((value) => value.field),
+      ...props.table.values.filter((value) => !value.calculatedField).map((value) => value.field),
       ...props.table.filters.map((filter) => filter.field),
     ]),
+);
+const filteredCalculatedFields = computed(() =>
+  (props.table.calculatedFields ?? []).filter((field) =>
+    field.name.toLocaleLowerCase().includes(search.value.toLocaleLowerCase()),
+  ),
+);
+const usedCalculated = computed(
+  () =>
+    new Set(
+      props.table.values
+        .map((value) => value.calculatedField?.trim().toLowerCase())
+        .filter((name): name is string => !!name),
+    ),
 );
 const items = (area: PivotArea) =>
   pivotAreaFields(props.table, area).map((field, index) => ({
@@ -117,12 +133,59 @@ function toggle(field: number, checked: boolean): void {
     let next = normalizePivotTable(props.table);
     for (const area of ["rows", "columns", "values", "filters"] as const) {
       for (let index = pivotAreaFields(next, area).length - 1; index >= 0; index--) {
-        if (pivotAreaFields(next, area)[index] === field)
+        if (
+          pivotAreaFields(next, area)[index] === field &&
+          !(area === "values" && next.values[index]?.calculatedField)
+        )
           next = removePivotField(next, area, index);
       }
     }
     emit("update", next);
   }
+}
+function toggleCalculated(name: string, checked: boolean): void {
+  if (props.disabled) return;
+  const key = name.trim().toLowerCase();
+  if (checked) {
+    if (props.table.values.length >= 16) return;
+    const next = normalizePivotTable(props.table);
+    const cf = next.calculatedFields?.find((entry) => entry.name.trim().toLowerCase() === key);
+    if (!cf) return;
+    next.values.push({
+      field: -1,
+      calculatedField: cf.name,
+      aggregate: "sum",
+      caption: cf.name,
+      ...(cf.numberFormat ? { numberFormat: { ...cf.numberFormat } } : {}),
+    });
+    emit("update", normalizePivotTable(next));
+  } else {
+    let next = normalizePivotTable(props.table);
+    for (let index = next.values.length - 1; index >= 0; index--) {
+      if (next.values[index]?.calculatedField?.trim().toLowerCase() === key)
+        next = removePivotField(next, "values", index);
+    }
+    emit("update", next);
+  }
+}
+const valuesDataPosition = computed(() =>
+  Math.min(props.table.dataPosition ?? props.table.rowFields.length, props.table.rowFields.length),
+);
+const valuesPositionOptions = computed(() => [
+  ...props.table.rowFields.map((field, index) => ({
+    value: index,
+    label: t("pivot.beforeField", {
+      field: choices.value.find((choice) => choice.field === field)?.label ?? String(field + 1),
+    }),
+  })),
+  { value: props.table.rowFields.length, label: t("pivot.afterRowFields") },
+]);
+function setValuesOnRows(onRows: boolean): void {
+  if (!props.disabled) emit("update", setPivotValuesPlacement(props.table, onRows));
+}
+function setValuesDataPosition(value: unknown): void {
+  if (props.disabled || typeof value !== "number" || !Number.isInteger(value)) return;
+  emit("update", setPivotValuesPlacement(props.table, true, value));
 }
 function drop(area: PivotArea, index: number): void {
   if (dragging.value) place(dragging.value, area, index);
@@ -148,9 +211,13 @@ const settingField = computed(() =>
     ? pivotAreaFields(props.table, settings.value.area)[settings.value.index]
     : undefined,
 );
-const settingName = computed(
-  () => choices.value.find((choice) => choice.field === settingField.value)?.label ?? "",
-);
+const settingName = computed(() => {
+  if (settings.value?.area === "values") {
+    const entry = props.table.values[settings.value.index];
+    if (entry?.calculatedField) return entry.calculatedField;
+  }
+  return choices.value.find((choice) => choice.field === settingField.value)?.label ?? "";
+});
 const settingChoices = computed(() => {
   const info = source.value,
     field = settingField.value;
@@ -270,6 +337,21 @@ defineExpose({
               }}</span></Checkbox
             >
           </li>
+          <li
+            v-for="calc in filteredCalculatedFields"
+            :key="`calc:${calc.name}`"
+            :data-pivot-calculated-field="calc.name"
+          >
+            <Checkbox
+              class="pivot-fields-pane__field-check"
+              :checked="usedCalculated.has(calc.name.toLowerCase())"
+              :disabled="disabled"
+              @change="toggleCalculated(calc.name, Boolean($event))"
+              ><span class="pivot-fields-pane__field-label" :title="calc.name">{{
+                calc.name
+              }}</span></Checkbox
+            >
+          </li>
         </ul>
         <TAlert v-if="!source" theme="error" :message="t('pivot.sourceUnavailable')" role="alert" />
       </section>
@@ -332,6 +414,34 @@ defineExpose({
             @drag-start="dragging = $event"
             @drag-end="dragging = undefined"
             @drop-field="drop('values', $event)"
+          />
+        </div>
+        <div
+          v-if="table.values.length > 0"
+          class="pivot-fields-pane__values-placement"
+          data-pivot-values-placement
+        >
+          <span class="pivot-fields-pane__placement-label">{{ t("pivot.valuesPlacement") }}</span>
+          <RadioGroup
+            variant="default-filled"
+            size="small"
+            :value="table.dataOnRows ? 'rows' : 'columns'"
+            :disabled="disabled"
+            :aria-label="t('pivot.valuesPlacement')"
+            @change="setValuesOnRows($event === 'rows')"
+          >
+            <RadioButton value="columns">{{ t("pivot.columns") }}</RadioButton>
+            <RadioButton value="rows">{{ t("pivot.rows") }}</RadioButton>
+          </RadioGroup>
+          <TSelect
+            v-if="table.dataOnRows && table.rowFields.length > 0"
+            size="small"
+            :value="valuesDataPosition"
+            :options="valuesPositionOptions"
+            :disabled="disabled"
+            :aria-label="t('pivot.valuesPosition')"
+            data-pivot-values-position
+            @change="setValuesDataPosition($event)"
           />
         </div>
       </section>
@@ -434,9 +544,21 @@ defineExpose({
   }
   &__configuration {
     display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
     min-height: 0;
     gap: 8px;
+  }
+  &__values-placement {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+    border-top: 1px solid var(--sheetcraft-border-subtle);
+  }
+  &__placement-label {
+    font-size: var(--sheetcraft-font-size-body-small);
+    color: var(--sheetcraft-text-secondary);
   }
   &__areas {
     display: grid;

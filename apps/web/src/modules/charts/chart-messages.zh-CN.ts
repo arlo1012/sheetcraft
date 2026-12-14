@@ -203,6 +203,7 @@ export const chartsZhCN = {
   "chart.formatChartArea": "图表",
   "chart.formatPlotArea": "绘图区",
   "chart.formatCategoryAxis": "分类轴",
+  "chart.formatXValueAxis": "X 数值轴",
   "chart.formatValueAxis": "数值轴",
   "chart.formatSecondaryValueAxis": "次要数值轴",
   "chart.formatHiddenSeriesName": "系列：{name}（已隐藏）",

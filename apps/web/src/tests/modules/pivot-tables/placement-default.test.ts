@@ -128,7 +128,7 @@ describe("Web PivotTable new-worksheet placement", () => {
       expect(f.actions.editing.value).toBeUndefined();
       expect(f.workbook.sheets.size).toBe(2);
       expect(output.pivotTables![0]!.anchor).toEqual({ row: 0, column: 0 });
-      expect(output.drawings).toHaveLength(chart ? 1 : 0);
+      expect(output.drawings ?? []).toHaveLength(chart ? 1 : 0);
       expect(f.session.history.undoStack).toHaveLength(1);
     },
   );
