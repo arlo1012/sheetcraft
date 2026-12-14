@@ -127,6 +127,33 @@ describe("spreadsheet workspace controller", () => {
     c.commitCell({ address: a2, input: "one" });
     expect(display.value.autoRowHeightCells.has("1:0")).toBe(false);
   });
+
+  test("undo and redo of unstyled literal overwrites keep structureRevision stable while styled cell edits bump it", () => {
+    const c = mountController();
+    const sheet = c.activeSheet.value;
+    const plain = { row: 0, column: 0 };
+    const styled = { row: 1, column: 0 };
+    setCellValue(sheet, plain, 10);
+    setCellValue(sheet, styled, 10);
+    setCellStyle(sheet, styled, { fontSize: 40 });
+    const initialStructure = c.structureRevision.value;
+
+    expect(c.commitCell({ address: plain, input: "25" })).toBe(true);
+    expect(c.structureRevision.value).toBe(initialStructure);
+    expect(c.undo()).toBe(true);
+    expect(c.structureRevision.value).toBe(initialStructure);
+    expect(c.redo()).toBe(true);
+    expect(c.structureRevision.value).toBe(initialStructure);
+
+    expect(c.commitCell({ address: styled, input: "25" })).toBe(true);
+    const afterStyledEdit = c.structureRevision.value;
+    expect(afterStyledEdit).toBeGreaterThan(initialStructure);
+    expect(c.undo()).toBe(true);
+    expect(c.structureRevision.value).toBeGreaterThan(afterStyledEdit);
+    const afterStyledUndo = c.structureRevision.value;
+    expect(c.redo()).toBe(true);
+    expect(c.structureRevision.value).toBeGreaterThan(afterStyledUndo);
+  });
   test("a failing listener cannot interrupt off-sheet edits, later listeners or history", () => {
     const onError = vi.fn();
     const events = createTypedEventBus<WorkspaceEvents>(onError);
@@ -402,51 +429,18 @@ describe("spreadsheet workspace controller", () => {
     },
   );
 
-  test.each([
-    "large batch with a small cache",
-    "style",
-    "text input",
-    "blank target",
-    "previous formula",
-    "mixed sheets",
-    "disabled history",
-    "merged sheet",
-    "filtered sheet",
-    "conditional formatting",
-  ])("fully recalculates after a batch with %s", (reason) => {
+  test("fully recalculates after a batch exceeding the small-batch threshold with a small cache", () => {
     const controller = mountController();
-    const other = controller.activeSheet.value;
     controller.addSheet();
     const sheet = controller.activeSheet.value;
-    const count = reason === "large batch with a small cache" ? 65 : 2;
+    const count = 65;
     const command = createBatchSetCellContentsCommand(
       Array.from({ length: count }, (_, column) => {
         const address = { row: 0, column };
-        const target = reason === "mixed sheets" && column === 1 ? other : sheet;
-        setCellValue(target, address, 1);
-        return { sheetId: target.id, address, content: { kind: "literal", value: 2 } };
+        setCellValue(sheet, address, 1);
+        return { sheetId: sheet.id, address, content: { kind: "literal", value: 2 } };
       }),
     );
-    const first = command.changes[0]!;
-    if (reason === "style") first.style = { bold: true };
-    if (reason === "text input") first.content = { kind: "literal", value: "2" };
-    if (reason === "blank target") setCellContent(sheet, first.address, null);
-    if (reason === "previous formula")
-      setCellContent(sheet, first.address, { kind: "formula", formula: { source: "=1" } });
-    if (reason === "disabled history") controller.session.history.maxEntries = 0;
-    const range = { start: { row: 3, column: 0 }, end: { row: 4, column: 0 } };
-    if (reason === "merged sheet") sheet.mergedCells = [range];
-    if (reason === "filtered sheet") sheet.filter = { range, columns: [] };
-    if (reason === "conditional formatting")
-      sheet.conditionalFormats = [
-        {
-          id: "rule",
-          anchor: range.start,
-          ranges: [range],
-          condition: { kind: "cellValue", operator: "greaterThan", value: 1 },
-          style: { bold: true },
-        },
-      ];
     const independent = { row: 1, column: 1 };
     setCellValue(sheet, { row: 1, column: 0 }, 7);
     setCellContent(sheet, independent, { kind: "formula", formula: { source: "=A2+1" } });
@@ -461,6 +455,73 @@ describe("spreadsheet workspace controller", () => {
       reads.mockRestore();
     }
   });
+
+  test.each([
+    "style",
+    "text input",
+    "blank target",
+    "previous formula",
+    "mixed sheets",
+    "disabled history",
+    "merged sheet",
+    "filtered sheet",
+    "conditional formatting",
+  ])(
+    "keeps unrelated formulas cached while updating dependents after a batch with %s",
+    (reason) => {
+      const controller = mountController();
+      const other = controller.activeSheet.value;
+      controller.addSheet();
+      const sheet = controller.activeSheet.value;
+      const command = createBatchSetCellContentsCommand(
+        Array.from({ length: 2 }, (_, column) => {
+          const address = { row: 0, column };
+          const target = reason === "mixed sheets" && column === 1 ? other : sheet;
+          setCellValue(target, address, 1);
+          return { sheetId: target.id, address, content: { kind: "literal", value: 2 } };
+        }),
+      );
+      const first = command.changes[0]!;
+      if (reason === "style") first.style = { bold: true };
+      if (reason === "text input") first.content = { kind: "literal", value: "2" };
+      if (reason === "blank target") setCellContent(sheet, first.address, null);
+      if (reason === "previous formula")
+        setCellContent(sheet, first.address, { kind: "formula", formula: { source: "=1" } });
+      if (reason === "disabled history") controller.session.history.maxEntries = 0;
+      const range = { start: { row: 3, column: 0 }, end: { row: 4, column: 0 } };
+      if (reason === "merged sheet") sheet.mergedCells = [range];
+      if (reason === "filtered sheet") sheet.filter = { range, columns: [] };
+      if (reason === "conditional formatting")
+        sheet.conditionalFormats = [
+          {
+            id: "rule",
+            anchor: range.start,
+            ranges: [range],
+            condition: { kind: "cellValue", operator: "greaterThan", value: 1 },
+            style: { bold: true },
+          },
+        ];
+      const independent = { row: 1, column: 1 };
+      const dependent = { row: 2, column: 0 };
+      setCellValue(sheet, { row: 1, column: 0 }, 7);
+      setCellContent(sheet, independent, { kind: "formula", formula: { source: "=A2+1" } });
+      setCellContent(sheet, dependent, { kind: "formula", formula: { source: "=A1" } });
+      const readIndependent = () =>
+        controller.activeSheetEvaluator.value.getComputedValue(independent);
+      const readDependent = () => controller.activeSheetEvaluator.value.getComputedValue(dependent);
+      expect(readIndependent()).toBe(8);
+      expect(readDependent()).toBe(reason === "blank target" ? null : 1);
+      expect(controller.executeCommand(command)).toBe(true);
+      const reads = vi.spyOn(toRaw(sheet.cells), "get");
+      try {
+        expect(readIndependent()).toBe(8);
+        expect(reads).not.toHaveBeenCalledWith("1:0");
+        expect(readDependent()).toBe(reason === "text input" ? "2" : 2);
+      } finally {
+        reads.mockRestore();
+      }
+    },
+  );
 
   test("manual calculation freezes dependent cells until F9 after a numeric overwrite", () => {
     const controller = mountController();

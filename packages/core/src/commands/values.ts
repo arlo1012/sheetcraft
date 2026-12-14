@@ -41,7 +41,6 @@ import {
 } from "../style.js";
 import {
   areCellContentsEqual,
-  createSheetSparseState,
   getCellStyle,
   getCellHyperlink,
   getCellNote,
@@ -87,6 +86,12 @@ import type {
   SetCellContentsCommand,
   WorkbookCommand,
 } from "./contracts.js";
+import {
+  FULL_WORKBOOK_MUTATION,
+  isSingleLineLiteralContent,
+  type CellCoordinateRef,
+  type WorkbookCommandMutation,
+} from "./mutation.js";
 import {
   assertCellAddress,
   assertCellRange,
@@ -402,32 +407,13 @@ export function getTableMetadataEdit(
   return undefined;
 }
 
-function createTableTransactionState(workbook: Workbook) {
-  return {
-    states: [...workbook.sheets.values()].map((sheet) => ({
-      sheetId: sheet.id,
-      state: createSheetSparseState(sheet),
-    })),
-    tableStyles: JSON.parse(
-      JSON.stringify(workbook.tableStyles ?? []),
-    ) as import("../table-styles.js").TableStyleDefinition[],
-    ...(workbook.defaultTableStyleId ? { defaultTableStyleId: workbook.defaultTableStyleId } : {}),
-    pivotTableStyles: JSON.parse(
-      JSON.stringify(workbook.pivotTableStyles ?? []),
-    ) as import("../pivot-table-styles.js").PivotTableStyleDefinition[],
-    ...(workbook.defaultPivotTableStyleId
-      ? { defaultPivotTableStyleId: workbook.defaultPivotTableStyleId }
-      : {}),
-    definedNames: JSON.parse(
-      JSON.stringify([...workbook.definedNames.values()]),
-    ) as import("../workbook.js").DefinedName[],
-  };
-}
+import { createRestoreTableTransactionCommand } from "./table-transaction.js";
 
-export function applySetCellContentsCommand(
+function applySetCellContentsCommandInner(
   workbook: Workbook,
   command: SetCellContentsCommand,
   calculatedColumnUpdate?: import("../table-calculated-columns.js").CalculatedColumnUpdate,
+  onMutation?: (mutation: WorkbookCommandMutation) => void,
 ): WorkbookCommand | null {
   if (!Array.isArray(command.changes)) {
     throw invalidCommandPayload("changes", command.changes);
@@ -547,8 +533,10 @@ export function applySetCellContentsCommand(
       normalizedChanges[0]!.content,
       tableMetadataEdit.caption,
     );
-  const tableTransactionState =
-    tableMetadataEdit || calculatedColumnUpdate ? createTableTransactionState(workbook) : undefined;
+  const tableTransactionInverse =
+    tableMetadataEdit || calculatedColumnUpdate
+      ? createRestoreTableTransactionCommand(workbook)
+      : undefined;
 
   const getChangeKey = (sheetId: string, address: CellAddress) =>
     `${sheetId}:${address.row}:${address.column}`;
@@ -683,8 +671,14 @@ export function applySetCellContentsCommand(
     reverseChangesByAddress.set(key, reverseChange);
   };
 
+  const changedContentCells: CellCoordinateRef[] = [];
+  const changedContentCellKeys = new Set<string>();
+  let layoutStable = true;
+
   for (const change of effectiveChanges) {
     const sheet = getSheetOrThrow(workbook, change.sheetId);
+    const key = getChangeKey(change.sheetId, change.address);
+    const previous = initialStates.get(key)!;
     const valueChanged = setCellContent(sheet, change.address, change.content);
     const styleChanged =
       "style" in change ? setCellStyle(sheet, change.address, change.style) : false;
@@ -707,6 +701,25 @@ export function applySetCellContentsCommand(
         : false;
     const sparklineChanged =
       "sparkline" in change ? setCellSparkline(sheet, change.address, change.sparkline) : false;
+    if (valueChanged) {
+      if (!changedContentCellKeys.has(key)) {
+        changedContentCellKeys.add(key);
+        changedContentCells.push({
+          sheetId: change.sheetId,
+          address: { ...change.address },
+        });
+      }
+      if (
+        !isSingleLineLiteralContent(previous.content) ||
+        !isSingleLineLiteralContent(change.content) ||
+        Boolean(previous.style || previous.namedStyle)
+      ) {
+        layoutStable = false;
+      }
+    }
+    if (styleChanged || namedStyleChanged || hyperlinkChanged || noteChanged || sparklineChanged) {
+      layoutStable = false;
+    }
     if (
       valueChanged ||
       styleChanged ||
@@ -751,6 +764,7 @@ export function applySetCellContentsCommand(
         const previousContent = getCellContent(sheet, address);
         const previousStyle = cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined);
         if (setCellStyle(sheet, address, mergeCellStyle(previousStyle, patch))) {
+          layoutStable = false;
           recordReverseChange(sheetId, address, true, {
             content: previousContent,
             style: previousStyle,
@@ -772,6 +786,7 @@ export function applySetCellContentsCommand(
     });
     sheet.conditionalFormats = rules;
   }
+  if (previousRules.length > 0) layoutStable = false;
   // A single interactive edit owns one history entry. Keep table membership and
   // column captions in the document rather than asking the UI to infer them.
   if (tableMetadataEdit) {
@@ -870,7 +885,7 @@ export function applySetCellContentsCommand(
         ),
       );
     }
-    return { type: "restoreTableTransaction", ...tableTransactionState! };
+    return tableTransactionInverse!;
   }
 
   if (calculatedColumnUpdate) {
@@ -890,9 +905,14 @@ export function applySetCellContentsCommand(
             ),
           },
     );
-    return { type: "restoreTableTransaction", ...tableTransactionState! };
+    return tableTransactionInverse!;
   }
   if (!reverseChanges.length && !previousRules.length) return null;
+  onMutation?.({
+    calculationInvalidation: changedContentCells.length > 0 ? "cells" : "none",
+    ...(changedContentCells.length > 0 ? { changedContentCells } : {}),
+    layoutStable,
+  });
   reverseChanges.reverse();
   return {
     ...createBatchSetCellContentsCommand(reverseChanges),
@@ -900,10 +920,44 @@ export function applySetCellContentsCommand(
   };
 }
 
-export function applyClearCellRangeCommand(
+export function applySetCellContentsCommandDetailed(
+  workbook: Workbook,
+  command: SetCellContentsCommand,
+  calculatedColumnUpdate?: import("../table-calculated-columns.js").CalculatedColumnUpdate,
+): { inverse: WorkbookCommand; mutation: WorkbookCommandMutation } | null {
+  let mutation: WorkbookCommandMutation | undefined;
+  const inverse = applySetCellContentsCommandInner(
+    workbook,
+    command,
+    calculatedColumnUpdate,
+    (recorded) => {
+      mutation = recorded;
+    },
+  );
+  if (!inverse) return null;
+  return {
+    inverse,
+    mutation:
+      inverse.type === "restoreTableTransaction"
+        ? FULL_WORKBOOK_MUTATION
+        : (mutation ?? FULL_WORKBOOK_MUTATION),
+  };
+}
+
+export function applySetCellContentsCommand(
+  workbook: Workbook,
+  command: SetCellContentsCommand,
+  calculatedColumnUpdate?: import("../table-calculated-columns.js").CalculatedColumnUpdate,
+): WorkbookCommand | null {
+  return (
+    applySetCellContentsCommandDetailed(workbook, command, calculatedColumnUpdate)?.inverse ?? null
+  );
+}
+
+export function applyClearCellRangeCommandDetailed(
   workbook: Workbook,
   command: ClearCellRangeCommand,
-): SetCellContentsCommand | null {
+): { inverse: SetCellContentsCommand; mutation: WorkbookCommandMutation } | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
   const range = expandSelectionToMergedCellRanges(normalizeRange(command.range), sheet.mergedCells);
   assertCellRange(range);
@@ -926,7 +980,25 @@ export function applyClearCellRangeCommand(
     });
     setCellContent(sheet, address, null);
   }
-  return reverseChanges.length > 0 ? createBatchSetCellContentsCommand(reverseChanges) : null;
+  if (reverseChanges.length === 0) return null;
+  return {
+    inverse: createBatchSetCellContentsCommand(reverseChanges),
+    mutation: {
+      calculationInvalidation: "cells",
+      changedContentCells: reverseChanges.map(({ sheetId, address }) => ({
+        sheetId,
+        address: { ...address },
+      })),
+      layoutStable: false,
+    },
+  };
+}
+
+export function applyClearCellRangeCommand(
+  workbook: Workbook,
+  command: ClearCellRangeCommand,
+): SetCellContentsCommand | null {
+  return applyClearCellRangeCommandDetailed(workbook, command)?.inverse ?? null;
 }
 
 function captureMoveDeltaCell(sheet: Sheet, address: CellAddress): MoveCellRangeDeltaCell {

@@ -1,11 +1,17 @@
-import { applyWorkbookCommand } from "./commands/apply.js";
+import { applyWorkbookCommandDetailed } from "./commands/apply.js";
 import {
   getWorkbookOperation,
   type WorkbookCommand,
   type WorkbookOperation,
 } from "./commands/contracts.js";
+import {
+  mergeWorkbookCommandMutations,
+  type WorkbookCommandMutation,
+} from "./commands/mutation.js";
 import type { IdFactory } from "./runtime.js";
 import { createWorkbook, type Workbook } from "./workbook.js";
+
+export type { WorkbookCommandMutation };
 
 export type HistoryEntry = {
   command: WorkbookCommand;
@@ -117,19 +123,35 @@ export function createWorkbookSession(options: {
   };
 }
 
+export type ExecuteWorkbookCommandResult =
+  | { changed: false }
+  | { changed: true; mutation: WorkbookCommandMutation };
+
+export function executeWorkbookCommandDetailed(
+  session: WorkbookSession,
+  command: WorkbookCommand,
+  operation: WorkbookOperation = getWorkbookOperation(command),
+): ExecuteWorkbookCommandResult {
+  syncHistoryWorkbook(session);
+  const applied = applyWorkbookCommandDetailed(session.workbook, command);
+  if (!applied) return { changed: false };
+  pushEntry(
+    session.history.undoStack,
+    { command: applied.inverse, operation },
+    session.history.maxEntries,
+  );
+  session.history.redoStack.splice(0);
+  session.history.revision += 1;
+  session.history.activeReplacementToken = undefined;
+  return { changed: true, mutation: applied.mutation };
+}
+
 export function executeWorkbookCommand(
   session: WorkbookSession,
   command: WorkbookCommand,
   operation: WorkbookOperation = getWorkbookOperation(command),
 ): boolean {
-  syncHistoryWorkbook(session);
-  const inverse = applyWorkbookCommand(session.workbook, command);
-  if (!inverse) return false;
-  pushEntry(session.history.undoStack, { command: inverse, operation }, session.history.maxEntries);
-  session.history.redoStack.splice(0);
-  session.history.revision += 1;
-  session.history.activeReplacementToken = undefined;
-  return true;
+  return executeWorkbookCommandDetailed(session, command, operation).changed;
 }
 
 export type ReplaceableWorkbookCommandToken = Readonly<{
@@ -176,13 +198,17 @@ function isCurrentReplacementToken(
   );
 }
 
+export type ReplaceableWorkbookCommandDetailedResult = ReplaceableWorkbookCommandResult & {
+  mutation?: WorkbookCommandMutation;
+};
+
 /** Replaces only the newest matching operation, preserving its original undo state. */
-export function executeReplaceableWorkbookCommand(
+export function executeReplaceableWorkbookCommandDetailed(
   session: WorkbookSession,
   token: ReplaceableWorkbookCommandToken | undefined,
   command: WorkbookCommand,
   operation: WorkbookOperation = getWorkbookOperation(command),
-): ReplaceableWorkbookCommandResult {
+): ReplaceableWorkbookCommandDetailedResult {
   syncHistoryWorkbook(session);
   const history = session.history;
   const newest = history.undoStack.at(-1);
@@ -193,16 +219,18 @@ export function executeReplaceableWorkbookCommand(
   if (token && newest?.replacementToken === token.id) {
     // First restore the captured pre-fill state. A failed replacement must put the
     // workbook back exactly where it was, with the original history entry intact.
-    const redo = applyWorkbookCommand(session.workbook, newest.command, { fromHistory: true });
-    if (!redo) return { changed: false, accepted: false };
-    let inverse: WorkbookCommand | null;
+    const rollback = applyWorkbookCommandDetailed(session.workbook, newest.command, {
+      fromHistory: true,
+    });
+    if (!rollback) return { changed: false, accepted: false };
+    let applied: { inverse: WorkbookCommand; mutation: WorkbookCommandMutation } | null;
     try {
-      inverse = applyWorkbookCommand(session.workbook, command);
+      applied = applyWorkbookCommandDetailed(session.workbook, command);
     } catch (error) {
-      applyWorkbookCommand(session.workbook, redo, { fromHistory: true });
+      applyWorkbookCommandDetailed(session.workbook, rollback.inverse, { fromHistory: true });
       throw error;
     }
-    if (!inverse) {
+    if (!applied) {
       // The chosen mode is the original state. Remove the entry so one undo still
       // restores the state before the fill, rather than re-applying a no-op.
       history.undoStack.pop();
@@ -211,22 +239,24 @@ export function executeReplaceableWorkbookCommand(
         changed: true,
         accepted: true,
         token: currentReplacementToken(history),
+        mutation: rollback.mutation,
       };
     }
-    newest.command = inverse;
+    newest.command = applied.inverse;
     newest.operation = operation;
     history.revision += 1;
     return {
       changed: true,
       accepted: true,
       token: currentReplacementToken(history),
+      mutation: mergeWorkbookCommandMutations(rollback.mutation, applied.mutation),
     };
   }
 
   // A token can be issued for an initially unchanged fill (or after selecting the
   // original mode), so a later mode choice still owns a single undo entry.
-  const inverse = applyWorkbookCommand(session.workbook, command);
-  if (!inverse) {
+  const applied = applyWorkbookCommandDetailed(session.workbook, command);
+  if (!applied) {
     const issued = token ?? createReplacementToken(history);
     return { changed: false, accepted: true, token: issued };
   }
@@ -234,11 +264,11 @@ export function executeReplaceableWorkbookCommand(
   if (!issued) {
     history.redoStack.splice(0);
     history.revision += 1;
-    return { changed: true, accepted: true };
+    return { changed: true, accepted: true, mutation: applied.mutation };
   }
   pushEntry(
     history.undoStack,
-    { command: inverse, operation, replacementToken: issued.id },
+    { command: applied.inverse, operation, replacementToken: issued.id },
     history.maxEntries,
   );
   history.redoStack.splice(0);
@@ -247,7 +277,67 @@ export function executeReplaceableWorkbookCommand(
     changed: true,
     accepted: true,
     token: currentReplacementToken(history),
+    mutation: applied.mutation,
   };
+}
+
+/** Replaces only the newest matching operation, preserving its original undo state. */
+export function executeReplaceableWorkbookCommand(
+  session: WorkbookSession,
+  token: ReplaceableWorkbookCommandToken | undefined,
+  command: WorkbookCommand,
+  operation: WorkbookOperation = getWorkbookOperation(command),
+): ReplaceableWorkbookCommandResult {
+  const { mutation: _mutation, ...result } = executeReplaceableWorkbookCommandDetailed(
+    session,
+    token,
+    command,
+    operation,
+  );
+  return result;
+}
+
+export type ReplayWorkbookHistoryResult = {
+  entry: HistoryEntry;
+  mutation: WorkbookCommandMutation;
+};
+
+/** Check each candidate before replay, including those exposed by stale no-ops.
+ * A rejected or failed command stays on its stack. Only an applied edit is returned.
+ */
+export function replayWorkbookHistoryDetailed(
+  session: WorkbookSession,
+  direction: "undo" | "redo",
+  beforeApply?: (command: WorkbookCommand) => boolean,
+): ReplayWorkbookHistoryResult | undefined {
+  syncHistoryWorkbook(session);
+  const history = session.history;
+  const source = direction === "undo" ? history.undoStack : history.redoStack;
+  const target = direction === "undo" ? history.redoStack : history.undoStack;
+  const initialLength = source.length;
+  try {
+    while (source.length) {
+      const entry = source.at(-1)!;
+      if (beforeApply && !beforeApply(entry.command)) break;
+      const applied = applyWorkbookCommandDetailed(session.workbook, entry.command, {
+        fromHistory: true,
+      });
+      source.pop();
+      if (!applied) continue;
+      pushEntry(
+        target,
+        { command: applied.inverse, operation: entry.operation },
+        history.maxEntries,
+      );
+      return { entry, mutation: applied.mutation };
+    }
+    return undefined;
+  } finally {
+    if (source.length !== initialLength) {
+      history.revision += 1;
+      history.activeReplacementToken = undefined;
+    }
+  }
 }
 
 /** Check each candidate before replay, including those exposed by stale no-ops.
@@ -258,28 +348,7 @@ export function replayWorkbookHistory(
   direction: "undo" | "redo",
   beforeApply?: (command: WorkbookCommand) => boolean,
 ): HistoryEntry | undefined {
-  syncHistoryWorkbook(session);
-  const history = session.history;
-  const source = direction === "undo" ? history.undoStack : history.redoStack;
-  const target = direction === "undo" ? history.redoStack : history.undoStack;
-  const initialLength = source.length;
-  try {
-    while (source.length) {
-      const entry = source.at(-1)!;
-      if (beforeApply && !beforeApply(entry.command)) break;
-      const inverse = applyWorkbookCommand(session.workbook, entry.command, { fromHistory: true });
-      source.pop();
-      if (!inverse) continue;
-      pushEntry(target, { command: inverse, operation: entry.operation }, history.maxEntries);
-      return entry;
-    }
-    return undefined;
-  } finally {
-    if (source.length !== initialLength) {
-      history.revision += 1;
-      history.activeReplacementToken = undefined;
-    }
-  }
+  return replayWorkbookHistoryDetailed(session, direction, beforeApply)?.entry;
 }
 
 export function undoWorkbookCommand(session: WorkbookSession): boolean {

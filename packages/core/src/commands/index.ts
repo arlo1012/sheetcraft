@@ -10,6 +10,7 @@ export { createInsertPictureBatchCommand } from "./picture-batch.js";
 export * from "./filter.js";
 export * from "./advanced-filter.js";
 export * from "./metadata.js";
+export * from "./mutation.js";
 export * from "./page-setup.js";
 export * from "./dashboard.js";
 export * from "./names.js";

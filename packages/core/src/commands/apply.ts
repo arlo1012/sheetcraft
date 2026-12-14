@@ -27,7 +27,20 @@ import {
   toWorkbookErrorDetail,
   type WorkbookErrorData,
 } from "../errors.js";
-import type { Workbook } from "../workbook.js";
+import type { CellContent } from "../formula/types.js";
+import { getMergedCellAnchor } from "../merged-cells.js";
+import {
+  areCellContentsEqual,
+  getCellContent,
+  type CellAddress,
+  type Workbook,
+} from "../workbook.js";
+import {
+  FULL_WORKBOOK_MUTATION,
+  NON_CALC_WORKBOOK_MUTATION,
+  type CellCoordinateRef,
+  type WorkbookCommandMutation,
+} from "./mutation.js";
 import {
   applyCellBordersCommand,
   applyAdjustCellIndentCommand,
@@ -107,7 +120,7 @@ import {
   applySetFloatingImageCommand,
   applySetSheetFloatingImagesCommand,
 } from "./images.js";
-import type { WorkbookCommand } from "./contracts.js";
+import type { RestoreSheetDimensionStateCommand, WorkbookCommand } from "./contracts.js";
 import {
   applySetWorkbookDateSystemCommand,
   applySetWorkbookCalculationCommand,
@@ -136,16 +149,21 @@ import {
   applyUpdateTableCommand,
 } from "../tables.js";
 import {
-  applyClearCellRangeCommand,
+  applyClearCellRangeCommandDetailed,
   applyMoveCellRangeCommand,
   applyRestoreMoveCellRangeCommand,
-  applySetCellContentsCommand,
+  applySetCellContentsCommandDetailed,
 } from "./values.js";
 
 export type ApplyWorkbookCommandResult =
   | { ok: true; changed: false }
   | { ok: true; changed: true; inverse: WorkbookCommand }
   | { ok: false; error: WorkbookErrorData };
+
+export type ApplyWorkbookCommandDetailedResult = {
+  inverse: WorkbookCommand;
+  mutation: WorkbookCommandMutation;
+};
 
 function assertCommandDoesNotModifyProtectedSheet(
   workbook: Workbook,
@@ -304,11 +322,90 @@ function assertCommandDoesNotModifyProtectedSheet(
   }
 }
 
-export function applyWorkbookCommand(
+function doesRestoreDimensionChangeHiddenRows(
+  workbook: Workbook,
+  command: RestoreSheetDimensionStateCommand,
+): boolean {
+  if (command.axis !== "row") return false;
+  const sheet = workbook.sheets.get(command.sheetId);
+  if (!sheet || !Array.isArray(command.hiddenIndexes)) return true;
+  const current = sheet.hiddenRows;
+  if ((current?.size ?? 0) !== command.hiddenIndexes.length) return true;
+  return command.hiddenIndexes.some((index) => !current?.has(index));
+}
+
+function isCoordinateAddress(value: unknown): value is CellAddress {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    typeof (value as CellAddress).row === "number" &&
+    typeof (value as CellAddress).column === "number"
+  );
+}
+
+function captureCommandCellContents(
+  workbook: Workbook,
+  changes: ReadonlyArray<{ sheetId: string; address: CellAddress }>,
+): Array<{ sheetId: string; address: CellAddress; content: CellContent | null }> {
+  const snapshots: Array<{ sheetId: string; address: CellAddress; content: CellContent | null }> =
+    [];
+  const seen = new Set<string>();
+  for (const change of changes) {
+    if (!change || typeof change !== "object" || typeof change.sheetId !== "string") continue;
+    if (!isCoordinateAddress(change.address)) continue;
+    const sheet = workbook.sheets.get(change.sheetId);
+    if (!sheet) continue;
+    const address =
+      changes.length === 1
+        ? (getMergedCellAnchor(sheet.mergedCells, change.address) ?? change.address)
+        : change.address;
+    const key = `${change.sheetId}\0${address.row}:${address.column}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    snapshots.push({
+      sheetId: change.sheetId,
+      address: { row: address.row, column: address.column },
+      content: getCellContent(sheet, address),
+    });
+  }
+  return snapshots;
+}
+
+function collectChangedSnapshotCells(
+  workbook: Workbook,
+  snapshots: ReadonlyArray<{ sheetId: string; address: CellAddress; content: CellContent | null }>,
+): CellCoordinateRef[] {
+  const changed: CellCoordinateRef[] = [];
+  for (const snapshot of snapshots) {
+    const sheet = workbook.sheets.get(snapshot.sheetId);
+    if (!sheet) continue;
+    if (
+      !areCellContentsEqual(
+        snapshot.content ?? undefined,
+        getCellContent(sheet, snapshot.address) ?? undefined,
+      )
+    ) {
+      changed.push({
+        sheetId: snapshot.sheetId,
+        address: { row: snapshot.address.row, column: snapshot.address.column },
+      });
+    }
+  }
+  return changed;
+}
+
+function withMutation(
+  inverse: WorkbookCommand | null,
+  mutation: WorkbookCommandMutation,
+): ApplyWorkbookCommandDetailedResult | null {
+  return inverse ? { inverse, mutation } : null;
+}
+
+export function applyWorkbookCommandDetailed(
   workbook: Workbook,
   command: WorkbookCommand,
   options: { fromHistory?: boolean } = {},
-): WorkbookCommand | null {
+): ApplyWorkbookCommandDetailedResult | null {
   try {
     const discriminator = Object.getOwnPropertyDescriptor(command, "type");
     if (!discriminator || !("value" in discriminator))
@@ -332,196 +429,478 @@ export function applyWorkbookCommand(
       assertPivotResultsAreWritable(workbook, command);
     }
     switch (command.type) {
-      case "insertPictureBatch":
-        return applyInsertPictureBatchCommand(workbook, command, options.fromHistory);
-      case "restorePictureBatch":
-        return applyRestorePictureBatchCommand(workbook, command, options.fromHistory);
+      case "insertPictureBatch": {
+        const snapshots =
+          Array.isArray(command.cells) && command.cells.length > 0
+            ? captureCommandCellContents(workbook, command.cells)
+            : [];
+        const inverse = applyInsertPictureBatchCommand(workbook, command, options.fromHistory);
+        if (!inverse) return null;
+        if (!snapshots.length) return { inverse, mutation: NON_CALC_WORKBOOK_MUTATION };
+        if (inverse.commands.some((step) => step.type === "restoreTableTransaction")) {
+          return { inverse, mutation: FULL_WORKBOOK_MUTATION };
+        }
+        const changedContentCells = collectChangedSnapshotCells(workbook, snapshots);
+        return {
+          inverse,
+          mutation:
+            changedContentCells.length > 0
+              ? { calculationInvalidation: "cells", changedContentCells, layoutStable: false }
+              : NON_CALC_WORKBOOK_MUTATION,
+        };
+      }
+      case "restorePictureBatch": {
+        const steps = Array.isArray(command.commands) ? command.commands : [];
+        let conservativeFull = !Array.isArray(command.commands);
+        const contentRefs: Array<{ sheetId: string; address: CellAddress }> = [];
+        for (const step of steps) {
+          if (step.type === "setSheetFloatingImages") continue;
+          if (step.type === "restoreSheetDimensionState") {
+            if (doesRestoreDimensionChangeHiddenRows(workbook, step)) {
+              conservativeFull = true;
+              break;
+            }
+            continue;
+          }
+          if (
+            step.type === "setCellContents" &&
+            !step.clearRange &&
+            !step.tableColumnFill &&
+            !step.conditionalFormats &&
+            Array.isArray(step.changes)
+          ) {
+            contentRefs.push(...step.changes);
+            continue;
+          }
+          conservativeFull = true;
+          break;
+        }
+        const snapshots =
+          !conservativeFull && contentRefs.length > 0
+            ? captureCommandCellContents(workbook, contentRefs)
+            : [];
+        const inverse = applyRestorePictureBatchCommand(workbook, command, options.fromHistory);
+        if (!inverse) return null;
+        if (
+          conservativeFull ||
+          inverse.commands.some((step) => step.type === "restoreTableTransaction")
+        ) {
+          return { inverse, mutation: FULL_WORKBOOK_MUTATION };
+        }
+        const changedContentCells = collectChangedSnapshotCells(workbook, snapshots);
+        return {
+          inverse,
+          mutation:
+            changedContentCells.length > 0
+              ? { calculationInvalidation: "cells", changedContentCells, layoutStable: false }
+              : NON_CALC_WORKBOOK_MUTATION,
+        };
+      }
       case "setSheetProtection":
-        return applySetSheetProtectionCommand(workbook, command, options.fromHistory);
+        return withMutation(
+          applySetSheetProtectionCommand(workbook, command, options.fromHistory),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setWorkbookStructureProtection":
-        return applySetWorkbookStructureProtectionCommand(workbook, command, options.fromHistory);
+        return withMutation(
+          applySetWorkbookStructureProtectionCommand(workbook, command, options.fromHistory),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setWorkbookDateSystem":
-        return applySetWorkbookDateSystemCommand(workbook, command);
+        return withMutation(
+          applySetWorkbookDateSystemCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setWorkbookCalculation":
-        return applySetWorkbookCalculationCommand(workbook, command);
+        return withMutation(
+          applySetWorkbookCalculationCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setWorkbookTheme":
-        return applySetWorkbookThemeCommand(workbook, command);
+        return withMutation(
+          applySetWorkbookThemeCommand(workbook, command),
+          !command.cellStates && !command.tableStyles
+            ? NON_CALC_WORKBOOK_MUTATION
+            : FULL_WORKBOOK_MUTATION,
+        );
       case "setWorkbookCellStyles":
-        return applySetWorkbookCellStylesCommand(workbook, command);
+        return withMutation(
+          applySetWorkbookCellStylesCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "reorderDefinedNames":
-        return applyReorderDefinedNamesCommand(workbook, command);
+        return withMutation(
+          applyReorderDefinedNamesCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setDefinedNames":
-        return applySetDefinedNamesCommand(workbook, command);
+        return withMutation(applySetDefinedNamesCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "upsertDefinedName":
-        return applyUpsertDefinedNameCommand(workbook, command);
+        return withMutation(
+          applyUpsertDefinedNameCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "deleteDefinedName":
-        return applyDeleteDefinedNameCommand(workbook, command);
+        return withMutation(
+          applyDeleteDefinedNameCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setCellContents":
-        return applySetCellContentsCommand(workbook, command, calculatedColumnPlan?.update);
+        return applySetCellContentsCommandDetailed(workbook, command, calculatedColumnPlan?.update);
       case "clearCellRange":
-        return applyClearCellRangeCommand(workbook, command);
+        return applyClearCellRangeCommandDetailed(workbook, command);
       case "setPivotTable":
-        return applySetPivotTableCommand(workbook, command);
+        return withMutation(applySetPivotTableCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "removePivotTable":
-        return applyRemovePivotTableCommand(workbook, command);
+        return withMutation(
+          applyRemovePivotTableCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "createTable":
-        return applyCreateTableCommand(workbook, command);
+        return withMutation(applyCreateTableCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "applyTableStyleToRange":
-        return applyApplyTableStyleToRangeCommand(workbook, command);
+        return withMutation(
+          applyApplyTableStyleToRangeCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "updateTable":
-        return applyUpdateTableCommand(workbook, command);
+        return withMutation(applyUpdateTableCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "resizeTable":
-        return applyResizeTableCommand(workbook, command);
+        return withMutation(applyResizeTableCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "removeTable":
-        return applyRemoveTableCommand(workbook, command);
+        return withMutation(applyRemoveTableCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "setWorkbookTableStyles":
-        return applySetWorkbookTableStylesCommand(workbook, command);
+        return withMutation(
+          applySetWorkbookTableStylesCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setWorkbookPivotTableStyles":
-        return applySetWorkbookPivotTableStylesCommand(workbook, command);
+        return withMutation(
+          applySetWorkbookPivotTableStylesCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "restoreTableTransaction":
-        return applyRestoreTableTransactionCommand(workbook, command);
+        return withMutation(
+          applyRestoreTableTransactionCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "moveCellRange":
-        return applyMoveCellRangeCommand(workbook, command);
+        return withMutation(applyMoveCellRangeCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "restoreMoveCellRange":
-        return applyRestoreMoveCellRangeCommand(workbook, command);
+        return withMutation(
+          applyRestoreMoveCellRangeCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "insertCells":
       case "deleteCells":
-        return applyCellShiftCommand(workbook, command);
+        return withMutation(applyCellShiftCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "restoreCellShift":
-        return applyRestoreCellShiftCommand(workbook, command);
+        return withMutation(
+          applyRestoreCellShiftCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "batchDeleteSheetAxes":
-        return applyBatchDeleteSheetAxesCommand(workbook, command);
+        return withMutation(
+          applyBatchDeleteSheetAxesCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "applyCellStyle":
-        return applyCellStyleCommand(workbook, command);
-      case "setCellHyperlink":
-        return applySetCellHyperlinkCommand(workbook, command);
+        return withMutation(applyCellStyleCommand(workbook, command), NON_CALC_WORKBOOK_MUTATION);
+      case "setCellHyperlink": {
+        const inspectContent = command.displayText !== undefined || Boolean(command.restore);
+        const sheet = inspectContent ? workbook.sheets.get(command.sheetId) : undefined;
+        const canInspect = Boolean(sheet && isCoordinateAddress(command.address));
+        const beforeContent = canInspect ? getCellContent(sheet!, command.address) : null;
+        const inverse = applySetCellHyperlinkCommand(workbook, command);
+        if (!inverse) return null;
+        if (!canInspect) return { inverse, mutation: NON_CALC_WORKBOOK_MUTATION };
+        const afterContent = getCellContent(sheet!, command.address);
+        return {
+          inverse,
+          mutation: areCellContentsEqual(beforeContent ?? undefined, afterContent ?? undefined)
+            ? NON_CALC_WORKBOOK_MUTATION
+            : {
+                calculationInvalidation: "cells",
+                changedContentCells: [
+                  {
+                    sheetId: command.sheetId,
+                    address: { row: command.address.row, column: command.address.column },
+                  },
+                ],
+                layoutStable: false,
+              },
+        };
+      }
       case "setCellSparklines":
-        return applySetCellSparklinesCommand(workbook, command);
+        return withMutation(
+          applySetCellSparklinesCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setCellNotes":
-        return applySetCellNotesCommand(workbook, command);
+        return withMutation(
+          applySetCellNotesCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "markCellHyperlinkVisited":
-        return applyMarkCellHyperlinkVisitedCommand(workbook, command);
+        return withMutation(
+          applyMarkCellHyperlinkVisitedCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "applyCellBorders":
-        return applyCellBordersCommand(workbook, command);
+        return withMutation(applyCellBordersCommand(workbook, command), NON_CALC_WORKBOOK_MUTATION);
       case "applyCellFormat":
-        return applyCellFormatCommand(workbook, command);
+        return withMutation(
+          applyCellFormatCommand(workbook, command),
+          command.change?.merge === undefined ? NON_CALC_WORKBOOK_MUTATION : FULL_WORKBOOK_MUTATION,
+        );
       case "adjustCellNumberFormatDecimals":
-        return applyAdjustCellNumberFormatDecimalsCommand(workbook, command);
+        return withMutation(
+          applyAdjustCellNumberFormatDecimalsCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "adjustCellIndent":
-        return applyAdjustCellIndentCommand(workbook, command);
-      case "restoreCellStyles":
-        return applyRestoreCellStylesCommand(workbook, command, options.fromHistory);
+        return withMutation(
+          applyAdjustCellIndentCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
+      case "restoreCellStyles": {
+        const hasContent =
+          Array.isArray(command.changes) && command.changes.some((change) => "content" in change);
+        return withMutation(
+          applyRestoreCellStylesCommand(workbook, command, options.fromHistory),
+          hasContent ? FULL_WORKBOOK_MUTATION : NON_CALC_WORKBOOK_MUTATION,
+        );
+      }
       case "resizeSheetDimension":
-        return applyResizeSheetDimensionCommand(workbook, command);
+        return withMutation(
+          applyResizeSheetDimensionCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "resizeSheetDimensions":
-        return applyResizeSheetDimensionsCommand(workbook, command);
+        return withMutation(
+          applyResizeSheetDimensionsCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setSheetDimensionSizes":
-        return applySetSheetDimensionSizesCommand(workbook, command);
+        return withMutation(
+          applySetSheetDimensionSizesCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setSheetDimensionHidden":
-        return applySetSheetDimensionHiddenCommand(workbook, command);
+        return withMutation(
+          applySetSheetDimensionHiddenCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "resetSheetDimensionSizes":
-        return applyResetSheetDimensionSizesCommand(workbook, command);
+        return withMutation(
+          applyResetSheetDimensionSizesCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setSheetDefaultColumnWidth":
-        return applySetSheetDefaultColumnWidthCommand(workbook, command);
-      case "restoreSheetDimensionState":
-        return applyRestoreSheetDimensionStateCommand(workbook, command);
+        return withMutation(
+          applySetSheetDefaultColumnWidthCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
+      case "restoreSheetDimensionState": {
+        const changesHiddenRows = doesRestoreDimensionChangeHiddenRows(workbook, command);
+        return withMutation(
+          applyRestoreSheetDimensionStateCommand(workbook, command),
+          changesHiddenRows ? FULL_WORKBOOK_MUTATION : NON_CALC_WORKBOOK_MUTATION,
+        );
+      }
       case "setSheetFreezePanes":
-        return applySetSheetFreezePanesCommand(workbook, command);
+        return withMutation(
+          applySetSheetFreezePanesCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setDashboard":
-        return applySetDashboardCommand(workbook, command);
+        return withMutation(applySetDashboardCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "setSheetPageSetup":
-        return applySetSheetPageSetupCommand(workbook, command);
+        return withMutation(
+          applySetSheetPageSetupCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setSheetPageDecoration":
-        return applySetSheetPageDecorationCommand(workbook, command);
+        return withMutation(
+          applySetSheetPageDecorationCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setSheetsWatermark":
-        return applySetSheetsWatermarkCommand(workbook, command);
+        return withMutation(
+          applySetSheetsWatermarkCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setWorkbookWatermarkPresets":
-        return applySetWorkbookWatermarkPresetsCommand(workbook, command);
+        return withMutation(
+          applySetWorkbookWatermarkPresetsCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "mergeCells":
-        return applyMergeCellsCommand(workbook, command);
+        return withMutation(applyMergeCellsCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "unmergeCells":
-        return applyUnmergeCellsCommand(workbook, command);
+        return withMutation(applyUnmergeCellsCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "restoreMergedCells":
-        return applyRestoreMergedCellsCommand(workbook, command);
+        return withMutation(
+          applyRestoreMergedCellsCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setSheetFilter":
-        return applySetSheetFilterCommand(workbook, command);
+        return withMutation(applySetSheetFilterCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "advancedFilter":
-        return applyAdvancedFilterCommand(workbook, command);
+        return withMutation(applyAdvancedFilterCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "sortSheetRange":
-        return applySortSheetRangeCommand(workbook, command);
+        return withMutation(applySortSheetRangeCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "splitColumn":
-        return applySplitColumnCommand(workbook, command);
+        return withMutation(applySplitColumnCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "removeDuplicates":
-        return applyRemoveDuplicatesCommand(workbook, command);
+        return withMutation(
+          applyRemoveDuplicatesCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "applySubtotals":
-        return applyApplySubtotalsCommand(workbook, command);
+        return withMutation(applyApplySubtotalsCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "removeSubtotals":
-        return applyRemoveSubtotalsCommand(workbook, command);
+        return withMutation(applyRemoveSubtotalsCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "setSheetDataValidations":
-        return applySetSheetDataValidationsCommand(workbook, command);
+        return withMutation(
+          applySetSheetDataValidationsCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "clearSheetDataValidations":
-        return applyClearSheetDataValidationsCommand(workbook, command);
+        return withMutation(
+          applyClearSheetDataValidationsCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setSheetDuplicateRules":
-        return applySetSheetDuplicateRulesCommand(workbook, command);
+        return withMutation(
+          applySetSheetDuplicateRulesCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "clearSheetDuplicateRules":
-        return applyClearSheetDuplicateRulesCommand(workbook, command);
+        return withMutation(
+          applyClearSheetDuplicateRulesCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setSheetConditionalFormats":
-        return applySetSheetConditionalFormatsCommand(workbook, command);
+        return withMutation(
+          applySetSheetConditionalFormatsCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "clearSheetConditionalFormats":
-        return applyClearSheetConditionalFormatsCommand(workbook, command);
+        return withMutation(
+          applyClearSheetConditionalFormatsCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "addSheetOutlineGroup":
-        return applyAddSheetOutlineGroupCommand(workbook, command);
+        return withMutation(
+          applyAddSheetOutlineGroupCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "removeSheetOutlineGroup":
-        return applyRemoveSheetOutlineGroupCommand(workbook, command);
+        return withMutation(
+          applyRemoveSheetOutlineGroupCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setSheetOutlineGroupCollapsed":
-        return applySetSheetOutlineGroupCollapsedCommand(workbook, command);
+        return withMutation(
+          applySetSheetOutlineGroupCollapsedCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setSheetOutlineGroupsCollapsed":
-        return applySetSheetOutlineGroupsCollapsedCommand(workbook, command);
+        return withMutation(
+          applySetSheetOutlineGroupsCollapsedCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setSheetOutlineLevel":
-        return applySetSheetOutlineLevelCommand(workbook, command);
+        return withMutation(
+          applySetSheetOutlineLevelCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "clearSheetOutline":
-        return applyClearSheetOutlineCommand(workbook, command);
+        return withMutation(
+          applyClearSheetOutlineCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "ungroupSheetRange":
-        return applyUngroupSheetRangeCommand(workbook, command);
+        return withMutation(
+          applyUngroupSheetRangeCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "restoreSheetOutlineState":
-        return applyRestoreSheetOutlineStateCommand(workbook, command);
+        return withMutation(
+          applyRestoreSheetOutlineStateCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "setSheetDrawings":
-        return applySetSheetDrawingsCommand(workbook, command, (edit) =>
-          applyWorkbookCommand(workbook, edit, options),
+        return withMutation(
+          applySetSheetDrawingsCommand(workbook, command, (edit) =>
+            applyWorkbookCommand(workbook, edit, options),
+          ),
+          !command.radioLinkWrite ? NON_CALC_WORKBOOK_MUTATION : FULL_WORKBOOK_MUTATION,
         );
       case "replaceSheetDrawingCollections":
-        return applyReplaceSheetDrawingCollectionsCommand(workbook, command);
+        return withMutation(
+          applyReplaceSheetDrawingCollectionsCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setSheetFloatingImages":
-        return applySetSheetFloatingImagesCommand(workbook, command);
+        return withMutation(
+          applySetSheetFloatingImagesCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "setFloatingImage":
-        return applySetFloatingImageCommand(workbook, command);
+        return withMutation(
+          applySetFloatingImageCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "deleteFloatingImage":
-        return applyDeleteFloatingImageCommand(workbook, command);
+        return withMutation(
+          applyDeleteFloatingImageCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
       case "convertFloatingImageToCell":
-        return applyConvertFloatingImageToCellCommand(workbook, command);
+        return withMutation(
+          applyConvertFloatingImageToCellCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "convertCellImageToFloating":
-        return applyConvertCellImageToFloatingCommand(workbook, command);
+        return withMutation(
+          applyConvertCellImageToFloatingCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "restoreFloatingImageToCell":
-        return applyRestoreFloatingImageToCellCommand(workbook, command);
+        return withMutation(
+          applyRestoreFloatingImageToCellCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "restorePictureCellConversion":
-        return applyRestorePictureCellConversionCommand(workbook, command);
+        return withMutation(
+          applyRestorePictureCellConversionCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "addSheet":
-        return applyAddSheetCommand(workbook, command);
+        return withMutation(applyAddSheetCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "deleteSheet":
-        return applyDeleteSheetCommand(workbook, command);
+        return withMutation(applyDeleteSheetCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "setSheetProperties":
-        return applySetSheetPropertiesCommand(workbook, command);
+        return withMutation(
+          applySetSheetPropertiesCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       case "renameSheet":
-        return applyRenameSheetCommand(workbook, command);
+        return withMutation(applyRenameSheetCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "moveSheet":
-        return applyMoveSheetCommand(workbook, command);
+        return withMutation(applyMoveSheetCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "insertSheetAxis":
       case "deleteSheetAxis":
-        return applySheetAxisCommand(workbook, command);
+        return withMutation(applySheetAxisCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "moveSheetAxis":
-        return applyMoveSheetAxisCommand(workbook, command);
+        return withMutation(applyMoveSheetAxisCommand(workbook, command), FULL_WORKBOOK_MUTATION);
       case "restoreSheetState":
-        return applyRestoreSheetStateCommand(workbook, command);
+        return withMutation(
+          applyRestoreSheetStateCommand(workbook, command),
+          FULL_WORKBOOK_MUTATION,
+        );
       default: {
         const unknownCommand = command as { type?: unknown };
         throw new WorkbookDomainError(
@@ -542,6 +921,14 @@ export function applyWorkbookCommand(
       error instanceof Error ? error.message : undefined,
     );
   }
+}
+
+export function applyWorkbookCommand(
+  workbook: Workbook,
+  command: WorkbookCommand,
+  options: { fromHistory?: boolean } = {},
+): WorkbookCommand | null {
+  return applyWorkbookCommandDetailed(workbook, command, options)?.inverse ?? null;
 }
 
 export function tryApplyWorkbookCommand(

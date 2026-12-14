@@ -18,17 +18,19 @@ import {
   createApplyCellStyleCommand,
   createDeleteSheetAxisCommand,
   createInsertSheetAxisCommand,
+  FULL_WORKBOOK_MUTATION,
   planFloatingPictureToCell,
   getWorkbookOperation,
   createSetCellContentCommand,
   type WorkbookCommand,
+  type WorkbookCommandMutation,
   type WorkbookOperation,
 } from "@sheetcraft/core/commands";
 import { createWorkbookCalculationSession } from "@sheetcraft/core/formula";
 import {
-  executeWorkbookCommand,
-  executeReplaceableWorkbookCommand,
-  replayWorkbookHistory,
+  executeWorkbookCommandDetailed,
+  executeReplaceableWorkbookCommandDetailed,
+  replayWorkbookHistoryDetailed,
   type WorkbookSession,
   type ReplaceableWorkbookCommandToken,
 } from "@sheetcraft/core/history";
@@ -39,7 +41,6 @@ import type { SheetGridViewState } from "@sheetcraft/sheet-engine/view-state";
 import type { MessageKey } from "../../shared/i18n";
 import type { TypedEventBus } from "../../shared/runtime/typed-event-bus";
 import type { WorkspaceEvents } from "../../shared/runtime/workspace-runtime";
-import { inspectLiteralOverwrites } from "../literal-overwrites";
 
 type CommandOptions = {
   session: WorkbookSession;
@@ -96,18 +97,22 @@ export function useWorkspaceCommands(options: CommandOptions) {
   function publishMutation(
     source: WorkspaceEvents["command:executed"]["source"],
     command: WorkbookCommand,
+    mutation: WorkbookCommandMutation,
     operation = getWorkbookOperation(command),
     replaced?: WorkbookCommand,
   ): void {
-    const overwrites =
-      source === "execute" ? inspectLiteralOverwrites(toRaw(session), command) : undefined;
-    if (
-      overwrites?.numericChanges &&
-      calculation.shouldTargetCells(overwrites.numericChanges.length)
-    )
-      calculation.invalidateCells(overwrites.numericChanges);
-    else calculation.invalidate();
-    if (!overwrites?.stableLayout) structureRevision.value = workbookVersion.value + 1;
+    if (mutation.calculationInvalidation === "none") {
+      calculation.invalidateCells([]);
+    } else if (
+      mutation.calculationInvalidation === "cells" &&
+      mutation.changedContentCells &&
+      calculation.shouldTargetCells(mutation.changedContentCells.length)
+    ) {
+      calculation.invalidateCells(mutation.changedContentCells);
+    } else {
+      calculation.invalidate();
+    }
+    if (!mutation.layoutStable) structureRevision.value = workbookVersion.value + 1;
     workbookVersion.value += 1;
     pruneViewStates();
     if (!options.events) return;
@@ -183,11 +188,11 @@ export function useWorkspaceCommands(options: CommandOptions) {
       acceptUnchanged?: boolean;
     } = {},
   ): boolean {
-    let changed: boolean;
+    let result: ReturnType<typeof executeWorkbookCommandDetailed>;
     try {
       if (!prepareCommand(command, "execute", undefined, executeOptions.allowDuplicateEntry))
         return false;
-      changed = executeWorkbookCommand(session, command, operation);
+      result = executeWorkbookCommandDetailed(session, command, operation);
     } catch (error) {
       if (
         error instanceof WorkbookDomainError &&
@@ -207,7 +212,7 @@ export function useWorkspaceCommands(options: CommandOptions) {
       }
       throw error;
     }
-    if (changed) {
+    if (result.changed) {
       // F4 cannot repeat a matrix. Do not retain the paste payload after the edit.
       if (
         executeOptions.suppressRepeat ||
@@ -215,9 +220,9 @@ export function useWorkspaceCommands(options: CommandOptions) {
       )
         lastRepeatable = undefined;
       else if (repeatableCommandTypes.has(command.type)) lastRepeatable = command;
-      publishMutation("execute", command, operation);
+      publishMutation("execute", command, result.mutation, operation);
     }
-    return changed || executeOptions.acceptUnchanged === true;
+    return result.changed || executeOptions.acceptUnchanged === true;
   }
 
   function executeReplaceableCommand(
@@ -229,9 +234,18 @@ export function useWorkspaceCommands(options: CommandOptions) {
       token && previous?.replacementToken === token.id ? previous.command : undefined;
     if (!prepareCommand(command, "replaceable", replaced))
       return { changed: false, accepted: false };
-    const result = executeReplaceableWorkbookCommand(session, token, command);
-    if (result.changed) publishMutation("replaceable", command, undefined, replaced);
-    return result;
+    const result = executeReplaceableWorkbookCommandDetailed(session, token, command);
+    if (result.changed) {
+      publishMutation(
+        "replaceable",
+        command,
+        result.mutation ?? FULL_WORKBOOK_MUTATION,
+        undefined,
+        replaced,
+      );
+    }
+    const { mutation: _mutation, ...publicResult } = result;
+    return publicResult;
   }
 
   const repeatableCommandTypes = new Set<WorkbookCommand["type"]>([
@@ -335,11 +349,11 @@ export function useWorkspaceCommands(options: CommandOptions) {
   }
 
   function applyHistory(source: "undo" | "redo"): boolean {
-    const applied = replayWorkbookHistory(session, source, (command) =>
+    const applied = replayWorkbookHistoryDetailed(session, source, (command) =>
       prepareCommand(command, source),
     );
     if (!applied) return false;
-    publishMutation(source, applied.command, applied.operation);
+    publishMutation(source, applied.entry.command, applied.mutation, applied.entry.operation);
     return true;
   }
 
