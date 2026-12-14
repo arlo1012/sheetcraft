@@ -10,7 +10,7 @@ import {
 } from "./pivot-xml.js";
 import {
   readArchiveWithXmlCache,
-  readXml,
+  readXmlWithText,
   validateArchiveEntriesWithXmlCache,
 } from "./native/reader-xml.js";
 
@@ -24,15 +24,20 @@ export type PackageRelationship = Readonly<{ target: string; type: string }>;
  */
 export class OoxmlPackage {
   readonly entries: ArchiveEntries;
-  private readonly textCache = new Map<string, string>();
+  private readonly textCache: Map<string, string>;
   private readonly xmlCache: Map<string, XmlNode>;
   private readonly relsCache = new Map<string, ReadonlyMap<string, PackageRelationship>>();
   private cachedWorksheetTargets?: readonly string[];
   private cachedWorksheetParts?: readonly WorksheetPart[];
 
-  constructor(entries: ArchiveEntries, xmlCache?: Map<string, XmlNode>) {
+  constructor(
+    entries: ArchiveEntries,
+    xmlCache?: Map<string, XmlNode>,
+    textCache?: Map<string, string>,
+  ) {
     this.entries = entries;
     this.xmlCache = xmlCache ?? new Map<string, XmlNode>();
+    this.textCache = textCache ?? new Map<string, string>();
   }
 
   static fromBytes(bytes: Uint8Array): OoxmlPackage {
@@ -40,13 +45,20 @@ export class OoxmlPackage {
   }
 
   static fromValidatedBytes(bytes: Uint8Array): OoxmlPackage {
-    const { entries, xmlCache } = readArchiveWithXmlCache(bytes);
-    return new OoxmlPackage(entries, xmlCache);
+    const { entries, xmlCache, textCache } = readArchiveWithXmlCache(bytes);
+    return new OoxmlPackage(entries, xmlCache, textCache);
   }
 
-  static fromValidatedEntries(entries: ArchiveEntries): OoxmlPackage {
-    const { entries: validatedEntries, xmlCache } = validateArchiveEntriesWithXmlCache(entries);
-    return new OoxmlPackage(validatedEntries, xmlCache);
+  static fromValidatedEntries(
+    entries: ArchiveEntries,
+    preDecodedTexts?: ReadonlyMap<string, string>,
+  ): OoxmlPackage {
+    const {
+      entries: validatedEntries,
+      xmlCache,
+      textCache,
+    } = validateArchiveEntriesWithXmlCache(entries, preDecodedTexts);
+    return new OoxmlPackage(validatedEntries, xmlCache, textCache);
   }
 
   static fromEntries(entries: ArchiveEntries): OoxmlPackage {
@@ -77,12 +89,16 @@ export class OoxmlPackage {
     return text;
   }
 
+  get decodedTexts(): ReadonlyMap<string, string> {
+    return this.textCache;
+  }
+
   getXml(path: string): XmlNode | undefined {
     const cached = this.xmlCache.get(path);
     if (cached !== undefined) return cached;
-    const bytes = this.getBytes(path);
-    if (!bytes) return undefined;
-    const parsed = parseXml(bytes);
+    const text = this.getText(path);
+    if (text === undefined) return undefined;
+    const parsed = parseXml(text);
     this.xmlCache.set(path, parsed);
     return parsed;
   }
@@ -90,9 +106,10 @@ export class OoxmlPackage {
   getValidatedXml(path: string): XmlNode {
     const cached = this.xmlCache.get(path);
     if (cached !== undefined) return cached;
-    const parsed = readXml(this.getBytes(path));
-    this.xmlCache.set(path, parsed);
-    return parsed;
+    const { xml, text } = readXmlWithText(this.getBytes(path), this.textCache.get(path));
+    this.xmlCache.set(path, xml);
+    this.textCache.set(path, text);
+    return xml;
   }
 
   relationships(partPath: string): ReadonlyMap<string, PackageRelationship> {

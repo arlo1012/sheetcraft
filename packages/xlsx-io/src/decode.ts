@@ -30,7 +30,7 @@ import type { CellSparkline } from "@sheetcraft/core/sparklines";
 import { readProjectedDefaultFontColors } from "./cell-font-defaults.js";
 import { readXlsxCellNoteVmlBoxes, readXlsxCellNotes } from "./cell-notes.js";
 import { readXlsxCellStyles, readXlsxNamedCellStyleBindings } from "./cell-styles.js";
-import { collectNativeChartParts } from "./chart-package-parts.js";
+import { collectNativeChartParts, type NativeChartPackage } from "./chart-package-parts.js";
 import {
   addWarning,
   cellAddressLabel,
@@ -45,7 +45,7 @@ import { excelColumnWidthToPixels } from "./column-width.js";
 import { readXlsxConditionalFormatMetadata } from "./conditional-formatting.js";
 import { readXlsxDataMetadata } from "./data-tools-metadata.js";
 import { readDefinedNames } from "./defined-names.js";
-import { readXlsxHyperlinks, readXlsxWorksheetStyleIds } from "./hyperlinks.js";
+import { readXlsxHyperlinks } from "./hyperlinks.js";
 import type { NativeRow } from "./native/model.js";
 import { NativeWorkbook } from "./native/workbook.js";
 import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
@@ -54,11 +54,6 @@ import { readXlsxPictures } from "./picture-reader.js";
 import { readXlsxPivotCharts } from "./pivot-chart-reader.js";
 import { readXlsxPivotTables } from "./pivot-tables.js";
 import { readXlsxProtection } from "./protection.js";
-import {
-  readRawWorksheetFormulas,
-  readRawWorksheetNumericValues,
-  readRawWorksheetTextDirections,
-} from "./raw-cell-values.js";
 import { CompatibilityReportBuilder } from "./report.js";
 import { readXlsxSparklines } from "./sparklines.js";
 import { readStyle } from "./style-mapper.js";
@@ -150,7 +145,6 @@ function readContent(
   dateSystem: "1900" | "1904",
   issueLocation: string,
   report: CompatibilityReportBuilder,
-  rawNumericValue?: number,
 ): CellContent | undefined {
   if (formula !== undefined) {
     const formulaValue = value as Record<string, unknown> | null;
@@ -167,9 +161,6 @@ function readContent(
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
     return { kind: "literal", value };
   if (value instanceof Date) {
-    if (rawNumericValue !== undefined) {
-      return { kind: "literal", value: rawNumericValue };
-    }
     addWarning(report, "date-normalized", issueLocation);
     return {
       kind: "literal",
@@ -210,15 +201,16 @@ function readContent(
 
 export async function decodeWithNativeXlsx(
   source: Uint8Array | ArchiveEntries,
+  preflight?: {
+    nativeCharts?: NativeChartPackage;
+    decodedTexts?: ReadonlyMap<string, string>;
+  },
 ): Promise<XlsxDecodeResult> {
   const report = new CompatibilityReportBuilder();
   const pkg =
     source instanceof Uint8Array
       ? OoxmlPackage.fromValidatedBytes(source)
-      : OoxmlPackage.fromValidatedEntries(source);
-  const rawNumericValues = readRawWorksheetNumericValues(pkg);
-  const rawFormulas = readRawWorksheetFormulas(pkg);
-  const rawTextDirections = readRawWorksheetTextDirections(pkg);
+      : OoxmlPackage.fromValidatedEntries(source, preflight?.decodedTexts);
   const rawDataMetadata = readXlsxDataMetadata(pkg);
   const rawConditionalFormats = readXlsxConditionalFormatMetadata(pkg, report);
   const rawTables = readXlsxTableMetadata(pkg, report);
@@ -230,7 +222,6 @@ export async function decodeWithNativeXlsx(
   const rawHyperlinks = readXlsxHyperlinks(pkg, (sheetIndex, reference) =>
     addWarning(report, "feature-omitted", `worksheet${sheetIndex + 1}.hyperlink:${reference}`),
   );
-  const rawStyleIds = readXlsxWorksheetStyleIds(pkg);
   const rawNotes = readXlsxCellNotes(pkg, (sheetIndex, reference) =>
     addWarning(report, "feature-omitted", `worksheet${sheetIndex + 1}.note:${reference}`),
   );
@@ -303,10 +294,6 @@ export async function decodeWithNativeXlsx(
     if (!Number.isInteger(sourceDefaultRowPixels) || defaultRowHeight !== roundedDefaultRowHeight)
       addWarning(report, "dimension-approximated", `${sourceSheet.name}.defaultRowHeight`);
 
-    const sheetFormulas = rawFormulas[sheetIndex];
-    const sheetNumericValues = rawNumericValues[sheetIndex];
-    const sheetTextDirections = rawTextDirections[sheetIndex];
-    const sheetStyleIds = rawStyleIds[sheetIndex];
     const sheetHyperlinks = rawHyperlinks[sheetIndex];
     const sheetNotes = rawNotes[sheetIndex];
 
@@ -351,21 +338,14 @@ export async function decodeWithNativeXlsx(
         const issueLocation = `${sourceSheet.name}!${upperAddress}`;
         const content = readContent(
           cell.value,
-          cell.formula ?? sheetFormulas?.get(upperAddress),
+          cell.formula,
           cell.result,
           dateSystem,
           issueLocation,
           report,
-          sheetNumericValues?.get(upperAddress),
         );
-        let style = readStyle(
-          cell.style,
-          cell.numFmt,
-          issueLocation,
-          report,
-          sheetTextDirections?.get(upperAddress),
-        );
-        const rawStyleId = sheetStyleIds?.get(upperAddress);
+        let style = readStyle(cell.style, cell.numFmt, issueLocation, report);
+        const rawStyleId = cell.styleId;
         const themeStyle = themeStyleBindings.get(rawStyleId ?? -1);
         if (themeStyle) style = { ...style, ...themeStyle };
         if (style && projectedDefaultFontColors.has(rawStyleId ?? 0)) {
@@ -607,9 +587,14 @@ export async function decodeWithNativeXlsx(
   };
   validateImportedCalculatedColumns(workbook, report);
   const pivots = readXlsxPivotTables(pkg, workbook, report);
-  const nativeCharts = await collectNativeChartParts(pkg.entries, async (part) =>
-    pkg.getBytes(part),
-  );
+  const nativeCharts =
+    preflight?.nativeCharts ??
+    (await collectNativeChartParts(
+      pkg.entries,
+      async (part) => pkg.getBytes(part),
+      undefined,
+      pkg.decodedTexts,
+    ));
   const drawingOrder = new Map<SheetDrawing, number>();
   const rememberDrawing = (sourceDrawing: { drawingOrder?: number }, drawing: SheetDrawing) => {
     if (sourceDrawing.drawingOrder !== undefined)

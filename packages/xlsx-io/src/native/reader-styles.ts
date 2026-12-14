@@ -148,9 +148,10 @@ const DEFAULT_THEME = [
   "800080",
 ];
 type Palette = { theme: Array<string | undefined>; indexed: Array<string | undefined> };
-export function colorPalette(theme: Uint8Array | undefined, styles?: XmlNode): Palette {
-  const scheme = theme
-    ? child(child(child(readXml(theme), "theme"), "themeElements"), "clrScheme")
+export function colorPalette(theme: Uint8Array | XmlNode | undefined, styles?: XmlNode): Palette {
+  const themeXml = theme ? (theme instanceof Uint8Array ? readXml(theme) : theme) : undefined;
+  const scheme = themeXml
+    ? child(child(child(themeXml, "theme"), "themeElements"), "clrScheme")
     : undefined;
   const colors = scheme
     ? [
@@ -321,12 +322,16 @@ function alignment(node: XmlNode): NativeStyle {
 }
 
 /** Resolve shared style-table references into the codec's small presentation model. */
-export function readStyles(bytes: Uint8Array | undefined, theme?: Uint8Array): NativeStyle[] {
-  if (!bytes) return [{}];
-  const parsedXml = readXml(bytes);
+export function readStyles(
+  stylesInput: Uint8Array | XmlNode | undefined,
+  theme?: Uint8Array | XmlNode,
+  precomputedPalette?: Palette,
+): NativeStyle[] {
+  if (!stylesInput) return [{}];
+  const parsedXml = stylesInput instanceof Uint8Array ? readXml(stylesInput) : stylesInput;
   if (parsedXml.styleSheet === undefined) throw new Error("Missing XLSX styles root.");
   const root = child(parsedXml, "styleSheet");
-  const palette = colorPalette(theme, root);
+  const palette = precomputedPalette ?? colorPalette(theme, root);
   const fonts = nodes(child(root, "fonts").font).map((node) => font(node, palette));
   const fills = nodes(child(root, "fills").fill).map((node) => fill(node, palette));
   const borders = nodes(child(root, "borders").border).map((node) => border(node, palette));

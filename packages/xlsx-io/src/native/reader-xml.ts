@@ -7,6 +7,21 @@ const MAX_ENTRIES = 2_000;
 const MAX_PART_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 
+type Utf8Decoder = { decode(bytes: Uint8Array): string };
+let cachedUtf8Decoder: Utf8Decoder | null | undefined;
+
+function decodeUtf8Strict(bytes: Uint8Array): string {
+  if (cachedUtf8Decoder === undefined) {
+    const Decoder = (
+      globalThis as unknown as {
+        TextDecoder?: new (encoding: string, options: { fatal: boolean }) => Utf8Decoder;
+      }
+    ).TextDecoder;
+    cachedUtf8Decoder = Decoder ? new Decoder("utf-8", { fatal: true }) : null;
+  }
+  return cachedUtf8Decoder ? cachedUtf8Decoder.decode(bytes) : strFromU8(bytes);
+}
+
 function isUnsafeArchiveEntryPath(name: string): boolean {
   return (
     !name ||
@@ -17,12 +32,17 @@ function isUnsafeArchiveEntryPath(name: string): boolean {
   );
 }
 
-/** Validates already-extracted archive entries and parses XML/relationship parts into a cache. */
-export function validateArchiveEntriesWithXmlCache(entries: ArchiveEntries): {
+/** Validates already-extracted archive entries and parses XML/relationship parts into caches. */
+export function validateArchiveEntriesWithXmlCache(
+  entries: ArchiveEntries,
+  preDecodedTexts?: ReadonlyMap<string, string>,
+): {
   entries: ArchiveEntries;
   xmlCache: Map<string, XmlNode>;
+  textCache: Map<string, string>;
 } {
   const xmlCache = new Map<string, XmlNode>();
+  const textCache = new Map<string, string>();
   let count = 0;
   let total = 0;
   for (const [name, data] of Object.entries(entries)) {
@@ -35,8 +55,9 @@ export function validateArchiveEntriesWithXmlCache(entries: ArchiveEntries): {
     )
       throw new Error("Invalid or oversized XLSX archive part.");
     if (/\.(?:xml|rels)$/i.test(name)) {
-      const parsedXml = readXml(data);
+      const { xml: parsedXml, text } = readXmlWithText(data, preDecodedTexts?.get(name));
       xmlCache.set(name, parsedXml);
+      textCache.set(name, text);
       if (/\.rels$/i.test(name)) {
         for (const relationship of nodes(child(parsedXml, "Relationships").Relationship)) {
           if (
@@ -48,13 +69,14 @@ export function validateArchiveEntriesWithXmlCache(entries: ArchiveEntries): {
       }
     }
   }
-  return { entries, xmlCache };
+  return { entries, xmlCache, textCache };
 }
 
 /** The public import path additionally verifies actual deflate sizes in ZIP preflight. */
 export function readArchiveWithXmlCache(bytes: Uint8Array): {
   entries: Record<string, Uint8Array>;
   xmlCache: Map<string, XmlNode>;
+  textCache: Map<string, string>;
 } {
   if (bytes.byteLength < 22 || bytes.byteLength > MAX_ARCHIVE_BYTES)
     throw new Error("The XLSX archive exceeds the supported size.");
@@ -85,18 +107,13 @@ export function readArchive(bytes: Uint8Array): Record<string, Uint8Array> {
   return readArchiveWithXmlCache(bytes).entries;
 }
 
-export function readXml(bytes: Uint8Array | undefined): XmlNode {
+export function readXmlWithText(
+  bytes: Uint8Array | undefined,
+  decodedText?: string,
+): { xml: XmlNode; text: string } {
   if (!bytes) throw new Error("Missing XLSX XML part.");
   if (bytes.byteLength > MAX_PART_BYTES) throw new Error("Oversized XLSX XML part.");
-  const Decoder = (
-    globalThis as unknown as {
-      TextDecoder?: new (
-        encoding: string,
-        options: { fatal: boolean },
-      ) => { decode(bytes: Uint8Array): string };
-    }
-  ).TextDecoder;
-  const source = Decoder ? new Decoder("utf-8", { fatal: true }).decode(bytes) : strFromU8(bytes);
+  const source = decodedText ?? decodeUtf8Strict(bytes);
   if (
     // eslint-disable-next-line no-control-regex -- XML 1.0 forbids these literal control bytes.
     /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(source) ||
@@ -131,7 +148,11 @@ export function readXml(bytes: Uint8Array | undefined): XmlNode {
     else if (!token[0].endsWith("/>")) depth++;
     if (depth > 128) throw new Error("The XLSX XML nesting limit was exceeded.");
   }
-  return parseXml(bytes);
+  return { xml: parseXml(source), text: source };
+}
+
+export function readXml(bytes: Uint8Array | undefined): XmlNode {
+  return readXmlWithText(bytes).xml;
 }
 
 export function textValue(value: unknown): string {

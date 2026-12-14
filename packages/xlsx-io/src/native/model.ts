@@ -8,6 +8,7 @@ export type NativeCell = {
   formula?: string;
   result?: unknown;
   style: NativeStyle;
+  styleId?: number;
   numFmt?: string;
   note?: string | { texts?: Array<{ text: string }> };
 };

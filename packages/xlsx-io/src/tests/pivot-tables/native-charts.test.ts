@@ -6,7 +6,7 @@ import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { createSheet, insertSheet, setCellContent } from "@sheetcraft/core/workbook";
 import { getSheetChartData } from "@sheetcraft/core/sheet-charts";
 import { createWorkbookEvaluator } from "@sheetcraft/core/workbook";
-import { encodeXlsx } from "../../index.js";
+import { encodeXlsx, XlsxCompatibilityError } from "../../index.js";
 import { attr, child, nodes, parseXml, relationships } from "../../pivot-xml.js";
 import { nativeChartFixture } from "./native-chart-fixture.js";
 
@@ -176,40 +176,55 @@ describe("native linked PivotChart export", () => {
         expect(p.entries[relationship.target], `${part}: ${relationship.target}`).toBeDefined();
   });
 
-  test.each([
-    "missing",
-    "stacked",
-    "rotated",
-    "empty-filename",
-    "static-cache",
-    "out-of-bounds",
-    "row-only",
-  ])("omits unsupported %s without dangling chart parts", async (mode) => {
+  test.each(["missing", "rotated", "empty-filename", "static-cache", "out-of-bounds", "row-only"])(
+    "omits unsupported %s without dangling chart parts",
+    async (mode) => {
+      const f = nativeChartFixture();
+      if (f.chart.kind !== "chart") throw new Error("Expected chart.");
+      if (mode === "missing") f.chart.chart.pivotTableId = "missing";
+      if (mode === "rotated") f.chart.rotation = 30;
+      if (mode === "out-of-bounds") {
+        f.chart.anchor.column = 16383;
+        f.chart.offsetX = 100;
+      }
+      if (mode === "row-only") f.output.pivotTables![0]!.columnFields = [];
+      if (mode === "static-cache")
+        f.chart.chart.dataCache = getSheetChartData(
+          f.output,
+          f.chart.chart,
+          createWorkbookEvaluator(f.workbook, f.output.id),
+        );
+      const result = await encodeXlsx(f.workbook, {
+        filename: mode === "empty-filename" ? "" : "workbook.xlsx",
+      });
+      expect(parts(result.bytes).charts).toHaveLength(0);
+      expect(result.report.issues).toContainEqual(
+        expect.objectContaining({
+          code: "feature-omitted",
+          locations: ['Report.drawings["chart"]'],
+        }),
+      );
+    },
+  );
+
+  test("blocks unsupported stacked PivotCharts before serialization", async () => {
     const f = nativeChartFixture();
     if (f.chart.kind !== "chart") throw new Error("Expected chart.");
-    if (mode === "missing") f.chart.chart.pivotTableId = "missing";
-    if (mode === "stacked") f.chart.chart.stacked = true;
-    if (mode === "rotated") f.chart.rotation = 30;
-    if (mode === "out-of-bounds") {
-      f.chart.anchor.column = 16383;
-      f.chart.offsetX = 100;
-    }
-    if (mode === "row-only") f.output.pivotTables![0]!.columnFields = [];
-    if (mode === "static-cache")
-      f.chart.chart.dataCache = getSheetChartData(
-        f.output,
-        f.chart.chart,
-        createWorkbookEvaluator(f.workbook, f.output.id),
-      );
-    const result = await encodeXlsx(f.workbook, {
-      filename: mode === "empty-filename" ? "" : "workbook.xlsx",
+    f.chart.chart.stacked = true;
+    const before = serializeWorkbook(f.workbook);
+    await expect(encodeXlsx(f.workbook)).rejects.toMatchObject({
+      name: "XlsxCompatibilityError",
+      report: {
+        issues: [
+          expect.objectContaining({
+            code: "feature-omitted",
+            severity: "block",
+            locations: ['Report.drawings["chart"].chart.stacked'],
+          }),
+        ],
+      },
     });
-    expect(parts(result.bytes).charts).toHaveLength(0);
-    expect(result.report.issues).toContainEqual(
-      expect.objectContaining({
-        code: "feature-omitted",
-        locations: ['Report.drawings["chart"]'],
-      }),
-    );
+    await expect(encodeXlsx(f.workbook)).rejects.toBeInstanceOf(XlsxCompatibilityError);
+    expect(serializeWorkbook(f.workbook)).toEqual(before);
   });
 });

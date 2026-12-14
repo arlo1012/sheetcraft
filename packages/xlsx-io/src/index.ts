@@ -35,12 +35,14 @@ export async function decodeXlsx(
   options?: XlsxDecodeOptions,
 ): Promise<XlsxDecodeResult> {
   assertNotAborted(options);
-  const { report: preflight, entries } = await preflightAndExtractXlsxArchive(
-    bytes,
-    options?.signal,
-  );
+  const {
+    report: preflight,
+    entries,
+    nativeCharts,
+    decodedTexts,
+  } = await preflightAndExtractXlsxArchive(bytes, options?.signal);
   assertNotAborted(options);
-  const decoded = await decodeWithNativeXlsx(entries);
+  const decoded = await decodeWithNativeXlsx(entries, { nativeCharts, decodedTexts });
   return { ...decoded, report: mergeCompatibilityReports(preflight, decoded.report) };
 }
 

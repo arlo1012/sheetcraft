@@ -74,8 +74,9 @@ function reject(): never {
 }
 
 /** XML child order is drawing paint order, even when anchor kinds are interleaved. */
-function orderedAnchors(bytes: Uint8Array, drawing: XmlNode) {
-  const raw = orderedParser.parse(strFromU8(bytes)) as Record<string, unknown>[];
+function orderedAnchors(input: Uint8Array | string, drawing: XmlNode) {
+  const source = typeof input === "string" ? input : strFromU8(input);
+  const raw = orderedParser.parse(source) as Record<string, unknown>[];
   const root = raw.find((node) =>
     Object.keys(node).some((key) => key.split(":").at(-1) === "wsDr"),
   );
@@ -120,7 +121,7 @@ export function only(node: XmlNode, allowed: readonly string[]): void {
 
 /** Check namespace bindings before using the adapter's local-name XML representation. */
 function strictRoot(
-  bytes: Uint8Array,
+  input: Uint8Array | string,
   name: string,
   namespace: string,
   allowedNamespaces = [namespace],
@@ -128,7 +129,7 @@ function strictRoot(
   part?: string,
 ): XmlNode {
   try {
-    return inspectStrictRoot(bytes, name, namespace, allowedNamespaces, relationshipIds);
+    return inspectStrictRoot(input, name, namespace, allowedNamespaces, relationshipIds);
   } catch (error) {
     if (error instanceof UnsupportedChartDrawingError && error.part === undefined)
       error.part = part;
@@ -136,14 +137,15 @@ function strictRoot(
   }
 }
 function inspectStrictRoot(
-  bytes: Uint8Array,
+  input: Uint8Array | string,
   name: string,
   namespace: string,
   allowedNamespaces: readonly string[],
   relationshipIds: boolean,
 ): XmlNode {
-  const local = parseXml(bytes);
-  const raw = preservedParser.parse(strFromU8(bytes)) as XmlNode;
+  const source = typeof input === "string" ? input : strFromU8(input);
+  const local = parseXml(source);
+  const raw = preservedParser.parse(source) as XmlNode;
   const roots = Object.keys(raw).filter((key) => !key.startsWith("?") && !key.startsWith("@_"));
   if (roots.length !== 1) return reject();
   const chartElements = new Set([
@@ -618,8 +620,9 @@ function inspectStrictRoot(
   return single(local, name);
 }
 
-function worksheetDrawingId(bytes: Uint8Array, elementName = "drawing"): string {
-  const raw = preservedParser.parse(strFromU8(bytes)) as XmlNode;
+function worksheetDrawingId(input: Uint8Array | string, elementName = "drawing"): string {
+  const source = typeof input === "string" ? input : strFromU8(input);
+  const raw = preservedParser.parse(source) as XmlNode;
   const rootKey = Object.keys(raw).find((key) => key.split(":").at(-1) === "worksheet");
   if (!rootKey) return reject();
   const root = single(raw, rootKey);
@@ -684,6 +687,7 @@ export async function collectNativeChartParts(
   entries: Record<string, Uint8Array>,
   readPart: (part: string) => Promise<Uint8Array | undefined>,
   archiveNames: readonly string[] = Object.keys(entries),
+  decodedTexts?: ReadonlyMap<string, string>,
 ): Promise<NativeChartPackage> {
   const parts = new Set<string>();
   const charts: NativeChartPart[] = [];
@@ -696,16 +700,31 @@ export async function collectNativeChartParts(
   const orientationChecked = new WeakSet<Uint8Array>();
   const consumedImageRelationships = new Set<string>();
   let mediaBytes = 0;
-  const hasDrawing = Object.entries(entries).some(
-    ([part, bytes]) =>
-      (/^xl\/worksheets\/[^/]+\.xml$/i.test(part) &&
-        (values(child(parseXml(bytes), "worksheet").drawing).length > 0 ||
-          values(child(parseXml(bytes), "worksheet").picture).length > 0)) ||
-      (part.toLowerCase() === "[content_types].xml" &&
-        (strFromU8(bytes).includes(DRAWING_MIME) || strFromU8(bytes).includes("image/"))) ||
-      (part.endsWith(".rels") &&
-        ["drawing", "image"].some((kind) => strFromU8(bytes).includes(`${REL_NS}/${kind}`))),
-  );
+  const textOf = (part: string, bytes: Uint8Array): string =>
+    decodedTexts?.get(part) ?? strFromU8(bytes);
+  const worksheetXmlCache = new WeakMap<Uint8Array, XmlNode>();
+  const parseWorksheet = (part: string, bytes: Uint8Array): XmlNode => {
+    const cached = worksheetXmlCache.get(bytes);
+    if (cached) return cached;
+    const parsed = parseXml(textOf(part, bytes));
+    worksheetXmlCache.set(bytes, parsed);
+    return parsed;
+  };
+  const hasDrawing = Object.entries(entries).some(([part, bytes]) => {
+    if (/^xl\/worksheets\/[^/]+\.xml$/i.test(part)) {
+      const worksheet = child(parseWorksheet(part, bytes), "worksheet");
+      return values(worksheet.drawing).length > 0 || values(worksheet.picture).length > 0;
+    }
+    if (part.toLowerCase() === "[content_types].xml") {
+      const text = textOf(part, bytes);
+      return text.includes(DRAWING_MIME) || text.includes("image/");
+    }
+    if (part.endsWith(".rels")) {
+      const text = textOf(part, bytes);
+      return ["drawing", "image"].some((kind) => text.includes(`${REL_NS}/${kind}`));
+    }
+    return false;
+  });
   if (!hasDrawing) {
     if (archiveNames.some((name) => /^xl\/media\//i.test(name) && !name.endsWith("/")))
       rejectNativePicture("xl/media");
@@ -723,7 +742,14 @@ export async function collectNativeChartParts(
     const result = new Map<string, Relation>();
     if (!bytes) return result;
     entries[path] = bytes;
-    const root = strictRoot(bytes, "Relationships", PACKAGE_NS, [PACKAGE_NS], false, path);
+    const root = strictRoot(
+      textOf(path, bytes),
+      "Relationships",
+      PACKAGE_NS,
+      [PACKAGE_NS],
+      false,
+      path,
+    );
     only(root, ["Relationship"]);
     if (values(root.Relationship).length !== nodes(root.Relationship).length) reject();
     for (const relation of nodes(root.Relationship)) {
@@ -751,7 +777,7 @@ export async function collectNativeChartParts(
     return result;
   };
   const typeRoot = strictRoot(
-    await read("[Content_Types].xml"),
+    textOf("[Content_Types].xml", await read("[Content_Types].xml")),
     "Types",
     TYPES_NS,
     [TYPES_NS],
@@ -798,7 +824,10 @@ export async function collectNativeChartParts(
     parts.add(key);
     return resource;
   };
-  const workbook = child(parseXml(await read("xl/workbook.xml")), "workbook");
+  const workbook = child(
+    parseXml(textOf("xl/workbook.xml", await read("xl/workbook.xml"))),
+    "workbook",
+  );
   const workbookRels = await rels("xl/workbook.xml");
   let textBoxTheme: ReturnType<typeof readNativeTextBoxTheme> | undefined;
   const getTextBoxTheme = async () => {
@@ -834,7 +863,7 @@ export async function collectNativeChartParts(
         if (!bytes) reject();
         // The shared theme parser validates consumed fields, but does not reject
         // additional document roots. Do not inherit that permissive boundary here.
-        const raw = preservedParser.parse(strFromU8(bytes)) as XmlNode;
+        const raw = preservedParser.parse(textOf(relation!.target, bytes)) as XmlNode;
         const roots = Object.keys(raw).filter((key) => !key.startsWith("?"));
         if (
           roots.length !== 1 ||
@@ -873,7 +902,8 @@ export async function collectNativeChartParts(
     if (!sheetRelation || sheetRelation.type !== `${REL_NS}/worksheet`) continue;
     const sheetPart = sheetRelation.target;
     const worksheetBytes = await read(sheetPart);
-    const worksheet = child(parseXml(worksheetBytes), "worksheet");
+    const worksheetText = textOf(sheetPart, worksheetBytes);
+    const worksheet = child(parseWorksheet(sheetPart, worksheetBytes), "worksheet");
     const sheetRels = await rels(sheetPart, true);
     const backgroundNodes = values(worksheet.picture);
     const imageRelationships = [...sheetRels.entries()].filter(
@@ -882,7 +912,7 @@ export async function collectNativeChartParts(
     if (backgroundNodes.length || imageRelationships.length) {
       if (backgroundNodes.length !== 1 || imageRelationships.length !== 1)
         rejectNativePicture(`${sheetPart}.picture`);
-      const id = worksheetDrawingId(worksheetBytes, "picture");
+      const id = worksheetDrawingId(worksheetText, "picture");
       const relationship = sheetRels.get(id);
       if (!relationship || relationship.type !== `${REL_NS}/image`)
         rejectNativePicture(`${sheetPart}.picture`);
@@ -903,7 +933,7 @@ export async function collectNativeChartParts(
     );
     if (!drawingNodes.length && !drawingRels.length) continue;
     if (drawingNodes.length !== 1 || drawingRels.length !== 1) reject();
-    const drawingRelation = sheetRels.get(worksheetDrawingId(worksheetBytes));
+    const drawingRelation = sheetRels.get(worksheetDrawingId(worksheetText));
     if (
       !drawingRelation ||
       drawingRelation.type !== `${REL_NS}/drawing` ||
@@ -913,8 +943,9 @@ export async function collectNativeChartParts(
     const drawingPart = drawingRelation.target;
     claimed.add(drawingPart.toLowerCase());
     const drawingBytes = await read(drawingPart);
+    const drawingText = textOf(drawingPart, drawingBytes);
     const drawing = strictRoot(
-      drawingBytes,
+      drawingText,
       "wsDr",
       DRAWING_NS,
       [DRAWING_NS, ART_NS, CHART_NS],
@@ -925,7 +956,7 @@ export async function collectNativeChartParts(
     const drawingRelations = await rels(drawingPart);
     const used = new Set<string>();
     const objectIds = new Set<string>();
-    const anchors = orderedAnchors(drawingBytes, drawing);
+    const anchors = orderedAnchors(drawingText, drawing);
     if (
       anchors.length !==
       values(drawing.oneCellAnchor).length +
@@ -1035,7 +1066,7 @@ export async function collectNativeChartParts(
       claimed.add(relation.target.toLowerCase());
       const chartPart = relation.target;
       const chartSpace = strictRoot(
-        await read(chartPart),
+        textOf(chartPart, await read(chartPart)),
         "chartSpace",
         CHART_NS,
         [CHART_NS, ART_NS, MC_NS, C14_NS, WPS_CHART_NS],
@@ -1207,7 +1238,7 @@ export async function collectNativeChartParts(
         companionTypes.add(relation.type);
         claimed.add(relation.target.toLowerCase());
         strictRoot(
-          await read(relation.target),
+          textOf(relation.target, await read(relation.target)),
           style ? "chartStyle" : "colorStyle",
           STYLE_NS,
           [STYLE_NS, ART_NS],
@@ -1269,7 +1300,9 @@ export async function collectNativeChartParts(
     if (mime.startsWith("image/") && !parts.has(part)) rejectNativePicture(part);
   for (const [part, bytes] of Object.entries(entries)) {
     if (!part.endsWith(".rels")) continue;
-    for (const relation of nodes(child(parseXml(bytes), "Relationships").Relationship))
+    for (const relation of nodes(
+      child(parseXml(textOf(part, bytes)), "Relationships").Relationship,
+    ))
       if (
         attr(relation, "Type").endsWith("/image") &&
         !consumedImageRelationships.has(`${part}#${attr(relation, "Id")}`)

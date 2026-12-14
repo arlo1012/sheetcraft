@@ -1,13 +1,17 @@
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { describe, expect, test, vi } from "vitest";
 import {
+  createSheet,
   createWorkbook,
   getActiveSheet,
+  insertSheet,
   setCellContent,
   setCellNote,
+  setCellStyle,
   setColumnWidth,
   setRowHeight,
 } from "@sheetcraft/core/workbook";
+import { nativeColumnFixture } from "./charts/native-column-fixture.js";
 
 describe("OoxmlPackage single-pass codec & P0 optimizations", () => {
   test("decodeWithNativeXlsx unzips once and encodeWithNativeXlsx zips once", async () => {
@@ -202,4 +206,130 @@ describe("OoxmlPackage single-pass codec & P0 optimizations", () => {
       XlsxCompatibilityError,
     );
   });
+
+  test("seeds OoxmlPackage textCache and avoids duplicate parseXml calls across decodeXlsx", async () => {
+    vi.resetModules();
+    const actualFflate = await vi.importActual<typeof import("fflate/browser")>("fflate/browser");
+    const actualPivotXml =
+      await vi.importActual<typeof import("../pivot-xml.js")>("../pivot-xml.js");
+    const strFromU8Spy = vi.fn(actualFflate.strFromU8);
+    const parseXmlSpy = vi.fn(actualPivotXml.parseXml);
+
+    vi.doMock("fflate/browser", () => ({
+      ...actualFflate,
+      strFromU8: strFromU8Spy,
+    }));
+    vi.doMock("../pivot-xml.js", () => ({
+      ...actualPivotXml,
+      parseXml: parseXmlSpy,
+    }));
+
+    try {
+      const { encodeXlsx, decodeXlsx } = await import("../index.js");
+      const { OoxmlPackage } = await import("../ooxml-package.js");
+      const { preflightAndExtractXlsxArchive } = await import("../zip-preflight.js");
+      const { collectNativeChartParts } = await import("../chart-package-parts.js");
+
+      const workbook = createWorkbook({ id: "w-cache", sheetId: "s1", sheetName: "First" });
+      const first = getActiveSheet(workbook);
+      setCellContent(first, { row: 0, column: 0 }, { kind: "literal", value: 42 });
+      setCellStyle(first, { row: 0, column: 0 }, { bold: true, textColor: "#112233" });
+      const second = createSheet("Second", "s2");
+      insertSheet(workbook, second);
+      setCellContent(
+        second,
+        { row: 0, column: 0 },
+        { kind: "formula", formula: { source: "=1+1" } },
+      );
+
+      const encoded = await encodeXlsx(workbook);
+      const rawEntries = actualFflate.unzipSync(encoded.bytes);
+      const preDecoded = new Map([
+        ["xl/workbook.xml", actualFflate.strFromU8(rawEntries["xl/workbook.xml"]!)],
+      ]);
+
+      // 1. Constructor, fromValidatedEntries, and fromValidatedBytes seed textCache without strFromU8.
+      strFromU8Spy.mockClear();
+      const seeded = new OoxmlPackage(rawEntries, undefined, preDecoded);
+      expect(seeded.getText("xl/workbook.xml")).toBe(preDecoded.get("xl/workbook.xml"));
+      expect(strFromU8Spy).not.toHaveBeenCalled();
+
+      strFromU8Spy.mockClear();
+      const validated = OoxmlPackage.fromValidatedEntries(rawEntries, preDecoded);
+      expect(validated.getText("xl/workbook.xml")).toBe(preDecoded.get("xl/workbook.xml"));
+      expect(validated.getText("xl/worksheets/sheet1.xml")).toContain("<worksheet");
+      expect(validated.getText("xl/styles.xml")).toContain("<styleSheet");
+      expect(validated.getValidatedXml("xl/styles.xml")).toBeDefined();
+      expect(validated.getValidatedXml("xl/theme/theme1.xml")).toBeDefined();
+      expect(strFromU8Spy).not.toHaveBeenCalled();
+
+      strFromU8Spy.mockClear();
+      const validatedFromBytes = OoxmlPackage.fromValidatedBytes(encoded.bytes);
+      expect(validatedFromBytes.getText("xl/workbook.xml")).toContain("<workbook");
+      expect(validatedFromBytes.getText("xl/worksheets/sheet1.xml")).toContain("<worksheet");
+      expect(validatedFromBytes.getValidatedXml("xl/styles.xml")).toBeDefined();
+      expect(strFromU8Spy).not.toHaveBeenCalled();
+
+      // 2. preflightAndExtractXlsxArchive preserves exact-case keys in decodedTexts.
+      const preflighted = await preflightAndExtractXlsxArchive(encoded.bytes);
+      expect(preflighted.decodedTexts.has("[Content_Types].xml")).toBe(true);
+      expect(preflighted.decodedTexts.has("[content_types].xml")).toBe(false);
+      expect(preflighted.decodedTexts.has("xl/worksheets/sheet1.xml")).toBe(true);
+
+      // 3. collectNativeChartParts parses each worksheet at most once in hasDrawing and uses decodedTexts.
+      strFromU8Spy.mockClear();
+      parseXmlSpy.mockClear();
+      await collectNativeChartParts(
+        preflighted.entries,
+        async (part) => preflighted.entries[part],
+        undefined,
+        preflighted.decodedTexts,
+      );
+      const worksheetParsesInHasDrawing = parseXmlSpy.mock.calls.filter(
+        ([input]) => typeof input === "string" && input.includes("<worksheet"),
+      );
+      expect(worksheetParsesInHasDrawing).toHaveLength(2);
+      expect(strFromU8Spy).not.toHaveBeenCalled();
+
+      // 4. Full decodeXlsx parses styles/theme once and each worksheet once per stage (no duplicate hasDrawing/styles/theme parses).
+      parseXmlSpy.mockClear();
+      const decoded = await decodeXlsx(encoded.bytes);
+      const parseInputs = parseXmlSpy.mock.calls.map(([input]) => String(input));
+      expect(parseInputs.filter((source) => source.includes("<styleSheet"))).toHaveLength(1);
+      expect(parseInputs.filter((source) => source.includes("<a:theme"))).toHaveLength(1);
+      expect(parseInputs.filter((source) => source.includes("<worksheet"))).toHaveLength(4);
+      expect(decoded.workbook.sheets.size).toBe(2);
+    } finally {
+      vi.doUnmock("../pivot-xml.js");
+      vi.doUnmock("fflate/browser");
+      vi.resetModules();
+    }
+  }, 15_000);
+
+  test("reuses preflight nativeCharts in decodeXlsx without re-running collectNativeChartParts", async () => {
+    vi.resetModules();
+    const actualChartParts = await vi.importActual<typeof import("../chart-package-parts.js")>(
+      "../chart-package-parts.js",
+    );
+    const collectChartsSpy = vi.fn(actualChartParts.collectNativeChartParts);
+
+    vi.doMock("../chart-package-parts.js", () => ({
+      ...actualChartParts,
+      collectNativeChartParts: collectChartsSpy,
+    }));
+
+    try {
+      const { encodeXlsx, decodeXlsx } = await import("../index.js");
+      const { workbook } = nativeColumnFixture();
+      const encoded = await encodeXlsx(workbook);
+
+      collectChartsSpy.mockClear();
+      const decoded = await decodeXlsx(encoded.bytes);
+      expect(collectChartsSpy).toHaveBeenCalledTimes(1);
+      expect(getActiveSheet(decoded.workbook).drawings).toHaveLength(1);
+    } finally {
+      vi.doUnmock("../chart-package-parts.js");
+      vi.resetModules();
+    }
+  }, 15_000);
 });

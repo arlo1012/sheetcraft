@@ -31,7 +31,7 @@ test("one orientation scan per original source, even when plain reference appear
   expect(scan).toHaveBeenCalledTimes(1);
   scan.mockClear();
   await decodeXlsx(encoded.bytes);
-  // ZIP preflight and codec decode independently inspect newly decoded bytes.
-  // Each phase scans once, rather than once per referencing picture.
-  expect(scan).toHaveBeenCalledTimes(2);
+  // ZIP preflight scans each source image once and codec decode reuses its nativeCharts,
+  // rather than scanning once per referencing picture or duplicating preflight work.
+  expect(scan).toHaveBeenCalledTimes(1);
 });

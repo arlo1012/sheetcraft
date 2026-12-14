@@ -1,7 +1,11 @@
 import type { ArchiveEntries } from "./ooxml-package.js";
 import { CompatibilityReportBuilder } from "./report.js";
 import { collectSupportedPivotParts } from "./pivot-package-parts.js";
-import { collectNativeChartParts, UnsupportedChartDrawingError } from "./chart-package-parts.js";
+import {
+  collectNativeChartParts,
+  UnsupportedChartDrawingError,
+  type NativeChartPackage,
+} from "./chart-package-parts.js";
 import {
   XlsxAbortError,
   XlsxCompatibilityError,
@@ -26,6 +30,23 @@ type ZipEntry = Readonly<{
   uncompressedSize: number;
 }>;
 
+type Utf8FatalDecoder = { decode: (input?: Uint8Array) => string };
+let cachedUtf8Decoder: Utf8FatalDecoder | null | undefined;
+
+function getUtf8Decoder(): Utf8FatalDecoder | null {
+  if (cachedUtf8Decoder === undefined) {
+    const TextDecoderConstructor = (
+      globalThis as unknown as {
+        TextDecoder?: new (label?: string, options?: { fatal?: boolean }) => Utf8FatalDecoder;
+      }
+    ).TextDecoder;
+    cachedUtf8Decoder = TextDecoderConstructor
+      ? new TextDecoderConstructor("utf-8", { fatal: true })
+      : null;
+  }
+  return cachedUtf8Decoder;
+}
+
 function assertNotAborted(signal: AbortSignalLike | undefined): void {
   if (signal?.aborted) throw new XlsxAbortError();
 }
@@ -44,21 +65,10 @@ function readEntryName(
   utf8: boolean,
 ): string | null {
   if (!utf8) return readAscii(bytes, offset, length);
-  const TextDecoderConstructor = (
-    globalThis as unknown as {
-      TextDecoder?: new (
-        label?: string,
-        options?: { fatal?: boolean },
-      ) => {
-        decode: (input?: Uint8Array) => string;
-      };
-    }
-  ).TextDecoder;
-  if (!TextDecoderConstructor) return null;
+  const decoder = getUtf8Decoder();
+  if (!decoder) return null;
   try {
-    return new TextDecoderConstructor("utf-8", { fatal: true }).decode(
-      bytes.subarray(offset, offset + length),
-    );
+    return decoder.decode(bytes.subarray(offset, offset + length));
   } catch {
     return null;
   }
@@ -95,20 +105,11 @@ function decodeXml(bytes: Uint8Array): string | null {
   const hasUtf16Bom =
     (bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff);
   if (hasUtf16Bom) return null;
-  const TextDecoderConstructor = (
-    globalThis as unknown as {
-      TextDecoder?: new (
-        label?: string,
-        options?: { fatal?: boolean },
-      ) => {
-        decode: (input?: Uint8Array) => string;
-      };
-    }
-  ).TextDecoder;
-  if (!TextDecoderConstructor) return null;
+  const decoder = getUtf8Decoder();
+  if (!decoder) return null;
   let xml: string;
   try {
-    xml = new TextDecoderConstructor("utf-8", { fatal: true }).decode(bytes);
+    xml = decoder.decode(bytes);
   } catch {
     return null;
   }
@@ -226,7 +227,12 @@ async function runZipPreflight(
   bytes: Uint8Array,
   signal: AbortSignalLike | undefined,
   captureAll: boolean,
-): Promise<{ report: XlsxCompatibilityReport; entries: ArchiveEntries }> {
+): Promise<{
+  report: XlsxCompatibilityReport;
+  entries: ArchiveEntries;
+  nativeCharts: NativeChartPackage;
+  decodedTexts: Map<string, string>;
+}> {
   const report = new CompatibilityReportBuilder();
   assertNotAborted(signal);
   if (bytes.byteLength < 22 || bytes.byteLength > MAX_ARCHIVE_BYTES) fail("archive-limit", report);
@@ -321,7 +327,8 @@ async function runZipPreflight(
   }
   if (cursor !== directoryOffset + directorySize) fail("archive-invalid", report);
   const extractedEntries: ArchiveEntries = {};
-  const inspectedContents = new Map<string, Uint8Array>();
+  const decodedTexts = new Map<string, string>();
+  const inspectedContents: Array<{ name: string; lowerName: string; content: Uint8Array }> = [];
   const relationshipEntries: Record<string, Uint8Array> = {};
   const inspectedParts = new Set<string>();
   for (const entry of archiveEntries) {
@@ -349,7 +356,7 @@ async function runZipPreflight(
           });
         }
         if (inspect) {
-          inspectedContents.set(lowerName, content);
+          inspectedContents.push({ name: entry.name, lowerName, content });
           Object.defineProperty(relationshipEntries, entry.name, {
             value: content,
             enumerable: true,
@@ -379,13 +386,15 @@ async function runZipPreflight(
     )
   )
     fail("external-content", report);
-  for (const [name, content] of inspectedContents) {
+  for (const { name, lowerName, content } of inspectedContents) {
     const xml = decodeXml(content);
-    if (xml === null) fail("archive-invalid", report, name);
-    inspectXmlPart(name, xml, report);
+    if (xml === null) fail("archive-invalid", report, lowerName);
+    if (captureAll) decodedTexts.set(name, xml);
+    inspectXmlPart(lowerName, xml, report);
   }
   const archiveParts = new Map(materialEntries.map((entry) => [entry.name, entry]));
   let supportedPivotParts: ReadonlySet<string>;
+  let nativeCharts: NativeChartPackage;
   let supportedChartParts: ReadonlySet<string>;
   try {
     const readPart = async (part: string) => {
@@ -404,6 +413,7 @@ async function runZipPreflight(
       ) {
         const xml = decodeXml(content);
         if (xml === null) fail("archive-invalid", report, part);
+        if (captureAll) decodedTexts.set(part, xml);
         inspectXmlPart(part, xml, report);
         inspectedParts.add(part);
       }
@@ -418,13 +428,13 @@ async function runZipPreflight(
       return content;
     };
     supportedPivotParts = await collectSupportedPivotParts(relationshipEntries, readPart);
-    supportedChartParts = (
-      await collectNativeChartParts(
-        relationshipEntries,
-        readPart,
-        materialEntries.map((entry) => entry.name),
-      )
-    ).parts;
+    nativeCharts = await collectNativeChartParts(
+      relationshipEntries,
+      readPart,
+      materialEntries.map((entry) => entry.name),
+      captureAll ? decodedTexts : undefined,
+    );
+    supportedChartParts = nativeCharts.parts;
   } catch (error) {
     if (error instanceof XlsxAbortError || error instanceof XlsxCompatibilityError) throw error;
     if (error instanceof UnsupportedChartDrawingError) fail("drawing-or-media", report, error.part);
@@ -477,7 +487,7 @@ async function runZipPreflight(
       "The XLSX archive contains unsupported content.",
       report.build(),
     );
-  return { report: report.build(), entries: extractedEntries };
+  return { report: report.build(), entries: extractedEntries, nativeCharts, decodedTexts };
 }
 
 /**
@@ -497,6 +507,11 @@ export async function preflightXlsxArchive(
 export async function preflightAndExtractXlsxArchive(
   bytes: Uint8Array,
   signal?: AbortSignalLike,
-): Promise<{ report: XlsxCompatibilityReport; entries: ArchiveEntries }> {
+): Promise<{
+  report: XlsxCompatibilityReport;
+  entries: ArchiveEntries;
+  nativeCharts: NativeChartPackage;
+  decodedTexts: Map<string, string>;
+}> {
   return runZipPreflight(bytes, signal, true);
 }

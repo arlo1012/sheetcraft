@@ -271,7 +271,11 @@ describe("generated XLSX worksheet child ordering", () => {
       text: "Preserved note",
       author: "Ada",
     });
-    expect(getCellSparkline(restored, { row: 4, column: 0 })).toEqual(sparkline);
+    expect(getCellSparkline(restored, { row: 4, column: 0 })).toEqual({
+      ...sparkline,
+      negativePoints: true,
+      markerColor: sparkline.color,
+    });
     expect(restored.pageSetup).toMatchObject({
       orientation: "landscape",
       rowBreaks: [2],

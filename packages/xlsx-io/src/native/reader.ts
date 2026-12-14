@@ -71,8 +71,8 @@ function views(root: XmlNode, kind: "workbookView" | "sheetView"): Record<string
     return result;
   });
 }
-function styleAt(styles: NativeStyle[], id: string): NativeStyle {
-  const index = integer(id, 0);
+function styleAt(styles: NativeStyle[], id: string | number): NativeStyle {
+  const index = typeof id === "number" ? id : integer(id, 0);
   if (!styles[index]) throw new Error("Invalid XLSX cell style index.");
   return styles[index]!;
 }
@@ -169,17 +169,23 @@ function readWorksheet(
       if (position.row !== index || row.cells.has(position.column))
         throw new Error("Invalid XLSX cell position.");
       nextColumn = position.column + 1;
+      const styleId = source["@_s"] === undefined ? undefined : integer(attr(source, "s"), 0);
       const style =
-        source["@_s"] === undefined
+        styleId === undefined
           ? { ...columnStyles.get(position.column), ...rowStyle }
-          : styleAt(styles, attr(source, "s"));
+          : styleAt(styles, styleId);
       // A present cell with no local or inherited style still uses cell XF zero.
       const resolvedStyle =
-        source["@_s"] === undefined && !rowStyle && !columnStyles.has(position.column)
+        styleId === undefined && !rowStyle && !columnStyles.has(position.column)
           ? styles[0]!
           : style;
       const value = cellValue(source, strings);
-      const cell: NativeCell = { address: reference, value, style: resolvedStyle };
+      const cell: NativeCell = {
+        address: reference,
+        value,
+        style: resolvedStyle,
+        ...(styleId === undefined ? {} : { styleId }),
+      };
       if (typeof resolvedStyle.numFmt === "string") cell.numFmt = resolvedStyle.numFmt;
       if (source.f !== undefined) {
         const formula = typeof source.f === "object" ? (source.f as XmlNode) : {};
@@ -249,13 +255,11 @@ export function readNativeWorkbook(source: OoxmlPackage | Uint8Array): NativeWor
   const themePart = partByType("theme");
   for (const part of [stylesPart, stringsPart, themePart])
     if (part !== undefined && !pkg.has(part)) throw new Error(`Missing linked XLSX part: ${part}`);
-  const theme = themePart ? pkg.getBytes(themePart) : undefined;
-  const stylesXml = stylesPart ? pkg.getBytes(stylesPart) : pkg.getBytes("xl/styles.xml");
-  const styles = readStyles(stylesXml, theme);
-  const palette = colorPalette(
-    theme,
-    stylesXml ? child(pkg.getValidatedXml(stylesPart ?? "xl/styles.xml"), "styleSheet") : undefined,
-  );
+  const themeXml = themePart ? pkg.getValidatedXml(themePart) : undefined;
+  const resolvedStylesPart = stylesPart ?? (pkg.has("xl/styles.xml") ? "xl/styles.xml" : undefined);
+  const stylesXml = resolvedStylesPart ? pkg.getValidatedXml(resolvedStylesPart) : undefined;
+  const palette = colorPalette(themeXml, stylesXml ? child(stylesXml, "styleSheet") : undefined);
+  const styles = readStyles(stylesXml, themeXml, palette);
   const strings = stringsPart
     ? nodes(child(pkg.getValidatedXml(stringsPart), "sst").si).map(richText)
     : [];

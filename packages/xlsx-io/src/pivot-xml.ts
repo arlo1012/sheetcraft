@@ -34,9 +34,9 @@ const parser = new XMLParser({
   parseTagValue: false,
   trimValues: false,
 });
-export function parseXml(bytes: Uint8Array | undefined): XmlNode {
-  if (!bytes) throw new Error("Missing pivot part.");
-  const source = strFromU8(bytes);
+export function parseXml(input: Uint8Array | string | undefined): XmlNode {
+  if (input === undefined) throw new Error("Missing pivot part.");
+  const source = typeof input === "string" ? input : strFromU8(input);
   if (/<!DOCTYPE|<!ENTITY/i.test(source) || XMLValidator.validate(source) !== true)
     throw new Error("Invalid pivot XML.");
   return parser.parse(source) as XmlNode;

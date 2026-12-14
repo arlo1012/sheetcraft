@@ -839,7 +839,7 @@ describe("XLSX IO", () => {
     expect(encoded.report.issues).toEqual([
       expect.objectContaining({
         code: "formula-not-calculated",
-        locations: ["Sheet1!D1", "Sheet1!I1"],
+        locations: ["Sheet1!D1"],
       }),
     ]);
     const worksheetXml = xlsxEntryText(encoded.bytes, "xl/worksheets/sheet1.xml").replace(
@@ -853,7 +853,7 @@ describe("XLSX IO", () => {
     expect(worksheetXml).toContain('<c r="F1" t="str"><f>&quot;&quot;</f><v></v></c>');
     expect(worksheetXml).toContain('<c r="G1" t="b"><f>1=1</f><v>1</v></c>');
     expect(worksheetXml).toContain('<c r="H1"><f>1-1</f><v>0</v></c>');
-    expect(worksheetXml).toContain('<c r="I1"><f>Z1</f></c>');
+    expect(worksheetXml).toContain('<c r="I1"><f>Z1</f><v>0</v></c>');
     expect(worksheetXml).toContain('<c r="J1" t="b"><f>1=2</f><v>0</v></c>');
     expect(worksheetXml).toContain(
       '<c r="K1" t="str"><f>&quot;cached text&quot;</f><v>cached text</v></c>',
@@ -865,7 +865,7 @@ describe("XLSX IO", () => {
         // Native OOXML preserves the explicit empty-string cache at F1 too.
         expect.objectContaining({
           code: "formula-cache-discarded",
-          count: 8,
+          count: 9,
           locations: [
             "Sheet1!B1",
             "Sheet1!C1",
@@ -873,6 +873,7 @@ describe("XLSX IO", () => {
             "Sheet1!F1",
             "Sheet1!G1",
             "Sheet1!H1",
+            "Sheet1!I1",
             "Sheet1!J1",
             "Sheet1!K1",
           ],
