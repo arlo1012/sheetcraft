@@ -1,5 +1,5 @@
 import { strToU8 } from "fflate/browser";
-import { MAIN_NS, PACKAGE_NS, REL_NS, addRelationship, xml } from "../pivot-xml.js";
+import { MAIN_NS, PACKAGE_NS, REL_NS, addRelationship, relationships, xml } from "../pivot-xml.js";
 import { OoxmlPackageBuilder } from "../ooxml-package.js";
 import type { NativeCell, NativeSheetData, NativeWorkbookData } from "./model.js";
 import { NativeStyleWriter } from "./writer-styles.js";
@@ -13,6 +13,17 @@ import { xlsxFormula } from "./writer-formulas.js";
 const HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const CONTENT_NS = "http://schemas.openxmlformats.org/package/2006/content-types";
 const SPREADSHEET_CONTENT = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
+export const XDA_NS = "http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray";
+export const XLDAPR_METADATA_TYPE =
+  '<metadataType name="XLDAPR" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1" cellMeta="1"/>';
+export const XLDAPR_FUTURE_METADATA =
+  '<futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata>';
+export const XLDAPR_CELL_METADATA =
+  '<cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata>';
+
+function dynamicArrayMetadataXml(): string {
+  return `${HEADER}<metadata xmlns="${MAIN_NS}" xmlns:xda="${XDA_NS}"><metadataTypes count="1">${XLDAPR_METADATA_TYPE}</metadataTypes>${XLDAPR_FUTURE_METADATA}${XLDAPR_CELL_METADATA}</metadata>`;
+}
 
 function columnLabel(number: number): string {
   let label = "";
@@ -44,7 +55,11 @@ function scalarValue(value: unknown, date1904: boolean): { type?: string; conten
   throw new Error("Unsupported native XLSX cell value.");
 }
 
-function cellXml(cell: NativeCell, styles: NativeStyleWriter, date1904: boolean): string {
+function cellXml(
+  cell: NativeCell,
+  styles: NativeStyleWriter,
+  date1904: boolean,
+): { xml: string; dynamicArray: boolean } {
   const styleId = styles.cellStyle(cell);
   const attrs = ` r="${xml(cell.address)}"${styleId ? ` s="${styleId}"` : ""}`;
   const record =
@@ -55,7 +70,13 @@ function cellXml(cell: NativeCell, styles: NativeStyleWriter, date1904: boolean)
     cell.formula ?? (typeof record?.formula === "string" ? record.formula : undefined);
   if (formula !== undefined) {
     const cached = scalarValue(cell.result !== undefined ? cell.result : record?.result, date1904);
-    return `<c${attrs}${cached.type ? ` t="${cached.type}"` : ""}><f>${xml(xlsxFormula(formula))}</f>${cached.content}</c>`;
+    const dynamicRef = cell.dynamicArrayRef;
+    const cmAttr = dynamicRef ? ' cm="1"' : "";
+    const formulaTag = dynamicRef ? `<f t="array" ref="${xml(dynamicRef)}">` : "<f>";
+    return {
+      xml: `<c${attrs}${cached.type ? ` t="${cached.type}"` : ""}${cmAttr}>${formulaTag}${xml(xlsxFormula(formula))}</f>${cached.content}</c>`,
+      dynamicArray: Boolean(dynamicRef),
+    };
   }
   let value = cell.value;
   if (Array.isArray(record?.richText))
@@ -64,11 +85,17 @@ function cellXml(cell: NativeCell, styles: NativeStyleWriter, date1904: boolean)
       .join("");
   else if (typeof record?.text === "string") value = record.text;
   if (typeof value === "string")
-    return `<c${attrs} t="inlineStr"><is><t xml:space="preserve">${xlsxText(value)}</t></is></c>`;
+    return {
+      xml: `<c${attrs} t="inlineStr"><is><t xml:space="preserve">${xlsxText(value)}</t></is></c>`,
+      dynamicArray: false,
+    };
   const scalar = scalarValue(value, date1904);
   // Feature finalizers append style bindings to opening tags. Keep empty cells
   // paired too, so they never append an attribute after a self-closing slash.
-  return `<c${attrs}${scalar.type ? ` t="${scalar.type}"` : ""}>${scalar.content}</c>`;
+  return {
+    xml: `<c${attrs}${scalar.type ? ` t="${scalar.type}"` : ""}>${scalar.content}</c>`,
+    dynamicArray: false,
+  };
 }
 
 function sheetViewsXml(sheet: NativeSheetData): string {
@@ -157,7 +184,8 @@ function sheetXml(
   styles: NativeStyleWriter,
   date1904: boolean,
   attachments: { drawing?: string; legacyDrawing?: string },
-): string {
+): { xml: string; hasDynamicArrays: boolean } {
+  let hasDynamicArrays = false;
   const properties = sheet.properties.tabColor?.argb
     ? `<sheetPr>${`<tabColor rgb="${xml(sheet.properties.tabColor.argb)}"/>`}</sheetPr>`
     : "";
@@ -178,7 +206,11 @@ function sheetXml(
       const attrs = ` r="${row.number}"${row.height !== undefined ? ` ht="${row.height}" customHeight="1"` : ""}${row.hidden ? ' hidden="1"' : ""}`;
       const cells = [...row.cells.entries()]
         .sort(([a], [b]) => a - b)
-        .map(([, cell]) => cellXml(cell, styles, date1904))
+        .map(([, cell]) => {
+          const rendered = cellXml(cell, styles, date1904);
+          if (rendered.dynamicArray) hasDynamicArrays = true;
+          return rendered.xml;
+        })
         .join("");
       return `<row${attrs}>${cells}</row>`;
     })
@@ -186,7 +218,10 @@ function sheetXml(
   const merges = sheet.merges.length
     ? `<mergeCells count="${sheet.merges.length}">${sheet.merges.map((ref) => `<mergeCell ref="${xml(ref)}"/>`).join("")}</mergeCells>`
     : "";
-  return `${HEADER}<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">${properties}<dimension ref="${dimension(sheet)}"/>${sheetViewsXml(sheet)}${format}${cols}<sheetData>${data}</sheetData>${autoFilterXml(sheet.autoFilter)}${merges}<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>${attachments.drawing ? `<drawing r:id="${attachments.drawing}"/>` : ""}${attachments.legacyDrawing ? `<legacyDrawing r:id="${attachments.legacyDrawing}"/>` : ""}</worksheet>`;
+  return {
+    xml: `${HEADER}<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">${properties}<dimension ref="${dimension(sheet)}"/>${sheetViewsXml(sheet)}${format}${cols}<sheetData>${data}</sheetData>${autoFilterXml(sheet.autoFilter)}${merges}<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>${attachments.drawing ? `<drawing r:id="${attachments.drawing}"/>` : ""}${attachments.legacyDrawing ? `<legacyDrawing r:id="${attachments.legacyDrawing}"/>` : ""}</worksheet>`,
+    hasDynamicArrays,
+  };
 }
 
 function workbookXml(workbook: NativeWorkbookData, sheetIds: string[]): string {
@@ -253,13 +288,14 @@ export function buildNativeWorkbookPackage(workbook: NativeWorkbookData): OoxmlP
       contentType: "application/vnd.openxmlformats-officedocument.theme+xml",
     },
   ];
+  let hasDynamicArrays = false;
   const sheetIds = workbook.sheets.map((sheet, index) => {
     const number = index + 1;
     const part = `xl/worksheets/sheet${number}.xml`;
     const attachments = writeNativeSheetAttachments(entries, sheet, workbook.images, number);
-    entries[part] = strToU8(
-      sheetXml(sheet, styles, Boolean(workbook.properties.date1904), attachments),
-    );
+    const rendered = sheetXml(sheet, styles, Boolean(workbook.properties.date1904), attachments);
+    if (rendered.hasDynamicArrays) hasDynamicArrays = true;
+    entries[part] = strToU8(rendered.xml);
     partTypes.push(
       { part, contentType: `${SPREADSHEET_CONTENT}worksheet+xml` },
       ...attachments.partTypes,
@@ -273,6 +309,22 @@ export function buildNativeWorkbookPackage(workbook: NativeWorkbookData): OoxmlP
   });
   addRelationship(entries, "xl/workbook.xml", "styles", "styles.xml");
   addRelationship(entries, "xl/workbook.xml", "theme", "theme/theme1.xml");
+  if (hasDynamicArrays) {
+    entries["xl/metadata.xml"] = strToU8(dynamicArrayMetadataXml());
+    if (!partTypes.some((entry) => entry.part === "xl/metadata.xml")) {
+      partTypes.push({
+        part: "xl/metadata.xml",
+        contentType: `${SPREADSHEET_CONTENT}sheetMetadata+xml`,
+      });
+    }
+    const existingWorkbookRels = relationships(entries, "xl/workbook.xml");
+    const hasSheetMetadataRel = [...existingWorkbookRels.values()].some(
+      (rel) => rel.type === `${REL_NS}/sheetMetadata` || rel.target === "xl/metadata.xml",
+    );
+    if (!hasSheetMetadataRel) {
+      addRelationship(entries, "xl/workbook.xml", "sheetMetadata", "metadata.xml");
+    }
+  }
   writeNativeDefaultTheme(entries);
   entries["xl/workbook.xml"] = strToU8(workbookXml(workbook, sheetIds));
   entries["xl/styles.xml"] = strToU8(styles.xml());

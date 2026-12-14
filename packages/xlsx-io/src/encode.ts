@@ -2,8 +2,11 @@ import { createSheetFilterHiddenRowIntervals } from "@sheetcraft/core/commands";
 import type { SheetConditionalFormatRule } from "@sheetcraft/core/conditional-formatting";
 import {
   FORMULA_ERROR_TOKENS,
+  isFormulaArray,
   isFormulaError,
+  normalizeFormulaFunctionName,
   parseFormula,
+  type FormulaExpression,
   type FormulaValue,
 } from "@sheetcraft/core/formula";
 import type { SheetPageSetup } from "@sheetcraft/core/page-setup";
@@ -15,6 +18,7 @@ import {
   createWorkbookEvaluator,
   getDefaultColumnWidth,
   getDefaultRowHeight,
+  MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
   normalizeCellStyleForBinding,
   type Sheet,
@@ -97,6 +101,39 @@ function isSimulationTableFormula(source: string): boolean {
     parsed.ast.expression.kind === "function" &&
     parsed.ast.expression.name.toUpperCase() === "SIMTABLE"
   );
+}
+
+const DYNAMIC_ARRAY_FUNCTIONS = new Set([
+  "SEQUENCE",
+  "FILTER",
+  "SORT",
+  "UNIQUE",
+  "TAKE",
+  "DROP",
+  "HSTACK",
+  "VSTACK",
+  "CHOOSECOLS",
+  "CHOOSEROWS",
+  "TRANSPOSE",
+]);
+
+function hasDynamicArrayAst(source: string): boolean {
+  const parsed = parseFormula(source);
+  if (!parsed.ok) return false;
+  const pending: FormulaExpression[] = [parsed.ast.expression];
+  while (pending.length) {
+    const next = pending.pop()!;
+    if (next.kind === "spill" || next.kind === "array") return true;
+    if (next.kind === "function") {
+      if (DYNAMIC_ARRAY_FUNCTIONS.has(normalizeFormulaFunctionName(next.name))) return true;
+      pending.push(...next.args);
+    } else if (next.kind === "unary") {
+      pending.push(next.operand);
+    } else if (next.kind === "binary") {
+      pending.push(next.left, next.right);
+    }
+  }
+  return false;
 }
 
 function formulaSnapshotValue(value: FormulaValue): unknown {
@@ -435,7 +472,8 @@ export async function encodeWithNativeXlsx(
           outputCell.value = formulaSnapshotValue(evaluator.getComputedValue({ row, column }));
           addWarning(report, "feature-omitted", issueLocation);
         } else {
-          const result = isFormulaCacheEligible(sheet.id, row, column)
+          const eligible = isFormulaCacheEligible(sheet.id, row, column);
+          const result = eligible
             ? formulaCacheValue(evaluator.getComputedValue({ row, column }))
             : iterativeFormulaCache(sheet.id, row, column);
           outputCell.value = {
@@ -448,6 +486,19 @@ export async function encodeWithNativeXlsx(
             ...(result !== undefined ? { result } : {}),
           };
           if (result === undefined) addWarning(report, "formula-not-calculated", issueLocation);
+          const runtime = eligible ? evaluator.getRuntimeValue?.({ row, column }) : undefined;
+          const isArrayRuntime = runtime !== undefined && isFormulaArray(runtime);
+          const rows = isArrayRuntime ? runtime.rows.length : 1;
+          const cols = isArrayRuntime ? (runtime.rows[0]?.length ?? 1) : 1;
+          const spillsMultiple = isArrayRuntime && (rows > 1 || cols > 1);
+          if (hasDynamicArrayAst(cell.content.formula.source) || spillsMultiple) {
+            const endRow = row + rows - 1;
+            const endColumn = column + cols - 1;
+            outputCell.dynamicArrayRef =
+              spillsMultiple && endRow < MAX_SHEET_ROWS && endColumn < MAX_SHEET_COLUMNS
+                ? `${cellRef}:${cellAddressLabel(endRow, endColumn)}`
+                : cellRef;
+          }
         }
       } else if (cell.content?.kind === "error")
         outputCell.value = {

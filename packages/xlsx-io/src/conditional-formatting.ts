@@ -21,6 +21,8 @@ import { translateFormulaForCopy } from "@sheetcraft/core/formula";
 import {
   CELL_BORDER_LINE_STYLES,
   CELL_FILL_PATTERNS,
+  MAX_CELL_FONT_SIZE,
+  MIN_CELL_FONT_SIZE,
   type CellBorder,
   type CellFillGradient,
   type CellFillPatternStyle,
@@ -28,6 +30,12 @@ import {
 import { CompatibilityReportBuilder } from "./report.js";
 import { fromExcelNumberFormat, toExcelNumberFormat } from "./number-format.js";
 import { columnIndex, columnLabel } from "./codec-shared.js";
+import { xlsxFormula } from "./native/writer-formulas.js";
+import {
+  createXlsxColorPalette,
+  resolveXlsxColorAttributes,
+  type XlsxColorPalette,
+} from "./xlsx-colors.js";
 import { attribute, decodeXmlEntities as decodeXml, escapeXml as encodeXml } from "./xml-text.js";
 
 type ConditionalFormatRead = {
@@ -81,11 +89,6 @@ function rangeReference(range: CellRange): string {
   return `${columnLabel(range.start.column)}${range.start.row + 1}:${columnLabel(range.end.column)}${range.end.row + 1}`;
 }
 
-function rgb(value: string | undefined): string | undefined {
-  if (!value || !/^(?:[0-9a-f]{2})?[0-9a-f]{6}$/i.test(value)) return undefined;
-  return `#${value.slice(-6).toUpperCase()}`;
-}
-
 function differentialBoolean(xml: string, element: string): boolean | undefined {
   const attrs = new RegExp(`<(?:[a-z_][\\w.-]*:)?${element}\\b([^>]*)\\/?\\s*>`, "i").exec(
     xml,
@@ -94,7 +97,10 @@ function differentialBoolean(xml: string, element: string): boolean | undefined 
   return !/^(0|false)$/i.test(attribute(attrs, "val") ?? "1");
 }
 
-export function readXlsxDxfStyle(xml: string | undefined): {
+export function readXlsxDxfStyle(
+  xml: string | undefined,
+  palette?: XlsxColorPalette,
+): {
   style: SheetConditionalFormatRule["style"];
   unsupported: boolean;
 } {
@@ -118,7 +124,8 @@ export function readXlsxDxfStyle(xml: string | undefined): {
     const size = childElements(font, "sz")[0];
     if (size) {
       const value = Number(attribute(size.attributes, "val"));
-      if (Number.isInteger(value) && value > 0) style.fontSize = value;
+      if (Number.isFinite(value) && value >= MIN_CELL_FONT_SIZE && value <= MAX_CELL_FONT_SIZE)
+        style.fontSize = value;
       else unsupported = true;
     }
     const underline = childElements(font, "u")[0];
@@ -139,7 +146,7 @@ export function readXlsxDxfStyle(xml: string | undefined): {
     }
     const color = childElements(font, "color")[0];
     if (color) {
-      const value = rgb(attribute(color.attributes, "rgb"));
+      const value = resolveXlsxColorAttributes(color.attributes, palette);
       if (value) style.textColor = value;
       else if (truthy(attribute(color.attributes, "auto"))) style.textColor = false;
       else unsupported = true;
@@ -161,8 +168,10 @@ export function readXlsxDxfStyle(xml: string | undefined): {
       const declaredPatternType = attribute(pattern.attributes, "patternType");
       const foreground = childElements(pattern.body, "fgColor")[0];
       const background = childElements(pattern.body, "bgColor")[0];
-      const foregroundColor = foreground && rgb(attribute(foreground.attributes, "rgb"));
-      const backgroundColor = background && rgb(attribute(background.attributes, "rgb"));
+      const foregroundColor =
+        foreground && resolveXlsxColorAttributes(foreground.attributes, palette);
+      const backgroundColor =
+        background && resolveXlsxColorAttributes(background.attributes, palette);
       // Some DXF writers omit patternType but use bgColor for a solid fill.
       const patternType = declaredPatternType ?? (foreground || background ? "solid" : "none");
       if (patternType === "none") {
@@ -184,7 +193,7 @@ export function readXlsxDxfStyle(xml: string | undefined): {
       const stops = childElements(gradient.body, "stop").map((stop) => {
         const position = Number(attribute(stop.attributes, "position"));
         const color = childElements(stop.body, "color")[0];
-        const value = color && rgb(attribute(color.attributes, "rgb"));
+        const value = color && resolveXlsxColorAttributes(color.attributes, palette);
         return Number.isFinite(position) && position >= 0 && position <= 1 && value
           ? { position, color: value }
           : undefined;
@@ -246,7 +255,7 @@ export function readXlsxDxfStyle(xml: string | undefined): {
       const lineStyle = attribute(entry.attributes, "style");
       if (lineStyle === undefined) return false;
       const color = childElements(entry.body, "color")[0];
-      const value = color && rgb(attribute(color.attributes, "rgb"));
+      const value = color && resolveXlsxColorAttributes(color.attributes, palette);
       return value && (CELL_BORDER_LINE_STYLES as readonly string[]).includes(lineStyle)
         ? { style: lineStyle as CellBorder["style"], color: value }
         : undefined;
@@ -302,6 +311,10 @@ function formulae(body: string): string[] {
       /<(?:[a-z_][\w.-]*:)?formula\b[^>]*>([\s\S]*?)<\/(?:[a-z_][\w.-]*:)?formula>/gi,
     ),
   ].map((match) => decodeXml(match[1] ?? ""));
+}
+
+function x14Formulae(body: string): string[] {
+  return childElements(body, "f").map((entry) => decodeXml(entry.body));
 }
 
 /** A cellIs formula may be a literal or an arbitrary Core formula expression. */
@@ -370,8 +383,9 @@ function readCondition(
   body: string,
   attrs: string,
   rangeAnchor?: CellAddress,
+  formulaValues?: readonly string[],
 ): SheetConditionalFormatRule["condition"] | null {
-  const values = formulae(body);
+  const values = formulaValues ?? formulae(body);
   if (type === "cellIs") {
     if (
       !operator ||
@@ -463,10 +477,7 @@ function hasUnsupportedThresholdSemantics(entries: readonly { attributes: string
 }
 
 function formulaForXlsx(formula: string, rowOffset: number, columnOffset: number): string {
-  return translateFormulaForCopy(formula, { row: rowOffset, column: columnOffset }).replace(
-    /^=/,
-    "",
-  );
+  return xlsxFormula(translateFormulaForCopy(formula, { row: rowOffset, column: columnOffset }));
 }
 
 function thresholdXml(
@@ -597,8 +608,8 @@ function x14DataBarThresholdXml(
   return x14ThresholdXml(threshold, rowOffset, columnOffset);
 }
 
-function readColor(attributes: string): string | undefined {
-  return rgb(attribute(attributes, "rgb"));
+function readColor(attributes: string, palette?: XlsxColorPalette): string | undefined {
+  return resolveXlsxColorAttributes(attributes, palette);
 }
 
 function baseVisualExtensionId(attributes: string, body: string): string | undefined {
@@ -612,12 +623,13 @@ type DataBarCondition = Extract<SheetConditionalFormatRule["condition"], { kind:
 function readX14DataBar(
   entry: { attributes: string; body: string },
   base: DataBarCondition,
+  palette?: XlsxColorPalette,
 ): DataBarCondition | null {
   const cfvo = childElements(entry.body, "cfvo");
   const minimum = cfvo[0] ? readX14DataBarThreshold(cfvo[0]) : base.minimum;
   const maximum = cfvo[1] ? readX14DataBarThreshold(cfvo[1]) : base.maximum;
   const fillColor =
-    readColor(childElements(entry.body, "fillColor")[0]?.attributes ?? "") ?? base.color;
+    readColor(childElements(entry.body, "fillColor")[0]?.attributes ?? "", palette) ?? base.color;
   const border = truthy(attribute(entry.attributes, "border"));
   const negativeSame = truthy(attribute(entry.attributes, "negativeBarColorSameAsPositive"));
   const negativeBorderSame =
@@ -625,14 +637,19 @@ function readX14DataBar(
     truthy(attribute(entry.attributes, "negativeBarBorderColorSameAsPositive"));
   const axisPosition = attribute(entry.attributes, "axisPosition") ?? "automatic";
   const direction = attribute(entry.attributes, "direction") ?? "context";
-  const borderColor = readColor(childElements(entry.body, "borderColor")[0]?.attributes ?? "");
+  const borderColor = readColor(
+    childElements(entry.body, "borderColor")[0]?.attributes ?? "",
+    palette,
+  );
   const negativeColor = readColor(
     childElements(entry.body, "negativeFillColor")[0]?.attributes ?? "",
+    palette,
   );
   const negativeBorderColor = readColor(
     childElements(entry.body, "negativeBorderColor")[0]?.attributes ?? "",
+    palette,
   );
-  const axisColor = readColor(childElements(entry.body, "axisColor")[0]?.attributes ?? "");
+  const axisColor = readColor(childElements(entry.body, "axisColor")[0]?.attributes ?? "", palette);
   if (
     (cfvo.length !== 0 && cfvo.length !== 2) ||
     !minimum ||
@@ -739,6 +756,7 @@ function readVisualCondition(
   type: string,
   body: string,
   attrs: string,
+  palette?: XlsxColorPalette,
 ): {
   condition: SheetConditionalFormatRule["condition"] | null;
   unsupported: boolean;
@@ -794,7 +812,7 @@ function readVisualCondition(
     const dataBar = childElements(body, "dataBar")[0];
     const cfvo = dataBar ? childElements(dataBar.body, "cfvo") : [];
     const color = dataBar
-      ? readColor(childElements(dataBar.body, "color")[0]?.attributes ?? "")
+      ? readColor(childElements(dataBar.body, "color")[0]?.attributes ?? "", palette)
       : undefined;
     const minimum = cfvo[0] ? readThreshold(cfvo[0].attributes) : null;
     const maximum = cfvo[1] ? readThreshold(cfvo[1].attributes) : null;
@@ -822,7 +840,7 @@ function readVisualCondition(
       ? childElements(scale.body, "cfvo").map((entry) => readThreshold(entry.attributes))
       : [];
     const colors = scale
-      ? childElements(scale.body, "color").map((entry) => readColor(entry.attributes))
+      ? childElements(scale.body, "color").map((entry) => readColor(entry.attributes, palette))
       : [];
     const cfvo = scale ? childElements(scale.body, "cfvo") : [];
     if (
@@ -875,11 +893,14 @@ export function readXlsxConditionalFormats(
   stylesXml: string | undefined,
   sheetIndex: number,
   report: CompatibilityReportBuilder,
+  themeXml?: string,
 ): ConditionalFormatRead {
+  const palette = createXlsxColorPalette(themeXml, stylesXml);
   const dxfs = readXlsxDxfEntries(stylesXml);
   const rules: SheetConditionalFormatRule[] = [];
   const priorities = new Map<string, number>();
   const dataBarsByExtensionId = new Map<string, number>();
+  const colorScalesByExtensionId = new Map<string, number>();
   const iconSetsByExtensionId = new Map<string, number>();
   let unsupported = false;
   let ordinal = 0;
@@ -894,7 +915,7 @@ export function readXlsxConditionalFormats(
       const location = `sheet${sheetIndex + 1}.conditionalFormatting[${ordinal}]`;
       const attrs = rule[1] ?? "";
       const type = attribute(attrs, "type") ?? "";
-      const visual = readVisualCondition(type, rule[2] ?? "", attrs);
+      const visual = readVisualCondition(type, rule[2] ?? "", attrs, palette);
       const condition = ranges
         ? (visual?.condition ??
           readCondition(type, attribute(attrs, "operator"), rule[2] ?? "", attrs, ranges[0]?.start))
@@ -902,7 +923,7 @@ export function readXlsxConditionalFormats(
       const dxfId = Number(attribute(attrs, "dxfId"));
       const dxf =
         Number.isInteger(dxfId) && dxfId >= 0
-          ? readXlsxDxfStyle(dxfs[dxfId])
+          ? readXlsxDxfStyle(dxfs[dxfId], palette)
           : { style: {}, unsupported: attribute(attrs, "dxfId") !== undefined };
       if (dxf.unsupported) report.add("style-omitted", "warning", location);
       if (visual?.unsupported) report.add("feature-omitted", "warning", location);
@@ -937,6 +958,8 @@ export function readXlsxConditionalFormats(
         const extensionId = baseVisualExtensionId(attrs, rule[2] ?? "");
         if (condition.kind === "dataBar" && extensionId)
           dataBarsByExtensionId.set(extensionId.toUpperCase(), rules.length - 1);
+        if (condition.kind === "colorScale" && extensionId)
+          colorScalesByExtensionId.set(extensionId.toUpperCase(), rules.length - 1);
         if (condition.kind === "iconSet" && extensionId)
           iconSetsByExtensionId.set(extensionId.toUpperCase(), rules.length - 1);
       } catch {
@@ -956,6 +979,14 @@ export function readXlsxConditionalFormats(
       ordinal += 1;
       const location = `sheet${sheetIndex + 1}.conditionalFormatting[${ordinal}]`;
       const type = attribute(rule.attributes, "type");
+      if (
+        truthy(attribute(containerAttributes, "activePresent")) ||
+        truthy(attribute(rule.attributes, "activePresent"))
+      ) {
+        unsupported = true;
+        report.add("feature-omitted", "warning", location);
+        continue;
+      }
       if (type === "dataBar") {
         const extensionId = attribute(rule.attributes, "id")?.toUpperCase();
         const index =
@@ -966,6 +997,7 @@ export function readXlsxConditionalFormats(
             ? readX14DataBar(
                 childElements(rule.body, "dataBar")[0] ?? { attributes: "", body: "" },
                 base.condition,
+                palette,
               )
             : null;
         if (index === undefined || !dataBar || !ranges) {
@@ -988,85 +1020,214 @@ export function readXlsxConditionalFormats(
         }
         continue;
       }
-      const iconSet = childElements(rule.body, "iconSet")[0];
-      const ruleOutsideIconSet = rule.body.replace(
-        /<x14:iconSet\b[^>]*>[\s\S]*?<\/x14:iconSet>/gi,
+      if (type === "iconSet") {
+        const iconSet = childElements(rule.body, "iconSet")[0];
+        const ruleOutsideIconSet = rule.body.replace(
+          /<x14:iconSet\b[^>]*>[\s\S]*?<\/x14:iconSet>/gi,
+          "",
+        );
+        const name = iconSet
+          ? ICON_SET_FROM_XLSX[attribute(iconSet.attributes, "iconSet") ?? "3TrafficLights1"]
+          : undefined;
+        const cfvo = iconSet ? childElements(iconSet.body, "cfvo") : [];
+        const thresholds = cfvo.map(readX14IconThreshold);
+        const custom = iconSet && truthy(attribute(iconSet.attributes, "custom"));
+        const icons = iconSet
+          ? readCustomIcons(childElements(iconSet.body, "cfIcon"), cfvo.length)
+          : null;
+        const extensionId = attribute(rule.attributes, "id")?.toUpperCase();
+        const baseIndex =
+          extensionId === undefined ? undefined : iconSetsByExtensionId.get(extensionId);
+        if (
+          !ranges ||
+          !iconSet ||
+          !name ||
+          childElements(ruleOutsideIconSet, "f").length > 0 ||
+          thresholds.some((value) => !value) ||
+          (custom ? !icons : childElements(iconSet.body, "cfIcon").length > 0) ||
+          (!custom && !X14_ONLY_ICON_SETS.has(name))
+        ) {
+          unsupported = true;
+          report.add("feature-omitted", "warning", location);
+          continue;
+        }
+        const id =
+          baseIndex === undefined
+            ? `xlsx-conditional-format-${sheetIndex + 1}-${ordinal}`
+            : rules[baseIndex]!.id;
+        const base = baseIndex === undefined ? undefined : rules[baseIndex];
+        const priorityAttribute = attribute(rule.attributes, "priority");
+        // Linked x14 rules commonly omit priority: their base rule remains the
+        // ordering authority. An explicit extension priority still takes effect.
+        if (baseIndex === undefined || priorityAttribute !== undefined)
+          priorities.set(id, Number(priorityAttribute) || ordinal);
+        const showValueAttribute = attribute(iconSet.attributes, "showValue");
+        const stopIfTrueAttribute = attribute(rule.attributes, "stopIfTrue");
+        const candidate: SheetConditionalFormatRule = {
+          id,
+          ranges,
+          anchor: { ...ranges[0]!.start },
+          condition: {
+            kind: "iconSet",
+            iconSet: name,
+            thresholds: thresholds as ConditionalFormatIconThreshold[],
+            ...(custom ? { icons: icons! } : {}),
+            ...(!custom && truthy(attribute(iconSet.attributes, "reverse"))
+              ? { reverse: true }
+              : {}),
+            ...(showValueAttribute === undefined
+              ? base?.condition.kind === "iconSet" && base.condition.showValue === false
+                ? { showValue: false }
+                : {}
+              : /^(0|false)$/i.test(showValueAttribute)
+                ? { showValue: false }
+                : {}),
+          },
+          style: base?.style ?? {},
+          ...(stopIfTrueAttribute === undefined
+            ? base?.stopIfTrue
+              ? { stopIfTrue: true }
+              : {}
+            : truthy(stopIfTrueAttribute)
+              ? { stopIfTrue: true }
+              : {}),
+        };
+        try {
+          const normalized = normalizeConditionalFormatRules([candidate])[0]!;
+          if (baseIndex === undefined) rules.push(normalized);
+          else rules[baseIndex] = normalized;
+        } catch {
+          unsupported = true;
+          if (baseIndex === undefined) priorities.delete(id);
+          report.add("feature-omitted", "warning", location);
+        }
+        continue;
+      }
+      if (type === "colorScale") {
+        const scale = childElements(rule.body, "colorScale")[0];
+        const ruleOutsideScale = rule.body.replace(
+          /<(?:[a-z_][\w.-]*:)?colorScale\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:[a-z_][\w.-]*:)?colorScale>)/gi,
+          "",
+        );
+        const cfvo = scale ? childElements(scale.body, "cfvo") : [];
+        const thresholds = cfvo.map(readX14Threshold);
+        const colors = scale
+          ? childElements(scale.body, "color").map((entry) => readColor(entry.attributes, palette))
+          : [];
+        const extensionId = attribute(rule.attributes, "id")?.toUpperCase();
+        const baseIndex =
+          extensionId === undefined ? undefined : colorScalesByExtensionId.get(extensionId);
+        if (
+          !ranges ||
+          !scale ||
+          childElements(ruleOutsideScale, "f").length > 0 ||
+          hasUnsupportedThresholdSemantics(cfvo) ||
+          thresholds.length !== colors.length ||
+          (thresholds.length !== 2 && thresholds.length !== 3) ||
+          thresholds.some((value) => !value) ||
+          colors.some((value) => !value)
+        ) {
+          unsupported = true;
+          report.add("feature-omitted", "warning", location);
+          continue;
+        }
+        const id =
+          baseIndex === undefined
+            ? `xlsx-conditional-format-${sheetIndex + 1}-${ordinal}`
+            : rules[baseIndex]!.id;
+        const base = baseIndex === undefined ? undefined : rules[baseIndex];
+        const priorityAttribute = attribute(rule.attributes, "priority");
+        if (baseIndex === undefined || priorityAttribute !== undefined)
+          priorities.set(id, Number(priorityAttribute) || ordinal);
+        const stopIfTrueAttribute = attribute(rule.attributes, "stopIfTrue");
+        const candidate: SheetConditionalFormatRule = {
+          id,
+          ranges,
+          anchor: { ...ranges[0]!.start },
+          condition: {
+            kind: "colorScale",
+            stops: thresholds.map((threshold, index) => ({
+              threshold: threshold!,
+              color: colors[index]!,
+            })) as Extract<
+              SheetConditionalFormatRule["condition"],
+              { kind: "colorScale" }
+            >["stops"],
+          },
+          style: {},
+          ...(stopIfTrueAttribute === undefined
+            ? base?.stopIfTrue
+              ? { stopIfTrue: true }
+              : {}
+            : truthy(stopIfTrueAttribute)
+              ? { stopIfTrue: true }
+              : {}),
+        };
+        try {
+          const normalized = normalizeConditionalFormatRules([candidate])[0]!;
+          if (baseIndex === undefined) rules.push(normalized);
+          else rules[baseIndex] = normalized;
+        } catch {
+          unsupported = true;
+          if (baseIndex === undefined) priorities.delete(id);
+          report.add("feature-omitted", "warning", location);
+        }
+        continue;
+      }
+      const attrs = rule.attributes;
+      const bodyWithoutDxf = rule.body.replace(
+        /<(?:[a-z_][\w.-]*:)?dxf\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:[a-z_][\w.-]*:)?dxf>)/gi,
         "",
       );
-      const name = iconSet
-        ? ICON_SET_FROM_XLSX[attribute(iconSet.attributes, "iconSet") ?? "3TrafficLights1"]
-        : undefined;
-      const cfvo = iconSet ? childElements(iconSet.body, "cfvo") : [];
-      const thresholds = cfvo.map(readX14IconThreshold);
-      const custom = iconSet && truthy(attribute(iconSet.attributes, "custom"));
-      const icons = iconSet
-        ? readCustomIcons(childElements(iconSet.body, "cfIcon"), cfvo.length)
+      const visual = readVisualCondition(type ?? "", bodyWithoutDxf, attrs, palette);
+      const condition = ranges
+        ? (visual?.condition ??
+          readCondition(
+            type ?? "",
+            attribute(attrs, "operator"),
+            bodyWithoutDxf,
+            attrs,
+            ranges[0]?.start,
+            x14Formulae(bodyWithoutDxf),
+          ))
         : null;
-      const extensionId = attribute(rule.attributes, "id")?.toUpperCase();
-      const baseIndex =
-        extensionId === undefined ? undefined : iconSetsByExtensionId.get(extensionId);
+      const dxfElement = childElements(rule.body, "dxf")[0];
+      const dxfIdAttr = attribute(attrs, "dxfId");
+      const dxfId = dxfIdAttr === undefined ? NaN : Number(dxfIdAttr);
+      const dxf = dxfElement
+        ? readXlsxDxfStyle(dxfElement.body, palette)
+        : dxfIdAttr !== undefined
+          ? Number.isInteger(dxfId) && dxfId >= 0
+            ? readXlsxDxfStyle(dxfs[dxfId], palette)
+            : { style: {}, unsupported: true }
+          : { style: {}, unsupported: false };
+      if (dxf.unsupported) report.add("style-omitted", "warning", location);
+      const stopIfTrue = truthy(attribute(attrs, "stopIfTrue"));
       if (
-        type !== "iconSet" ||
         !ranges ||
-        !iconSet ||
-        !name ||
-        truthy(attribute(containerAttributes, "activePresent")) ||
-        truthy(attribute(rule.attributes, "activePresent")) ||
-        childElements(ruleOutsideIconSet, "f").length > 0 ||
-        thresholds.some((value) => !value) ||
-        (custom ? !icons : childElements(iconSet.body, "cfIcon").length > 0) ||
-        (!custom && !X14_ONLY_ICON_SETS.has(name))
+        !condition ||
+        visual?.unsupported ||
+        (!Object.keys(dxf.style).length && !stopIfTrue)
       ) {
         unsupported = true;
         report.add("feature-omitted", "warning", location);
         continue;
       }
-      const id =
-        baseIndex === undefined
-          ? `xlsx-conditional-format-${sheetIndex + 1}-${ordinal}`
-          : rules[baseIndex]!.id;
-      const base = baseIndex === undefined ? undefined : rules[baseIndex];
-      const priorityAttribute = attribute(rule.attributes, "priority");
-      // Linked x14 rules commonly omit priority: their base rule remains the
-      // ordering authority. An explicit extension priority still takes effect.
-      if (baseIndex === undefined || priorityAttribute !== undefined)
-        priorities.set(id, Number(priorityAttribute) || ordinal);
-      const showValueAttribute = attribute(iconSet.attributes, "showValue");
-      const stopIfTrueAttribute = attribute(rule.attributes, "stopIfTrue");
+      const id = `xlsx-conditional-format-${sheetIndex + 1}-${ordinal}`;
+      priorities.set(id, Number(attribute(attrs, "priority")) || ordinal);
       const candidate: SheetConditionalFormatRule = {
         id,
         ranges,
         anchor: { ...ranges[0]!.start },
-        condition: {
-          kind: "iconSet",
-          iconSet: name,
-          thresholds: thresholds as ConditionalFormatIconThreshold[],
-          ...(custom ? { icons: icons! } : {}),
-          ...(!custom && truthy(attribute(iconSet.attributes, "reverse")) ? { reverse: true } : {}),
-          ...(showValueAttribute === undefined
-            ? base?.condition.kind === "iconSet" && base.condition.showValue === false
-              ? { showValue: false }
-              : {}
-            : /^(0|false)$/i.test(showValueAttribute)
-              ? { showValue: false }
-              : {}),
-        },
-        style: base?.style ?? {},
-        ...(stopIfTrueAttribute === undefined
-          ? base?.stopIfTrue
-            ? { stopIfTrue: true }
-            : {}
-          : truthy(stopIfTrueAttribute)
-            ? { stopIfTrue: true }
-            : {}),
+        condition,
+        style: dxf.style,
+        ...(stopIfTrue ? { stopIfTrue: true } : {}),
       };
       try {
-        const normalized = normalizeConditionalFormatRules([candidate])[0]!;
-        if (baseIndex === undefined) rules.push(normalized);
-        else rules[baseIndex] = normalized;
+        rules.push(normalizeConditionalFormatRules([candidate])[0]!);
       } catch {
         unsupported = true;
-        if (baseIndex === undefined) priorities.delete(id);
+        priorities.delete(id);
         report.add("feature-omitted", "warning", location);
       }
     }
@@ -1085,8 +1246,9 @@ export function readXlsxConditionalFormatMetadata(
 ): ConditionalFormatRead[] {
   const pkg = OoxmlPackage.resolve(source);
   const stylesXml = pkg.stylesText;
+  const themeXml = pkg.themeText;
   return pkg.worksheetTargets.map((path, index) =>
-    readXlsxConditionalFormats(pkg.getText(path) ?? "", stylesXml, index, report),
+    readXlsxConditionalFormats(pkg.getText(path) ?? "", stylesXml, index, report, themeXml),
   );
 }
 
@@ -1372,7 +1534,7 @@ function ruleXml(rule: SheetConditionalFormatRule, priority: number, dxfId?: num
     return `<cfRule type="dataBar" priority="${priority}"><dataBar${condition.showValue === false ? ' showValue="0"' : ""}>${thresholdXml(baseDataBarThreshold(condition.minimum), rowOffset, columnOffset)}${thresholdXml(baseDataBarThreshold(condition.maximum), rowOffset, columnOffset)}<color rgb="FF${condition.color.slice(1).toUpperCase()}"/></dataBar>${needsDataBarExtension(condition) ? dataBarBaseExtensionXml(priority) : ""}</cfRule>`;
   }
   if (condition.kind === "colorScale")
-    return `<cfRule type="colorScale" priority="${priority}"><colorScale>${condition.stops.map((stop) => thresholdXml(stop.threshold)).join("")}${condition.stops.map((stop) => `<color rgb="FF${stop.color.slice(1).toUpperCase()}"/>`).join("")}</colorScale></cfRule>`;
+    return `<cfRule type="colorScale" priority="${priority}"><colorScale>${condition.stops.map((stop) => thresholdXml(stop.threshold, rowOffset, columnOffset)).join("")}${condition.stops.map((stop) => `<color rgb="FF${stop.color.slice(1).toUpperCase()}"/>`).join("")}</colorScale></cfRule>`;
   const fallback = iconSetBaseFallback(condition.iconSet);
   const extension = needsIconSetExtension(condition);
   return `<cfRule type="iconSet" priority="${priority}"><iconSet iconSet="${ICON_SET_TO_XLSX[fallback]}"${condition.reverse ? ' reverse="1"' : ""}${condition.showValue === false ? ' showValue="0"' : ""}>${condition.thresholds.map((threshold) => iconThresholdXml(threshold, rowOffset, columnOffset)).join("")}</iconSet>${extension ? iconSetBaseExtensionXml(priority) : ""}</cfRule>`;

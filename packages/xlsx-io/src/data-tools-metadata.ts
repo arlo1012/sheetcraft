@@ -2,7 +2,9 @@ import { strFromU8, strToU8 } from "fflate/browser";
 import { OoxmlPackage } from "./ooxml-package.js";
 import { readXlsxDxfEntries, readXlsxDxfStyle, xlsxDxfXml } from "./conditional-formatting.js";
 import { appendNativeWorksheetExtension } from "./native/worksheet-order.js";
+import { xlsxFormula } from "./native/writer-formulas.js";
 import { columnIndex, columnLabel } from "./codec-shared.js";
+import { createXlsxColorPalette, type XlsxColorPalette } from "./xlsx-colors.js";
 import { attribute, decodeXmlEntities as decodeXml, escapeXml as encodeXml } from "./xml-text.js";
 
 export type XlsxDataValidation = {
@@ -340,14 +342,18 @@ function dateGroupCondition(body: string): XlsxSimpleFilterCondition | null {
   return { kind: "date", operator: "between", value: start, value2: end };
 }
 
-function readColorFilter(body: string, dxfs: readonly string[]): XlsxFilterCondition | null {
+function readColorFilter(
+  body: string,
+  dxfs: readonly string[],
+  palette?: XlsxColorPalette,
+): XlsxFilterCondition | null {
   const match = /<colorFilter\b([^>]*)\/?\s*>/i.exec(body);
   if (!match) return null;
   const attrs = match[1] ?? "";
   const dxfId = Number(attribute(attrs, "dxfId"));
   if (!Number.isInteger(dxfId) || dxfId < 0 || !dxfs[dxfId]) return null;
   const target = truthy(attribute(attrs, "cellColor") ?? "1") ? "fill" : "text";
-  const dxf = readXlsxDxfStyle(dxfs[dxfId]);
+  const dxf = readXlsxDxfStyle(dxfs[dxfId], palette);
   if (dxf.unsupported) return null;
   if (target === "fill") {
     if (typeof dxf.style.fillColor === "string")
@@ -449,6 +455,7 @@ function readProductColorFilterSetHiddenRows(xml: string): number[] {
 export function readXlsxAutoFilter(
   xml: string,
   dxfs: readonly string[] = [],
+  palette?: XlsxColorPalette,
 ): {
   value: XlsxFilter | null;
   unsupported: boolean;
@@ -561,7 +568,7 @@ export function readXlsxAutoFilter(
         condition = { kind: "average", above: type === "aboveAverage" };
       else unsupported = true;
     }
-    const color = /<colorFilter\b/i.test(body) ? readColorFilter(body, dxfs) : undefined;
+    const color = /<colorFilter\b/i.test(body) ? readColorFilter(body, dxfs, palette) : undefined;
     if (color) condition = color;
     else if (/<colorFilter\b/i.test(body)) unsupported = true;
     if (!filters && !custom && !top10 && !dynamic && !/<colorFilter\b/i.test(body))
@@ -648,8 +655,9 @@ function readOutlineGroups(xml: string): XlsxOutlineGroup[] {
 export function readXlsxDataMetadata(source: OoxmlPackage | Uint8Array): XlsxDataMetadata[] {
   const pkg = OoxmlPackage.resolve(source);
   const dxfs = readXlsxDxfEntries(pkg.stylesText ?? "");
+  const palette = createXlsxColorPalette(pkg.themeText, pkg.stylesText);
   return pkg.worksheetParts.map(({ xml }) => {
-    const filter = readXlsxAutoFilter(xml, dxfs);
+    const filter = readXlsxAutoFilter(xml, dxfs, palette);
     const validations = readDataValidations(xml);
     return {
       filter: filter.value,
@@ -697,8 +705,11 @@ function validationXml(validation: XlsxDataValidation): string {
   const formula1 =
     validation.type === "list" && validation.list
       ? inlineList(validation.list)
-      : validation.formula1;
-  return `<dataValidation ${attributes}>${formula1 !== undefined ? `<formula1>${encodeXml(formula1)}</formula1>` : ""}${validation.formula2 !== undefined ? `<formula2>${encodeXml(validation.formula2)}</formula2>` : ""}</dataValidation>`;
+      : validation.formula1 !== undefined
+        ? xlsxFormula(validation.formula1)
+        : undefined;
+  const formula2 = validation.formula2 !== undefined ? xlsxFormula(validation.formula2) : undefined;
+  return `<dataValidation ${attributes}>${formula1 !== undefined ? `<formula1>${encodeXml(formula1)}</formula1>` : ""}${formula2 !== undefined ? `<formula2>${encodeXml(formula2)}</formula2>` : ""}</dataValidation>`;
 }
 
 function customCriterion(condition: XlsxSimpleFilterCondition): string[] | null {

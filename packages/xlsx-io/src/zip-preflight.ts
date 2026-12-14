@@ -146,9 +146,22 @@ function inspectXmlPart(name: string, xml: string, report: CompatibilityReportBu
   if (/macroenabled|vbaproject|oleobject|activex|embeddedpackage/i.test(normalized))
     report.add("macro-content", "block", name);
 
-  const workbookPart = name.toLowerCase() === "xl/workbook.xml";
+  const lowerName = name.toLowerCase();
+  const workbookPart = lowerName === "xl/workbook.xml";
   if (workbookPart && ["fileSharing"].some((feature) => hasXmlElement(xml, feature)))
     report.add("feature-omitted", "warning", name);
+  if (lowerName === "xl/metadata.xml") {
+    const metadataTypes = [
+      ...normalized.matchAll(
+        /<(?:[a-z_][\w.-]*:)?metadataType\b((?:"[^"]*"|'[^']*'|[^'">])*)\/?\s*>/gi,
+      ),
+    ];
+    const hasUnsupportedMetadataType = metadataTypes.some((entry) => {
+      const typeName = /\bname\s*=\s*(["'])(.*?)\1/i.exec(entry[1] ?? "")?.[2];
+      return typeName !== "XLDAPR" && typeName !== "XLRICHVALUE";
+    });
+    if (hasUnsupportedMetadataType) report.add("feature-omitted", "warning", name);
+  }
 }
 
 async function verifyActualUncompressedSize(
@@ -338,6 +351,7 @@ async function runZipPreflight(
         lowerName === "[content_types].xml" ||
         lowerName.endsWith(".rels") ||
         lowerName === "xl/workbook.xml" ||
+        lowerName === "xl/metadata.xml" ||
         /^xl\/pivot[^/]*\/[^/]+\.xml$/.test(lowerName) ||
         /^xl\/worksheets\/[^/]+\.xml$/.test(lowerName);
       const content = await verifyActualUncompressedSize(
@@ -468,6 +482,7 @@ async function runZipPreflight(
       name === "xl/styles.xml" ||
       name === "xl/sharedstrings.xml" ||
       name === "xl/calcchain.xml" ||
+      name === "xl/metadata.xml" ||
       name.startsWith("xl/_rels/") ||
       name.startsWith("xl/worksheets/") ||
       name.startsWith("xl/theme/") ||

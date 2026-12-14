@@ -227,6 +227,11 @@ export async function decodeWithNativeXlsx(
   );
   const rawNoteBoxes = readXlsxCellNoteVmlBoxes(pkg);
   const protection = readXlsxProtection(pkg, report);
+  if (report.hasBlocks())
+    throw new XlsxCompatibilityError(
+      "The XLSX workbook contains unsupported protected or incompatible content.",
+      report.build(),
+    );
   const nativeWorkbook = new NativeWorkbook();
   await nativeWorkbook.xlsx.load(pkg);
   if (nativeWorkbook.worksheets.length === 0)
@@ -411,11 +416,13 @@ export async function decodeWithNativeXlsx(
       if (existing) existing.sparkline = sparkline;
       else {
         importedCells++;
-        if (importedCells > MAX_SPARSE_CELLS)
+        if (importedCells > MAX_SPARSE_CELLS) {
+          report.add("archive-limit", "block", `${sourceSheet.name}!${reference}`);
           throw new XlsxCompatibilityError(
             "The workbook exceeds the XLSX cell limit.",
             report.build(),
           );
+        }
         cells.push({ address, sparkline });
       }
     }
@@ -612,6 +619,11 @@ export async function decodeWithNativeXlsx(
     );
   for (const part of nativeCharts.pictureObjectOrderWarnings)
     report.add("feature-omitted", "warning", `${part}.pictureObjectOrder`);
+  if (report.hasBlocks())
+    throw new XlsxCompatibilityError(
+      "The XLSX workbook contains unsupported protected or incompatible content.",
+      report.build(),
+    );
   return {
     workbook,
     report: report.build(),

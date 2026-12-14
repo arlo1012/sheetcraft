@@ -1,4 +1,4 @@
-import { rawAttribute as attribute } from "./xml-text.js";
+import { attribute } from "./xml-text.js";
 
 const DEFAULT_THEME = [
   "FFFFFF",
@@ -11,50 +11,184 @@ const DEFAULT_THEME = [
   "8064A2",
   "4BACC6",
   "F79646",
+  "0000FF",
+  "800080",
 ] as const;
 
-const INDEXED_COLORS: Record<number, string> = {
-  8: "000000",
-  9: "FFFFFF",
-  10: "FF0000",
-  11: "00FF00",
-  12: "0000FF",
-  13: "FFFF00",
-  14: "FF00FF",
-  15: "00FFFF",
-  16: "800000",
-  17: "008000",
-  18: "000080",
-  19: "808000",
-  20: "800080",
-  21: "008080",
-  22: "C0C0C0",
-  23: "808080",
+const THEME_SLOTS = [
+  "lt1",
+  "dk1",
+  "lt2",
+  "dk2",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hlink",
+  "folHlink",
+] as const;
+
+const INDEXED_COLORS = [
+  "000000",
+  "FFFFFF",
+  "FF0000",
+  "00FF00",
+  "0000FF",
+  "FFFF00",
+  "FF00FF",
+  "00FFFF",
+  "000000",
+  "FFFFFF",
+  "FF0000",
+  "00FF00",
+  "0000FF",
+  "FFFF00",
+  "FF00FF",
+  "00FFFF",
+  "800000",
+  "008000",
+  "000080",
+  "808000",
+  "800080",
+  "008080",
+  "C0C0C0",
+  "808080",
+  "9999FF",
+  "993366",
+  "FFFFCC",
+  "CCFFFF",
+  "660066",
+  "FF8080",
+  "0066CC",
+  "CCCCFF",
+  "000080",
+  "FF00FF",
+  "FFFF00",
+  "00FFFF",
+  "800080",
+  "800000",
+  "008080",
+  "0000FF",
+  "00CCFF",
+  "CCFFFF",
+  "CCFFCC",
+  "FFFF99",
+  "99CCFF",
+  "FF99CC",
+  "CC99FF",
+  "FFCC99",
+  "3366FF",
+  "33CCCC",
+  "99CC00",
+  "FFCC00",
+  "FF9900",
+  "FF6600",
+  "666699",
+  "969696",
+  "003366",
+  "339966",
+  "003300",
+  "333300",
+  "993300",
+  "993366",
+  "333399",
+  "333333",
+] as const;
+
+export type XlsxColorPalette = Readonly<{
+  theme: readonly (string | undefined)[];
+  indexed: readonly (string | undefined)[];
+}>;
+
+const DEFAULT_COLOR_PALETTE: XlsxColorPalette = {
+  theme: DEFAULT_THEME,
+  indexed: INDEXED_COLORS,
 };
 
-function themeColors(themeXml: string | undefined): readonly string[] {
+function themeColors(themeXml: string | undefined): readonly (string | undefined)[] {
   if (!themeXml) return DEFAULT_THEME;
-  const scheme = /<a:clrScheme\b[^>]*>([\s\S]*?)<\/a:clrScheme>/i.exec(themeXml)?.[1];
-  if (!scheme) return DEFAULT_THEME;
-  const names = [
-    "lt1",
-    "dk1",
-    "lt2",
-    "dk2",
-    "accent1",
-    "accent2",
-    "accent3",
-    "accent4",
-    "accent5",
-    "accent6",
-  ];
-  const colors = names.map((name) => {
-    const body = new RegExp(`<a:${name}\\b[^>]*>([\\s\\S]*?)<\\/a:${name}>`, "i").exec(scheme)?.[1];
-    return /<(?:a:)?(?:srgbClr|sysClr)\b[^>]*\b(?:val|lastClr)="([0-9a-f]{6})"/i
-      .exec(body ?? "")?.[1]
-      ?.toUpperCase();
+  const schemeMatch =
+    /<(?:[a-z_][\w.-]*:)?clrScheme\b[^>]*(?:\/>|>([\s\S]*?)<\/(?:[a-z_][\w.-]*:)?clrScheme>)/i.exec(
+      themeXml,
+    );
+  if (!schemeMatch) return DEFAULT_THEME;
+  const scheme = schemeMatch[1] ?? "";
+  return THEME_SLOTS.map((name) => {
+    const body = new RegExp(
+      `<(?:[a-z_][\\w.-]*:)?${name}\\b[^>]*>([\\s\\S]*?)<\\/(?:[a-z_][\\w.-]*:)?${name}>`,
+      "i",
+    ).exec(scheme)?.[1];
+    if (!body) return undefined;
+    const srgb = /<(?:[a-z_][\w.-]*:)?srgbClr\b([^>]*)/i.exec(body)?.[1];
+    const sys = /<(?:[a-z_][\w.-]*:)?sysClr\b([^>]*)/i.exec(body)?.[1];
+    const hex = srgb ? attribute(srgb, "val") : sys ? attribute(sys, "lastClr") : undefined;
+    return hex && /^[0-9a-f]{6}$/i.test(hex) ? hex.toUpperCase() : undefined;
   });
-  return colors.every((color): color is string => !!color) ? colors : DEFAULT_THEME;
+}
+
+function indexedColors(stylesXml: string | undefined): readonly (string | undefined)[] {
+  if (!stylesXml) return INDEXED_COLORS;
+  const container =
+    /<(?:[a-z_][\w.-]*:)?colors\b[^>]*>[\s\S]*?<(?:[a-z_][\w.-]*:)?indexedColors\b[^>]*>([\s\S]*?)<\/(?:[a-z_][\w.-]*:)?indexedColors>[\s\S]*?<\/(?:[a-z_][\w.-]*:)?colors>/i.exec(
+      stylesXml,
+    )?.[1];
+  if (!container) return INDEXED_COLORS;
+  const colors = [...container.matchAll(/<(?:[a-z_][\w.-]*:)?rgbColor\b([^>]*)\/?\s*>/gi)].map(
+    (match) => {
+      const value = attribute(match[1] ?? "", "rgb");
+      return value && /^(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)
+        ? value.slice(-6).toUpperCase()
+        : undefined;
+    },
+  );
+  return colors.length ? colors : INDEXED_COLORS;
+}
+
+export function createXlsxColorPalette(themeXml?: string, stylesXml?: string): XlsxColorPalette {
+  return {
+    theme: themeColors(themeXml),
+    indexed: indexedColors(stylesXml),
+  };
+}
+
+function numericAttribute(attributes: string, name: string): number | undefined {
+  const raw = attribute(attributes, name);
+  if (raw === undefined || raw.trim() === "") return undefined;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : undefined;
+}
+
+export function resolveXlsxColorAttributes(
+  attributes: string,
+  palette: XlsxColorPalette = DEFAULT_COLOR_PALETTE,
+): string | undefined {
+  if (!attributes || /^(1|true)$/i.test((attribute(attributes, "auto") ?? "").trim()))
+    return undefined;
+  const rgbValue = attribute(attributes, "rgb");
+  const direct =
+    rgbValue && /^(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(rgbValue)
+      ? rgbValue.slice(-6).toUpperCase()
+      : undefined;
+  if (direct) return `#${direct}`;
+  const themeIndex = numericAttribute(attributes, "theme");
+  const indexedIndex = numericAttribute(attributes, "indexed");
+  const base =
+    (themeIndex !== undefined &&
+    Number.isInteger(themeIndex) &&
+    themeIndex >= 0 &&
+    themeIndex < palette.theme.length
+      ? palette.theme[themeIndex]
+      : undefined) ??
+    (indexedIndex !== undefined &&
+    Number.isInteger(indexedIndex) &&
+    indexedIndex >= 0 &&
+    indexedIndex < palette.indexed.length
+      ? palette.indexed[indexedIndex]
+      : undefined);
+  if (!base) return undefined;
+  return `#${tint(base, numericAttribute(attributes, "tint")).toUpperCase()}`;
 }
 
 export function tint(color: string, amount: number | undefined): string {
@@ -103,16 +237,11 @@ export function tint(color: string, amount: number | undefined): string {
 
 /** Materialize XLSX theme/indexed colors into portable RGB before Core reads them. */
 export function materializeXlsxStyleColors(stylesXml: string, themeXml?: string): string {
-  const palette = themeColors(themeXml);
+  const palette = createXlsxColorPalette(themeXml, stylesXml);
   return stylesXml.replace(/<(?:color|fgColor|bgColor)\b([^>]*)\/?\s*>/gi, (tag, attrs: string) => {
     if (attribute(attrs, "rgb")) return tag;
-    const theme = Number(attribute(attrs, "theme"));
-    const indexed = Number(attribute(attrs, "indexed"));
-    const color =
-      Number.isInteger(theme) && theme >= 0 && theme < palette.length
-        ? palette[theme]
-        : INDEXED_COLORS[indexed];
-    if (!color) return tag;
-    return tag.replace(/\/?\s*>$/, ` rgb="FF${tint(color, Number(attribute(attrs, "tint")))}"/>`);
+    const resolved = resolveXlsxColorAttributes(attrs, palette);
+    if (!resolved) return tag;
+    return tag.replace(/\/?\s*>$/, ` rgb="FF${resolved.slice(1)}"/>`);
   });
 }

@@ -536,4 +536,89 @@ describe("XLSX data-tool metadata", () => {
       ]),
     );
   });
+
+  test("resolves theme+tint, 64-entry indexed, and custom indexedColors in AutoFilter color filters", async () => {
+    const entries = unzipSync(await readExternalFixture("data-tools-base"));
+    entries["xl/theme/theme1.xml"] = strToU8(
+      '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="Custom"><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt2><a:srgbClr val="EEECE1"/></a:lt2><a:dk2><a:srgbClr val="1F497D"/></a:dk2><a:accent1><a:srgbClr val="FF0000"/></a:accent1><a:accent2><a:srgbClr val="00FF00"/></a:accent2><a:accent3><a:srgbClr val="0000FF"/></a:accent3><a:accent4><a:srgbClr val="8064A2"/></a:accent4><a:accent5><a:srgbClr val="4BACC6"/></a:accent5><a:accent6><a:srgbClr val="F79646"/></a:accent6><a:hlink><a:srgbClr val="112233"/></a:hlink><a:folHlink><a:srgbClr val="445566"/></a:folHlink></a:clrScheme></a:themeElements></a:theme>',
+    );
+    entries["xl/styles.xml"] = strToU8(
+      strFromU8(entries["xl/styles.xml"]!).replace(
+        "</styleSheet>",
+        '<dxfs count="3"><dxf><fill><patternFill patternType="solid"><fgColor theme="4" tint="0.5"/></patternFill></fill></dxf><dxf><font><color indexed="0"/></font></dxf><dxf><fill><patternFill patternType="solid"><fgColor indexed="64"/></patternFill></fill></dxf></dxfs><colors><indexedColors><rgbColor rgb="FF123ABC"/></indexedColors></colors></styleSheet>',
+      ),
+    );
+    entries["xl/worksheets/sheet1.xml"] = strToU8(
+      strFromU8(entries["xl/worksheets/sheet1.xml"]!).replace(
+        "</worksheet>",
+        '<autoFilter ref="A1:C3"><filterColumn colId="0"><colorFilter dxfId="0" cellColor="1"/></filterColumn><filterColumn colId="1"><colorFilter dxfId="1" cellColor="0"/></filterColumn><filterColumn colId="2"><colorFilter dxfId="2" cellColor="1"/></filterColumn></autoFilter></worksheet>',
+      ),
+    );
+    const decoded = await decodeXlsx(zipSync(entries));
+    const sheet = metadata([...decoded.workbook.sheets.values()][0]!);
+    expect(sheet.filter).toEqual({
+      range: { start: { row: 0, column: 0 }, end: { row: 2, column: 2 } },
+      columns: [
+        {
+          column: 0,
+          allowedValues: [],
+          condition: { kind: "color", target: "fill", color: "#ff8080" },
+        },
+        {
+          column: 1,
+          allowedValues: [],
+          condition: { kind: "color", target: "text", color: "#123abc" },
+        },
+        { column: 2, allowedValues: [] },
+      ],
+    });
+    expect(decoded.report.issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: "filter-omitted" })]),
+    );
+  });
+
+  test("prefixes _xlfn. and _xlfn._xlws. in data-validation formulas without altering inline lists", async () => {
+    const workbook = createWorkbook({ id: "dv-xlfn", sheetId: "data", sheetName: "Data" });
+    const sheet = [...workbook.sheets.values()][0]! as unknown as { dataValidations: unknown[] };
+    sheet.dataValidations = [
+      {
+        id: "list-formula",
+        range: { start: { row: 0, column: 0 }, end: { row: 2, column: 0 } },
+        type: "list",
+        formula1: "=UNIQUE(B1:B5)",
+        allowBlank: true,
+      },
+      {
+        id: "between-formulas",
+        range: { start: { row: 0, column: 1 }, end: { row: 2, column: 1 } },
+        type: "whole",
+        operator: "between",
+        formula1: "=XMATCH(1,C1:C5)",
+        formula2: "=SORT(D1:D5)",
+        allowBlank: false,
+      },
+      {
+        id: "inline-list",
+        range: { start: { row: 0, column: 2 }, end: { row: 2, column: 2 } },
+        type: "list",
+        list: ["CONCAT(1)", "SORT(2)"],
+        allowBlank: false,
+      },
+    ];
+    const encoded = await encodeXlsx(workbook);
+    const xml = strFromU8(unzipSync(encoded.bytes)["xl/worksheets/sheet1.xml"]!);
+    expect(xml).toContain("<formula1>_xlfn.UNIQUE(B1:B5)</formula1>");
+    expect(xml).toContain(
+      "<formula1>_xlfn.XMATCH(1,C1:C5)</formula1><formula2>_xlfn._xlws.SORT(D1:D5)</formula2>",
+    );
+    expect(xml).toContain("<formula1>&quot;CONCAT(1),SORT(2)&quot;</formula1>");
+
+    const decoded = await decodeXlsx(encoded.bytes);
+    const reencodedXml = strFromU8(
+      unzipSync((await encodeXlsx(decoded.workbook)).bytes)["xl/worksheets/sheet1.xml"]!,
+    );
+    expect(reencodedXml).not.toContain("_xlfn._xlfn.");
+    expect(reencodedXml).not.toContain("_xlws._xlws.");
+    expect(reencodedXml).toContain("<formula1>_xlfn.UNIQUE(B1:B5)</formula1>");
+  });
 });

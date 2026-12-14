@@ -390,4 +390,100 @@ describe("XLSX x14 visual conditional formatting", () => {
       },
     });
   });
+
+  test("imports cross-sheet x14 colorScale rules with xm:f thresholds and theme/indexed colors", () => {
+    const report = new CompatibilityReportBuilder();
+    const themeXml =
+      '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="Custom"><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt2><a:srgbClr val="EEECE1"/></a:lt2><a:dk2><a:srgbClr val="1F497D"/></a:dk2><a:accent1><a:srgbClr val="FF0000"/></a:accent1><a:accent2><a:srgbClr val="00FF00"/></a:accent2><a:accent3><a:srgbClr val="0000FF"/></a:accent3><a:accent4><a:srgbClr val="8064A2"/></a:accent4><a:accent5><a:srgbClr val="4BACC6"/></a:accent5><a:accent6><a:srgbClr val="F79646"/></a:accent6><a:hlink><a:srgbClr val="0000FF"/></a:hlink><a:folHlink><a:srgbClr val="800080"/></a:folHlink></a:clrScheme></a:themeElements></a:theme>';
+    const xml =
+      '<worksheet><extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="colorScale" priority="1" stopIfTrue="1"><x14:colorScale><x14:cfvo type="min"/><x14:cfvo type="formula"><xm:f>Sheet2!$A$1</xm:f></x14:cfvo><x14:cfvo type="max"/><x14:color theme="4" tint="0.5"/><x14:color indexed="25"/><x14:color rgb="FF63BE7B"/></x14:colorScale></x14:cfRule><xm:sqref>A1:A5</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst></worksheet>';
+    expect(readXlsxConditionalFormats(xml, undefined, 0, report, themeXml).rules).toMatchObject([
+      {
+        stopIfTrue: true,
+        condition: {
+          kind: "colorScale",
+          stops: [
+            { threshold: { kind: "min" }, color: "#FF8080" },
+            { threshold: { kind: "formula", formula: "=Sheet2!$A$1" }, color: "#993366" },
+            { threshold: { kind: "max" }, color: "#63BE7B" },
+          ],
+        },
+        style: {},
+      },
+    ]);
+    expect(report.build().issues).toEqual([]);
+  });
+
+  test("imports non-visual x14 rules with xm:f formulas and inline x14:dxf styles across rule types", () => {
+    const report = new CompatibilityReportBuilder();
+    const xml = `<worksheet>
+      <conditionalFormatting sqref="Z1"><cfRule type="expression" priority="5" stopIfTrue="1"><formula>TRUE</formula></cfRule></conditionalFormatting>
+      <extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings>
+        <x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">
+          <x14:cfRule type="expression" priority="1" stopIfTrue="1"><xm:f>A1&gt;Sheet2!$A$1</xm:f><x14:dxf><fill><patternFill patternType="solid"><bgColor rgb="FFFEE2E2"/></patternFill></fill></x14:dxf></x14:cfRule>
+          <x14:cfRule type="cellIs" operator="between" priority="2"><xm:f>Sheet2!$A$1</xm:f><xm:f>Sheet2!$B$1</xm:f><x14:dxf><font><b/><color indexed="10"/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="containsText" operator="containsText" text="ok" priority="3"><xm:f>NOT(ISERROR(SEARCH("ok",A1)))</xm:f><x14:dxf><font><i/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="notContainsText" operator="notContainsText" text="err" priority="4"><xm:f>ISERROR(SEARCH("err",A1))</xm:f><x14:dxf><font><strike/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="beginsWith" operator="beginsWith" text="pre" priority="6"><xm:f>LEFT(A1,3)="pre"</xm:f><x14:dxf><font><u/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="endsWith" operator="endsWith" text="suf" priority="7"><xm:f>RIGHT(A1,3)="suf"</xm:f><x14:dxf><font><b/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="containsBlanks" priority="8"><xm:f>LEN(TRIM(A1))=0</xm:f><x14:dxf><font><b/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="notContainsBlanks" priority="9"><xm:f>LEN(TRIM(A1))&gt;0</xm:f><x14:dxf><font><b/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="containsErrors" priority="10"><xm:f>ISERROR(A1)</xm:f><x14:dxf><font><b/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="notContainsErrors" priority="11"><xm:f>NOT(ISERROR(A1))</xm:f><x14:dxf><font><b/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="duplicateValues" priority="12"><x14:dxf><font><b/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="uniqueValues" priority="13"><x14:dxf><font><b/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="top10" rank="3" percent="1" bottom="1" priority="14"><x14:dxf><font><b/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="aboveAverage" aboveAverage="0" equalAverage="1" stdDev="1" priority="15"><x14:dxf><font><b/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="timePeriod" timePeriod="thisWeek" priority="16"><x14:dxf><font><b/></font></x14:dxf></x14:cfRule>
+          <x14:cfRule type="expression" priority="17" stopIfTrue="1"><xm:f>FALSE</xm:f></x14:cfRule>
+          <xm:sqref>A1:A10</xm:sqref>
+        </x14:conditionalFormatting>
+      </x14:conditionalFormattings></ext></extLst></worksheet>`;
+    const result = readXlsxConditionalFormats(xml, undefined, 0, report);
+    expect(report.build().issues).toEqual([]);
+    expect(result.rules).toHaveLength(17);
+    expect(result.rules.map((rule) => rule.condition)).toEqual([
+      { kind: "formula", formula: "=A1>Sheet2!$A$1" },
+      {
+        kind: "cellValue",
+        operator: "between",
+        value: { formula: "=Sheet2!$A$1" },
+        secondValue: { formula: "=Sheet2!$B$1" },
+      },
+      { kind: "text", operator: "contains", text: "ok" },
+      { kind: "text", operator: "notContains", text: "err" },
+      { kind: "formula", formula: "=TRUE" },
+      { kind: "text", operator: "beginsWith", text: "pre" },
+      { kind: "text", operator: "endsWith", text: "suf" },
+      { kind: "blank", blank: true },
+      { kind: "blank", blank: false },
+      { kind: "error", error: true },
+      { kind: "error", error: false },
+      { kind: "duplicate", unique: false },
+      { kind: "duplicate", unique: true },
+      { kind: "rank", count: 3, percent: true, bottom: true },
+      { kind: "average", above: false, equalAverage: true, stdDev: 1 },
+      { kind: "date", period: "thisWeek" },
+      { kind: "formula", formula: "=FALSE" },
+    ]);
+    expect(result.rules[0]).toMatchObject({ stopIfTrue: true, style: { fillColor: "#FEE2E2" } });
+    expect(result.rules[1]).toMatchObject({ style: { bold: true, textColor: "#FF0000" } });
+    expect(result.rules[16]).toMatchObject({ stopIfTrue: true, style: {} });
+  });
+
+  test("rejects activePresent=1 and styleless non-stop x14 rules", () => {
+    const report = new CompatibilityReportBuilder();
+    const xml = `<worksheet><x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">
+      <x14:cfRule type="expression" priority="1" activePresent="1"><xm:f>A1&gt;0</xm:f><x14:dxf><font><b/></font></x14:dxf></x14:cfRule>
+      <x14:cfRule type="colorScale" priority="2" activePresent="1"><x14:colorScale><x14:cfvo type="min"/><x14:cfvo type="max"/><x14:color rgb="FF000000"/><x14:color rgb="FFFFFFFF"/></x14:colorScale></x14:cfRule>
+      <x14:cfRule type="expression" priority="3"><xm:f>A1&gt;0</xm:f></x14:cfRule>
+      <xm:sqref>A1:A3</xm:sqref>
+    </x14:conditionalFormatting></worksheet>`;
+    const result = readXlsxConditionalFormats(xml, undefined, 0, report);
+    expect(result.rules).toHaveLength(0);
+    expect(result.unsupported).toBe(true);
+    expect(report.build().issues).toEqual([
+      expect.objectContaining({ code: "feature-omitted", count: 3 }),
+    ]);
+  });
 });

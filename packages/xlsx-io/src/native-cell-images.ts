@@ -1,4 +1,10 @@
 import { strFromU8, strToU8 } from "fflate/browser";
+import {
+  XDA_NS,
+  XLDAPR_CELL_METADATA,
+  XLDAPR_FUTURE_METADATA,
+  XLDAPR_METADATA_TYPE,
+} from "./native/writer.js";
 import { escapeXml } from "./xml-text.js";
 
 export type NativeCellImage = Readonly<{
@@ -94,9 +100,10 @@ function nextRelationshipId(xml: string): number {
 
 function addContentTypeOverrides(entries: Record<string, Uint8Array>): void {
   const xml = readEntry(entries, "[Content_Types].xml");
-  const insertion = CONTENT_TYPE_OVERRIDES.filter(
-    ([partName]) => !xml.includes(`PartName="${partName}"`),
-  )
+  const insertion = CONTENT_TYPE_OVERRIDES.filter(([partName]) => {
+    const escaped = partName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return !new RegExp(`\\bPartName\\s*=\\s*["']${escaped}["']`, "i").test(xml);
+  })
     .map(
       ([partName, contentType]) =>
         `<Override PartName="${partName}" ContentType="${contentType}"/>`,
@@ -155,7 +162,12 @@ function writeRichDataParts(
         `<bk><extLst><ext uri="{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}"><xlrd:rvb i="${index}"/></ext></extLst></bk>`,
     )
     .join("");
-  const valueMetadata = images.map((_, index) => `<bk><rc t="1" v="${index}"/></bk>`).join("");
+  const existingMetadata = entries["xl/metadata.xml"] ? strFromU8(entries["xl/metadata.xml"]) : "";
+  const hasDynamicArrayMetadata = /\bname\s*=\s*(["'])XLDAPR\1/.test(existingMetadata);
+  const richValueTypeIndex = hasDynamicArrayMetadata ? 2 : 1;
+  const valueMetadata = images
+    .map((_, index) => `<bk><rc t="${richValueTypeIndex}" v="${index}"/></bk>`)
+    .join("");
   const relationshipSlots = mediaNames.map((_, index) => `<rel r:id="rId${index + 1}"/>`).join("");
   const mediaRelationships = mediaNames
     .map(
@@ -164,11 +176,15 @@ function writeRichDataParts(
     )
     .join("");
 
-  writeEntry(
-    entries,
-    "xl/metadata.xml",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><metadataTypes count="1"><metadataType name="XLRICHVALUE" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1"/></metadataTypes><futureMetadata name="XLRICHVALUE" count="${images.length}">${metadataEntries}</futureMetadata><valueMetadata count="${images.length}">${valueMetadata}</valueMetadata></metadata>`,
-  );
+  const richValueTypeXml =
+    '<metadataType name="XLRICHVALUE" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1"/>';
+  const richValueFutureXml = `<futureMetadata name="XLRICHVALUE" count="${images.length}">${metadataEntries}</futureMetadata>`;
+  const richValueMetadataXml = `<valueMetadata count="${images.length}">${valueMetadata}</valueMetadata>`;
+  const metadataXml = hasDynamicArrayMetadata
+    ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xda="${XDA_NS}" xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><metadataTypes count="2">${XLDAPR_METADATA_TYPE}${richValueTypeXml}</metadataTypes>${XLDAPR_FUTURE_METADATA}${richValueFutureXml}${XLDAPR_CELL_METADATA}${richValueMetadataXml}</metadata>`
+    : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><metadataTypes count="1">${richValueTypeXml}</metadataTypes>${richValueFutureXml}${richValueMetadataXml}</metadata>`;
+
+  writeEntry(entries, "xl/metadata.xml", metadataXml);
   writeEntry(
     entries,
     "xl/richData/rdrichvalue.xml",

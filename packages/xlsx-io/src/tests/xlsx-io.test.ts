@@ -527,8 +527,10 @@ describe("XLSX IO", () => {
     const encoded = await encodeXlsx(workbook);
     const xml = xlsxEntryText(encoded.bytes, "xl/worksheets/sheet1.xml");
     expect(xml).toContain("<f>SUM(B:B)</f>");
-    expect(xml).toContain("<f>_xlfn.SEQUENCE(3)</f>");
+    expect(xml).toContain('cm="1"');
+    expect(xml).toContain('<f t="array" ref="B1:B3">_xlfn.SEQUENCE(3)</f>');
     expect(xml.match(/<c\b/g)).toHaveLength(2);
+    expect(xlsxEntryText(encoded.bytes, "xl/metadata.xml")).toContain("XLDAPR");
     const restored = await decodeXlsx(encoded.bytes);
     expect(getCellContent(getActiveSheet(restored.workbook), { row: 0, column: 0 })).toMatchObject({
       kind: "formula",

@@ -7,7 +7,12 @@ import type {
   NativeStyle,
   NativeWorkbookData,
 } from "./model.js";
-import { cellPosition, columnName, translateSharedFormula } from "./reader-formulas.js";
+import {
+  cellPosition,
+  columnName,
+  columnNumber,
+  translateSharedFormula,
+} from "./reader-formulas.js";
 import { readIsoDate } from "./reader-date.js";
 import { assertNativeVisibleSheets, nativeSheetState } from "./sheet-state.js";
 import { colorPalette, readColor, readStyles } from "./reader-styles.js";
@@ -104,6 +109,49 @@ function cellValue(cell: XmlNode, strings: string[]): unknown {
 }
 
 type SharedFormula = { source: string; row: number; column: number };
+type ArraySpillRange = {
+  rootRow: number;
+  rootColumn: number;
+  startRow: number;
+  endRow: number;
+  startColumn: number;
+  endColumn: number;
+};
+
+function tryCellPosition(reference: string): { row: number; column: number } | null {
+  const match = /^([A-Z]{1,3})([1-9]\d*)$/i.exec(reference);
+  if (!match) return null;
+  const row = Number(match[2]);
+  const column = columnNumber(match[1] ?? "");
+  if (!Number.isSafeInteger(row) || row < 1 || row > 1_048_576 || column < 1 || column > 16_384)
+    return null;
+  return { row, column };
+}
+
+function parseArraySpillRange(
+  reference: string,
+  rootRow: number,
+  rootColumn: number,
+): ArraySpillRange | null {
+  const trimmed = reference.trim().toUpperCase();
+  if (!trimmed) return null;
+  const parts = trimmed.split(":");
+  if (parts.length > 2) return null;
+  const [startRef, endRef = startRef] = parts;
+  const first = tryCellPosition(startRef ?? "");
+  const last = tryCellPosition(endRef ?? "");
+  if (!first || !last || first.row > last.row || first.column > last.column) return null;
+  const count = (last.row - first.row + 1) * (last.column - first.column + 1);
+  if (count <= 1 || count > MAX_CELLS) return null;
+  return {
+    rootRow,
+    rootColumn,
+    startRow: first.row,
+    endRow: last.row,
+    startColumn: first.column,
+    endColumn: last.column,
+  };
+}
 function readWorksheet(
   root: XmlNode,
   name: string,
@@ -149,6 +197,7 @@ function readWorksheet(
   }
   const shared = new Map<number, SharedFormula>();
   const pending: Array<{ cell: NativeCell; id: number; row: number; column: number }> = [];
+  const arraySpills: ArraySpillRange[] = [];
   let nextRow = 1;
   for (const node of nodes(child(root, "sheetData").row)) {
     const index = integer(attr(node, "r"), nextRow);
@@ -190,7 +239,8 @@ function readWorksheet(
       if (source.f !== undefined) {
         const formula = typeof source.f === "object" ? (source.f as XmlNode) : {};
         const sourceText = textValue(source.f);
-        const sharedFormula = attr(formula, "t") === "shared";
+        const formulaType = attr(formula, "t");
+        const sharedFormula = formulaType === "shared";
         if (sharedFormula) {
           const id = integer(attr(formula, "si"));
           if (sourceText) {
@@ -198,7 +248,17 @@ function readWorksheet(
             shared.set(id, { source: sourceText, ...position });
             cell.formula = reserveFormula(sourceText, budget);
           } else pending.push({ cell, id, ...position });
-        } else if (sourceText) cell.formula = reserveFormula(sourceText, budget);
+        } else if (sourceText) {
+          if (formulaType === "array") {
+            const arrayRange = parseArraySpillRange(
+              attr(formula, "ref"),
+              position.row,
+              position.column,
+            );
+            if (arrayRange) arraySpills.push(arrayRange);
+          }
+          cell.formula = reserveFormula(sourceText, budget);
+        }
         if (sharedFormula || sourceText) {
           if (value !== null) cell.result = value;
           cell.value = {
@@ -222,6 +282,27 @@ function readWorksheet(
       formula: entry.cell.formula,
       ...(entry.cell.result === undefined ? {} : { result: entry.cell.result }),
     };
+  }
+  if (arraySpills.length) {
+    for (const row of sheet.rows.values()) {
+      const rowRanges = arraySpills.filter(
+        (range) => row.number >= range.startRow && row.number <= range.endRow,
+      );
+      if (!rowRanges.length) continue;
+      for (const [columnNumber, cell] of row.cells) {
+        if (cell.formula !== undefined || cell.value === null || cell.value === undefined) continue;
+        if (
+          rowRanges.some(
+            (range) =>
+              columnNumber >= range.startColumn &&
+              columnNumber <= range.endColumn &&
+              !(row.number === range.rootRow && columnNumber === range.rootColumn),
+          )
+        ) {
+          cell.value = null;
+        }
+      }
+    }
   }
   for (const node of nodes(child(root, "mergeCells").mergeCell)) {
     const reference = attr(node, "ref").toUpperCase();

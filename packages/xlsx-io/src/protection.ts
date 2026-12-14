@@ -117,7 +117,13 @@ export function readXlsxProtection(
         report.add("feature-omitted", "warning", `${part}.protectedRange`);
         continue;
       }
+      const hasPasswordAttributes = Boolean(
+        attr(attrs, "password") ||
+        attr(attrs, "algorithmName") ||
+        /hashValue|saltValue/i.test(attrs),
+      );
       const password = readPassword(attrs, report, `${part}.protectedRange.password`);
+      if (hasPasswordAttributes && !password) continue;
       const references = (attr(attrs, "sqref") ?? "").split(/\s+/).filter(Boolean);
       const name = attr(attrs, "name") ?? "Range";
       for (const [index, reference] of references.entries()) {

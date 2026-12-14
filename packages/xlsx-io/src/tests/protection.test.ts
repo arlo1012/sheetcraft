@@ -12,7 +12,9 @@ import {
   verifyProtectionPassword,
   unlockEditableRange,
 } from "@sheetcraft/core";
-import { encodeXlsx, decodeXlsx } from "../index.js";
+import { encodeXlsx, decodeXlsx, XlsxCompatibilityError } from "../index.js";
+import { readXlsxProtection } from "../protection.js";
+import { CompatibilityReportBuilder } from "../report.js";
 
 describe("XLSX protection", () => {
   test("roundtrips sheet/workbook protection, unlocked cells and editable ranges", async () => {
@@ -119,5 +121,90 @@ describe("XLSX protection", () => {
       hash: "1234",
     });
     expect(canEditCell(getActiveSheet(loaded.workbook), { row: 0, column: 0 })).toBe(false);
+  });
+
+  test("rejects malformed sheet, workbook, and protectedRange password verifiers with a block error", async () => {
+    const workbook = createWorkbook({ id: "malformed-passwords", sheetId: "sheet" });
+    const baseFiles = unzipSync((await encodeXlsx(workbook)).bytes);
+
+    const malformedSheet = {
+      ...baseFiles,
+      "xl/worksheets/sheet1.xml": strToU8(
+        strFromU8(baseFiles["xl/worksheets/sheet1.xml"]!).replace(
+          /(<\/sheetData>|<sheetData\s*\/>)/,
+          '$1<sheetProtection sheet="1" password="not-hex"/>',
+        ),
+      ),
+    };
+    await expect(decodeXlsx(zipSync(malformedSheet))).rejects.toSatisfy((error: unknown) => {
+      expect(error).toBeInstanceOf(XlsxCompatibilityError);
+      expect((error as XlsxCompatibilityError).report.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            code: "feature-omitted",
+            severity: "block",
+            locations: ["xl/worksheets/sheet1.xml.protection.password"],
+          }),
+        ]),
+      );
+      return true;
+    });
+
+    const malformedWorkbook = {
+      ...baseFiles,
+      "xl/workbook.xml": strToU8(
+        strFromU8(baseFiles["xl/workbook.xml"]!).replace(
+          /(<bookViews\b|<sheets\b)/,
+          '<workbookProtection lockStructure="1" workbookAlgorithmName="MD5" workbookHashValue="AAAA" workbookSaltValue="AAAA" workbookSpinCount="1"/>$1',
+        ),
+      ),
+    };
+    await expect(decodeXlsx(zipSync(malformedWorkbook))).rejects.toSatisfy((error: unknown) => {
+      expect(error).toBeInstanceOf(XlsxCompatibilityError);
+      expect((error as XlsxCompatibilityError).report.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            code: "feature-omitted",
+            severity: "block",
+            locations: ["workbook.protection.password"],
+          }),
+        ]),
+      );
+      return true;
+    });
+
+    for (const attrs of [
+      'password="invalid"',
+      'algorithmName="SHA-512" saltValue="AAAA" hashValue="AAAA" spinCount="-1"',
+      'hashValue="AAAA"',
+    ]) {
+      const malformedRange = {
+        ...baseFiles,
+        "xl/worksheets/sheet1.xml": strToU8(
+          strFromU8(baseFiles["xl/worksheets/sheet1.xml"]!).replace(
+            /(<\/sheetData>|<sheetData\s*\/>)/,
+            `$1<sheetProtection sheet="1"/><protectedRanges><protectedRange name="Secret" sqref="A1:B2" ${attrs}/></protectedRanges>`,
+          ),
+        ),
+      };
+      const directReport = new CompatibilityReportBuilder();
+      const parsed = readXlsxProtection(malformedRange, directReport);
+      expect(directReport.hasBlocks()).toBe(true);
+      expect(parsed.sheets[0]?.protection?.editableRanges).toEqual([]);
+
+      await expect(decodeXlsx(zipSync(malformedRange))).rejects.toSatisfy((error: unknown) => {
+        expect(error).toBeInstanceOf(XlsxCompatibilityError);
+        expect((error as XlsxCompatibilityError).report.issues).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              code: "feature-omitted",
+              severity: "block",
+              locations: ["xl/worksheets/sheet1.xml.protectedRange.password"],
+            }),
+          ]),
+        );
+        return true;
+      });
+    }
   });
 });

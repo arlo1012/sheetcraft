@@ -670,4 +670,114 @@ describe("XLSX conditional formatting", () => {
       }),
     ]);
   });
+
+  test("resolves theme+tint and 64-entry indexed colors across CF DXFs and visual rules", async () => {
+    const workbook = createWorkbook({ id: "cf-theme-indexed", sheetId: "sheet" });
+    const entries = unzipSync((await encodeXlsx(workbook)).bytes);
+    entries["xl/theme/theme1.xml"] = strToU8(
+      '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="Custom"><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt2><a:srgbClr val="EEECE1"/></a:lt2><a:dk2><a:srgbClr val="1F497D"/></a:dk2><a:accent1><a:srgbClr val="FF0000"/></a:accent1><a:accent2><a:srgbClr val="00FF00"/></a:accent2><a:accent3><a:srgbClr val="0000FF"/></a:accent3><a:accent4><a:srgbClr val="8064A2"/></a:accent4><a:accent5><a:srgbClr val="4BACC6"/></a:accent5><a:accent6><a:srgbClr val="F79646"/></a:accent6><a:hlink><a:srgbClr val="112233"/></a:hlink><a:folHlink><a:srgbClr val="445566"/></a:folHlink></a:clrScheme></a:themeElements></a:theme>',
+    );
+    entries["xl/styles.xml"] = strToU8(
+      strFromU8(entries["xl/styles.xml"]!).replace(
+        /<dxfs\b[^>]*\/?\s*>/i,
+        '<dxfs count="1"><dxf><font><color theme="4" tint="0.5"/></font><fill><patternFill patternType="solid"><fgColor indexed="63"/></patternFill></fill></dxf></dxfs>',
+      ),
+    );
+    entries["xl/worksheets/sheet1.xml"] = strToU8(
+      strFromU8(entries["xl/worksheets/sheet1.xml"]!).replace(
+        /<\/worksheet>/i,
+        '<conditionalFormatting sqref="A1:A3"><cfRule type="cellIs" operator="greaterThan" dxfId="0" priority="1"><formula>0</formula></cfRule><cfRule type="colorScale" priority="2"><colorScale><cfvo type="min"/><cfvo type="max"/><color theme="10" tint="0.5"/><color indexed="25"/></colorScale></cfRule><cfRule type="dataBar" priority="3"><dataBar><cfvo type="min"/><cfvo type="max"/><color theme="4" tint="-0.5"/></dataBar></cfRule></conditionalFormatting></worksheet>',
+      ),
+    );
+    const decoded = await decodeXlsx(zipSync(entries));
+    expect(decoded.report.issues).toEqual([]);
+    expect(getActiveSheet(decoded.workbook).conditionalFormats).toMatchObject([
+      {
+        style: { textColor: "#FF8080", fillColor: "#333333" },
+      },
+      {
+        condition: {
+          kind: "colorScale",
+          stops: [
+            { threshold: { kind: "min" }, color: "#5990C8" },
+            { threshold: { kind: "max" }, color: "#993366" },
+          ],
+        },
+      },
+      {
+        condition: {
+          kind: "dataBar",
+          color: "#800000",
+        },
+      },
+    ]);
+  });
+
+  test("prefixes _xlfn. and _xlfn._xlws. in CF formulas without double-prefixing", async () => {
+    const workbook = createWorkbook({ id: "cf-future-functions", sheetId: "sheet" });
+    const sheet = getActiveSheet(workbook);
+    const range = { start: { row: 0, column: 0 }, end: { row: 3, column: 0 } };
+    sheet.conditionalFormats = [
+      {
+        id: "expr",
+        ranges: [range],
+        anchor: range.start,
+        condition: { kind: "formula", formula: '=CONCAT(A1,"!")="x!"' },
+        style: { fillColor: "#FEE2E2" },
+      },
+      {
+        id: "cell-is",
+        ranges: [range],
+        anchor: range.start,
+        condition: {
+          kind: "cellValue",
+          operator: "greaterThan",
+          value: { formula: "=XMATCH(A1,$B$1:$B$4)" },
+        },
+        style: { fillColor: "#DBEAFE" },
+      },
+      {
+        id: "dynamic-text",
+        ranges: [range],
+        anchor: range.start,
+        condition: {
+          kind: "text",
+          operator: "contains",
+          text: { formula: '=TEXTJOIN(",",TRUE,$C$1:$C$2)' },
+        },
+        style: { fillColor: "#DCFCE7" },
+      },
+      {
+        id: "scale-cfvo",
+        ranges: [range],
+        anchor: range.start,
+        condition: {
+          kind: "colorScale",
+          stops: [
+            { threshold: { kind: "formula", formula: "=XMATCH(1,$B$1:$B$4)" }, color: "#F8696B" },
+            {
+              threshold: { kind: "formula", formula: "=SUM(FILTER($C$1:$C$4,$D$1:$D$4>0))" },
+              color: "#63BE7B",
+            },
+          ],
+        },
+        style: {},
+      },
+    ];
+    const encoded = await encodeXlsx(workbook);
+    const xml = strFromU8(unzipSync(encoded.bytes)["xl/worksheets/sheet1.xml"]!);
+    expect(xml).toContain("<formula>_xlfn.CONCAT(A1,&quot;!&quot;)=&quot;x!&quot;</formula>");
+    expect(xml).toContain("<formula>_xlfn.XMATCH(A1,$B$1:$B$4)</formula>");
+    expect(xml).toContain("_xlfn.TEXTJOIN(&quot;,&quot;,TRUE,$C$1:$C$2)");
+    expect(xml).toContain('type="formula" val="_xlfn.XMATCH(1,$B$1:$B$4)"');
+    expect(xml).toContain('type="formula" val="SUM(_xlfn._xlws.FILTER($C$1:$C$4,$D$1:$D$4&gt;0))"');
+
+    const decoded = await decodeXlsx(encoded.bytes);
+    expect(getActiveSheet(decoded.workbook).conditionalFormats).toHaveLength(4);
+    const reencodedXml = strFromU8(
+      unzipSync((await encodeXlsx(decoded.workbook)).bytes)["xl/worksheets/sheet1.xml"]!,
+    );
+    expect(reencodedXml).not.toContain("_xlfn._xlfn.");
+    expect(reencodedXml).not.toContain("_xlws._xlws.");
+  });
 });
