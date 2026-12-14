@@ -421,11 +421,54 @@ export function getSheetChartSourceData(
     const pivot = sheet.pivotTables?.find((table) => table.id === chart.pivotTableId);
     const range = pivot?.outputRange;
     if (!pivot || !range) return { categories: [], series: [], records: [] };
-    const labelColumns = pivot.resultLayout?.labelColumns ?? Math.max(1, pivot.rowFields.length);
-    const endRow = range.end.row - (pivot.rowTotals && pivot.rowFields.length ? 1 : 0);
+    const useDataOnRows = pivot.dataOnRows === true && pivot.values.length > 0;
+    const labelColumns =
+      pivot.resultLayout?.labelColumns ??
+      (pivot.presentation?.layout === "compact"
+        ? 1
+        : Math.max(1, pivot.rowFields.length + (useDataOnRows ? 1 : 0)));
+    const endRow =
+      range.end.row -
+      (pivot.rowTotals && pivot.rowFields.length ? (useDataOnRows ? pivot.values.length : 1) : 0);
     const endColumn =
       range.end.column -
-      (pivot.columnTotals && pivot.columnFields.length ? pivot.values.length : 0);
+      (pivot.columnTotals && pivot.columnFields.length
+        ? useDataOnRows
+          ? 1
+          : pivot.values.length
+        : 0);
+    const rawCount =
+      pivot.dataCache?.headers.length ??
+      (pivot.source ? pivot.source.end.column - pivot.source.start.column + 1 : 0);
+    const calcBase = Math.max(rawCount, ...(pivot.groups?.map((group) => group.field + 1) ?? [0]));
+    const measureFormat = (measure: (typeof pivot.values)[number] | undefined) => {
+      if (!measure) return undefined;
+      if (measure.numberFormat) return measure.numberFormat;
+      const calcField =
+        measure.calculatedField !== undefined
+          ? pivot.calculatedFields?.find(
+              (entry) =>
+                entry.name.trim().toLowerCase() === measure.calculatedField!.trim().toLowerCase(),
+            )
+          : measure.field >= calcBase
+            ? pivot.calculatedFields?.[measure.field - calcBase]
+            : undefined;
+      if (calcField?.numberFormat) return calcField.numberFormat;
+      const displayType = measure.display?.type;
+      return displayType?.startsWith("percent") || displayType === "percentDiff"
+        ? { kind: "custom" as const, code: "0.00%" }
+        : undefined;
+    };
+    const sharedRowMeasureFormat = (() => {
+      if (!useDataOnRows || !pivot.values.length) return undefined;
+      const first = measureFormat(pivot.values[0]);
+      if (!first) return undefined;
+      return pivot.values.every(
+        (value) => JSON.stringify(measureFormat(value)) === JSON.stringify(first),
+      )
+        ? first
+        : undefined;
+    })();
     const categories: string[] = [];
     const series: ChartSeries[] = [];
     const records: ChartData["records"] = [];
@@ -433,14 +476,11 @@ export function getSheetChartSourceData(
     for (let column = range.start.column + labelColumns; column <= endColumn; column++) {
       if (!chart.showHidden && sheet.hiddenColumns?.has(column)) continue;
       sourceColumns.push(column);
-      const measure =
-        pivot.values[(column - range.start.column - labelColumns) % pivot.values.length];
-      const displayType = measure?.display?.type;
-      const numberFormat =
-        measure?.numberFormat ??
-        (displayType?.startsWith("percent")
-          ? { kind: "custom" as const, code: "0.00%" }
-          : undefined);
+      const numberFormat = useDataOnRows
+        ? sharedRowMeasureFormat
+        : measureFormat(
+            pivot.values[(column - range.start.column - labelColumns) % pivot.values.length],
+          );
       series.push({
         ...(numberFormat ? { numberFormat: { ...numberFormat } } : {}),
         name:

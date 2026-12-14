@@ -269,4 +269,77 @@ describe("sparse descriptor-safe chart common format", () => {
       expect(() => normalizeSheetChart(chart)).toThrow();
     expect(reads).toBe(0);
   });
+
+  test("preserves xValueAxis for scatter and bubble charts and rejects invalid xValueAxis descriptors", () => {
+    const xAxis = {
+      show: true,
+      min: 0,
+      max: 100,
+      majorUnit: 25,
+      minorUnit: 5,
+      displayUnit: "thousands" as const,
+      majorGridlines: true,
+      minorGridlines: false,
+      reverse: false,
+      title: "Duration (s)",
+      titleVisible: true,
+      titleText: { fontSize: 12, bold: true, color: "#112233" },
+      titleRotation: 0,
+      text: { fontFamily: "Arial", fontSize: 10 },
+      line: { stroke: "#334455", strokeWidth: 1.5 },
+      numberFormat: { kind: "number" as const, fractionDigits: 1 },
+      linkedToSource: false,
+    };
+    const input = { xValueAxis: xAxis, valueAxis: { min: -10, max: 10, majorGridlines: true } };
+    const normalized = normalize(input);
+    expect(normalized).toEqual(input);
+    expect(normalized.xValueAxis).not.toBe(xAxis);
+    expect(normalized.xValueAxis!.line).not.toBe(xAxis.line);
+    expect(normalized.xValueAxis!.numberFormat).not.toBe(xAxis.numberFormat);
+
+    for (const type of ["scatter", "bubble"] as const) {
+      const drawing = formatDrawing(normalized);
+      drawing.chart.type = type;
+      const chart = normalizeSheetChart(drawing.chart);
+      expect(chart.type).toBe(type);
+      expect(chart.format?.xValueAxis).toEqual(xAxis);
+      const drawings = normalizeSheetDrawings([drawing]);
+      expect((drawings[0] as typeof drawing).chart.format?.xValueAxis).toEqual(xAxis);
+    }
+
+    expect(() => normalize({ xValueAxis: { min: 10, max: 5 } })).toThrow();
+    expect(() => normalize({ xValueAxis: { majorUnit: 0 } })).toThrow();
+    expect(() => normalize({ xValueAxis: { line: { fill: "#ffffff" } } })).toThrow();
+    expect(() => normalize({ xValueAxis: undefined })).toThrow();
+  });
+
+  test("preserves plot, categoryAxis, and valueAxis formatting for radar charts", () => {
+    const radarFormat = {
+      plot: { fill: "#f8fafc", stroke: "#94a3b8", strokeWidth: 1 },
+      categoryAxis: {
+        show: true,
+        reverse: false,
+        title: "Metric",
+        text: { fontSize: 11, color: "#1e293b" },
+        line: { stroke: "#64748b", strokeWidth: 1 },
+      },
+      valueAxis: {
+        show: true,
+        min: 0,
+        max: 100,
+        majorUnit: 20,
+        majorGridlines: true,
+        minorGridlines: false,
+        title: "Score",
+        numberFormat: { kind: "percent" as const, fractionDigits: 0 },
+      },
+    };
+    const drawing = formatDrawing(radarFormat);
+    drawing.chart.type = "radar";
+    const chart = normalizeSheetChart(drawing.chart);
+    expect(chart.format).toEqual(radarFormat);
+    expect(chart.format?.plot).toEqual(radarFormat.plot);
+    expect(chart.format?.categoryAxis).toEqual(radarFormat.categoryAxis);
+    expect(chart.format?.valueAxis).toEqual(radarFormat.valueAxis);
+  });
 });

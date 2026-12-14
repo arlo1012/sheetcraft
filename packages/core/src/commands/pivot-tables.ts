@@ -109,8 +109,12 @@ function applyDeltaCell(sheet: Sheet, delta: MoveCellRangeDeltaCell): boolean {
   let changed = false;
   changed = setCellContent(sheet, delta.address, delta.content) || changed;
   changed =
-    setCellNamedStyle(sheet, delta.address, delta.style ?? undefined, delta.namedStyle ?? undefined) ||
-    changed;
+    setCellNamedStyle(
+      sheet,
+      delta.address,
+      delta.style ?? undefined,
+      delta.namedStyle ?? undefined,
+    ) || changed;
   changed = setCellHyperlink(sheet, delta.address, delta.hyperlink) || changed;
   changed = setCellNote(sheet, delta.address, delta.note) || changed;
   changed = setCellSparkline(sheet, delta.address, delta.sparkline) || changed;
@@ -216,7 +220,10 @@ function planAndApplySetPivot(
   if (result.matrix.length && !command.overwrite) {
     for (let rowIndex = 0; rowIndex < result.matrix.length; rowIndex += 1) {
       for (let columnIndex = 0; columnIndex < result.matrix[rowIndex]!.length; columnIndex += 1) {
-        const address = { row: range.start.row + rowIndex, column: range.start.column + columnIndex };
+        const address = {
+          row: range.start.row + rowIndex,
+          column: range.start.column + columnIndex,
+        };
         if (existing?.outputRange && addressInRange(address, existing.outputRange)) continue;
         const previous = sheet.cells.get(createCellKey(address));
         if (previous?.content || previous?.sparkline || previous?.note || previous?.hyperlink) {
@@ -327,6 +334,29 @@ function planAndApplySetPivot(
     }
   }
 
+  const useDataOnRows = table.dataOnRows === true && table.values.length > 0;
+  const calcBase = Math.max(
+    result.dataCache.headers.length,
+    ...(table.groups?.map((group) => group.field + 1) ?? [0]),
+  );
+  const resolveMeasureFormat = (measure: SheetPivotTable["values"][number] | undefined) => {
+    if (!measure) return undefined;
+    if (measure.numberFormat) return measure.numberFormat;
+    const calcField =
+      measure.calculatedField !== undefined
+        ? table.calculatedFields?.find(
+            (entry) =>
+              entry.name.trim().toLowerCase() === measure.calculatedField!.trim().toLowerCase(),
+          )
+        : measure.field >= calcBase
+          ? table.calculatedFields?.[measure.field - calcBase]
+          : undefined;
+    if (calcField?.numberFormat) return calcField.numberFormat;
+    const type = measure.display?.type;
+    return type && (type.startsWith("percent") || type === "percentDiff")
+      ? { kind: "custom" as const, code: "0.00%" }
+      : undefined;
+  };
   const presentation = getPivotPresentation(table);
   const reportStyle = resolvePivotTableStyle(workbook, table);
   const styledTable: SheetTable = {
@@ -349,38 +379,51 @@ function planAndApplySetPivot(
       const address = { row: range.start.row + rowIndex, column: range.start.column + columnIndex };
       const cell = ensureCell(address);
       const originalStyle = initialCells.get(createCellKey(address))?.style ?? undefined;
-      let style = mergeCellStyle(
+      const baseStyle =
         existing?.outputRange && addressInRange(address, existing.outputRange)
           ? undefined
-          : originalStyle,
+          : originalStyle;
+      const styledRow =
+        rowIndex < result.headerRows
+          ? styledTable.range.start.row
+          : result.totalRow !== null && rowIndex >= result.totalRow
+            ? styledTable.range.end.row
+            : address.row;
+      let style = mergeCellStyle(
+        baseStyle,
         rowIndex < result.headerStart
           ? columnIndex < 2 && rowIndex < table.filters.length
             ? (reportStyle.elements[columnIndex === 0 ? "pageFieldLabels" : "pageFieldValues"]
                 ?.style ?? (columnIndex === 0 ? { bold: true } : {}))
             : {}
-          : (resolveTableCellStyle(
-              styledTable,
-              rowIndex < result.headerRows
-                ? { ...address, row: styledTable.range.start.row }
-                : address,
-            ) ?? {}),
+          : (resolveTableCellStyle(styledTable, { ...address, row: styledRow }) ?? {}),
       );
+      if (
+        style &&
+        result.totalRow !== null &&
+        rowIndex > result.totalRow &&
+        style.borderTop &&
+        !baseStyle?.borderTop &&
+        !reportStyle.elements.wholeTable?.innerHorizontal
+      ) {
+        delete style.borderTop;
+      }
       if (columnIndex === 0 && result.rowIndents[rowIndex])
         style = mergeCellStyle(style, { indent: result.rowIndents[rowIndex] });
-      if (result.subtotalRows.includes(rowIndex))
-        style = mergeCellStyle(style, { bold: true });
+      if (result.subtotalRows.includes(rowIndex)) style = mergeCellStyle(style, { bold: true });
       if (
         rowIndex >= result.headerRows &&
         columnIndex >= result.rowLabelColumns &&
         table.values.length
       ) {
-        const measure = table.values[(columnIndex - result.rowLabelColumns) % table.values.length]!;
-        const type = measure.display?.type;
-        const numberFormat =
-          measure.numberFormat ??
-          (type && (type.startsWith("percent") || type === "percentDiff")
-            ? { kind: "custom" as const, code: "0.00%" }
-            : undefined);
+        const measureIndex = useDataOnRows
+          ? result.rowMeasureIndices?.[rowIndex]
+          : (columnIndex - result.rowLabelColumns) % table.values.length;
+        const measure =
+          measureIndex !== undefined && measureIndex !== null
+            ? table.values[measureIndex]
+            : undefined;
+        const numberFormat = resolveMeasureFormat(measure);
         if (numberFormat) style = mergeCellStyle(style, { numberFormat });
       }
       cell.style = style && Object.keys(style).length ? style : null;
@@ -401,7 +444,8 @@ function planAndApplySetPivot(
       valueRows: result.rowMembers.flatMap((members, row) => (members === null ? [] : [row])),
       rowLabels: result.rowLabels,
       rowFieldIndices: result.rowFieldIndices,
-      ...(table.reportLayout && result.headerRows > 0
+      ...(result.rowMeasureIndices ? { rowMeasureIndices: result.rowMeasureIndices } : {}),
+      ...((table.reportLayout || useDataOnRows) && result.headerRows > 0
         ? { headerRows: result.headerRows, seriesLabels: result.seriesLabels }
         : {}),
     },
@@ -578,7 +622,12 @@ export function applyRestorePivotTableStateCommand(
     }
     const seenKeys = new Set<string>();
     for (const entry of command.cells) {
-      if (!entry || typeof entry !== "object" || !entry.address || !isCellAddressInBounds(entry.address)) {
+      if (
+        !entry ||
+        typeof entry !== "object" ||
+        !entry.address ||
+        !isCellAddressInBounds(entry.address)
+      ) {
         throw invalidCommandPayload("cells", entry);
       }
       const key = createCellKey(entry.address);
@@ -618,7 +667,10 @@ export function applyRestorePivotTableStateCommand(
     sheet.pivotTables = nextPivotTables;
     changed = true;
   }
-  if (nextDrawings !== undefined && JSON.stringify(previousDrawings) !== JSON.stringify(nextDrawings)) {
+  if (
+    nextDrawings !== undefined &&
+    JSON.stringify(previousDrawings) !== JSON.stringify(nextDrawings)
+  ) {
     sheet.drawings = nextDrawings;
     changed = true;
   }
@@ -691,17 +743,29 @@ export function createGroupPivotFieldCommand(
   table: SheetPivotTable,
   group: PivotFieldGroup,
 ): SetPivotTableCommand {
+  const targetField = group.baseField ?? group.field;
   if (
     ![
       ...table.rowFields,
       ...table.columnFields,
       ...table.filters.map((filter) => filter.field),
-    ].includes(group.field)
+    ].includes(targetField)
   )
     throw new RangeError("Select a pivot dimension field to group.");
   const next = {
     ...table,
-    groups: [...(table.groups ?? []).filter((item) => item.field !== group.field), group],
+    groups: [
+      ...(table.groups ?? []).filter(
+        (item) =>
+          item.field !== group.field ||
+          (group.baseField !== undefined &&
+            item.baseField !== undefined &&
+            item.kind === "date" &&
+            group.kind === "date" &&
+            item.unit !== group.unit),
+      ),
+      group,
+    ],
     axisFilters: table.axisFilters?.filter((filter) => filter.field !== group.field),
     filters: table.filters.map((filter) =>
       filter.field === group.field ? { ...filter, all: true, values: [] } : filter,
@@ -715,14 +779,25 @@ export function createUngroupPivotFieldCommand(
   table: SheetPivotTable,
   field: number,
 ): SetPivotTableCommand {
-  if (!table.groups?.some((group) => group.field === field))
-    throw new RangeError("This pivot field is not grouped.");
+  const removed = (table.groups ?? []).filter(
+    (group) => group.field === field || group.baseField === field,
+  );
+  if (!removed.length) throw new RangeError("This pivot field is not grouped.");
+  const removedVirtualFields = new Set(
+    removed
+      .filter((group) => group.baseField !== undefined && group.field !== group.baseField)
+      .map((group) => group.field),
+  );
+  const clearedFields = new Set([field, ...removedVirtualFields]);
   return createSetPivotTableCommand(sheetId, {
     ...table,
-    groups: table.groups.filter((group) => group.field !== field),
-    axisFilters: table.axisFilters?.filter((filter) => filter.field !== field),
-    filters: table.filters.map((filter) =>
-      filter.field === field ? { ...filter, all: true, values: [] } : filter,
-    ),
+    groups: table.groups!.filter((group) => group.field !== field && group.baseField !== field),
+    rowFields: table.rowFields.filter((f) => !removedVirtualFields.has(f)),
+    columnFields: table.columnFields.filter((f) => !removedVirtualFields.has(f)),
+    sortFields: table.sortFields?.filter((rule) => !removedVirtualFields.has(rule.field)),
+    axisFilters: table.axisFilters?.filter((filter) => !clearedFields.has(filter.field)),
+    filters: table.filters
+      .filter((filter) => !removedVirtualFields.has(filter.field))
+      .map((filter) => (filter.field === field ? { ...filter, all: true, values: [] } : filter)),
   });
 }

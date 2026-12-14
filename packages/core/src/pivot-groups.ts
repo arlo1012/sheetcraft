@@ -1,5 +1,5 @@
 import { excelSerialToDateParts, type ExcelDateSystem } from "./formula/date-system.js";
-import type { FormulaValue } from "./formula/types.js";
+import { FORMULA_ERROR_TOKENS, isFormulaError, type FormulaValue } from "./formula/types.js";
 
 export type PivotDateGroupUnit =
   | "seconds"
@@ -11,6 +11,9 @@ export type PivotDateGroupUnit =
   | "years";
 export type PivotFieldGroup = {
   field: number;
+  baseField?: number;
+  parentUnit?: PivotDateGroupUnit;
+  caption?: string;
   start: number;
   end: number;
   /** Native groupItems, including the below/above-boundary members. */
@@ -42,18 +45,31 @@ export function normalizePivotGroups(
   width: number,
 ): PivotFieldGroup[] | undefined {
   if (groups === undefined) return undefined;
-  if (
-    !Array.isArray(groups) ||
-    groups.length > 32 ||
-    new Set(groups.map((group) => group?.field)).size !== groups.length
-  )
-    throw new RangeError("Invalid pivot groups.");
+  if (!Array.isArray(groups) || groups.length > 32) throw new RangeError("Invalid pivot groups.");
+  const plainFields = new Set<number>();
+  const allFields = new Set<number>();
+  const seenFieldUnits = new Set<string>();
   return groups.map((group) => {
     if (
       !group ||
       !Number.isInteger(group.field) ||
       group.field < 0 ||
-      group.field >= width ||
+      (group.baseField === undefined
+        ? group.field >= width
+        : !Number.isInteger(group.baseField) ||
+          group.baseField < 0 ||
+          group.baseField >= width ||
+          group.kind !== "date" ||
+          (group.field !== group.baseField &&
+            (group.field < width || group.field >= width + 32))) ||
+      (group.parentUnit !== undefined &&
+        (group.kind !== "date" ||
+          !units.includes(group.parentUnit) ||
+          group.parentUnit === group.unit)) ||
+      (group.caption !== undefined &&
+        (typeof group.caption !== "string" ||
+          !group.caption.trim() ||
+          group.caption.length > 200)) ||
       !Number.isFinite(group.start) ||
       !Number.isFinite(group.end) ||
       group.start > group.end ||
@@ -83,6 +99,22 @@ export function normalizePivotGroups(
           )))
     )
       throw new RangeError("Invalid pivot group.");
+    if (group.baseField === undefined) {
+      if (plainFields.has(group.field) || allFields.has(group.field))
+        throw new RangeError("Invalid pivot groups.");
+      plainFields.add(group.field);
+      allFields.add(group.field);
+    } else {
+      const unitKey = `${group.field}:${group.kind === "date" ? group.unit : "number"}`;
+      if (
+        plainFields.has(group.field) ||
+        (group.field >= width && allFields.has(group.field)) ||
+        seenFieldUnits.has(unitKey)
+      )
+        throw new RangeError("Invalid pivot groups.");
+      allFields.add(group.field);
+      seenFieldUnits.add(unitKey);
+    }
     return { ...group, ...(group.labels ? { labels: [...group.labels] } : {}) };
   });
 }
@@ -156,10 +188,16 @@ function groupedValue(
   system: ExcelDateSystem,
   labels: string[],
 ): string {
-  if (typeof value !== "number")
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    if (group.kind === "date") {
+      if (value === null || value === "") return "(blank)";
+      if (isFormulaError(value)) return FORMULA_ERROR_TOKENS[value.code] ?? value.code;
+      return String(value);
+    }
     throw new RangeError(
       "Pivot grouping requires numeric or date values without blanks, text or errors.",
     );
+  }
   if (value < group.start) return labels[0]!;
   if (value > group.end) return labels.at(-1)!;
   let index: number;
@@ -194,16 +232,31 @@ export function groupPivotRecords(
   system: ExcelDateSystem,
 ): FormulaValue[][] {
   if (!groups?.length) return records;
+  const maxField = groups.reduce((max, group) => Math.max(max, group.field), -1);
   // Precompute the bounded label arrays once for the entire source.
   const prepared = groups.map((group) => ({
     ...group,
     labels: getPivotGroupLabels(group, system),
   }));
   return records.map((record) => {
-    if (record.every((value) => value === null || value === "")) return record;
-    const next = [...record];
-    for (const group of prepared)
-      next[group.field] = groupedValue(record[group.field] ?? null, group, system, group.labels);
+    if (record.every((value) => value === null || value === "")) {
+      return maxField < record.length
+        ? record
+        : [...record, ...Array.from({ length: maxField + 1 - record.length }, () => null)];
+    }
+    const next =
+      maxField < record.length
+        ? [...record]
+        : [...record, ...Array.from({ length: maxField + 1 - record.length }, () => null)];
+    for (const group of prepared) {
+      const raw = record[group.baseField ?? group.field] ?? null;
+      if (group.kind === "date" && (typeof raw !== "number" || !Number.isFinite(raw))) {
+        next[group.field] =
+          raw === null || raw === "" ? null : isFormulaError(raw) ? { ...raw } : raw;
+      } else {
+        next[group.field] = groupedValue(raw, group, system, group.labels);
+      }
+    }
     return next;
   });
 }
@@ -216,14 +269,17 @@ export function refreshPivotGroupBounds(
 ): PivotFieldGroup[] | undefined {
   return groups?.map((group) => {
     if (!group.autoStart && !group.autoEnd && group.kind !== "number") return group;
+    const sourceField = group.baseField ?? group.field;
     let min = Infinity,
       max = -Infinity,
       integerOnly = true;
     for (const record of records) {
       if (record.every((value) => value === null || value === "")) continue;
-      const value = record[group.field];
-      if (typeof value !== "number")
+      const value = record[sourceField];
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        if (group.kind === "date") continue;
         throw new RangeError("Pivot grouping requires numeric values.");
+      }
       min = Math.min(min, value);
       max = Math.max(max, value);
       integerOnly &&= Number.isInteger(value);

@@ -96,6 +96,7 @@ export type ChartFormatSettings = {
   plot?: ChartSurfaceFormat;
   categoryAxis?: ChartCategoryAxisFormat;
   valueAxis?: ChartValueAxisFormat;
+  xValueAxis?: ChartValueAxisFormat;
   secondaryValueAxis?: ChartValueAxisFormat;
   /** Chart-wide percentage settings, applied separately to each value-axis group. */
   bar?: ChartBarFormat;
@@ -469,6 +470,7 @@ export function normalizeChartFormat(value: unknown): ChartFormatSettings {
     "plot",
     "categoryAxis",
     "valueAxis",
+    "xValueAxis",
     "secondaryValueAxis",
     "bar",
     "series",
@@ -485,6 +487,7 @@ export function normalizeChartFormat(value: unknown): ChartFormatSettings {
   if (Object.hasOwn(source, "categoryAxis"))
     result.categoryAxis = categoryAxis(source.categoryAxis);
   if (Object.hasOwn(source, "valueAxis")) result.valueAxis = valueAxis(source.valueAxis);
+  if (Object.hasOwn(source, "xValueAxis")) result.xValueAxis = valueAxis(source.xValueAxis);
   if (Object.hasOwn(source, "secondaryValueAxis"))
     result.secondaryValueAxis = valueAxis(source.secondaryValueAxis);
   if (Object.hasOwn(source, "bar")) {

@@ -17,7 +17,25 @@ import {
   displayPivotValue,
   normalizePivotValueDisplay,
 } from "./pivot-value-display.js";
-import { isFormulaError, type FormulaValue } from "./formula/types.js";
+import { createFormulaError, isFormulaError, type FormulaValue } from "./formula/types.js";
+import { doesSheetFilterColumnMatch, getSheetFilterValue } from "./filter-values.js";
+import {
+  evaluatePivotFormula,
+  getPivotFormulaReferences,
+  normalizePivotCalculatedFields,
+  normalizePivotCalculatedItems,
+  parsePivotFormula,
+  type PivotCalculatedField,
+  type PivotCalculatedItem,
+} from "./pivot-calculated.js";
+export {
+  evaluatePivotFormula,
+  normalizePivotCalculatedFields,
+  normalizePivotCalculatedItems,
+  parsePivotFormula,
+  type PivotCalculatedField,
+  type PivotCalculatedItem,
+} from "./pivot-calculated.js";
 import {
   MAX_SHEET_ROWS,
   MAX_SHEET_COLUMNS,
@@ -80,6 +98,7 @@ export type PivotValueDisplay = {
 };
 export type PivotValueField = {
   field: number;
+  calculatedField?: string;
   aggregate: PivotAggregate;
   caption: string;
   numberFormat?: CellNumberFormat;
@@ -112,6 +131,7 @@ export type PivotResultLayout = {
   rowFieldIndices?: Array<number | null>;
   valueRows?: number[];
   seriesLabels?: string[];
+  rowMeasureIndices?: Array<number | null>;
 };
 export type PivotReportLayout = {
   rowLabel: string;
@@ -137,6 +157,8 @@ export type PivotDataCache = { headers: string[]; records: FormulaValue[][] };
 export type SheetPivotTable = {
   dataCache?: PivotDataCache;
   groups?: PivotFieldGroup[];
+  calculatedFields?: PivotCalculatedField[];
+  calculatedItems?: PivotCalculatedItem[];
   id: string;
   name: string;
   sourceSheetId: string;
@@ -153,6 +175,8 @@ export type SheetPivotTable = {
   columnFields: number[];
   values: PivotValueField[];
   filters: PivotFilter[];
+  dataOnRows?: boolean;
+  dataPosition?: number;
   rowTotals: boolean;
   columnTotals: boolean;
   includeHidden: boolean;
@@ -208,6 +232,11 @@ export function normalizePivotTable(table: SheetPivotTable): SheetPivotTable {
     !Array.isArray(table.filters) ||
     table.filters.length > 128 ||
     !["source", "ascending", "descending"].includes(table.sort) ||
+    (table.dataOnRows !== undefined && typeof table.dataOnRows !== "boolean") ||
+    (table.dataPosition !== undefined &&
+      (!Number.isInteger(table.dataPosition) ||
+        table.dataPosition < 0 ||
+        table.dataPosition > (table.dataOnRows ? table.rowFields.length : 32))) ||
     [table.rowTotals, table.columnTotals, table.includeHidden].some(
       (value) => typeof value !== "boolean",
     ) ||
@@ -256,7 +285,7 @@ export function normalizePivotTable(table: SheetPivotTable): SheetPivotTable {
     resultLayout &&
     (!Number.isInteger(resultLayout.labelColumns) ||
       resultLayout.labelColumns < 1 ||
-      resultLayout.labelColumns > 32 ||
+      resultLayout.labelColumns > 33 ||
       !Array.isArray(resultLayout.dataRows) ||
       !Array.isArray(resultLayout.rowLabels) ||
       resultLayout.dataRows.length !== resultLayout.rowLabels.length ||
@@ -283,7 +312,13 @@ export function normalizePivotTable(table: SheetPivotTable): SheetPivotTable {
         (!Array.isArray(resultLayout.rowFieldIndices) ||
           resultLayout.rowFieldIndices.length > MAX_PIVOT_OUTPUT_CELLS ||
           resultLayout.rowFieldIndices.some(
-            (index) => index !== null && (!Number.isInteger(index) || index < 0 || index >= 32),
+            (index) => index !== null && (!Number.isInteger(index) || index < 0 || index > 32),
+          ))) ||
+      (resultLayout.rowMeasureIndices !== undefined &&
+        (!Array.isArray(resultLayout.rowMeasureIndices) ||
+          resultLayout.rowMeasureIndices.length > MAX_PIVOT_OUTPUT_CELLS ||
+          resultLayout.rowMeasureIndices.some(
+            (index) => index !== null && (!Number.isInteger(index) || index < 0 || index >= 16),
           ))) ||
       (resultLayout.headerRows !== undefined &&
         (!Number.isInteger(resultLayout.headerRows) ||
@@ -398,7 +433,21 @@ export function normalizePivotTable(table: SheetPivotTable): SheetPivotTable {
   if (dataCache && (source || consolidation) && dataCache.headers.length !== width)
     throw new RangeError("Invalid pivot cache field count.");
   const groups = normalizePivotGroups(table.groups, width);
-  const field = (index: number) => Number.isInteger(index) && index >= 0 && index < width;
+  const groupFieldSet = new Set(groups?.map((group) => group.field) ?? []);
+  const field = (index: number) =>
+    Number.isInteger(index) && ((index >= 0 && index < width) || groupFieldSet.has(index));
+  const calculatedFields = normalizePivotCalculatedFields(table.calculatedFields);
+  const calcFieldNames = new Set(
+    (calculatedFields ?? []).map((cf) => cf.name.trim().toLowerCase()),
+  );
+  const calcFieldBase = Math.max(width, ...(groups?.map((group) => group.field + 1) ?? [0]));
+  const isCalculatedValueField = (value: PivotValueField) =>
+    value.calculatedField !== undefined
+      ? calcFieldNames.has(value.calculatedField.trim().toLowerCase())
+      : !!calculatedFields &&
+        value.field >= calcFieldBase &&
+        value.field < calcFieldBase + calculatedFields.length;
+  const calculatedItems = normalizePivotCalculatedItems(table.calculatedItems, field);
   if (
     table.rowFields.length > 32 ||
     table.columnFields.length > 32 ||
@@ -408,7 +457,12 @@ export function normalizePivotTable(table: SheetPivotTable): SheetPivotTable {
     table.values.some(
       (value) =>
         !value ||
-        !field(value.field) ||
+        (value.calculatedField !== undefined
+          ? !text(value.calculatedField) ||
+            !Number.isInteger(value.field) ||
+            value.field < -1 ||
+            !isCalculatedValueField(value)
+          : !field(value.field) && !isCalculatedValueField(value)) ||
         !PIVOT_AGGREGATES.includes(value.aggregate) ||
         !text(value.caption),
     ) ||
@@ -438,6 +492,8 @@ export function normalizePivotTable(table: SheetPivotTable): SheetPivotTable {
         }
       : {}),
     ...(groups?.length ? { groups } : {}),
+    ...(calculatedFields?.length ? { calculatedFields } : {}),
+    ...(calculatedItems?.length ? { calculatedItems } : {}),
     id: table.id,
     name: table.name,
     sourceSheetId: ranges ? ranges[0]!.sheetId : table.sourceSheetId,
@@ -470,6 +526,7 @@ export function normalizePivotTable(table: SheetPivotTable): SheetPivotTable {
     columnFields: [...table.columnFields],
     values: table.values.map((value) => ({
       ...value,
+      ...(value.calculatedField !== undefined ? { calculatedField: value.calculatedField } : {}),
       ...(value.numberFormat !== undefined
         ? { numberFormat: normalizeCellNumberFormat(value.numberFormat) }
         : {}),
@@ -484,6 +541,8 @@ export function normalizePivotTable(table: SheetPivotTable): SheetPivotTable {
       values: [...filter.values],
       ...(filter.all !== undefined ? { all: filter.all } : {}),
     })),
+    ...(table.dataOnRows !== undefined ? { dataOnRows: table.dataOnRows } : {}),
+    ...(table.dataPosition !== undefined ? { dataPosition: table.dataPosition } : {}),
     rowTotals: table.rowTotals,
     columnTotals: table.columnTotals,
     includeHidden: table.includeHidden,
@@ -502,6 +561,9 @@ export function normalizePivotTable(table: SheetPivotTable): SheetPivotTable {
             rowLabels: [...resultLayout.rowLabels],
             ...(resultLayout.rowFieldIndices
               ? { rowFieldIndices: [...resultLayout.rowFieldIndices] }
+              : {}),
+            ...(resultLayout.rowMeasureIndices
+              ? { rowMeasureIndices: [...resultLayout.rowMeasureIndices] }
               : {}),
             ...(resultLayout.headerRows !== undefined
               ? { headerRows: resultLayout.headerRows }
@@ -677,12 +739,54 @@ export function getRawPivotTableSource(workbook: Workbook, table: SheetPivotTabl
     },
   };
 }
+const DATE_UNIT_HEADERS: Record<
+  PivotFieldGroup & { kind: "date" } extends never
+    ? never
+    : import("./pivot-groups.js").PivotDateGroupUnit,
+  string
+> = {
+  seconds: "Seconds",
+  minutes: "Minutes",
+  hours: "Hours",
+  days: "Days",
+  months: "Months",
+  quarters: "Quarters",
+  years: "Years",
+};
+function resolveFieldHeaders(
+  rawHeaders: string[],
+  groups: PivotFieldGroup[] | undefined,
+): string[] {
+  if (!groups?.some((group) => group.field >= rawHeaders.length)) return [...rawHeaders];
+  const resolved = [...rawHeaders];
+  const used = new Set(rawHeaders.map((header) => header.toLowerCase()));
+  const virtualGroups = [...groups]
+    .filter((group) => group.field >= rawHeaders.length)
+    .sort((a, b) => a.field - b.field);
+  for (const group of virtualGroups) {
+    while (resolved.length <= group.field) resolved.push(`Field ${resolved.length + 1}`);
+    let name =
+      group.caption ??
+      (group.kind === "date" ? DATE_UNIT_HEADERS[group.unit] : `Group ${group.field + 1}`);
+    if (!group.caption && used.has(name.toLowerCase())) {
+      const base = rawHeaders[group.baseField ?? group.field] ?? "Field";
+      let candidate = `${base} ${name}`;
+      for (let suffix = 2; used.has(candidate.toLowerCase()); suffix += 1) {
+        candidate = `${base} ${name} (${suffix})`;
+      }
+      name = candidate;
+    }
+    used.add(name.toLowerCase());
+    resolved[group.field] = name;
+  }
+  return resolved;
+}
 /** Field menus use the same group members as the displayed report. */
 export function getPivotTableSource(workbook: Workbook, table: SheetPivotTable) {
   const source = getRawPivotTableSource(workbook, table);
   if (!table.groups?.length) return source;
   return {
-    headers: source.headers,
+    headers: resolveFieldHeaders(source.headers, table.groups),
     records: () =>
       groupPivotRecords([...source.records()], table.groups, workbook.dateSystem).values(),
   };
@@ -742,6 +846,7 @@ export type PivotResult = {
   rowLabels: string[];
   rowIndents: number[];
   rowFieldIndices: Array<number | null>;
+  rowMeasureIndices?: Array<number | null>;
   subtotalRows: number[];
 };
 const valueKey = (value: FormulaValue) =>
@@ -761,15 +866,16 @@ export function buildPivotResult(
     options?.useCache && table.dataCache
       ? { headers: table.dataCache.headers, records: () => table.dataCache!.records.values() }
       : getRawPivotTableSource(workbook, table);
-  const { headers } = source;
+  const { headers: rawHeaders } = source;
   const dataCache = {
-    headers: [...headers],
+    headers: [...rawHeaders],
     records: [...source.records()].map((record) =>
       record.map((value) => (isFormulaError(value) ? { ...value } : value)),
     ),
   };
-  if ((dataCache.records.length + 1) * headers.length > MAX_PIVOT_CACHE_CELLS)
+  if ((dataCache.records.length + 1) * rawHeaders.length > MAX_PIVOT_CACHE_CELLS)
     throw new RangeError("Pivot data cache is too large.");
+  const headers = resolveFieldHeaders(rawHeaders, table.groups);
   if (!table.rowFields.length && !table.columnFields.length && !table.values.length)
     return {
       matrix: [],
@@ -793,11 +899,80 @@ export function buildPivotResult(
       subtotalRows: [],
     };
   const presentation = getPivotPresentation(table);
+  const useDataOnRows = table.dataOnRows === true && table.values.length > 0;
   const rows = new Map<string, FormulaValue[]>();
   const columns = new Map<string, FormulaValue[]>();
   if (!table.rowFields.length) rows.set(groupKey([]), []);
   if (!table.columnFields.length) columns.set(groupKey([]), []);
   const aggregates = new Map<string, PivotAccumulator>();
+  const rawAggregates = new Map<string, PivotAccumulator>();
+  const populatedBuckets = new Set<string>();
+
+  const rawHeaderIndexMap = new Map(
+    rawHeaders.map((header, index) => [header.trim().toLowerCase(), index]),
+  );
+  const calcFieldBase = Math.max(
+    rawHeaders.length,
+    ...(table.groups?.map((group) => group.field + 1) ?? [0]),
+  );
+  const parsedCalcFields = (table.calculatedFields ?? []).map((cf) => ({
+    field: cf,
+    ast: parsePivotFormula(cf.formula),
+  }));
+  const calcFieldMap = new Map(
+    parsedCalcFields.map((entry) => [entry.field.name.trim().toLowerCase(), entry]),
+  );
+  const resolveCalcFieldForValue = (valueField: PivotValueField) =>
+    valueField.calculatedField !== undefined
+      ? calcFieldMap.get(valueField.calculatedField.trim().toLowerCase())
+      : valueField.field >= calcFieldBase
+        ? parsedCalcFields[valueField.field - calcFieldBase]
+        : undefined;
+  const valueCalcFields = table.values.map(resolveCalcFieldForValue);
+  const calcReferencedRawFields = [
+    ...new Set(
+      parsedCalcFields.flatMap((entry) =>
+        getPivotFormulaReferences(entry.ast).flatMap((name) => {
+          const idx = rawHeaderIndexMap.get(name.trim().toLowerCase());
+          return idx === undefined ? [] : [idx];
+        }),
+      ),
+    ),
+  ];
+
+  const evaluateCalculatedField = (
+    entry: { field: PivotCalculatedField; ast: ReturnType<typeof parsePivotFormula> },
+    accForRawField: (rawField: number) => PivotAccumulator | undefined,
+    visiting: Set<string>,
+  ): FormulaValue => {
+    const key = entry.field.name.trim().toLowerCase();
+    if (visiting.has(key)) return createFormulaError("CYCLE");
+    visiting.add(key);
+    try {
+      return evaluatePivotFormula(entry.ast, {
+        resolveName: (name) => {
+          const normalized = name.trim().toLowerCase();
+          const nested = calcFieldMap.get(normalized);
+          if (nested) return evaluateCalculatedField(nested, accForRawField, visiting);
+          const rawIdx = rawHeaderIndexMap.get(normalized);
+          if (rawIdx !== undefined) return getPivotAggregateValue(accForRawField(rawIdx), "sum");
+          return undefined;
+        },
+        resolveAggregate: (name, fn) => {
+          const rawIdx = rawHeaderIndexMap.get(name.trim().toLowerCase());
+          if (rawIdx === undefined) return undefined;
+          const acc = accForRawField(rawIdx);
+          if (fn === "average")
+            return acc?.count ? getPivotAggregateValue(acc, "average") : createFormulaError("DIV0");
+          if (fn === "min" || fn === "max") return acc?.count ? getPivotAggregateValue(acc, fn) : 0;
+          return getPivotAggregateValue(acc, fn === "count" ? "countNums" : "sum");
+        },
+      });
+    } finally {
+      visiting.delete(key);
+    }
+  };
+
   let sourceRows = 0;
   const filterKeys = table.filters
     .filter((filter) => !filter.all)
@@ -813,6 +988,15 @@ export function buildPivotResult(
       aggregates.set(key, aggregate);
     }
     addPivotValue(aggregate, value, table.values[field]!.aggregate === "distinctCount");
+  };
+  const addRaw = (row: string, column: string, rawField: number, value: FormulaValue) => {
+    const key = JSON.stringify([row, column, rawField]);
+    let aggregate = rawAggregates.get(key);
+    if (!aggregate) {
+      aggregate = createPivotAccumulator();
+      rawAggregates.set(key, aggregate);
+    }
+    addPivotValue(aggregate, value, false);
   };
   const records: FormulaValue[][] = [];
   if (!options?.useCache)
@@ -833,7 +1017,23 @@ export function buildPivotResult(
       continue;
     records.push(record);
   }
-  const filteredRecords = filterPivotRecords(table, records, rawValue);
+  const evaluateMemberMeasure = (memberRecords: FormulaValue[][], measureIndex: number) => {
+    const calcEntry = valueCalcFields[measureIndex];
+    if (!calcEntry) return undefined;
+    const accs = new Map<number, PivotAccumulator>();
+    for (const rawField of calcReferencedRawFields) {
+      const acc = createPivotAccumulator();
+      for (const record of memberRecords) addPivotValue(acc, rawValue(record, rawField), false);
+      accs.set(rawField, acc);
+    }
+    return evaluateCalculatedField(calcEntry, (rawField) => accs.get(rawField), new Set());
+  };
+  const filteredRecords = filterPivotRecords(
+    table,
+    records,
+    rawValue,
+    parsedCalcFields.length ? evaluateMemberMeasure : undefined,
+  );
   for (const record of filteredRecords) {
     sourceRows++;
     const rowValues = table.rowFields.map((index) => record[index] ?? null);
@@ -843,10 +1043,16 @@ export function buildPivotResult(
     rows.set(rowKey, rowValues);
     columns.set(columnKey, columnValues);
     if (
-      (rows.size + 1 + (table.rowTotals && table.rowFields.length ? 1 : 0)) *
-        (Math.max(1, table.rowFields.length) +
+      (rows.size * (useDataOnRows ? Math.max(1, table.values.length) : 1) +
+        1 +
+        (table.rowTotals && table.rowFields.length
+          ? useDataOnRows
+            ? table.values.length
+            : 1
+          : 0)) *
+        (Math.max(1, table.rowFields.length + (useDataOnRows ? 1 : 0)) +
           (columns.size + (table.columnTotals && table.columnFields.length ? 1 : 0)) *
-            table.values.length) >
+            (useDataOnRows ? 1 : table.values.length)) >
       MAX_PIVOT_OUTPUT_CELLS
     )
       throw new RangeError("Pivot output exceeds 10,000 cells.");
@@ -865,10 +1071,265 @@ export function buildPivotResult(
         .map((_, index) => `@group:${groupKey(columnValues.slice(0, index + 1))}`),
     ];
     for (const r of rowKeys)
-      for (const c of columnKeys)
-        table.values.forEach((value, index) => add(r, c, index, rawValue(record, value.field)));
+      for (const c of columnKeys) {
+        if (parsedCalcFields.length) populatedBuckets.add(JSON.stringify([r, c]));
+        table.values.forEach((value, index) => {
+          if (!valueCalcFields[index]) add(r, c, index, rawValue(record, value.field));
+        });
+        for (const rawField of calcReferencedRawFields) {
+          addRaw(r, c, rawField, rawValue(record, rawField));
+        }
+      }
   }
   if (!columns.size) columns.set(groupKey([]), []);
+
+  const activeRowItems = (table.calculatedItems ?? []).filter((item) =>
+    table.rowFields.includes(item.field),
+  );
+  const activeColItems = (table.calculatedItems ?? []).filter((item) =>
+    table.columnFields.includes(item.field),
+  );
+  const expandCalculatedItems = (
+    entriesMap: Map<string, FormulaValue[]>,
+    fields: number[],
+    items: PivotCalculatedItem[],
+    axis: "rows" | "columns",
+  ) => {
+    if (!items.length || !entriesMap.size || !fields.length) return;
+    for (let level = 0; level < fields.length; level++) {
+      const fieldId = fields[level]!;
+      const axisFilter = table.axisFilters?.find(
+        (filter) => filter.axis === axis && filter.field === fieldId,
+      );
+      const allowedValues =
+        axisFilter?.values === undefined
+          ? undefined
+          : new Set(axisFilter.values.map((value) => JSON.stringify(valueKey(value))));
+      const levelItems = items.filter((item) => {
+        if (item.field !== fieldId) return false;
+        if (allowedValues && !allowedValues.has(JSON.stringify(valueKey(item.name)))) return false;
+        if (
+          axisFilter?.labelCondition &&
+          !doesSheetFilterColumnMatch(
+            { column: 0, allowedValues: [], condition: axisFilter.labelCondition },
+            getSheetFilterValue(item.name),
+          )
+        )
+          return false;
+        return true;
+      });
+      if (!levelItems.length) continue;
+      const baseTuples = [...entriesMap.values()];
+      const prefixes = new Map<string, FormulaValue[]>();
+      for (const tuple of baseTuples) {
+        const prefix = tuple.slice(0, level);
+        const pk = groupKey(prefix);
+        if (!prefixes.has(pk)) prefixes.set(pk, prefix);
+      }
+      for (const [pk, prefix] of prefixes) {
+        const suffixMap = new Map<string, FormulaValue[]>();
+        for (const tuple of baseTuples) {
+          if (groupKey(tuple.slice(0, level)) !== pk) continue;
+          const suffix = tuple.slice(level + 1);
+          const sk = groupKey(suffix);
+          if (!suffixMap.has(sk)) suffixMap.set(sk, suffix);
+        }
+        if (!suffixMap.size) {
+          for (const tuple of baseTuples) {
+            const suffix = tuple.slice(level + 1);
+            const sk = groupKey(suffix);
+            if (!suffixMap.has(sk)) suffixMap.set(sk, suffix);
+          }
+        }
+        for (const item of levelItems) {
+          for (const suffix of suffixMap.values()) {
+            const nextTuple = [...prefix, item.name, ...suffix];
+            const k = groupKey(nextTuple);
+            if (!entriesMap.has(k)) entriesMap.set(k, nextTuple);
+          }
+        }
+      }
+    }
+  };
+  if (sourceRows > 0) {
+    expandCalculatedItems(rows, table.rowFields, activeRowItems, "rows");
+    expandCalculatedItems(columns, table.columnFields, activeColItems, "columns");
+  }
+
+  const axisKey = (members: FormulaValue[], fields: number[]) =>
+    !fields.length
+      ? groupKey([])
+      : !members.length
+        ? "@total"
+        : members.length < fields.length
+          ? `@group:${groupKey(members)}`
+          : groupKey(members);
+
+  const baseMeasureAt = (rowKey: string, columnKey: string, index: number): FormulaValue => {
+    const calcEntry = valueCalcFields[index];
+    if (calcEntry) {
+      if (table.reportLayout && !populatedBuckets.has(JSON.stringify([rowKey, columnKey])))
+        return null;
+      return evaluateCalculatedField(
+        calcEntry,
+        (rawField) => rawAggregates.get(JSON.stringify([rowKey, columnKey, rawField])),
+        new Set(),
+      );
+    }
+    const acc = aggregates.get(JSON.stringify([rowKey, columnKey, index]));
+    const type = table.values[index]!.aggregate;
+    if (!acc && table.reportLayout) return null;
+    return getPivotAggregateValue(acc, type);
+  };
+
+  const solvedCells = new Map<string, FormulaValue>();
+  const cellCacheKey = (row: FormulaValue[], column: FormulaValue[], index: number) =>
+    JSON.stringify([row.map(valueKey), column.map(valueKey), index]);
+
+  if (table.values.length && (activeRowItems.length || activeColItems.length) && sourceRows > 0) {
+    const collectTuples = (map: Map<string, FormulaValue[]>, fields: number[]) => {
+      const result = new Map<string, FormulaValue[]>();
+      for (const tuple of map.values()) {
+        result.set(groupKey(tuple), tuple);
+        for (let len = 1; len < fields.length; len++) {
+          const prefix = tuple.slice(0, len);
+          const pk = groupKey(prefix);
+          if (!result.has(pk)) result.set(pk, prefix);
+        }
+      }
+      if (fields.length) result.set("@total", []);
+      return [...result.values()];
+    };
+    const allRowTuples = collectTuples(rows, table.rowFields);
+    const allColTuples = collectTuples(columns, table.columnFields);
+
+    const membersByField = new Map<number, Map<string, FormulaValue>>();
+    const registerMembers = (map: Map<string, FormulaValue[]>, fields: number[]) => {
+      for (let level = 0; level < fields.length; level++) {
+        const fieldId = fields[level]!;
+        let memberMap = membersByField.get(fieldId);
+        if (!memberMap) {
+          memberMap = new Map();
+          membersByField.set(fieldId, memberMap);
+        }
+        for (const tuple of map.values()) {
+          const val = tuple[level] ?? null;
+          const mk = String(val ?? "")
+            .trim()
+            .toLowerCase();
+          if (!memberMap.has(mk)) memberMap.set(mk, val);
+        }
+      }
+    };
+    registerMembers(rows, table.rowFields);
+    registerMembers(columns, table.columnFields);
+
+    const orderedItems = [
+      ...activeRowItems.map((item, order) => ({
+        axis: "rows" as const,
+        item,
+        order,
+        ast: parsePivotFormula(item.formula),
+      })),
+      ...activeColItems.map((item, order) => ({
+        axis: "columns" as const,
+        item,
+        order: activeRowItems.length + order,
+        ast: parsePivotFormula(item.formula),
+      })),
+    ].sort((a, b) => (a.item.solveOrder ?? 0) - (b.item.solveOrder ?? 0) || a.order - b.order);
+
+    const sameFieldItems = new Map<string, (typeof orderedItems)[number]>();
+    for (const entry of orderedItems) {
+      sameFieldItems.set(
+        `${entry.axis}:${entry.item.field}:${entry.item.name.trim().toLowerCase()}`,
+        entry,
+      );
+    }
+
+    const solveItemCell = (
+      entry: (typeof orderedItems)[number],
+      r: FormulaValue[],
+      c: FormulaValue[],
+      measureIndex: number,
+      visiting: Set<string>,
+    ): FormulaValue => {
+      const ck = cellCacheKey(r, c, measureIndex);
+      const cycleKey = `${entry.axis}:${entry.item.field}:${entry.item.name.trim().toLowerCase()}:${ck}`;
+      if (visiting.has(cycleKey)) return createFormulaError("CYCLE");
+      visiting.add(cycleKey);
+      try {
+        const fields = entry.axis === "rows" ? table.rowFields : table.columnFields;
+        const level = fields.indexOf(entry.item.field);
+        const memberMap = membersByField.get(entry.item.field);
+        const fieldHeader = (headers[entry.item.field] ?? "").trim().toLowerCase();
+        const resolveTargetMember = (name: string): FormulaValue | undefined => {
+          const norm = name.trim().toLowerCase();
+          const matched = memberMap?.get(norm);
+          if (matched === undefined) return undefined;
+          const nextR =
+            entry.axis === "rows" ? [...r.slice(0, level), matched, ...r.slice(level + 1)] : r;
+          const nextC =
+            entry.axis === "columns" ? [...c.slice(0, level), matched, ...c.slice(level + 1)] : c;
+          const targetKey = cellCacheKey(nextR, nextC, measureIndex);
+          if (solvedCells.has(targetKey)) return solvedCells.get(targetKey)!;
+          const nestedItem = sameFieldItems.get(`${entry.axis}:${entry.item.field}:${norm}`);
+          if (nestedItem) {
+            const val = solveItemCell(nestedItem, nextR, nextC, measureIndex, visiting);
+            solvedCells.set(targetKey, val);
+            return val;
+          }
+          return baseMeasureAt(
+            axisKey(nextR, table.rowFields),
+            axisKey(nextC, table.columnFields),
+            measureIndex,
+          );
+        };
+        return evaluatePivotFormula(entry.ast, {
+          resolveName: resolveTargetMember,
+          resolveItem: (fieldName, itemName) => {
+            if (fieldName.trim().toLowerCase() !== fieldHeader) return undefined;
+            return resolveTargetMember(itemName);
+          },
+        });
+      } finally {
+        visiting.delete(cycleKey);
+      }
+    };
+
+    for (const entry of orderedItems) {
+      const fields = entry.axis === "rows" ? table.rowFields : table.columnFields;
+      const level = fields.indexOf(entry.item.field);
+      const matchingRows =
+        entry.axis === "rows"
+          ? allRowTuples.filter((r) => r.length > level && r[level] === entry.item.name)
+          : allRowTuples;
+      const matchingCols =
+        entry.axis === "columns"
+          ? allColTuples.filter((c) => c.length > level && c[level] === entry.item.name)
+          : allColTuples;
+      for (const r of matchingRows) {
+        for (const c of matchingCols) {
+          for (let m = 0; m < table.values.length; m++) {
+            const val = solveItemCell(entry, r, c, m, new Set());
+            solvedCells.set(cellCacheKey(r, c, m), val);
+          }
+        }
+      }
+    }
+  }
+
+  const readCell = (row: FormulaValue[], column: FormulaValue[], index: number): FormulaValue => {
+    if (solvedCells.size) {
+      const cached = solvedCells.get(cellCacheKey(row, column, index));
+      if (cached !== undefined) return cached;
+    }
+    return baseMeasureAt(axisKey(row, table.rowFields), axisKey(column, table.columnFields), index);
+  };
+
+  const label = (value: FormulaValue) =>
+    value === null || value === "" ? table.emptyLabel : isFormulaError(value) ? value.code : value;
+
   const sorted = (groups: Map<string, FormulaValue[]>, axis: "rows" | "columns") => {
     const entries = [...groups];
     const fields = axis === "rows" ? table.rowFields : table.columnFields;
@@ -876,21 +1337,20 @@ export function buildPivotResult(
       const rule = table.sortFields?.find((rule) => rule.axis === axis && rule.field === field);
       const order = rule?.order ?? table.sort;
       const positions = new Map<string, number>();
-      const measures = new Map<string, PivotAccumulator>();
+      const measureValues = new Map<string, FormulaValue>();
       for (const [, values] of entries) {
-        const prefix = groupKey(values.slice(0, level + 1));
-        if (!positions.has(prefix)) positions.set(prefix, positions.size);
-      }
-      if (rule?.measure !== undefined) {
-        for (const record of filteredRecords) {
-          const prefix = groupKey(fields.slice(0, level + 1).map((index) => record[index] ?? null));
-          const acc = measures.get(prefix) ?? createPivotAccumulator();
-          addPivotValue(
-            acc,
-            rawValue(record, table.values[rule.measure]!.field),
-            table.values[rule.measure]!.aggregate === "distinctCount",
-          );
-          measures.set(prefix, acc);
+        const slice = values.slice(0, level + 1);
+        const prefix = groupKey(slice);
+        if (!positions.has(prefix)) {
+          positions.set(prefix, positions.size);
+          if (rule?.measure !== undefined) {
+            measureValues.set(
+              prefix,
+              axis === "rows"
+                ? readCell(slice, [], rule.measure)
+                : readCell([], slice, rule.measure),
+            );
+          }
         }
       }
       const group =
@@ -901,7 +1361,7 @@ export function buildPivotResult(
         rule,
         order,
         positions,
-        measures,
+        measureValues,
         manualPositions: new Map(
           (rule?.members ?? []).map((value, index) => [JSON.stringify(valueKey(value)), index]),
         ),
@@ -910,7 +1370,8 @@ export function buildPivotResult(
     });
     return entries.sort((a, b) => {
       for (let level = 0; level < fields.length; level++) {
-        const { rule, order, positions, measures, groupLabels, manualPositions } = levels[level]!;
+        const { rule, order, positions, measureValues, groupLabels, manualPositions } =
+          levels[level]!;
         const leftKey = groupKey(a[1].slice(0, level + 1));
         const rightKey = groupKey(b[1].slice(0, level + 1));
         if (leftKey === rightKey) continue;
@@ -925,19 +1386,26 @@ export function buildPivotResult(
           if (leftPosition !== rightPosition) return leftPosition - rightPosition;
           return positions.get(leftKey)! - positions.get(rightKey)!;
         }
-        const left =
-          rule?.measure !== undefined
-            ? getPivotAggregateValue(measures.get(leftKey), table.values[rule.measure]!.aggregate)
-            : a[1][level];
-        const right =
-          rule?.measure !== undefined
-            ? getPivotAggregateValue(measures.get(rightKey), table.values[rule.measure]!.aggregate)
-            : b[1][level];
-        const comparison = groupLabels
-          ? groupLabels.indexOf(String(left)) - groupLabels.indexOf(String(right))
-          : typeof left === "number" && typeof right === "number"
-            ? left - right
-            : String(left ?? "").localeCompare(String(right ?? ""), "en");
+        const left = rule?.measure !== undefined ? measureValues.get(leftKey) : a[1][level];
+        const right = rule?.measure !== undefined ? measureValues.get(rightKey) : b[1][level];
+        let comparison: number;
+        if (groupLabels) {
+          const li = groupLabels.indexOf(String(left));
+          const ri = groupLabels.indexOf(String(right));
+          if (li >= 0 && ri >= 0) comparison = li - ri;
+          else if (li >= 0) comparison = -1;
+          else if (ri >= 0) comparison = 1;
+          else
+            comparison = String(label(left ?? null)).localeCompare(
+              String(label(right ?? null)),
+              "en",
+            );
+        } else {
+          comparison =
+            typeof left === "number" && typeof right === "number"
+              ? left - right
+              : String(left ?? "").localeCompare(String(right ?? ""), "en");
+        }
         if (comparison) return order === "descending" ? -comparison : comparison;
         return positions.get(leftKey)! - positions.get(rightKey)!;
       }
@@ -946,48 +1414,50 @@ export function buildPivotResult(
   };
   const rowEntries = sorted(rows, "rows");
   const columnEntries = sorted(columns, "columns");
+  const dataPos = useDataOnRows
+    ? Math.min(table.dataPosition ?? table.rowFields.length, table.rowFields.length)
+    : -1;
   const rowLabelColumns =
-    presentation.layout === "compact" ? 1 : Math.max(1, table.rowFields.length);
+    presentation.layout === "compact"
+      ? 1
+      : Math.max(1, table.rowFields.length + (useDataOnRows ? 1 : 0));
+  const measuresPerColumn = useDataOnRows ? 1 : table.values.length;
   const totalColumnStart =
     table.values.length && table.columnTotals && table.columnFields.length
-      ? rowLabelColumns + columnEntries.length * table.values.length
+      ? rowLabelColumns + columnEntries.length * measuresPerColumn
       : null;
   if (totalColumnStart !== null) columnEntries.push(["@total", [table.totalLabel]]);
-  const label = (value: FormulaValue) =>
-    value === null || value === "" ? table.emptyLabel : isFormulaError(value) ? value.code : value;
-  const heading: FormulaValue[] = table.rowFields.length
-    ? presentation.layout === "compact"
-      ? [headers[table.rowFields[0]!]!]
-      : table.rowFields.map((index) => headers[index]!)
-    : [table.name];
+
+  const heading: FormulaValue[] = [];
+  if (useDataOnRows) {
+    const fullRowHeaders = table.rowFields.map((index) => headers[index]!);
+    fullRowHeaders.splice(dataPos, 0, "Values");
+    if (presentation.layout === "compact") heading.push(fullRowHeaders[0]!);
+    else heading.push(...fullRowHeaders);
+  } else {
+    heading.push(
+      ...(table.rowFields.length
+        ? presentation.layout === "compact"
+          ? [headers[table.rowFields[0]!]!]
+          : table.rowFields.map((index) => headers[index]!)
+        : [table.name]),
+    );
+  }
   for (const [, values] of columnEntries)
-    if (table.values.length)
+    if (useDataOnRows)
+      heading.push(table.columnFields.length ? values.map(label).join(" / ") : table.totalLabel);
+    else if (table.values.length)
       for (const value of table.values)
         heading.push([...values.map(label), value.caption].join(" / "));
     else if (table.columnFields.length) heading.push(values.map(label).join(" / "));
   if (table.reportLayout && table.filters.length && heading.length < 2) heading.push(null);
-  const aggregateValue = (row: string, column: string, index: number): FormulaValue => {
-    const acc = aggregates.get(JSON.stringify([row, column, index]));
-    const type = table.values[index]!.aggregate;
-    if (!acc && table.reportLayout) return null;
-    return getPivotAggregateValue(acc, type);
-  };
   const displayCaches = table.values.map(() => createPivotDisplayCache());
   const displayRows = rowEntries.map(([, members]) => members);
   const displayColumns = columnEntries
     .filter(([key]) => key !== "@total")
     .map(([, members]) => members);
-  const rawAt = (row: FormulaValue[], column: FormulaValue[], index: number) => {
-    const key = (members: FormulaValue[], fields: number[]) =>
-      !fields.length
-        ? groupKey([])
-        : !members.length
-          ? "@total"
-          : members.length < fields.length
-            ? `@group:${groupKey(members)}`
-            : groupKey(members);
-    return aggregateValue(key(row, table.rowFields), key(column, table.columnFields), index);
-  };
+  const rawAt = (row: FormulaValue[], column: FormulaValue[], index: number) =>
+    readCell(row, column, index);
   const seriesLabels = heading.slice(rowLabelColumns).map((value) => String(value ?? ""));
   const matrix: FormulaValue[][] = [];
   const width = heading.length;
@@ -1011,7 +1481,7 @@ export function buildPivotResult(
   if (table.reportLayout && table.columnFields.length) {
     matrix.push(
       pad([
-        table.values.length === 1 ? table.values[0]!.caption : table.name,
+        !useDataOnRows && table.values.length === 1 ? table.values[0]!.caption : table.name,
         ...Array.from({ length: rowLabelColumns - 1 }, () => null),
         table.consolidation
           ? table.reportLayout.columnLabel
@@ -1020,11 +1490,11 @@ export function buildPivotResult(
     );
     for (let level = 0; level < table.columnFields.length; level++) {
       const row: FormulaValue[] = Array.from({ length: rowLabelColumns }, () => null);
-      if (level === table.columnFields.length - 1 && table.values.length <= 1) {
+      if (level === table.columnFields.length - 1 && (useDataOnRows || table.values.length <= 1)) {
         for (let field = 0; field < rowLabelColumns; field++) row[field] = heading[field] ?? null;
       }
       for (const [key, values] of columnEntries) {
-        const count = Math.max(1, table.values.length);
+        const count = useDataOnRows ? 1 : Math.max(1, table.values.length);
         for (let measure = 0; measure < count; measure++)
           row.push(
             key === "@total"
@@ -1038,7 +1508,7 @@ export function buildPivotResult(
       }
       matrix.push(pad(row));
     }
-    if (table.values.length > 1)
+    if (!useDataOnRows && table.values.length > 1)
       matrix.push(
         pad([
           ...heading.slice(0, rowLabelColumns),
@@ -1053,113 +1523,346 @@ export function buildPivotResult(
     subtotalRows: number[] = [];
   const rowFieldIndices: Array<number | null> = matrix.map(() => null);
   const rowMembers: Array<FormulaValue[] | null> = matrix.map(() => null);
-  const append = (
-    _key: string,
-    values: FormulaValue[],
-    depth: number,
-    kind: "leaf" | "group" | "subtotal" | "total",
-    previous?: FormulaValue[],
-  ) => {
-    const cells: FormulaValue[] = Array.from({ length: rowLabelColumns }, () => "");
-    if (presentation.layout === "compact")
-      cells[0] =
-        kind === "total"
-          ? table.totalLabel
-          : values.length
-            ? label(values.at(-1)!)
-            : table.totalLabel;
-    else
-      values.forEach((value, index) => {
+  const rowMeasureIndices: Array<number | null> | undefined = useDataOnRows
+    ? matrix.map(() => null)
+    : undefined;
+
+  let totalRow: number | null;
+  if (useDataOnRows) {
+    const R = table.rowFields.length;
+    const M = table.values.length;
+    type DisplayEntry = FormulaValue | { measure: number };
+    const displayEntryLabel = (entry: DisplayEntry): FormulaValue =>
+      entry && typeof entry === "object" && "measure" in entry
+        ? table.values[entry.measure]!.caption
+        : label(entry);
+    const displayEntryKey = (entry: DisplayEntry): unknown =>
+      entry && typeof entry === "object" && "measure" in entry
+        ? ["measure", entry.measure]
+        : valueKey(entry);
+    let prevDisplay: DisplayEntry[] | undefined;
+
+    const appendDataOnRows = (
+      realValues: FormulaValue[],
+      displayTuple: DisplayEntry[],
+      depth: number,
+      kind: "leaf" | "group" | "subtotal" | "total",
+      measureIndex: number | null,
+      subtotalRealDepth?: number,
+    ) => {
+      const cells: FormulaValue[] = Array.from({ length: rowLabelColumns }, () => "");
+      if (kind === "total") {
+        if (presentation.layout === "compact") {
+          cells[0] =
+            M === 1
+              ? table.totalLabel
+              : `${table.totalLabel} ${table.values[measureIndex!]!.caption}`;
+        } else if (dataPos === 0) {
+          cells[0] = table.values[measureIndex!]!.caption;
+          if (rowLabelColumns > 1) cells[1] = table.totalLabel;
+        } else {
+          cells[0] = table.totalLabel;
+          cells[dataPos] = table.values[measureIndex!]!.caption;
+        }
+      } else if (kind === "subtotal") {
+        const realDepth = subtotalRealDepth!;
+        const visualSubtotalCol = realDepth < dataPos ? realDepth : realDepth + 1;
+        if (presentation.layout === "compact") {
+          cells[0] =
+            M === 1
+              ? `${String(label(realValues.at(-1)!))} ${table.totalLabel}`
+              : `${String(label(realValues.at(-1)!))} ${table.totalLabel} ${table.values[measureIndex!]!.caption}`;
+        } else {
+          for (let col = 0; col < visualSubtotalCol && col < rowLabelColumns; col++) {
+            cells[col] =
+              col === dataPos
+                ? table.values[measureIndex!]!.caption
+                : label(realValues[col < dataPos ? col : col - 1]!);
+          }
+          cells[visualSubtotalCol] = `${String(label(realValues.at(-1)!))} ${table.totalLabel}`;
+          if (dataPos > visualSubtotalCol && dataPos < rowLabelColumns)
+            cells[dataPos] = table.values[measureIndex!]!.caption;
+        }
+      } else if (presentation.layout === "compact") {
+        cells[0] = displayEntryLabel(displayTuple.at(-1)!);
+      } else {
+        displayTuple.forEach((entry, index) => {
+          if (
+            index < rowLabelColumns &&
+            (presentation.repeatLabels ||
+              kind !== "leaf" ||
+              !prevDisplay ||
+              JSON.stringify(displayTuple.slice(0, index + 1).map(displayEntryKey)) !==
+                JSON.stringify(prevDisplay.slice(0, index + 1).map(displayEntryKey)))
+          )
+            cells[index] = displayEntryLabel(entry);
+        });
+      }
+      for (const [column] of columnEntries) {
+        cells.push(
+          kind === "group"
+            ? null
+            : displayPivotValue(table.values[measureIndex!]!.display, {
+                cache: displayCaches[measureIndex!],
+                row: kind === "total" ? [] : realValues,
+                column: column === "@total" ? [] : (columns.get(column) ?? []),
+                rowFields: table.rowFields,
+                columnFields: table.columnFields,
+                rows: displayRows,
+                columns: displayColumns,
+                raw: (row, col) => rawAt(row, col, measureIndex!),
+              }),
+        );
+      }
+      const index = matrix.length;
+      matrix.push(pad(cells));
+      rowMembers.push(kind === "group" ? null : kind === "total" ? [] : realValues);
+      rowFieldIndices.push(kind === "total" || !R ? null : Math.min(depth, R));
+      rowMeasureIndices!.push(kind === "group" ? null : measureIndex);
+      rowIndents.push(presentation.layout === "compact" ? Math.min(depth, 15) : 0);
+      if (kind === "leaf") {
+        dataRows.push(index);
+        rowLabels.push(displayTuple.map(displayEntryLabel).join(" / "));
+        prevDisplay = displayTuple;
+      }
+      if (kind === "subtotal") subtotalRows.push(index);
+    };
+
+    const renderDataOnRows = (
+      entries: Array<[string, FormulaValue[]]>,
+      visualDepth: number,
+      realDepth: number,
+      fixedMeasure: number | undefined,
+      prefixDisplay: DisplayEntry[],
+      prefixReal: FormulaValue[],
+    ) => {
+      if (!entries.length) return;
+      if (visualDepth === dataPos) {
+        if (realDepth === R) {
+          for (const [, realValues] of entries) {
+            for (let m = 0; m < M; m++) {
+              appendDataOnRows(
+                realValues,
+                [...prefixDisplay, { measure: m }],
+                visualDepth,
+                "leaf",
+                m,
+              );
+            }
+          }
+          return;
+        }
+        for (let m = 0; m < M; m++) {
+          const nextDisplay: DisplayEntry[] = [...prefixDisplay, { measure: m }];
+          if (presentation.layout !== "tabular") {
+            appendDataOnRows(prefixReal, nextDisplay, visualDepth, "group", null);
+          }
+          renderDataOnRows(entries, visualDepth + 1, realDepth, m, nextDisplay, prefixReal);
+          if (presentation.blankRows && visualDepth < R) {
+            matrix.push(Array.from({ length: heading.length }, () => null));
+            rowIndents.push(0);
+            rowFieldIndices.push(null);
+            rowMeasureIndices!.push(null);
+            rowMembers.push(null);
+          }
+        }
+        return;
+      }
+      if (visualDepth === R) {
+        for (const [, realValues] of entries) {
+          appendDataOnRows(
+            realValues,
+            [...prefixDisplay, realValues[realDepth]!],
+            visualDepth,
+            "leaf",
+            fixedMeasure!,
+          );
+        }
+        return;
+      }
+      const groups = new Map<string, Array<[string, FormulaValue[]]>>();
+      for (const entry of entries) {
+        const key = groupKey(entry[1].slice(0, realDepth + 1));
+        const group = groups.get(key) ?? [];
+        group.push(entry);
+        groups.set(key, group);
+      }
+      for (const [, group] of groups) {
+        const groupReal = group[0]![1].slice(0, realDepth + 1);
+        const nextDisplay: DisplayEntry[] = [...prefixDisplay, groupReal[realDepth]!];
+        const hasSubtotal = realDepth < R - 1 && presentation.subtotals !== "off";
         if (
-          index < rowLabelColumns &&
-          (presentation.repeatLabels ||
-            kind !== "leaf" ||
-            !previous ||
-            groupKey(values.slice(0, index + 1)) !== groupKey(previous.slice(0, index + 1)))
-        )
-          cells[index] = label(value);
-      });
-    if (!table.rowFields.length || kind === "total") cells[0] = table.totalLabel;
-    if (kind === "subtotal")
-      cells[presentation.layout === "compact" ? 0 : depth] =
-        `${String(label(values.at(-1)!))} ${table.totalLabel}`;
-    for (const [column] of columnEntries)
-      if (table.values.length)
-        table.values.forEach((_, index) =>
-          cells.push(
-            kind === "group"
-              ? null
-              : displayPivotValue(table.values[index]!.display, {
-                  cache: displayCaches[index],
-                  row: kind === "total" ? [] : values,
-                  column: column === "@total" ? [] : (columns.get(column) ?? []),
-                  rowFields: table.rowFields,
-                  columnFields: table.columnFields,
-                  rows: displayRows,
-                  columns: displayColumns,
-                  raw: (row, column) => rawAt(row, column, index),
-                }),
-          ),
+          presentation.layout !== "tabular" &&
+          !(hasSubtotal && presentation.subtotals === "top")
+        ) {
+          appendDataOnRows(groupReal, nextDisplay, visualDepth, "group", null);
+        }
+        if (hasSubtotal && presentation.subtotals === "top") {
+          if (fixedMeasure !== undefined) {
+            appendDataOnRows(
+              groupReal,
+              nextDisplay,
+              visualDepth,
+              "subtotal",
+              fixedMeasure,
+              realDepth,
+            );
+          } else {
+            for (let m = 0; m < M; m++) {
+              appendDataOnRows(groupReal, nextDisplay, visualDepth, "subtotal", m, realDepth);
+            }
+          }
+        }
+        renderDataOnRows(
+          group,
+          visualDepth + 1,
+          realDepth + 1,
+          fixedMeasure,
+          nextDisplay,
+          groupReal,
         );
-      else if (table.columnFields.length) cells.push(null);
-    const index = matrix.length;
-    matrix.push(pad(cells));
-    rowMembers.push(kind === "group" ? null : kind === "total" ? [] : values);
-    rowFieldIndices.push(
-      kind === "total" || !table.rowFields.length
-        ? null
-        : Math.min(depth, table.rowFields.length - 1),
-    );
-    rowIndents.push(presentation.layout === "compact" ? Math.min(depth, 15) : 0);
-    if (kind === "leaf") {
-      dataRows.push(index);
-      rowLabels.push(values.length ? values.map(label).join(" / ") : table.totalLabel);
-    }
-    if (kind === "subtotal") subtotalRows.push(index);
-  };
-  let previous: FormulaValue[] | undefined;
-  const render = (entries: Array<[string, FormulaValue[]]>, depth: number) => {
-    if (depth >= table.rowFields.length - 1) {
-      for (const [key, values] of entries) {
-        append(key, values, Math.max(0, depth), "leaf", previous);
-        previous = values;
+        if (hasSubtotal && presentation.subtotals === "bottom") {
+          if (fixedMeasure !== undefined) {
+            appendDataOnRows(
+              groupReal,
+              nextDisplay,
+              visualDepth,
+              "subtotal",
+              fixedMeasure,
+              realDepth,
+            );
+          } else {
+            for (let m = 0; m < M; m++) {
+              appendDataOnRows(groupReal, nextDisplay, visualDepth, "subtotal", m, realDepth);
+            }
+          }
+        }
+        if (presentation.blankRows && realDepth < R - 1) {
+          matrix.push(Array.from({ length: heading.length }, () => null));
+          rowIndents.push(0);
+          rowFieldIndices.push(null);
+          rowMeasureIndices!.push(null);
+          rowMembers.push(null);
+        }
       }
-      return;
-    }
-    const groups = new Map<string, Array<[string, FormulaValue[]]>>();
-    for (const entry of entries) {
-      const key = groupKey(entry[1].slice(0, depth + 1));
-      const group = groups.get(key) ?? [];
-      group.push(entry);
-      groups.set(key, group);
-    }
-    for (const [key, group] of groups) {
-      const values = group[0]![1].slice(0, depth + 1);
-      const subtotal = presentation.subtotals !== "off" && !!table.values.length;
-      if (presentation.layout !== "tabular")
-        append(
-          `@group:${key}`,
-          values,
-          depth,
-          subtotal && presentation.subtotals === "top" ? "subtotal" : "group",
-        );
-      else if (subtotal && presentation.subtotals === "top")
-        append(`@group:${key}`, values, depth, "subtotal");
-      render(group, depth + 1);
-      if (subtotal && presentation.subtotals === "bottom")
-        append(`@group:${key}`, values, depth, "subtotal");
-      if (presentation.blankRows) {
-        matrix.push(Array.from({ length: heading.length }, () => null));
-        rowIndents.push(0);
-        rowFieldIndices.push(null);
-        rowMembers.push(null);
+    };
+
+    renderDataOnRows(rowEntries, 0, 0, undefined, [], []);
+    totalRow = table.rowTotals && R > 0 ? matrix.length : null;
+    if (totalRow !== null) {
+      for (let m = 0; m < M; m++) {
+        appendDataOnRows([], [], 0, "total", m);
       }
     }
-  };
-  render(rowEntries, 0);
-  const totalRow =
-    table.values.length && table.rowTotals && table.rowFields.length ? matrix.length : null;
-  if (totalRow !== null) append("@total", [table.totalLabel], 0, "total");
+  } else {
+    const append = (
+      _key: string,
+      values: FormulaValue[],
+      depth: number,
+      kind: "leaf" | "group" | "subtotal" | "total",
+      previous?: FormulaValue[],
+    ) => {
+      const cells: FormulaValue[] = Array.from({ length: rowLabelColumns }, () => "");
+      if (presentation.layout === "compact")
+        cells[0] =
+          kind === "total"
+            ? table.totalLabel
+            : values.length
+              ? label(values.at(-1)!)
+              : table.totalLabel;
+      else
+        values.forEach((value, index) => {
+          if (
+            index < rowLabelColumns &&
+            (presentation.repeatLabels ||
+              kind !== "leaf" ||
+              !previous ||
+              groupKey(values.slice(0, index + 1)) !== groupKey(previous.slice(0, index + 1)))
+          )
+            cells[index] = label(value);
+        });
+      if (!table.rowFields.length || kind === "total") cells[0] = table.totalLabel;
+      if (kind === "subtotal")
+        cells[presentation.layout === "compact" ? 0 : depth] =
+          `${String(label(values.at(-1)!))} ${table.totalLabel}`;
+      for (const [column] of columnEntries)
+        if (table.values.length)
+          table.values.forEach((_, index) =>
+            cells.push(
+              kind === "group"
+                ? null
+                : displayPivotValue(table.values[index]!.display, {
+                    cache: displayCaches[index],
+                    row: kind === "total" ? [] : values,
+                    column: column === "@total" ? [] : (columns.get(column) ?? []),
+                    rowFields: table.rowFields,
+                    columnFields: table.columnFields,
+                    rows: displayRows,
+                    columns: displayColumns,
+                    raw: (row, column) => rawAt(row, column, index),
+                  }),
+            ),
+          );
+        else if (table.columnFields.length) cells.push(null);
+      const index = matrix.length;
+      matrix.push(pad(cells));
+      rowMembers.push(kind === "group" ? null : kind === "total" ? [] : values);
+      rowFieldIndices.push(
+        kind === "total" || !table.rowFields.length
+          ? null
+          : Math.min(depth, table.rowFields.length - 1),
+      );
+      rowIndents.push(presentation.layout === "compact" ? Math.min(depth, 15) : 0);
+      if (kind === "leaf") {
+        dataRows.push(index);
+        rowLabels.push(values.length ? values.map(label).join(" / ") : table.totalLabel);
+      }
+      if (kind === "subtotal") subtotalRows.push(index);
+    };
+    let previous: FormulaValue[] | undefined;
+    const render = (entries: Array<[string, FormulaValue[]]>, depth: number) => {
+      if (depth >= table.rowFields.length - 1) {
+        for (const [key, values] of entries) {
+          append(key, values, Math.max(0, depth), "leaf", previous);
+          previous = values;
+        }
+        return;
+      }
+      const groups = new Map<string, Array<[string, FormulaValue[]]>>();
+      for (const entry of entries) {
+        const key = groupKey(entry[1].slice(0, depth + 1));
+        const group = groups.get(key) ?? [];
+        group.push(entry);
+        groups.set(key, group);
+      }
+      for (const [key, group] of groups) {
+        const values = group[0]![1].slice(0, depth + 1);
+        const subtotal = presentation.subtotals !== "off" && !!table.values.length;
+        if (presentation.layout !== "tabular")
+          append(
+            `@group:${key}`,
+            values,
+            depth,
+            subtotal && presentation.subtotals === "top" ? "subtotal" : "group",
+          );
+        else if (subtotal && presentation.subtotals === "top")
+          append(`@group:${key}`, values, depth, "subtotal");
+        render(group, depth + 1);
+        if (subtotal && presentation.subtotals === "bottom")
+          append(`@group:${key}`, values, depth, "subtotal");
+        if (presentation.blankRows) {
+          matrix.push(Array.from({ length: heading.length }, () => null));
+          rowIndents.push(0);
+          rowFieldIndices.push(null);
+          rowMembers.push(null);
+        }
+      }
+    };
+    render(rowEntries, 0);
+    totalRow =
+      table.values.length && table.rowTotals && table.rowFields.length ? matrix.length : null;
+    if (totalRow !== null) append("@total", [table.totalLabel], 0, "total");
+  }
   if (matrix.length * heading.length > MAX_PIVOT_OUTPUT_CELLS)
     throw new RangeError("Pivot output exceeds 10,000 cells.");
   return {
@@ -1181,6 +1884,7 @@ export function buildPivotResult(
     rowLabels,
     rowIndents,
     rowFieldIndices,
+    ...(rowMeasureIndices ? { rowMeasureIndices } : {}),
     subtotalRows,
   };
 }
@@ -1220,7 +1924,8 @@ export function getPivotDetails(
   const row = address.row - table.anchor.row;
   const column = address.column - table.anchor.column - result.rowLabelColumns;
   const members = result.rowMembers[row];
-  const columnMembers = result.columnMembers[Math.floor(column / table.values.length)];
+  const measuresPerColumn = table.dataOnRows && table.values.length ? 1 : table.values.length;
+  const columnMembers = result.columnMembers[Math.floor(column / measuresPerColumn)];
   if (
     !members ||
     column < 0 ||
@@ -1238,7 +1943,7 @@ export function getPivotDetails(
     workbook.dateSystem,
   );
   return {
-    headers: [...result.headers],
+    headers: [...result.dataCache.headers],
     records: result.filteredRecords
       .filter(
         (_, index) =>
@@ -1384,46 +2089,90 @@ export function transformPivotReferences(
           return [normalizePivotTable(table)];
         }
         if (cacheFieldsChanged) delete table.dataCache;
+        const prevWidth = previous.end.column - previous.start.column + 1;
+        const nextWidth = next ? next.end.column - next.start.column + 1 : 0;
+        const originalGroups = table.groups;
+        const mapGroupField = (index: number) => {
+          if (index < prevWidth) return field(index);
+          const group = originalGroups?.find((item) => item.field === index);
+          if (!group) return -1;
+          if (group.baseField !== undefined && field(group.baseField) < 0) return -1;
+          return next ? index - prevWidth + nextWidth : -1;
+        };
+        const calcFieldBase = Math.max(
+          prevWidth,
+          ...(table.groups?.map((group) => group.field + 1) ?? [0]),
+        );
+        const mappedGroups = (table.groups ?? []).flatMap((group) => {
+          const mappedField = mapGroupField(group.field);
+          const mappedBase = group.baseField === undefined ? undefined : field(group.baseField);
+          if (mappedField < 0 || (mappedBase !== undefined && mappedBase < 0)) return [];
+          return [
+            {
+              ...group,
+              field: mappedField,
+              ...(mappedBase !== undefined ? { baseField: mappedBase } : {}),
+            },
+          ];
+        });
+        const nextCalcFieldBase = Math.max(
+          nextWidth,
+          ...mappedGroups.map((group) => group.field + 1),
+        );
         const fields = [
           ...table.rowFields,
           ...table.columnFields,
-          ...table.values.map((value) => value.field),
           ...table.filters.map((filter) => filter.field),
+          ...(table.calculatedItems?.map((item) => item.field) ?? []),
         ];
+        const valueFieldsValid = table.values.every((value) => {
+          if (value.calculatedField !== undefined) return true;
+          if (table.calculatedFields && value.field >= calcFieldBase)
+            return value.field < calcFieldBase + table.calculatedFields.length;
+          return mapGroupField(value.field) >= 0;
+        });
         if (
           !next ||
           !header ||
-          fields.some(
-            (index) => field(index) < 0 || field(index) > next.end.column - next.start.column,
-          )
+          !valueFieldsValid ||
+          fields.some((index) => mapGroupField(index) < 0)
         ) {
           table.source = null;
-          table.groups = table.groups?.filter((group) => field(group.field) >= 0);
+          table.groups = mappedGroups.length ? mappedGroups : undefined;
         } else {
           table.source = next;
-          table.groups = table.groups?.flatMap((group) =>
-            field(group.field) < 0 ? [] : [{ ...group, field: field(group.field) }],
-          );
+          table.groups = mappedGroups.length ? mappedGroups : undefined;
+          table.calculatedItems = table.calculatedItems?.map((item) => ({
+            ...item,
+            field: mapGroupField(item.field),
+          }));
           table.sortFields = table.sortFields?.map((rule) => ({
             ...rule,
-            field: field(rule.field),
+            field: mapGroupField(rule.field),
           }));
           table.axisFilters = table.axisFilters?.map((filter) => ({
             ...filter,
-            field: field(filter.field),
+            field: mapGroupField(filter.field),
           }));
-          table.rowFields = table.rowFields.map(field);
-          table.columnFields = table.columnFields.map(field);
+          table.rowFields = table.rowFields.map(mapGroupField);
+          table.columnFields = table.columnFields.map(mapGroupField);
           table.values = table.values.map((value) => ({
             ...value,
-            field: field(value.field),
+            field:
+              value.calculatedField !== undefined
+                ? value.field
+                : table.calculatedFields && value.field >= calcFieldBase
+                  ? value.field - calcFieldBase + nextCalcFieldBase
+                  : mapGroupField(value.field),
             ...(value.display?.baseField === undefined
               ? {}
-              : { display: { ...value.display, baseField: field(value.display.baseField) } }),
+              : {
+                  display: { ...value.display, baseField: mapGroupField(value.display.baseField) },
+                }),
           }));
           table.filters = table.filters.map((filter) => ({
             ...filter,
-            field: field(filter.field),
+            field: mapGroupField(filter.field),
           }));
         }
       }

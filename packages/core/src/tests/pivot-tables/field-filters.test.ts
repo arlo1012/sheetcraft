@@ -608,4 +608,77 @@ describe("pivot lexical label comparisons", () => {
     ).toThrow();
     expect(serializeWorkbook(f.workbook)).toEqual(before);
   });
+
+  test("normalizes and filters date, numeric, and compound label conditions in filterPivotRecords", () => {
+    const f = fixture([
+      ["Date", "Quarter", "Amount"],
+      [45292, "Q1", 10], // 2024-01-01
+      [45383, "Q2", 20], // 2024-04-01
+      [45658, "Q1", 30], // 2025-01-01
+      [null, "Q1", 40],
+    ]);
+    const dateRange = buildPivotResult(f.workbook, {
+      ...f.table,
+      axisFilters: [
+        {
+          axis: "rows",
+          field: 0,
+          labelCondition: {
+            kind: "date",
+            operator: "between",
+            value: 45292,
+            value2: 45400,
+          },
+        },
+      ],
+    });
+    expect(dateRange.sourceRows).toBe(2);
+    expect(dateRange.matrix.at(-1)).toEqual(["Grand Total", 10, 20, 30]);
+
+    const compoundNumeric = buildPivotResult(f.workbook, {
+      ...f.table,
+      axisFilters: [
+        {
+          axis: "rows",
+          field: 0,
+          labelCondition: {
+            kind: "compound",
+            operator: "or",
+            conditions: [
+              { kind: "number", operator: "lessThan", value: 45300 },
+              { kind: "date", operator: "greaterThan", value: 45600 },
+            ],
+          },
+        },
+      ],
+    });
+    expect(compoundNumeric.sourceRows).toBe(2);
+    expect(compoundNumeric.matrix.at(-1)).toEqual(["Grand Total", 40, 40]);
+
+    const normalized = normalizePivotTable({
+      ...f.table,
+      axisFilters: [
+        {
+          axis: "rows",
+          field: 0,
+          labelCondition: {
+            kind: "compound",
+            operator: "and",
+            conditions: [
+              { kind: "date", operator: "greaterThanOrEqual", value: 45292 },
+              { kind: "number", operator: "lessThanOrEqual", value: 45500 },
+            ],
+          },
+        },
+      ],
+    });
+    expect(normalized.axisFilters![0]!.labelCondition).toEqual({
+      kind: "compound",
+      operator: "and",
+      conditions: [
+        { kind: "date", operator: "greaterThanOrEqual", value: 45292 },
+        { kind: "number", operator: "lessThanOrEqual", value: 45500 },
+      ],
+    });
+  });
 });

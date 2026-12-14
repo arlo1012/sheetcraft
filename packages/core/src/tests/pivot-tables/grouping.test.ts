@@ -19,6 +19,9 @@ import { executeWorkbookCommand, undoWorkbookCommand, redoWorkbookCommand } from
 import { deserializeWorkbook, serializeWorkbook } from "../../serialization.js";
 import { fixture } from "./fixture.js";
 import { createSetCellContentCommand } from "../../commands/index.js";
+import { createInsertSheetAxisCommand } from "../../commands/structure.js";
+import { createFormulaError } from "../../formula/types.js";
+import { setCellContent } from "../../workbook.js";
 
 const numberGroup: PivotFieldGroup = {
   field: 0,
@@ -475,5 +478,215 @@ describe("pivot field grouping", () => {
     expect(snapshot.version).toBe(116);
     expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual(snapshot);
     expect(() => deserializeWorkbook({ ...snapshot, version: 39 })).toThrow();
+  });
+
+  test("supports multi-level date hierarchy with baseField, parentUnit, and virtual field indices", () => {
+    const f = fixture([
+      ["Region", "Date", "Amount"],
+      ["East", 45292, 10], // 2024-01-01 (Q1, Jan)
+      ["East", 45383, 20], // 2024-04-01 (Q2, Apr)
+      ["West", 45658, 30], // 2025-01-01 (Q1, Jan)
+    ]);
+    const groups: PivotFieldGroup[] = [
+      {
+        field: 3,
+        baseField: 1,
+        kind: "date",
+        unit: "years",
+        start: 45292,
+        end: 45658,
+        interval: 1,
+      },
+      {
+        field: 4,
+        baseField: 1,
+        parentUnit: "years",
+        kind: "date",
+        unit: "quarters",
+        start: 45292,
+        end: 45658,
+        interval: 1,
+      },
+      {
+        field: 5,
+        baseField: 1,
+        parentUnit: "quarters",
+        kind: "date",
+        unit: "months",
+        start: 45292,
+        end: 45658,
+        interval: 1,
+      },
+    ];
+    const table: SheetPivotTable = {
+      ...f.table,
+      groups,
+      rowFields: [3, 4, 5],
+      columnFields: [],
+      values: [{ field: 2, aggregate: "sum", caption: "Amount" }],
+      presentation: {
+        layout: "tabular",
+        subtotals: "bottom",
+        repeatLabels: true,
+        blankRows: false,
+        rowHeaders: true,
+        columnHeaders: true,
+        bandedRows: false,
+        bandedColumns: false,
+      },
+    };
+    const result = buildPivotResult(f.workbook, table);
+    expect(result.headers).toEqual(["Region", "Date", "Amount", "Years", "Quarters", "Months"]);
+    expect(result.matrix[0]).toEqual(["Years", "Quarters", "Months", "Amount"]);
+    expect(result.rowLabels).toEqual(["2024 / Q1 / Jan", "2024 / Q2 / Apr", "2025 / Q1 / Jan"]);
+    expect(result.subtotalRows.map((row) => result.matrix[row])).toEqual([
+      ["2024", "Q1 Grand Total", "", 10],
+      ["2024", "Q2 Grand Total", "", 20],
+      ["2024 Grand Total", "", "", 30],
+      ["2025", "Q1 Grand Total", "", 30],
+      ["2025 Grand Total", "", "", 30],
+    ]);
+
+    executeWorkbookCommand(f.session, createSetPivotTableCommand(f.destination.id, table));
+    const current = f.destination.pivotTables![0]!;
+    expect(
+      getPivotDetails(f.workbook, current, {
+        row: current.anchor.row + result.dataRows[1]!,
+        column: current.anchor.column + 3,
+      }),
+    ).toEqual({
+      headers: ["Region", "Date", "Amount"],
+      records: [["East", 45383, 20]],
+    });
+  });
+
+  test("preserves single-group-per-field without baseField while allowing distinct units with baseField", () => {
+    const f = fixture([
+      ["Region", "Date", "Amount"],
+      ["East", 45292, 10],
+    ]);
+    expect(() =>
+      normalizePivotTable({
+        ...f.table,
+        groups: [
+          { field: 1, kind: "date", unit: "years", start: 45292, end: 45658, interval: 1 },
+          { field: 1, kind: "date", unit: "months", start: 45292, end: 45658, interval: 1 },
+        ],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      normalizePivotTable({
+        ...f.table,
+        groups: [{ field: 3, kind: "date", unit: "years", start: 45292, end: 45658, interval: 1 }],
+      }),
+    ).toThrow(RangeError);
+    const sameFieldWithBase = normalizePivotTable({
+      ...f.table,
+      groups: [
+        {
+          field: 1,
+          baseField: 1,
+          kind: "date",
+          unit: "years",
+          start: 45292,
+          end: 45658,
+          interval: 1,
+        },
+        {
+          field: 1,
+          baseField: 1,
+          kind: "date",
+          unit: "months",
+          start: 45292,
+          end: 45658,
+          interval: 1,
+        },
+      ],
+    });
+    expect(sameFieldWithBase.groups).toHaveLength(2);
+  });
+
+  test("remaps baseField and virtual date group fields across structural column insertion", () => {
+    const f = fixture([
+      ["Region", "Date", "Amount"],
+      ["East", 45292, 10],
+      ["West", 45658, 20],
+    ]);
+    executeWorkbookCommand(
+      f.session,
+      createSetPivotTableCommand(f.destination.id, {
+        ...f.table,
+        rowFields: [3, 1],
+        columnFields: [],
+        groups: [
+          {
+            field: 3,
+            baseField: 1,
+            kind: "date",
+            unit: "years",
+            start: 45292,
+            end: 45658,
+            interval: 1,
+          },
+          { field: 1, kind: "date", unit: "months", start: 45292, end: 45658, interval: 1 },
+        ],
+      }),
+    );
+    const before = serializeWorkbook(f.workbook);
+    executeWorkbookCommand(f.session, createInsertSheetAxisCommand(f.source.id, "column", 1, 1));
+    const moved = f.destination.pivotTables![0]!;
+    expect(moved.rowFields).toEqual([4, 2]);
+    expect(moved.groups).toEqual([
+      expect.objectContaining({ field: 4, baseField: 2, unit: "years" }),
+      expect.objectContaining({ field: 2, unit: "months" }),
+    ]);
+    expect(undoWorkbookCommand(f.session)).toBe(true);
+    expect(serializeWorkbook(f.workbook)).toEqual(before);
+  });
+
+  test("handles blank, null, text, and error cells in grouped date fields gracefully", () => {
+    const dateGroup: PivotFieldGroup = {
+      field: 1,
+      kind: "date",
+      unit: "years",
+      start: 45292,
+      end: 45658,
+      interval: 1,
+      autoStart: true,
+      autoEnd: true,
+    };
+    expect(getPivotGroupedValue(null, dateGroup, "1900")).toBe("(blank)");
+    expect(getPivotGroupedValue("", dateGroup, "1900")).toBe("(blank)");
+    expect(getPivotGroupedValue(createFormulaError("DIV0"), dateGroup, "1900")).toBe("#DIV/0!");
+    expect(getPivotGroupedValue("Pending", dateGroup, "1900")).toBe("Pending");
+
+    const f = fixture([
+      ["Region", "Date", "Amount"],
+      ["East", 45292, 10],
+      ["East", null, 20],
+      ["East", "", 5],
+      ["West", "Pending", 30],
+      ["West", null, 40],
+    ]);
+    setCellContent(
+      f.source,
+      { row: 5, column: 1 },
+      { kind: "error", error: createFormulaError("NA") },
+    );
+    const result = buildPivotResult(f.workbook, {
+      ...f.table,
+      rowFields: [1],
+      columnFields: [],
+      sort: "ascending",
+      groups: [dateGroup],
+    });
+    expect(result.matrix).toEqual([
+      ["Date", "Amount"],
+      ["2024", 10],
+      ["(blank)", 25],
+      ["NA", 40],
+      ["Pending", 30],
+      ["Grand Total", 105],
+    ]);
   });
 });

@@ -140,6 +140,7 @@ export function filterPivotRecords(
   records: FormulaValue[][],
   getValue: (record: FormulaValue[], field: number) => FormulaValue = (record, field) =>
     record[field] ?? null,
+  evaluateMeasure?: (records: FormulaValue[][], measure: number) => FormulaValue | undefined,
 ): FormulaValue[][] {
   const filters = table.axisFilters ?? [];
   const memberFilters = filters.map((filter) => ({
@@ -160,16 +161,25 @@ export function filterPivotRecords(
     const { measure, condition: rule } = filter.valueCondition;
     const field = table.values[measure]!;
     const members = new Map<string, PivotAccumulator>();
+    const memberRecords = new Map<string, FormulaValue[][]>();
     for (const record of labelFiltered) {
       const member = key(record[filter.field] ?? null);
+      if (evaluateMeasure) {
+        const list = memberRecords.get(member) ?? [];
+        list.push(record);
+        memberRecords.set(member, list);
+      }
       const acc = members.get(member) ?? createPivotAccumulator();
       addPivotValue(acc, getValue(record, field.field), field.aggregate === "distinctCount");
       members.set(member, acc);
     }
-    const values = [...members].map(([member, acc]) => ({
-      member,
-      value: getPivotAggregateValue(acc, field.aggregate),
-    }));
+    const values = [...members].map(([member, acc]) => {
+      const calculated = evaluateMeasure?.(memberRecords.get(member) ?? [], measure);
+      return {
+        member,
+        value: calculated !== undefined ? calculated : getPivotAggregateValue(acc, field.aggregate),
+      };
+    });
     const numbers = values
       .flatMap(({ value }) => (typeof value === "number" ? [value] : []))
       .sort((a, b) => a - b);
