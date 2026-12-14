@@ -7,6 +7,22 @@ export {
   evaluateFormulaRuntimeAst,
   type FormulaEvaluationOptions,
 } from "./evaluate.js";
+export type { SpillRegionInfo } from "./evaluator.js";
+export {
+  traceFormulaPrecedents,
+  traceFormulaDependents,
+  type FormulaAuditTarget,
+  type FormulaAuditResult,
+} from "./auditing.js";
+export {
+  evaluateFormulaSelection,
+  createFormulaEvaluationSession,
+  formatFormulaLiteral,
+  type FormulaSelectionEvaluationResult,
+  type FormulaEvaluationLocation,
+  type FormulaEvaluationSnapshot,
+  type FormulaEvaluationSession,
+} from "./evaluate-step.js";
 export * from "./functions.js";
 export * from "./parser.js";
 export * from "./reference-model.js";

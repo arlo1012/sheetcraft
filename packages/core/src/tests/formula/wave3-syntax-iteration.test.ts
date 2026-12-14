@@ -33,7 +33,11 @@ import {
 } from "../../formula/types.js";
 import { hasVolatileDependency } from "../../goal-seek.js";
 import { executeWorkbookCommand, undoWorkbookCommand } from "../../history.js";
-import { formatCellContentForInput, formatComputedValueForDisplay, parseCellContent } from "../../input.js";
+import {
+  formatCellContentForInput,
+  formatComputedValueForDisplay,
+  parseCellContent,
+} from "../../input.js";
 import { solvePlanning } from "../../planning-solver.js";
 import {
   createSheet,
@@ -215,7 +219,8 @@ function createRefTestRegistry(): FormulaFunctionRegistry {
         if (arg.kind === "areas") return formulaError("VALUE");
         const addr = arg.kind === "range" ? arg.bounds?.start : arg.address;
         const sheetName = arg.kind === "range" ? arg.bounds?.sheetName : arg.address?.sheetName;
-        if (!addr || (arg.kind === "scalar" && arg.source !== "reference")) return formulaError("VALUE");
+        if (!addr || (arg.kind === "scalar" && arg.source !== "reference"))
+          return formulaError("VALUE");
         const raw = context.getCellFormula?.(addr, sheetName);
         return raw === undefined ? formulaError("REF") : raw !== null;
       },
@@ -234,7 +239,8 @@ function createRefTestRegistry(): FormulaFunctionRegistry {
         if (arg.kind === "areas") return formulaError("VALUE");
         const addr = arg.kind === "range" ? arg.bounds?.start : arg.address;
         const sheetName = arg.kind === "range" ? arg.bounds?.sheetName : arg.address?.sheetName;
-        if (!addr || (arg.kind === "scalar" && arg.source !== "reference")) return formulaError("VALUE");
+        if (!addr || (arg.kind === "scalar" && arg.source !== "reference"))
+          return formulaError("VALUE");
         const raw = context.getCellFormula?.(addr, sheetName);
         return raw ? raw : formulaError("NA");
       },
@@ -243,7 +249,10 @@ function createRefTestRegistry(): FormulaFunctionRegistry {
   const byName = new Map(extra.map((item) => [item.metadata.name, item]));
   return {
     get: (name) => byName.get(name.toUpperCase()) ?? DEFAULT_FORMULA_FUNCTION_REGISTRY.get(name),
-    list: () => [...DEFAULT_FORMULA_FUNCTION_REGISTRY.list(), ...extra.map((item) => item.metadata)],
+    list: () => [
+      ...DEFAULT_FORMULA_FUNCTION_REGISTRY.list(),
+      ...extra.map((item) => item.metadata),
+    ],
   };
 }
 
@@ -272,10 +281,19 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
 
   test("persists prior iterative values across session recalculations and prunes on edits or disablement", () => {
     const workbook = createTestWorkbook();
-    workbook.calculation = { mode: "automatic", iterative: true, maxIterations: 1, maxChange: 0.001 };
+    workbook.calculation = {
+      mode: "automatic",
+      iterative: true,
+      maxIterations: 1,
+      maxChange: 0.001,
+    };
     const sheet = getActiveSheet(workbook);
     setCellContent(sheet, { row: 0, column: 0 }, { kind: "formula", formula: { source: "=A1+1" } });
-    setCellContent(sheet, { row: 0, column: 1 }, { kind: "formula", formula: { source: "=A1*10" } });
+    setCellContent(
+      sheet,
+      { row: 0, column: 1 },
+      { kind: "formula", formula: { source: "=A1*10" } },
+    );
 
     const session = createWorkbookCalculationSession(workbook);
     expect(session.getEvaluator(sheet.id).getComputedValue({ row: 0, column: 0 })).toBe(1);
@@ -311,12 +329,26 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
 
   test("marks iterative: true in onFormulaEvaluated ONLY for solved iterative SCC cells", () => {
     const workbook = createTestWorkbook();
-    workbook.calculation = { mode: "automatic", iterative: true, maxIterations: 1, maxChange: 0.001 };
+    workbook.calculation = {
+      mode: "automatic",
+      iterative: true,
+      maxIterations: 1,
+      maxChange: 0.001,
+    };
     const sheet = getActiveSheet(workbook);
     setCellContent(sheet, { row: 0, column: 0 }, { kind: "formula", formula: { source: "=A1+1" } });
-    setCellContent(sheet, { row: 0, column: 1 }, { kind: "formula", formula: { source: "=A1*10" } });
+    setCellContent(
+      sheet,
+      { row: 0, column: 1 },
+      { kind: "formula", formula: { source: "=A1*10" } },
+    );
 
-    const seen: Array<{ row: number; col: number; iterative?: boolean; value: FormulaRuntimeValue }> = [];
+    const seen: Array<{
+      row: number;
+      col: number;
+      iterative?: boolean;
+      value: FormulaRuntimeValue;
+    }> = [];
     const evaluator = createWorkbookEvaluator(workbook, sheet.id, {
       onFormulaEvaluated: (entry) => {
         seen.push({
@@ -470,11 +502,23 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
     // Whole-column @A:A at C2 (row 1, col 2) must not hit MAX_MATRIX_CELLS #CALC!
     setCellContent(sheet, { row: 1, column: 2 }, { kind: "formula", formula: { source: "=@A:A" } });
     // 1-row intersection at C3? No, C1 is literal 200; evaluate @A1:C1 at B2 (row 1, col 1) -> 100!
-    setCellContent(sheet, { row: 1, column: 1 }, { kind: "formula", formula: { source: "=@A1:C1" } });
+    setCellContent(
+      sheet,
+      { row: 1, column: 1 },
+      { kind: "formula", formula: { source: "=@A1:C1" } },
+    );
     // Out-of-bounds row at D5 (row 4, col 3) -> #VALUE!
-    setCellContent(sheet, { row: 4, column: 3 }, { kind: "formula", formula: { source: "=@A1:A3" } });
+    setCellContent(
+      sheet,
+      { row: 4, column: 3 },
+      { kind: "formula", formula: { source: "=@A1:A3" } },
+    );
     // 2D & union -> #VALUE!
-    setCellContent(sheet, { row: 1, column: 3 }, { kind: "formula", formula: { source: "=@A1:B2" } });
+    setCellContent(
+      sheet,
+      { row: 1, column: 3 },
+      { kind: "formula", formula: { source: "=@A1:B2" } },
+    );
     setCellContent(
       sheet,
       { row: 1, column: 4 },
@@ -515,7 +559,11 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
     // Dependency narrowing: B2 = @A1:A3 while A1 = B2 must NOT report a false cycle!
     const narrowWb = createTestWorkbook();
     const narrowSheet = getActiveSheet(narrowWb);
-    setCellContent(narrowSheet, { row: 0, column: 0 }, { kind: "formula", formula: { source: "=B2" } });
+    setCellContent(
+      narrowSheet,
+      { row: 0, column: 0 },
+      { kind: "formula", formula: { source: "=B2" } },
+    );
     setCellContent(narrowSheet, { row: 1, column: 0 }, { kind: "literal", value: 42 });
     setCellContent(
       narrowSheet,
@@ -534,7 +582,11 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
     insertSheet(workbook, other);
     for (let r = 0; r < 4; r += 1) {
       for (let c = 0; c < 4; c += 1) {
-        setCellContent(sheet, { row: r, column: c }, { kind: "literal", value: (r + 1) * 10 + c + 1 });
+        setCellContent(
+          sheet,
+          { row: r, column: c },
+          { kind: "literal", value: (r + 1) * 10 + c + 1 },
+        );
       }
     }
     setCellContent(other, { row: 1, column: 1 }, { kind: "literal", value: 999 });
@@ -558,7 +610,9 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
       createFormulaError("NULL"),
     );
     // Distributes over unions
-    expect(evaluator.evaluateFormula!("=AREAS((A1:B2, C1:D2) B1:D2)", { row: 5, column: 0 })).toBe(2);
+    expect(evaluator.evaluateFormula!("=AREAS((A1:B2, C1:D2) B1:D2)", { row: 5, column: 0 })).toBe(
+      2,
+    );
     expect(evaluator.evaluateFormula!("=SUM((A1:B2, C1:D2) B2:D2)", { row: 5, column: 0 })).toBe(
       22 + 23 + 24,
     );
@@ -566,7 +620,11 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
     // Dependency narrowing: C1 = SUM(A1:A5 A2:B3) with A1 = C1 must NOT cycle!
     const depWb = createTestWorkbook();
     const depSheet = getActiveSheet(depWb);
-    setCellContent(depSheet, { row: 0, column: 0 }, { kind: "formula", formula: { source: "=C1" } });
+    setCellContent(
+      depSheet,
+      { row: 0, column: 0 },
+      { kind: "formula", formula: { source: "=C1" } },
+    );
     setCellContent(depSheet, { row: 1, column: 0 }, { kind: "literal", value: 5 });
     setCellContent(depSheet, { row: 2, column: 0 }, { kind: "literal", value: 6 });
     setCellContent(
@@ -628,9 +686,9 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
     );
     sheet.hiddenRows = new Set([1]);
     const evalSheet = createWorkbookEvaluator(workbook, sheet.id);
-    expect(evalSheet.evaluateFormula!("=SUBTOTAL(109, (A1:A2, B1:B2))", { row: 5, column: 0 })).toBe(
-      15,
-    );
+    expect(
+      evalSheet.evaluateFormula!("=SUBTOTAL(109, (A1:A2, B1:B2))", { row: 5, column: 0 }),
+    ).toBe(15);
     expect(
       evalSheet.evaluateFormula!("=AGGREGATE(9, 1, (A1:A2, B1:B2))", { row: 5, column: 0 }),
     ).toBe(15);
@@ -645,7 +703,11 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
     insertSheet(workbook, s3);
     insertSheet(workbook, summary);
 
-    setCellContent(workbook.sheets.get("s1")!, { row: 0, column: 0 }, { kind: "literal", value: 10 });
+    setCellContent(
+      workbook.sheets.get("s1")!,
+      { row: 0, column: 0 },
+      { kind: "literal", value: 10 },
+    );
     setCellContent(s2, { row: 0, column: 0 }, { kind: "literal", value: 20 });
     setCellContent(s3, { row: 0, column: 0 }, { kind: "literal", value: 30 });
     setCellContent(
@@ -707,7 +769,11 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
     setCellContent(s1, { row: 2, column: 0 }, { kind: "literal", value: 33 });
     setCellContent(s1, { row: 0, column: 1 }, { kind: "formula", formula: { source: "=A1+1" } });
     setCellContent(s2, { row: 1, column: 2 }, { kind: "formula", formula: { source: "=100*2" } });
-    setCellContent(s1, { row: 0, column: 3 }, { kind: "formula", formula: { source: "=SEQUENCE(3,1,7)" } });
+    setCellContent(
+      s1,
+      { row: 0, column: 3 },
+      { kind: "formula", formula: { source: "=SEQUENCE(3,1,7)" } },
+    );
     setCellContent(s1, { row: 1, column: 2 }, { kind: "literal", value: 77 });
 
     const s1Eval = createWorkbookEvaluator(workbook, s1.id);
@@ -715,13 +781,13 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
 
     const ordered = [...workbook.sheets.values()];
     const resolveSheet = (name?: string) =>
-      name
-        ? ordered.find((item) => item.name.toLowerCase() === name.toLowerCase())
-        : s1;
+      name ? ordered.find((item) => item.name.toLowerCase() === name.toLowerCase()) : s1;
     const workbookBackedResolver: FormulaEvaluationResolver = {
       resolveCell: ({ row, column, sheetName }) => {
         const target = resolveSheet(sheetName);
-        return target ? s1Eval.forSheet!(target.id).getComputedValue({ row, column }) : createFormulaError("REF");
+        return target
+          ? s1Eval.forSheet!(target.id).getComputedValue({ row, column })
+          : createFormulaError("REF");
       },
       resolveRange: ({ start, end, sheetName }) => {
         const target = resolveSheet(sheetName);
@@ -753,7 +819,9 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
       },
       getSheetCount: () => ordered.length,
       get3DSheetNames: (start, end) => {
-        const startIdx = ordered.findIndex((item) => item.name.toLowerCase() === start.toLowerCase());
+        const startIdx = ordered.findIndex(
+          (item) => item.name.toLowerCase() === start.toLowerCase(),
+        );
         const endIdx = ordered.findIndex((item) => item.name.toLowerCase() === end.toLowerCase());
         if (startIdx < 0 || endIdx < 0) return null;
         return ordered
@@ -782,7 +850,8 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
             kind: "range",
             bounds,
             values: workbookBackedResolver.resolveRange(bounds),
-            getValue: (row, column) => s1Eval.forSheet!(target.id).getComputedValue({ row, column }),
+            getValue: (row, column) =>
+              s1Eval.forSheet!(target.id).getComputedValue({ row, column }),
           };
         }
         if (!a1 && refText === "R2C3" && baseAddress) {
@@ -808,7 +877,10 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
             kind: "scalar",
             source: "reference",
             address: { row: startRow, column: startCol, sheetName: target.name },
-            value: s1Eval.forSheet!(target.id).getComputedValue({ row: startRow, column: startCol }),
+            value: s1Eval.forSheet!(target.id).getComputedValue({
+              row: startRow,
+              column: startCol,
+            }),
           };
         }
         const bounds = {
@@ -828,22 +900,22 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
     const evalRef = (formula: string, address = { row: 1, column: 4 }) =>
       evaluateFormula(formula, workbookBackedResolver, { registry: REF_TEST_REGISTRY, address });
 
-    expect(evalRef("=ISREF(INDIRECT(\"B1\"))")).toBe(true);
-    expect(evalRef("=ISFORMULA(INDIRECT(\"B1\"))")).toBe(true);
-    expect(evalRef("=FORMULATEXT(INDIRECT(\"B1\"))")).toBe("=A1+1");
+    expect(evalRef('=ISREF(INDIRECT("B1"))')).toBe(true);
+    expect(evalRef('=ISFORMULA(INDIRECT("B1"))')).toBe(true);
+    expect(evalRef('=FORMULATEXT(INDIRECT("B1"))')).toBe("=A1+1");
     expect(evalRef("=SHEET(INDIRECT(\"'Second Sheet'!C2\"))")).toBe(2);
     expect(evalRef("=ISFORMULA(INDIRECT(\"'Second Sheet'!C2\"))")).toBe(true);
     expect(evalRef("=FORMULATEXT(INDIRECT(\"'Second Sheet'!C2\"))")).toBe("=100*2");
-    expect(evalRef("=SUM(INDIRECT(\"A1:A3\"))")).toBe(66);
+    expect(evalRef('=SUM(INDIRECT("A1:A3"))')).toBe(66);
     expect(evalRef("=ROW(OFFSET(A1, 1, 0))")).toBe(2);
-    expect(evalRef("=SUM(OFFSET(INDIRECT(\"A1\"), 0, 0, 3, 1))")).toBe(66);
+    expect(evalRef('=SUM(OFFSET(INDIRECT("A1"), 0, 0, 3, 1))')).toBe(66);
     expect(evalRef("=ISREF(OFFSET(A1, 1, 0))")).toBe(true);
     expect(evalRef("=OFFSET(A1, 0, 0, 0, 1)")).toEqual(createFormulaError("REF"));
     expect(evalRef("=OFFSET(A1, 0, 0, -1, 1)")).toEqual(createFormulaError("REF"));
     expect(evalRef("=ISFORMULA(INDEX(A1:B2, 1, 2))")).toBe(true);
     expect(evalRef("=FORMULATEXT(INDEX(A1:B2, 1, 2))")).toBe("=A1+1");
     expect(evalRef("=ROW(IF(TRUE, A2:A3, B1:B2))")).toBe(2);
-    expect(evalRef("=ISREF(IF(TRUE, INDIRECT(\"B1\"), A1))")).toBe(true);
+    expect(evalRef('=ISREF(IF(TRUE, INDIRECT("B1"), A1))')).toBe(true);
     expect(evalRef("=FORMULATEXT(CHOOSE(2, A1, B1))")).toBe("=A1+1");
     expect(evalRef("=ISREF(@A1:A3)")).toBe(true);
     expect(evalRef("=ROW(@A1:A3)", { row: 2, column: 4 })).toBe(3);
@@ -853,7 +925,7 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
     expect(evalRef("=SHEET()")).toBe(1);
     expect(evalRef("=SHEETS()")).toBe(3);
     expect(evalRef("=ISREF(INDEX({1,2},1,1))")).toBe(false);
-    expect(evalRef("=INDIRECT(\"R2C3\", FALSE)")).toBe(77);
+    expect(evalRef('=INDIRECT("R2C3", FALSE)')).toBe(77);
   });
 
   test("evaluates quoted 3D sheet spans and cross-sheet @/space expressions in WorkbookEvaluator", () => {
@@ -868,10 +940,15 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
 
     const evaluator = createWorkbookEvaluator(workbook, s1.id);
     expect(evaluator.getComputedValue({ row: 2, column: 0 })).toBe(30);
-    expect(evaluator.evaluateFormula!("=SUM(Main:'Second Sheet'!A1)", { row: 5, column: 0 })).toBe(40);
+    expect(evaluator.evaluateFormula!("=SUM(Main:'Second Sheet'!A1)", { row: 5, column: 0 })).toBe(
+      40,
+    );
     expect(evaluator.evaluateFormula!("=@'Second Sheet'!A1:A1", { row: 0, column: 3 })).toBe(30);
     expect(
-      evaluator.evaluateFormula!("='Second Sheet'!A1:B2 'Second Sheet'!A1:A3", { row: 0, column: 3 }),
+      evaluator.evaluateFormula!("='Second Sheet'!A1:B2 'Second Sheet'!A1:A3", {
+        row: 0,
+        column: 3,
+      }),
     ).toBe(30);
   });
 
@@ -973,7 +1050,11 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
     );
     applyWorkbookCommand(
       wb,
-      createUpsertDefinedNameCommand(wb, { id: created.definition.id, name: "NextFn", reference: "=A1" }),
+      createUpsertDefinedNameCommand(wb, {
+        id: created.definition.id,
+        name: "NextFn",
+        reference: "=A1",
+      }),
     );
     expect(sheet.cells.get("0:1")?.content).toMatchObject({
       formula: { source: "=(NextFn)(5) + SUM((NextFn, A2))" },
@@ -1007,11 +1088,17 @@ describe("Wave 3A-1 syntax, iteration, and reference foundation", () => {
 
     // planning-solver.ts: @ must fail closed as unsupported, NOT negate!
     setCellContent(sheet, { row: 0, column: 0 }, { kind: "literal", value: 2 });
-    setCellContent(sheet, { row: 3, column: 0 }, { kind: "formula", formula: { source: "=@A1:A1" } });
+    setCellContent(
+      sheet,
+      { row: 3, column: 0 },
+      { kind: "formula", formula: { source: "=@A1:A1" } },
+    );
     const planResult = solvePlanning(wb, {
       objective: { sheetId: sheet.id, address: { row: 3, column: 0 } },
       direction: "maximize",
-      variables: [{ cell: { sheetId: sheet.id, address: { row: 0, column: 0 } }, kind: "continuous" }],
+      variables: [
+        { cell: { sheetId: sheet.id, address: { row: 0, column: 0 } }, kind: "continuous" },
+      ],
       constraints: [],
     });
     expect(planResult.status).toBe("unsupported");

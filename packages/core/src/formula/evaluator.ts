@@ -1,3 +1,4 @@
+import { isCellInRange } from "../coordinates.js";
 import { DEFAULT_WORKBOOK_CALCULATION_SETTINGS } from "../calculation.js";
 import { isSimulationTableRoot, parseSimulationTableFormula } from "../data-table-formula.js";
 import { isSheetRowFiltered } from "../filter-values.js";
@@ -8,6 +9,7 @@ import { cloneWorkbookTheme, DEFAULT_WORKBOOK_THEME } from "../workbook-theme.js
 import {
   setCellContent,
   type CellAddress,
+  type CellRange,
   type DefinedName,
   type Sheet,
   type Workbook,
@@ -43,6 +45,14 @@ import {
   type StructuredFormulaReference,
 } from "./types.js";
 
+export type SpillRegionInfo = Readonly<{
+  root: CellAddress;
+  range: CellRange;
+  status: "spilled" | "spill-error";
+  reason?: "blocked" | "merge" | "edge";
+  blockers?: readonly CellAddress[];
+}>;
+
 /** Evaluates a cell against the current sparse sheet state. */
 export type SheetEvaluator = {
   readonly sheet?: Sheet;
@@ -56,6 +66,7 @@ export type SheetEvaluator = {
     root: CellAddress;
     value: FormulaValue;
   }>;
+  getSpillRegion?: (address: CellAddress) => SpillRegionInfo | undefined;
   getRuntimeValue?: (address: CellAddress) => FormulaRuntimeValue;
   /** Gets another sheet's view over this workbook calculation cycle. */
   forSheet?: (sheetId: string) => SheetEvaluator;
@@ -174,6 +185,8 @@ function canSpill(expression: FormulaExpression): boolean {
       if (["IF", "IFERROR", "IFNA", "IFS", "SWITCH", "CHOOSE", "INDEX"].includes(name))
         pending.push(...next.args);
       else if (
+        name === "OFFSET" ||
+        name === "INDIRECT" ||
         SPILL_LAMBDA_FUNCTIONS.has(name) ||
         DEFAULT_FORMULA_FUNCTION_REGISTRY.get(name)?.metadata.arrayResult
       )
@@ -185,7 +198,7 @@ function canSpill(expression: FormulaExpression): boolean {
   return false;
 }
 
-type R1C1ParseResult = {
+export type R1C1ParseResult = {
   sheetName?: string;
   start: CellAddress;
   end: CellAddress;
@@ -220,7 +233,10 @@ function parseR1C1Cell(token: string, baseAddress: CellAddress): CellAddress | n
   return row !== null && column !== null ? { row, column } : null;
 }
 
-function parseR1C1Reference(refText: string, baseAddress: CellAddress): R1C1ParseResult | null {
+export function parseR1C1Reference(
+  refText: string,
+  baseAddress: CellAddress,
+): R1C1ParseResult | null {
   const trimmed = refText.trim();
   if (!trimmed) return null;
   let sheetName: string | undefined;
@@ -482,6 +498,7 @@ export function createWorkbookEvaluator(
   const arrayResults = new Map<string, FormulaArray>();
   const spills = new Map<string, { root: CellAddress; value: FormulaValue }>();
   const spillTargetsByRoot = new Map<string, CellAddress[]>();
+  const spillBoundsByRoot = new Map<string, SpillRegionInfo>();
   const discovering = new Set<string>();
   const visiting = new Set<string>();
   const indexes = new Map<string, SparseRangeIndex>();
@@ -594,8 +611,11 @@ export function createWorkbookEvaluator(
     root: CellAddress,
     value: FormulaRuntimeValue,
   ): FormulaValue => {
-    if (!isFormulaArray(value)) return scalarize(value);
     const rootKey = keyFor(targetSheetId, root);
+    if (!isFormulaArray(value)) {
+      spillBoundsByRoot.delete(rootKey);
+      return scalarize(value);
+    }
     const rows = value.rows.length;
     const columns = value.rows[0]?.length ?? 0;
     if (
@@ -603,25 +623,101 @@ export function createWorkbookEvaluator(
       !columns ||
       root.row + rows > MAX_SHEET_ROWS ||
       root.column + columns > MAX_SHEET_COLUMNS
-    )
+    ) {
+      spillBoundsByRoot.set(rootKey, {
+        root: { row: root.row, column: root.column },
+        range: {
+          start: { row: root.row, column: root.column },
+          end: {
+            row: Math.max(root.row, Math.min(MAX_SHEET_ROWS - 1, root.row + rows - 1)),
+            column: Math.max(
+              root.column,
+              Math.min(MAX_SHEET_COLUMNS - 1, root.column + columns - 1),
+            ),
+          },
+        },
+        status: "spill-error",
+        reason: "edge",
+      });
       return createFormulaError("SPILL");
+    }
     const sheet = workbook.sheets.get(targetSheetId)!;
-    const range = {
-      start: root,
+    const range: CellRange = {
+      start: { row: root.row, column: root.column },
       end: { row: root.row + rows - 1, column: root.column + columns - 1 },
     };
-    if (sheet.mergedCells.some((merge) => doMergedCellRangesIntersect(merge, range)))
-      return createFormulaError("SPILL");
-    for (let row = 0; row < rows; row += 1)
-      for (let column = 0; column < columns; column += 1) {
-        if (row === 0 && column === 0) continue;
-        const address = { row: root.row + row, column: root.column + column };
-        if (contentFor(targetSheetId, address) || spills.has(keyFor(targetSheetId, address)))
-          return createFormulaError("SPILL");
-        if (dependencyReports.get(rootKey)?.inputs.has(keyFor(targetSheetId, address)))
-          return createFormulaError("CYCLE");
+    const blockerMap = new Map<string, CellAddress>();
+    let hasMerge = false;
+    for (const merge of sheet.mergedCells) {
+      if (!doMergedCellRangesIntersect(merge, range)) continue;
+      hasMerge = true;
+      const minRow = Math.max(Math.min(merge.start.row, merge.end.row), range.start.row);
+      const maxRow = Math.min(Math.max(merge.start.row, merge.end.row), range.end.row);
+      const minCol = Math.max(Math.min(merge.start.column, merge.end.column), range.start.column);
+      const maxCol = Math.min(Math.max(merge.start.column, merge.end.column), range.end.column);
+      for (let r = minRow; r <= maxRow; r += 1) {
+        for (let c = minCol; c <= maxCol; c += 1) {
+          const addr = { row: r, column: c };
+          blockerMap.set(cellKey(addr), addr);
+          if (blockerMap.size >= 100_000) break;
+        }
+        if (blockerMap.size >= 100_000) break;
       }
+    }
+    let hasBlocked = false;
+    for (const address of getSparseRangeAddresses(
+      indexFor(targetSheetId),
+      range.start,
+      range.end,
+    )) {
+      if (address.row === root.row && address.column === root.column) continue;
+      if (contentFor(targetSheetId, address)) {
+        hasBlocked = true;
+        blockerMap.set(cellKey(address), address);
+      }
+    }
+    const existingProjected = spillIndexes.get(targetSheetId);
+    if (existingProjected) {
+      for (const address of getSparseRangeAddresses(existingProjected, range.start, range.end)) {
+        if (address.row === root.row && address.column === root.column) continue;
+        if (spills.has(keyFor(targetSheetId, address))) {
+          hasBlocked = true;
+          blockerMap.set(cellKey(address), address);
+        }
+      }
+    }
+    if (hasMerge || hasBlocked) {
+      const blockers = [...blockerMap.values()].sort(
+        (left, right) => left.row - right.row || left.column - right.column,
+      );
+      spillBoundsByRoot.set(rootKey, {
+        root: { row: root.row, column: root.column },
+        range,
+        status: "spill-error",
+        reason: hasMerge ? "merge" : "blocked",
+        blockers,
+      });
+      return createFormulaError("SPILL");
+    }
+    const inputs = dependencyReports.get(rootKey)?.inputs;
+    if (inputs) {
+      for (const dependency of inputs.values()) {
+        if (
+          dependency.sheetId === targetSheetId &&
+          (dependency.address.row !== root.row || dependency.address.column !== root.column) &&
+          isCellInRange(dependency.address, range)
+        ) {
+          spillBoundsByRoot.delete(rootKey);
+          return createFormulaError("CYCLE");
+        }
+      }
+    }
     arrayResults.set(rootKey, value);
+    spillBoundsByRoot.set(rootKey, {
+      root: { row: root.row, column: root.column },
+      range,
+      status: "spilled",
+    });
     let projected = spillIndexes.get(targetSheetId);
     if (!projected) {
       projected = { rows: [], byRow: new Map() };
@@ -1970,6 +2066,45 @@ export function createWorkbookEvaluator(
     return resolve(targetSheetId, address);
   };
 
+  const getSpillRegionForSheet = (
+    targetSheetId: string,
+    address: CellAddress,
+  ): SpillRegionInfo | undefined => {
+    if (!isSheetAddressInBounds(address) || !workbook.sheets.has(targetSheetId)) return undefined;
+    const targetKey = keyFor(targetSheetId, address);
+    const content = contentFor(targetSheetId, address);
+    if (content?.kind === "formula") {
+      compute(targetSheetId, address);
+      const direct = spillBoundsByRoot.get(targetKey);
+      if (direct) return direct;
+      const cachedValue = memo.get(targetKey);
+      if (isFormulaError(cachedValue) && cachedValue.code === "SPILL") {
+        const runtime = evaluateFormulaRuntime(
+          content.formula.source,
+          resolverFor(targetSheetId, valueFor),
+          {
+            dateSystem: workbook.dateSystem,
+            address,
+            now: () => cycleNow,
+          },
+        );
+        if (isFormulaArray(runtime)) {
+          registerSpill(targetSheetId, address, runtime);
+          return spillBoundsByRoot.get(targetKey);
+        }
+      }
+      return undefined;
+    }
+    if (!content) {
+      discoverSpillAt(targetSheetId, address);
+      const spill = spills.get(targetKey);
+      if (spill) {
+        return spillBoundsByRoot.get(keyFor(targetSheetId, spill.root));
+      }
+    }
+    return undefined;
+  };
+
   const forSheet = (targetSheetId: string): SheetEvaluator => {
     if (!workbook.sheets.has(targetSheetId))
       throw new Error(`Sheet ${targetSheetId} does not exist.`);
@@ -2004,6 +2139,7 @@ export function createWorkbookEvaluator(
             yield { address: parseCellKey(key.slice(divider + 1)), ...projection };
         }
       },
+      getSpillRegion: (address) => getSpillRegionForSheet(targetSheetId, address),
       forSheet,
     };
   };

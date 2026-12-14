@@ -1,16 +1,21 @@
+import { DEFAULT_WORKBOOK_CALCULATION_SETTINGS } from "./calculation.js";
 import { isCellInRange, normalizeCellRange } from "./coordinates.js";
 import { getPictureObjectOriginCell } from "./picture-object-sheet.js";
 import { createSheetFilterHiddenRowIntervals } from "./commands/filter.js";
 import { resolveContiguousDataRange } from "./data-range.js";
 import { WorkbookDomainError } from "./errors.js";
+import { collectGoToDependentRanges, collectGoToPrecedentRanges } from "./formula/auditing.js";
 import { isFormulaError, type FormulaValue } from "./formula/types.js";
 import { doMergedCellRangesIntersect } from "./merged-cells.js";
+import { cloneWorkbookTheme, DEFAULT_WORKBOOK_THEME } from "./workbook-theme.js";
 import {
   createSheetEvaluator,
+  createWorkbookEvaluator,
   type CellAddress,
   type CellRange,
   type Sheet,
   type SheetEvaluator,
+  type Workbook,
 } from "./workbook.js";
 
 export type SheetGoToOptions = {
@@ -23,10 +28,13 @@ export type SheetGoToOptions = {
     | "row-differences"
     | "column-differences"
     | "merged"
-    | "objects";
+    | "objects"
+    | "precedents"
+    | "dependents";
   constants: boolean;
   formulas: boolean;
   valueTypes: readonly ("number" | "text" | "logical" | "error")[];
+  scope?: "direct" | "all";
 };
 
 export type SheetGoToResult = {
@@ -38,6 +46,7 @@ type GoToContext = {
   selection: CellRange;
   active: CellAddress;
   evaluator?: SheetEvaluator;
+  workbook?: Workbook;
 };
 
 type AxisInterval = { start: number; end: number };
@@ -345,6 +354,19 @@ function columnDifferences(
   return results;
 }
 
+function workbookForGoTo(sheet: Sheet, evaluator: SheetEvaluator, workbook?: Workbook): Workbook {
+  if (workbook && workbook.sheets.has(sheet.id)) return workbook;
+  return {
+    id: "go-to-sheet-workbook",
+    dateSystem: evaluator.dateSystem ?? "1900",
+    calculation: { ...DEFAULT_WORKBOOK_CALCULATION_SETTINGS },
+    theme: cloneWorkbookTheme(DEFAULT_WORKBOOK_THEME),
+    sheets: new Map([[sheet.id, sheet]]),
+    activeSheetId: sheet.id,
+    definedNames: new Map(),
+  };
+}
+
 /**
  * Finds Go To Special targets without mutating the workbook. A single-cell
  * selection operates over the used sheet extent; a multi-cell selection limits
@@ -357,7 +379,11 @@ export function findSheetGoToTargets(
 ): SheetGoToResult[] {
   const selection = normalizeCellRange(context.selection);
   const scope = scopeFor(sheet, selection);
-  const evaluator = context.evaluator ?? createSheetEvaluator(sheet);
+  const evaluator =
+    context.evaluator ??
+    (context.workbook && context.workbook.sheets.has(sheet.id)
+      ? createWorkbookEvaluator(context.workbook, sheet.id)
+      : createSheetEvaluator(sheet));
   switch (options.kind) {
     case "data":
       return contentTargets(sheet, scope, options, evaluator);
@@ -396,5 +422,31 @@ export function findSheetGoToTargets(
           (left, right) =>
             compareRanges(left.range, right.range) || (left.imageId! < right.imageId! ? -1 : 1),
         );
+    case "precedents": {
+      const results = collectGoToPrecedentRanges(
+        workbookForGoTo(sheet, evaluator, context.workbook),
+        sheet.id,
+        selection,
+        options.scope ?? "direct",
+        evaluator,
+      )
+        .sort(compareRanges)
+        .map((range) => result(range));
+      assertResultLimit(results);
+      return results;
+    }
+    case "dependents": {
+      const results = collectGoToDependentRanges(
+        workbookForGoTo(sheet, evaluator, context.workbook),
+        sheet.id,
+        selection,
+        options.scope ?? "direct",
+        evaluator,
+      )
+        .sort(compareRanges)
+        .map((range) => result(range));
+      assertResultLimit(results);
+      return results;
+    }
   }
 }
