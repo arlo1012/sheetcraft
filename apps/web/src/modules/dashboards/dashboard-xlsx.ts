@@ -1,8 +1,9 @@
 import {
   deserializeWorkbook,
-  serializeWorkbook,
+  type SheetSnapshot,
   type WorkbookSnapshot,
 } from "@sheetcraft/core/serialization";
+import type { FloatingImage } from "@sheetcraft/core/workbook";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import { dashboardPng } from "./dashboard-snapshot";
 
@@ -12,14 +13,21 @@ export async function prepareDashboardXlsx(
   labels: Parameters<typeof dashboardPng>[2],
   signal: AbortSignal,
 ) {
-  const workbook = deserializeWorkbook(snapshot);
+  const needsWorkbook = snapshot.sheets.some((sheet) => sheet.dashboard?.snapshot);
+  const workbook = needsWorkbook ? deserializeWorkbook(snapshot) : undefined;
   const images = [];
   const makeId = createBrowserIdFactory();
-  for (const sheet of workbook.sheets.values()) {
-    if (!sheet.dashboard) continue;
-    if (sheet.dashboard.snapshot) {
+  const nextSheets: SheetSnapshot[] = [];
+  for (const sheetSnapshot of snapshot.sheets) {
+    if (!sheetSnapshot.dashboard) {
+      nextSheets.push(sheetSnapshot);
+      continue;
+    }
+    const { dashboard, ...rest } = sheetSnapshot;
+    if (dashboard.snapshot) {
       signal.throwIfAborted();
-      const { blob, width, height } = await dashboardPng(workbook, sheet, labels);
+      const sheet = workbook!.sheets.get(sheetSnapshot.id)!;
+      const { blob, width, height } = await dashboardPng(workbook!, sheet, labels);
       signal.throwIfAborted();
       const id = makeId("dashboard-snapshot");
       images.push({
@@ -29,18 +37,23 @@ export async function prepareDashboardXlsx(
         height,
         bytes: await blob.arrayBuffer(),
       });
-      sheet.floatingImages.push({
+      const snapshotImage: FloatingImage = {
         id,
         assetId: id,
-        altText: sheet.dashboard.title || sheet.name,
+        altText: dashboard.title || sheetSnapshot.name,
         anchor: { row: 0, column: 0 },
         offsetX: 0,
         offsetY: 0,
         width,
         height,
+      };
+      nextSheets.push({
+        ...rest,
+        floatingImages: [...sheetSnapshot.floatingImages, snapshotImage],
       });
+    } else {
+      nextSheets.push(rest);
     }
-    delete sheet.dashboard;
   }
-  return { snapshot: serializeWorkbook(workbook), images };
+  return { snapshot: { ...snapshot, sheets: nextSheets }, images };
 }

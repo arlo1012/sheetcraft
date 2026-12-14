@@ -468,4 +468,126 @@ describe("prepareXlsxImages", () => {
 
     await expect(operation).rejects.toMatchObject({ name: "AbortError" });
   });
+
+  test("prepares snapshots directly without invoking deserializeWorkbook while enforcing validation", async () => {
+    vi.resetModules();
+    const actualSerialization = await vi.importActual<
+      typeof import("@sheetcraft/core/serialization")
+    >("@sheetcraft/core/serialization");
+    const deserializeSpy = vi.fn(actualSerialization.deserializeWorkbook);
+    vi.doMock("@sheetcraft/core/serialization", () => ({
+      ...actualSerialization,
+      deserializeWorkbook: deserializeSpy,
+    }));
+
+    try {
+      const { prepareXlsxImages: prepareDirect } =
+        await import("../../../modules/workbook-xlsx/prepareXlsxImages");
+
+      const { workbook, sheet } = imageSnapshot();
+      const validFrame = framedPicture();
+      validFrame.frame.angleDeg = 0;
+      validFrame.transform = {
+        appearance: {
+          suppressThemeEffects: { shadow: true, outline: true, reflection: true, bevel: true },
+        },
+      };
+      sheet.floatingImages = [validFrame];
+      sheet.pageDecoration = { backgroundAssetId: "bg" };
+      setCellContent(
+        sheet,
+        { row: 0, column: 0 },
+        { kind: "image", image: { assetId: "cell-img", altText: "Cell" } },
+      );
+      const validSnapshot = actualSerialization.serializeWorkbook(workbook);
+      const assets = store(imageAsset("asset"), imageAsset("bg"), imageAsset("cell-img"));
+
+      const prepared = await prepareDirect(validSnapshot, assets);
+      expect(prepared).toHaveLength(3);
+      expect(deserializeSpy).not.toHaveBeenCalled();
+
+      const invalidFrameSnapshot = structuredClone(validSnapshot);
+      (
+        invalidFrameSnapshot.sheets[0]!.floatingImages[0] as FramedFloatingImage
+      ).frame.source.widthRatio = 0.5;
+      const unusedAssets = store(imageAsset("asset"), imageAsset("bg"), imageAsset("cell-img"));
+      await expect(prepareDirect(invalidFrameSnapshot, unusedAssets)).rejects.toMatchObject({
+        name: "XlsxWorkerFailure",
+        report: {
+          issues: [
+            {
+              code: "feature-omitted",
+              severity: "block",
+              locations: ['Images.floatingImages["framed"].frame'],
+            },
+          ],
+        },
+      });
+      expect(unusedAssets.get).not.toHaveBeenCalled();
+      expect(deserializeSpy).not.toHaveBeenCalled();
+
+      const comboChartSnapshot = structuredClone(validSnapshot);
+      comboChartSnapshot.sheets[0]!.drawings = [
+        {
+          id: "combo-1",
+          kind: "chart",
+          chart: { type: "combo" } as never,
+        } as never,
+      ];
+      await expect(prepareDirect(comboChartSnapshot, unusedAssets)).rejects.toMatchObject({
+        name: "XlsxWorkerFailure",
+        report: {
+          issues: [
+            {
+              code: "feature-omitted",
+              severity: "block",
+              locations: ['Images.drawings["combo-1"].chart.type'],
+            },
+          ],
+        },
+      });
+      expect(unusedAssets.get).not.toHaveBeenCalled();
+      expect(deserializeSpy).not.toHaveBeenCalled();
+
+      const getter = vi.fn(() => {
+        throw new Error("Must not inspect cell frame getter.");
+      });
+      const trappedCellSnapshot = structuredClone(validSnapshot);
+      trappedCellSnapshot.sheets[0]!.cells = [
+        {
+          address: { row: 2, column: 1 },
+          content: {
+            kind: "image",
+            image: Object.defineProperty({ assetId: "cell-img", altText: "Trapped" }, "frame", {
+              get: getter,
+            }) as never,
+          },
+        },
+      ];
+      await expect(prepareDirect(trappedCellSnapshot, unusedAssets)).rejects.toMatchObject({
+        name: "XlsxWorkerFailure",
+        report: {
+          issues: [
+            {
+              code: "feature-omitted",
+              severity: "block",
+              locations: ["Images!B3.frame"],
+            },
+          ],
+        },
+      });
+      expect(getter).not.toHaveBeenCalled();
+      expect(unusedAssets.get).not.toHaveBeenCalled();
+      expect(deserializeSpy).not.toHaveBeenCalled();
+
+      const skipped = await prepareDirect(comboChartSnapshot, assets, undefined, {
+        skipGeometrySupportCheck: true,
+      });
+      expect(skipped).toHaveLength(3);
+      expect(deserializeSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("@sheetcraft/core/serialization");
+      vi.resetModules();
+    }
+  });
 });

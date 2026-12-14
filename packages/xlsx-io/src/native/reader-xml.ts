@@ -1,40 +1,39 @@
 import { strFromU8, unzipSync } from "fflate/browser";
+import type { ArchiveEntries } from "../ooxml-package.js";
 import { attr, child, nodes, parseXml, type XmlNode } from "../pivot-xml.js";
 
 const MAX_ARCHIVE_BYTES = 25 * 1024 * 1024;
+const MAX_ENTRIES = 2_000;
 const MAX_PART_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 
-/** The public import path additionally verifies actual deflate sizes in ZIP preflight. */
-export function readArchiveWithXmlCache(bytes: Uint8Array): {
-  entries: Record<string, Uint8Array>;
+function isUnsafeArchiveEntryPath(name: string): boolean {
+  return (
+    !name ||
+    name.startsWith("/") ||
+    name.includes("\\") ||
+    name.includes("\0") ||
+    name.split("/").includes("..")
+  );
+}
+
+/** Validates already-extracted archive entries and parses XML/relationship parts into a cache. */
+export function validateArchiveEntriesWithXmlCache(entries: ArchiveEntries): {
+  entries: ArchiveEntries;
   xmlCache: Map<string, XmlNode>;
 } {
-  if (bytes.byteLength < 22 || bytes.byteLength > MAX_ARCHIVE_BYTES)
-    throw new Error("The XLSX archive exceeds the supported size.");
-  const sizes = new Map<string, number>();
-  let total = 0;
-  const entries = unzipSync(bytes, {
-    filter: (file) => {
-      if (
-        !file.name ||
-        file.name.startsWith("/") ||
-        file.name.includes("\\") ||
-        file.name.includes("\0") ||
-        file.name.split("/").includes("..") ||
-        sizes.has(file.name) ||
-        sizes.size >= 2_000 ||
-        file.originalSize > MAX_PART_BYTES ||
-        (total += file.originalSize) > MAX_TOTAL_BYTES
-      )
-        throw new Error("Invalid or oversized XLSX archive part.");
-      sizes.set(file.name, file.originalSize);
-      return true;
-    },
-  });
   const xmlCache = new Map<string, XmlNode>();
+  let count = 0;
+  let total = 0;
   for (const [name, data] of Object.entries(entries)) {
-    if (data.byteLength !== sizes.get(name)) throw new Error("Invalid XLSX archive part size.");
+    if (
+      isUnsafeArchiveEntryPath(name) ||
+      ++count > MAX_ENTRIES ||
+      !(data instanceof Uint8Array) ||
+      data.byteLength > MAX_PART_BYTES ||
+      (total += data.byteLength) > MAX_TOTAL_BYTES
+    )
+      throw new Error("Invalid or oversized XLSX archive part.");
     if (/\.(?:xml|rels)$/i.test(name)) {
       const parsedXml = readXml(data);
       xmlCache.set(name, parsedXml);
@@ -50,6 +49,35 @@ export function readArchiveWithXmlCache(bytes: Uint8Array): {
     }
   }
   return { entries, xmlCache };
+}
+
+/** The public import path additionally verifies actual deflate sizes in ZIP preflight. */
+export function readArchiveWithXmlCache(bytes: Uint8Array): {
+  entries: Record<string, Uint8Array>;
+  xmlCache: Map<string, XmlNode>;
+} {
+  if (bytes.byteLength < 22 || bytes.byteLength > MAX_ARCHIVE_BYTES)
+    throw new Error("The XLSX archive exceeds the supported size.");
+  const sizes = new Map<string, number>();
+  let total = 0;
+  const entries = unzipSync(bytes, {
+    filter: (file) => {
+      if (
+        isUnsafeArchiveEntryPath(file.name) ||
+        sizes.has(file.name) ||
+        sizes.size >= MAX_ENTRIES ||
+        file.originalSize > MAX_PART_BYTES ||
+        (total += file.originalSize) > MAX_TOTAL_BYTES
+      )
+        throw new Error("Invalid or oversized XLSX archive part.");
+      sizes.set(file.name, file.originalSize);
+      return true;
+    },
+  });
+  for (const [name, data] of Object.entries(entries)) {
+    if (data.byteLength !== sizes.get(name)) throw new Error("Invalid XLSX archive part size.");
+  }
+  return validateArchiveEntriesWithXmlCache(entries);
 }
 
 /** The public import path additionally verifies actual deflate sizes in ZIP preflight. */

@@ -48,7 +48,7 @@ import { readDefinedNames } from "./defined-names.js";
 import { readXlsxHyperlinks, readXlsxWorksheetStyleIds } from "./hyperlinks.js";
 import type { NativeRow } from "./native/model.js";
 import { NativeWorkbook } from "./native/workbook.js";
-import { OoxmlPackage } from "./ooxml-package.js";
+import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import { readXlsxPageSetups } from "./page-setup.js";
 import { readXlsxPictures } from "./picture-reader.js";
 import { readXlsxPivotCharts } from "./pivot-chart-reader.js";
@@ -208,9 +208,14 @@ function readContent(
   return undefined;
 }
 
-export async function decodeWithNativeXlsx(bytes: Uint8Array): Promise<XlsxDecodeResult> {
+export async function decodeWithNativeXlsx(
+  source: Uint8Array | ArchiveEntries,
+): Promise<XlsxDecodeResult> {
   const report = new CompatibilityReportBuilder();
-  const pkg = OoxmlPackage.fromValidatedBytes(bytes);
+  const pkg =
+    source instanceof Uint8Array
+      ? OoxmlPackage.fromValidatedBytes(source)
+      : OoxmlPackage.fromValidatedEntries(source);
   const rawNumericValues = readRawWorksheetNumericValues(pkg);
   const rawFormulas = readRawWorksheetFormulas(pkg);
   const rawTextDirections = readRawWorksheetTextDirections(pkg);
@@ -231,23 +236,24 @@ export async function decodeWithNativeXlsx(bytes: Uint8Array): Promise<XlsxDecod
   );
   const rawNoteBoxes = readXlsxCellNoteVmlBoxes(pkg);
   const protection = readXlsxProtection(pkg, report);
-  const source = new NativeWorkbook();
-  await source.xlsx.load(pkg);
-  if (source.worksheets.length === 0) throw new Error("The workbook contains no worksheets.");
+  const nativeWorkbook = new NativeWorkbook();
+  await nativeWorkbook.xlsx.load(pkg);
+  if (nativeWorkbook.worksheets.length === 0)
+    throw new Error("The workbook contains no worksheets.");
   const rawSparklines = readXlsxSparklines(
     pkg,
-    source.worksheets.map((sheet) => sheet.name),
+    nativeWorkbook.worksheets.map((sheet) => sheet.name),
     (index, reference) =>
       addWarning(report, "feature-omitted", `worksheet${index + 1}.sparkline:${reference}`),
   );
-  const pageSetups = readXlsxPageSetups(pkg, source.worksheets, report);
-  const dateSystem = source.properties.date1904 ? "1904" : "1900";
+  const pageSetups = readXlsxPageSetups(pkg, nativeWorkbook.worksheets, report);
+  const dateSystem = nativeWorkbook.properties.date1904 ? "1904" : "1900";
   const calculation = readWorkbookCalculationSettings(pkg);
   const theme = readXlsxWorkbookTheme(pkg.themeBytes, () =>
     report.add("style-omitted", "warning", "xl/theme/theme1.xml.chartFontSlots"),
   );
   let importedCells = 0;
-  const sheets = source.worksheets.map((sourceSheet, sheetIndex) => {
+  const sheets = nativeWorkbook.worksheets.map((sourceSheet, sheetIndex) => {
     const sheet = createSheet(
       sourceSheet.name || `Sheet${sheetIndex + 1}`,
       `xlsx-sheet-${sheetIndex + 1}`,
@@ -467,9 +473,9 @@ export async function decodeWithNativeXlsx(bytes: Uint8Array): Promise<XlsxDecod
         if (!cell.note) continue;
         const reference = cellAddressLabel(cell.address.row, cell.address.column);
         const geometry = sheetNoteBoxes.get(reference);
-        // ExcelJS synthesizes this fixed VML rectangle for notes without an
-        // explicit product box. Keep `box` absent so ordinary notes roundtrip
-        // without acquiring a misleading geometry contract.
+        // The native OOXML writer synthesizes this fixed default VML rectangle
+        // for notes without an explicit product box. Keep `box` absent so
+        // ordinary notes roundtrip without acquiring a misleading geometry contract.
         if (
           !geometry ||
           (Math.abs(geometry.left - 140.4) < 0.01 &&
@@ -564,7 +570,7 @@ export async function decodeWithNativeXlsx(bytes: Uint8Array): Promise<XlsxDecod
   const firstVisibleSheetIndex = sheets.findIndex((sheet) => !sheet.properties.hidden);
   if (firstVisibleSheetIndex < 0)
     throw new RangeError("The XLSX workbook must contain a visible worksheet.");
-  const activeTab = source.views?.[0]?.activeTab;
+  const activeTab = nativeWorkbook.views?.[0]?.activeTab;
   const activeSheetIndex =
     typeof activeTab === "number" &&
     Number.isInteger(activeTab) &&

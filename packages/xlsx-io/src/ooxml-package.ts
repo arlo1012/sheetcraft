@@ -8,7 +8,11 @@ import {
   resolvePart,
   type XmlNode,
 } from "./pivot-xml.js";
-import { readArchiveWithXmlCache, readXml } from "./native/reader-xml.js";
+import {
+  readArchiveWithXmlCache,
+  readXml,
+  validateArchiveEntriesWithXmlCache,
+} from "./native/reader-xml.js";
 
 export type ArchiveEntries = Record<string, Uint8Array>;
 export type WorksheetPart = Readonly<{ path: string; xml: string }>;
@@ -38,6 +42,11 @@ export class OoxmlPackage {
   static fromValidatedBytes(bytes: Uint8Array): OoxmlPackage {
     const { entries, xmlCache } = readArchiveWithXmlCache(bytes);
     return new OoxmlPackage(entries, xmlCache);
+  }
+
+  static fromValidatedEntries(entries: ArchiveEntries): OoxmlPackage {
+    const { entries: validatedEntries, xmlCache } = validateArchiveEntriesWithXmlCache(entries);
+    return new OoxmlPackage(validatedEntries, xmlCache);
   }
 
   static fromEntries(entries: ArchiveEntries): OoxmlPackage {

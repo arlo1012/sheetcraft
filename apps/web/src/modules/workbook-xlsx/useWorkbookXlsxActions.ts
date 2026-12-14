@@ -410,7 +410,9 @@ export function useWorkbookXlsxActions(options: {
     }, timeoutMs);
     try {
       const images = [
-        ...(await prepareXlsxImages(snapshot, options.assetStore, controller.signal)),
+        ...(await prepareXlsxImages(snapshot, options.assetStore, controller.signal, {
+          skipGeometrySupportCheck: true,
+        })),
       ];
       let excelSnapshot = snapshot;
       if (snapshot.sheets.some((sheet) => "dashboard" in sheet && !!sheet.dashboard)) {

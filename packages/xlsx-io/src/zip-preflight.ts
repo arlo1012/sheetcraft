@@ -1,3 +1,4 @@
+import type { ArchiveEntries } from "./ooxml-package.js";
 import { CompatibilityReportBuilder } from "./report.js";
 import { collectSupportedPivotParts } from "./pivot-package-parts.js";
 import { collectNativeChartParts, UnsupportedChartDrawingError } from "./chart-package-parts.js";
@@ -36,6 +37,33 @@ function readAscii(bytes: Uint8Array, offset: number, length: number): string {
   return value;
 }
 
+function readEntryName(
+  bytes: Uint8Array,
+  offset: number,
+  length: number,
+  utf8: boolean,
+): string | null {
+  if (!utf8) return readAscii(bytes, offset, length);
+  const TextDecoderConstructor = (
+    globalThis as unknown as {
+      TextDecoder?: new (
+        label?: string,
+        options?: { fatal?: boolean },
+      ) => {
+        decode: (input?: Uint8Array) => string;
+      };
+    }
+  ).TextDecoder;
+  if (!TextDecoderConstructor) return null;
+  try {
+    return new TextDecoderConstructor("utf-8", { fatal: true }).decode(
+      bytes.subarray(offset, offset + length),
+    );
+  } catch {
+    return null;
+  }
+}
+
 function fail(
   code: Parameters<CompatibilityReportBuilder["add"]>[0],
   report: CompatibilityReportBuilder,
@@ -58,6 +86,7 @@ function isUnsafePath(name: string): boolean {
     !name ||
     name.startsWith("/") ||
     name.includes("\\") ||
+    name.includes("\0") ||
     name.split("/").some((part) => part === "..")
   );
 }
@@ -182,6 +211,8 @@ async function verifyActualUncompressedSize(
   }
   if (actualSize !== entry.uncompressedSize) throw new Error("Deflated entry size mismatch.");
   if (!capture) return undefined;
+  if (actualSize === 0) return new Uint8Array(0);
+  if (captured.length === 1 && captured[0]!.byteLength === actualSize) return captured[0]!;
   const result = new Uint8Array(actualSize);
   let offset = 0;
   for (const chunk of captured) {
@@ -191,14 +222,11 @@ async function verifyActualUncompressedSize(
   return result;
 }
 
-/**
- * Checks ZIP structure and verifies every entry's actual inflated byte count before ExcelJS loads it.
- * It bounds ordinary ZIP bombs, but malformed compression implementations still require worker isolation.
- */
-export async function preflightXlsxArchive(
+async function runZipPreflight(
   bytes: Uint8Array,
-  signal?: AbortSignalLike,
-): Promise<XlsxCompatibilityReport> {
+  signal: AbortSignalLike | undefined,
+  captureAll: boolean,
+): Promise<{ report: XlsxCompatibilityReport; entries: ArchiveEntries }> {
   const report = new CompatibilityReportBuilder();
   assertNotAborted(signal);
   if (bytes.byteLength < 22 || bytes.byteLength > MAX_ARCHIVE_BYTES) fail("archive-limit", report);
@@ -233,6 +261,7 @@ export async function preflightXlsxArchive(
     )
       fail("archive-invalid", report);
     const flags = view.getUint16(cursor + 8, true);
+    const utf8Name = (flags & 0x0800) !== 0;
     const compression = view.getUint16(cursor + 10, true);
     const compressedSize = view.getUint32(cursor + 20, true);
     const uncompressedSize = view.getUint32(cursor + 24, true);
@@ -248,7 +277,8 @@ export async function preflightXlsxArchive(
       localOffset === 0xffffffff
     )
       fail("archive-invalid", report);
-    const name = readAscii(bytes, cursor + 46, nameLength);
+    const name = readEntryName(bytes, cursor + 46, nameLength, utf8Name);
+    if (name === null) fail("archive-invalid", report);
     if (isUnsafePath(name)) fail("archive-unsafe-path", report, name);
     if (entryNames.has(name.toLowerCase())) fail("archive-invalid", report, name);
     entryNames.add(name.toLowerCase());
@@ -272,11 +302,12 @@ export async function preflightXlsxArchive(
     const compressedOffset = localOffset + 30 + localNameLength + localExtraLength;
     if (
       (localFlags & 1) !== 0 ||
+      (localFlags & 0x0800) !== (flags & 0x0800) ||
       localCompression !== compression ||
       compressedOffset + compressedSize > bytes.byteLength
     )
       fail("archive-invalid", report, name);
-    if (readAscii(bytes, localOffset + 30, localNameLength) !== name)
+    if (readEntryName(bytes, localOffset + 30, localNameLength, utf8Name) !== name)
       fail("archive-invalid", report, name);
     archiveEntries.push({
       name,
@@ -289,8 +320,10 @@ export async function preflightXlsxArchive(
     cursor = recordEnd;
   }
   if (cursor !== directoryOffset + directorySize) fail("archive-invalid", report);
+  const extractedEntries: ArchiveEntries = {};
   const inspectedContents = new Map<string, Uint8Array>();
   const relationshipEntries: Record<string, Uint8Array> = {};
+  const inspectedParts = new Set<string>();
   for (const entry of archiveEntries) {
     try {
       const lowerName = entry.name.toLowerCase();
@@ -300,10 +333,31 @@ export async function preflightXlsxArchive(
         lowerName === "xl/workbook.xml" ||
         /^xl\/pivot[^/]*\/[^/]+\.xml$/.test(lowerName) ||
         /^xl\/worksheets\/[^/]+\.xml$/.test(lowerName);
-      const content = await verifyActualUncompressedSize(entry, bytes, signal, inspect);
+      const content = await verifyActualUncompressedSize(
+        entry,
+        bytes,
+        signal,
+        inspect || captureAll,
+      );
       if (content) {
-        inspectedContents.set(entry.name.toLowerCase(), content);
-        relationshipEntries[entry.name] = content;
+        if (captureAll) {
+          Object.defineProperty(extractedEntries, entry.name, {
+            value: content,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
+        if (inspect) {
+          inspectedContents.set(lowerName, content);
+          Object.defineProperty(relationshipEntries, entry.name, {
+            value: content,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+          inspectedParts.add(entry.name);
+        }
       }
     } catch (error) {
       if (error instanceof XlsxAbortError) throw error;
@@ -338,15 +392,29 @@ export async function preflightXlsxArchive(
       const entry = archiveParts.get(part);
       if (!entry) return undefined;
       const content =
-        relationshipEntries[part] ??
+        (Object.hasOwn(relationshipEntries, part) ? relationshipEntries[part] : undefined) ??
+        (captureAll && Object.hasOwn(extractedEntries, part)
+          ? extractedEntries[part]
+          : undefined) ??
         (await verifyActualUncompressedSize(entry, bytes, signal, true));
       if (!content) return undefined;
-      if (part.toLowerCase().endsWith(".xml") || part.toLowerCase().endsWith(".rels")) {
+      if (
+        !inspectedParts.has(part) &&
+        (part.toLowerCase().endsWith(".xml") || part.toLowerCase().endsWith(".rels"))
+      ) {
         const xml = decodeXml(content);
         if (xml === null) fail("archive-invalid", report, part);
         inspectXmlPart(part, xml, report);
+        inspectedParts.add(part);
       }
-      relationshipEntries[part] = content;
+      if (!Object.hasOwn(relationshipEntries, part)) {
+        Object.defineProperty(relationshipEntries, part, {
+          value: content,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
       return content;
     };
     supportedPivotParts = await collectSupportedPivotParts(relationshipEntries, readPart);
@@ -409,5 +477,26 @@ export async function preflightXlsxArchive(
       "The XLSX archive contains unsupported content.",
       report.build(),
     );
-  return report.build();
+  return { report: report.build(), entries: extractedEntries };
+}
+
+/**
+ * Checks ZIP structure and verifies every entry's actual inflated byte count before workbook decoding loads it.
+ * It bounds ordinary ZIP bombs, but malformed compression implementations still require worker isolation.
+ */
+export async function preflightXlsxArchive(
+  bytes: Uint8Array,
+  signal?: AbortSignalLike,
+): Promise<XlsxCompatibilityReport> {
+  return (await runZipPreflight(bytes, signal, false)).report;
+}
+
+/**
+ * Verifies ZIP structure and actual inflated byte counts while extracting every entry once for downstream OOXML decoding.
+ */
+export async function preflightAndExtractXlsxArchive(
+  bytes: Uint8Array,
+  signal?: AbortSignalLike,
+): Promise<{ report: XlsxCompatibilityReport; entries: ArchiveEntries }> {
+  return runZipPreflight(bytes, signal, true);
 }

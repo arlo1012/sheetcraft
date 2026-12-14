@@ -1,4 +1,7 @@
-import { createPictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
+import {
+  createPictureSheetMetrics,
+  type PictureSheetMetrics,
+} from "@sheetcraft/core/picture-axis-metrics";
 import {
   isSupportedNativePictureFrame,
   assertNativePictureSourceOrientation,
@@ -10,15 +13,18 @@ import {
 } from "@sheetcraft/xlsx-io/chart-capabilities";
 import { isPictureGroup } from "@sheetcraft/core/picture-group";
 import { PICTURE_PROPERTY_KEYS, type PictureProperties } from "@sheetcraft/core/picture-properties";
-import { formatFormulaAddress } from "@sheetcraft/core/formula";
+import { formatFormulaAddress, type CellImage } from "@sheetcraft/core/formula";
 import { requireStandalonePicture } from "../sheet-images/picture-document-support";
 import { isFramedPictureObject } from "@sheetcraft/core/picture-object";
 import { XlsxWorkerFailure } from "./workbookXlsxWorker";
-import { deserializeWorkbook, type WorkbookSnapshot } from "@sheetcraft/core/serialization";
+import type { SheetSnapshot, WorkbookSnapshot } from "@sheetcraft/core/serialization";
+import type { SheetDrawing } from "@sheetcraft/core/sheet-drawings";
 import {
   getWorkbookSheets,
   normalizeImageTransform,
+  type FloatingImage,
   type ImageTransform,
+  type Sheet,
   type Workbook,
 } from "@sheetcraft/core/workbook";
 import type { ImageAsset, ImageAssetStore } from "../image-assets/imageAssetStore";
@@ -82,185 +88,215 @@ function extensionFor(mimeType: string): EncodedImage | undefined {
   return undefined;
 }
 
-export function assertXlsxPictureGeometrySupport(workbook: Workbook): void {
-  const assertProperties = (image: PictureProperties, ownerLocation: string): void => {
-    const field = PICTURE_PROPERTY_KEYS.find((key) => Object.hasOwn(image, key));
-    if (field === undefined) return;
-    const location = `${ownerLocation}.${field}`;
-    throw new XlsxWorkerFailure(
-      `Picture object properties are not yet supported by XLSX export at ${location}.`,
-      { issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }] },
-    );
-  };
-  const assertAppearance = (transform: ImageTransform | undefined, ownerLocation: string): void => {
+function assertPictureProperties(image: PictureProperties, ownerLocation: string): void {
+  const field = PICTURE_PROPERTY_KEYS.find((key) => Object.hasOwn(image, key));
+  if (field === undefined) return;
+  const location = `${ownerLocation}.${field}`;
+  throw new XlsxWorkerFailure(
+    `Picture object properties are not yet supported by XLSX export at ${location}.`,
+    { issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }] },
+  );
+}
+
+function assertPictureAppearance(
+  transform: ImageTransform | undefined,
+  ownerLocation: string,
+): void {
+  if (
+    !transform?.appearance ||
+    (!Object.hasOwn(transform.appearance, "suppressThemeEffects") &&
+      !Object.hasOwn(transform.appearance, "detailedStyle"))
+  )
+    return;
+  const field = Object.hasOwn(transform.appearance, "detailedStyle")
+    ? "detailedStyle"
+    : "suppressThemeEffects";
+  const location = `${ownerLocation}.transform.appearance.${field}`;
+  throw new XlsxWorkerFailure(
+    `Picture ${field === "detailedStyle" ? "detailed styling" : "theme-effect suppression"} is not yet supported by XLSX export at ${location}.`,
+    {
+      issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
+    },
+  );
+}
+
+function assertSheetDrawingsSupport(
+  sheetName: string,
+  drawings: readonly SheetDrawing[] | undefined,
+): void {
+  for (const drawing of drawings ?? []) {
     if (
-      !transform?.appearance ||
-      (!Object.hasOwn(transform.appearance, "suppressThemeEffects") &&
-        !Object.hasOwn(transform.appearance, "detailedStyle"))
-    )
-      return;
-    const field = Object.hasOwn(transform.appearance, "detailedStyle")
-      ? "detailedStyle"
-      : "suppressThemeEffects";
-    const location = `${ownerLocation}.transform.appearance.${field}`;
+      drawing.kind === "chart" &&
+      Object.getOwnPropertyDescriptor(drawing.chart, "type")?.value === "combo"
+    ) {
+      const location = `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.type`;
+      throw new XlsxWorkerFailure("Column–Line Combo is not yet supported by XLSX export.", {
+        issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
+      });
+    }
+    if (drawing.kind === "chart") {
+      const fields = unsupportedNativeChartStyles(drawing.chart);
+      if (fields.length) {
+        const locations = fields.map(
+          (field) => `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.${field}`,
+        );
+        throw new XlsxWorkerFailure("Some chart style settings are not supported by XLSX export.", {
+          issues: [
+            { code: "feature-omitted", severity: "block", count: locations.length, locations },
+          ],
+        });
+      }
+    }
+    if (drawing.kind === "chart" && "seriesFilter" in drawing.chart) {
+      const location = `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.seriesFilter`;
+      throw new XlsxWorkerFailure("Chart series visibility is not yet supported by XLSX export.", {
+        issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
+      });
+    }
+    if (
+      drawing.kind === "chart" &&
+      "rectangleSeries" in drawing.chart &&
+      !supportsNativeLineSeriesStyles(drawing.chart)
+    ) {
+      const location = `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.rectangleSeries`;
+      throw new XlsxWorkerFailure("Range series identities are not yet supported by XLSX export.", {
+        issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
+      });
+    }
+
+    if (
+      drawing.kind === "chart" &&
+      drawing.chart.stacked &&
+      ["column", "bar", "line", "area"].includes(drawing.chart.type)
+    ) {
+      const field = "stacked";
+      const location = `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.${field}`;
+      throw new XlsxWorkerFailure(
+        "Chart subtypes and detailed presentation are not yet supported by XLSX export.",
+        {
+          issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
+        },
+      );
+    }
+    if (drawing.kind === "chart" && "source" in drawing.chart) {
+      const location = `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.source`;
+      throw new XlsxWorkerFailure(
+        "Custom chart series sources are not yet supported by XLSX export.",
+        {
+          issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
+        },
+      );
+    }
+    if (drawing.kind !== "chart") continue;
+    const fields = unsupportedNativeChartElements(drawing.chart);
+    if (!fields.length) continue;
+    const locations = fields.map(
+      (field) => `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.${field}`,
+    );
+    throw new XlsxWorkerFailure("Some chart element settings are not supported by XLSX export.", {
+      issues: [{ code: "feature-omitted", severity: "block", count: locations.length, locations }],
+    });
+  }
+}
+
+function assertSheetFloatingImagesSupport(
+  sheetName: string,
+  floatingImages: readonly FloatingImage[],
+  getMetrics: () => PictureSheetMetrics,
+): void {
+  let sheetMetrics: PictureSheetMetrics | undefined;
+  for (const image of floatingImages) {
+    if (
+      isPictureGroup(image) ||
+      (isFramedPictureObject(image) &&
+        !isSupportedNativePictureFrame(image, (sheetMetrics ??= getMetrics())))
+    ) {
+      const location = `${sheetName}.floatingImages[${JSON.stringify(image.id)}].frame`;
+      throw new XlsxWorkerFailure(
+        `Picture geometry or appearance is outside the supported native rectangle slice at ${location}.`,
+        {
+          issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
+        },
+      );
+    }
+    assertPictureProperties(image, `${sheetName}.floatingImages[${JSON.stringify(image.id)}]`);
+    if (!isFramedPictureObject(image))
+      assertPictureAppearance(
+        image.transform,
+        `${sheetName}.floatingImages[${JSON.stringify(image.id)}]`,
+      );
+  }
+}
+
+function assertCellImageSupport(
+  sheetName: string,
+  row: number,
+  column: number,
+  image: CellImage,
+): void {
+  const address = formatFormulaAddress({ row, column });
+  if (Object.hasOwn(image, "frame")) {
+    const location = `${sheetName}!${address}.frame`;
     throw new XlsxWorkerFailure(
-      `Picture ${field === "detailedStyle" ? "detailed styling" : "theme-effect suppression"} is not yet supported by XLSX export at ${location}.`,
+      `Frame-aware in-cell pictures are not yet supported by XLSX export at ${location}.`,
       {
         issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
       },
     );
-  };
-  for (const sheet of getWorkbookSheets(workbook)) {
-    for (const drawing of sheet.drawings ?? []) {
-      if (
-        drawing.kind === "chart" &&
-        Object.getOwnPropertyDescriptor(drawing.chart, "type")?.value === "combo"
-      ) {
-        const location = `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.type`;
-        throw new XlsxWorkerFailure("Column–Line Combo is not yet supported by XLSX export.", {
-          issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
-        });
-      }
-      if (drawing.kind === "chart") {
-        const fields = unsupportedNativeChartStyles(drawing.chart);
-        if (fields.length) {
-          const locations = fields.map(
-            (field) => `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.${field}`,
-          );
-          throw new XlsxWorkerFailure(
-            "Some chart style settings are not supported by XLSX export.",
-            {
-              issues: [
-                { code: "feature-omitted", severity: "block", count: locations.length, locations },
-              ],
-            },
-          );
-        }
-      }
-      if (drawing.kind === "chart" && "seriesFilter" in drawing.chart) {
-        const location = `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.seriesFilter`;
-        throw new XlsxWorkerFailure(
-          "Chart series visibility is not yet supported by XLSX export.",
-          {
-            issues: [
-              { code: "feature-omitted", severity: "block", count: 1, locations: [location] },
-            ],
-          },
-        );
-      }
-      if (
-        drawing.kind === "chart" &&
-        "rectangleSeries" in drawing.chart &&
-        !supportsNativeLineSeriesStyles(drawing.chart)
-      ) {
-        const location = `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.rectangleSeries`;
-        throw new XlsxWorkerFailure(
-          "Range series identities are not yet supported by XLSX export.",
-          {
-            issues: [
-              { code: "feature-omitted", severity: "block", count: 1, locations: [location] },
-            ],
-          },
-        );
-      }
+  }
+  assertPictureProperties(image, `${sheetName}!${address}`);
+  assertPictureAppearance(image.transform, `${sheetName}!${address}`);
+}
 
-      if (
-        drawing.kind === "chart" &&
-        drawing.chart.stacked &&
-        ["column", "bar", "line", "area"].includes(drawing.chart.type)
-      ) {
-        const field = "stacked";
-        const location = `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.${field}`;
-        throw new XlsxWorkerFailure(
-          "Chart subtypes and detailed presentation are not yet supported by XLSX export.",
-          {
-            issues: [
-              { code: "feature-omitted", severity: "block", count: 1, locations: [location] },
-            ],
-          },
-        );
-      }
-      if (drawing.kind === "chart" && "source" in drawing.chart) {
-        const location = `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.source`;
-        throw new XlsxWorkerFailure(
-          "Custom chart series sources are not yet supported by XLSX export.",
-          {
-            issues: [
-              { code: "feature-omitted", severity: "block", count: 1, locations: [location] },
-            ],
-          },
-        );
-      }
-      if (drawing.kind !== "chart") continue;
-      const fields = unsupportedNativeChartElements(drawing.chart);
-      if (!fields.length) continue;
-      const locations = fields.map(
-        (field) => `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].chart.${field}`,
-      );
-      throw new XlsxWorkerFailure("Some chart element settings are not supported by XLSX export.", {
-        issues: [
-          { code: "feature-omitted", severity: "block", count: locations.length, locations },
-        ],
-      });
-    }
-    for (const image of sheet.floatingImages) {
-      if (
-        isPictureGroup(image) ||
-        (isFramedPictureObject(image) &&
-          !isSupportedNativePictureFrame(image, createPictureSheetMetrics(sheet)))
-      ) {
-        const location = `${sheet.name}.floatingImages[${JSON.stringify(image.id)}].frame`;
-        throw new XlsxWorkerFailure(
-          `Picture geometry or appearance is outside the supported native rectangle slice at ${location}.`,
-          {
-            issues: [
-              { code: "feature-omitted", severity: "block", count: 1, locations: [location] },
-            ],
-          },
-        );
-      }
-      assertProperties(image, `${sheet.name}.floatingImages[${JSON.stringify(image.id)}]`);
-      if (!isFramedPictureObject(image))
-        assertAppearance(
-          image.transform,
-          `${sheet.name}.floatingImages[${JSON.stringify(image.id)}]`,
-        );
-    }
-    for (const [key, cell] of sheet.cells) {
+function createSnapshotPictureSheetMetrics(sheet: SheetSnapshot): PictureSheetMetrics {
+  return createPictureSheetMetrics({
+    rowHeights: new Map((sheet.rowHeights ?? []).map(({ index, size }) => [index, size])),
+    columnWidths: new Map((sheet.columnWidths ?? []).map(({ index, size }) => [index, size])),
+    hiddenRows: new Set(sheet.hiddenRows),
+    hiddenColumns: new Set(sheet.hiddenColumns),
+    defaultRowHeight: sheet.defaultRowHeight,
+    defaultColumnWidth: sheet.defaultColumnWidth,
+  } as Sheet);
+}
+
+function assertSnapshotXlsxPictureGeometrySupport(snapshot: WorkbookSnapshot): void {
+  for (const sheet of snapshot.sheets) {
+    assertSheetDrawingsSupport(sheet.name, sheet.drawings);
+    assertSheetFloatingImagesSupport(sheet.name, sheet.floatingImages, () =>
+      createSnapshotPictureSheetMetrics(sheet),
+    );
+    for (const cell of sheet.cells) {
       if (cell.content?.kind !== "image") continue;
-      const [row, column] = key.split(":").map(Number);
-      if (row === undefined || column === undefined) continue;
-      if (Object.hasOwn(cell.content.image, "frame")) {
-        const location = `${sheet.name}!${formatFormulaAddress({ row, column })}.frame`;
-        throw new XlsxWorkerFailure(
-          `Frame-aware in-cell pictures are not yet supported by XLSX export at ${location}.`,
-          {
-            issues: [
-              { code: "feature-omitted", severity: "block", count: 1, locations: [location] },
-            ],
-          },
-        );
-      }
-      assertProperties(
-        cell.content.image,
-        `${sheet.name}!${formatFormulaAddress({ row, column })}`,
-      );
-      assertAppearance(
-        cell.content.image.transform,
-        `${sheet.name}!${formatFormulaAddress({ row, column })}`,
-      );
+      assertCellImageSupport(sheet.name, cell.address.row, cell.address.column, cell.content.image);
     }
   }
 }
 
-function collectImageReferences(snapshot: WorkbookSnapshot): readonly ImageReference[] {
-  const workbook = deserializeWorkbook(snapshot);
-  assertXlsxPictureGeometrySupport(workbook);
-  const references: ImageReference[] = [];
+export function assertXlsxPictureGeometrySupport(workbook: Workbook): void {
   for (const sheet of getWorkbookSheets(workbook)) {
+    assertSheetDrawingsSupport(sheet.name, sheet.drawings);
+    assertSheetFloatingImagesSupport(sheet.name, sheet.floatingImages, () =>
+      createPictureSheetMetrics(sheet),
+    );
+    for (const [key, cell] of sheet.cells) {
+      if (cell.content?.kind !== "image") continue;
+      const [row, column] = key.split(":").map(Number);
+      if (row === undefined || column === undefined) continue;
+      assertCellImageSupport(sheet.name, row, column, cell.content.image);
+    }
+  }
+}
+
+function collectImageReferences(
+  snapshot: WorkbookSnapshot,
+  skipGeometrySupportCheck = false,
+): readonly ImageReference[] {
+  if (!skipGeometrySupportCheck) assertSnapshotXlsxPictureGeometrySupport(snapshot);
+  const references: ImageReference[] = [];
+  for (const sheet of snapshot.sheets) {
     if (sheet.pageDecoration?.backgroundAssetId)
       references.push({ assetId: sheet.pageDecoration.backgroundAssetId });
-    for (const cell of sheet.cells.values()) {
+    for (const cell of sheet.cells) {
       if (cell.content?.kind !== "image") continue;
       references.push({
         assetId: cell.content.image.assetId,
@@ -438,9 +474,10 @@ export async function prepareXlsxImages(
   snapshot: WorkbookSnapshot,
   assetStore: ImageAssetStore | undefined,
   signal?: AbortSignal,
+  options?: { skipGeometrySupportCheck?: boolean },
 ): Promise<readonly XlsxWorkerImage[]> {
   assertNotAborted(signal);
-  const references = collectImageReferences(snapshot);
+  const references = collectImageReferences(snapshot, options?.skipGeometrySupportCheck ?? false);
   if (references.length === 0) return [];
   if (!assetStore) throw new Error("XLSX export cannot read image assets.");
   const variants = new Map<string, ImageReference>();

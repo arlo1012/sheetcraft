@@ -8,7 +8,7 @@ import {
   type XlsxEncodeOptions,
   type XlsxEncodeResult,
 } from "./types.js";
-import { preflightXlsxArchive } from "./zip-preflight.js";
+import { preflightAndExtractXlsxArchive } from "./zip-preflight.js";
 
 export {
   XlsxAbortError,
@@ -35,9 +35,12 @@ export async function decodeXlsx(
   options?: XlsxDecodeOptions,
 ): Promise<XlsxDecodeResult> {
   assertNotAborted(options);
-  const preflight = await preflightXlsxArchive(bytes, options?.signal);
+  const { report: preflight, entries } = await preflightAndExtractXlsxArchive(
+    bytes,
+    options?.signal,
+  );
   assertNotAborted(options);
-  const decoded = await decodeWithNativeXlsx(bytes);
+  const decoded = await decodeWithNativeXlsx(entries);
   return { ...decoded, report: mergeCompatibilityReports(preflight, decoded.report) };
 }
 
