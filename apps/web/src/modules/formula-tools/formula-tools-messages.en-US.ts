@@ -2,7 +2,7 @@ import {
   formulaArgumentLabelsEnUS,
   formulaFunctionCopyEnUS,
 } from "../../shared/formula-editing/function-catalog.en-US";
-import type { FormulaToolsMessageSchema } from "./formula-tools-messages";
+import type { FormulaAuditingMessages, FormulaToolsMessageSchema } from "./formula-tools-messages";
 
 export const formulaToolsEnUS = {
   formulaTools: {
@@ -112,3 +112,40 @@ export const formulaToolsEnUS = {
   formulaFunctions: formulaFunctionCopyEnUS,
   formulaArguments: formulaArgumentLabelsEnUS,
 } satisfies FormulaToolsMessageSchema;
+
+export const formulaAuditingEnUS: FormulaAuditingMessages = {
+  auditingGroup: "Formula Auditing",
+  tracePrecedents: "Trace precedents",
+  traceDependents: "Trace dependents",
+  removeArrows: "Remove arrows",
+  showFormulas: "Show formulas",
+  showFormulasShortcut: "Show formulas (Ctrl+`)",
+  evaluateFormula: "Evaluate formula",
+  watchWindow: "Watch window",
+  evaluateDialogTitle: "Evaluate formula",
+  evaluateReferenceLabel: "Reference:",
+  evaluateEvaluationLabel: "Evaluation:",
+  evaluatePreviewLabel: "Result:",
+  evaluateStepStatus: "Step level {depth} · {sheet}!{cell}",
+  evaluateAction: "Evaluate",
+  stepInAction: "Step in",
+  stepOutAction: "Step out",
+  restartAction: "Restart",
+  closeAction: "Close",
+  evaluateCompleteHint: "Evaluation is complete.",
+  evaluateUnavailable: "Select a cell with a formula to evaluate it step by step.",
+  watchWindowTitle: "Watch window",
+  watchWindowSubtitle: "{count} watched cells",
+  addWatch: "Add watch",
+  deleteWatch: "Delete watch",
+  watchReferencePlaceholder: "Enter cell or range (e.g. A1 or Sheet2!B2:C3)",
+  watchEmpty: "No cells are being watched. Click Add watch to monitor cells across sheets.",
+  watchInvalidRef: "Enter a valid cell or range reference.",
+  watchColSheet: "Sheet",
+  watchColName: "Name",
+  watchColCell: "Cell",
+  watchColValue: "Value",
+  watchColFormula: "Formula",
+  watchDeleteRow: "Remove watch",
+  watchNavigate: "Go to {target}",
+};

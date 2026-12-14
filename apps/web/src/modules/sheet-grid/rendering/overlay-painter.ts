@@ -1,7 +1,12 @@
-import type { Rect } from "@sheetcraft/sheet-engine/geometry";
+import type { Point, Rect } from "@sheetcraft/sheet-engine/geometry";
 import type { SheetViewportRangeFragment } from "@sheetcraft/sheet-engine/viewport-layout";
 import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
-import type { FreezeHandleTarget, SheetOverlayPalette, SheetOverlayState } from "./overlay-types";
+import type {
+  FreezeHandleTarget,
+  SheetAuditArrowOverlay,
+  SheetOverlayPalette,
+  SheetOverlayState,
+} from "./overlay-types";
 
 import { paintGripIcon } from "./grip-painter";
 import { createCanvasPixelGrid } from "../../../shared/canvas/pixel-grid";
@@ -276,6 +281,152 @@ export function paintSheetUnderlay(
   }
 }
 
+const DEFAULT_AUDIT_ARROW_COLOR = "#2563eb";
+const DEFAULT_AUDIT_ERROR_COLOR = "#dc2626";
+const DEFAULT_SPILL_BORDER_COLOR = "#2563eb";
+
+function paintCrossSheetBadge(
+  context: CanvasRenderingContext2D,
+  center: Point,
+  color: string,
+  panelColor: string,
+  scale: number,
+): void {
+  const size = 12 / scale;
+  const half = size / 2;
+  const left = center.x - half;
+  const top = center.y - half;
+  const strokeWidth = Math.max(1 / scale, 0.75);
+
+  context.save();
+  context.fillStyle = panelColor;
+  context.strokeStyle = color;
+  context.lineWidth = strokeWidth;
+  context.setLineDash([]);
+  context.fillRect(left, top, size, size);
+  context.strokeRect(left, top, size, size);
+
+  const third = size / 3;
+  context.beginPath();
+  for (let i = 1; i <= 2; i += 1) {
+    const offset = third * i;
+    context.moveTo(left + offset, top);
+    context.lineTo(left + offset, top + size);
+    context.moveTo(left, top + offset);
+    context.lineTo(left + size, top + offset);
+  }
+  context.stroke();
+  context.restore();
+}
+
+function paintAuditArrows(
+  context: CanvasRenderingContext2D,
+  frame: SheetRenderFrame,
+  arrows: readonly SheetAuditArrowOverlay[],
+  palette: SheetOverlayPalette,
+): void {
+  if (frame.body.width <= 0 || frame.body.height <= 0) return;
+
+  for (const arrow of arrows) {
+    if (!arrow.sourceRangeRects?.length) continue;
+    const color = arrow.isError
+      ? (palette.auditErrorColor ?? DEFAULT_AUDIT_ERROR_COLOR)
+      : (palette.auditArrowColor ?? DEFAULT_AUDIT_ARROW_COLOR);
+    paintRangeFill(context, frame, arrow.sourceRangeRects, color, 0.05);
+    paintRangeOutline(context, frame, arrow.sourceRangeRects, color, 1);
+  }
+
+  context.save();
+  context.translate(frame.body.x, frame.body.y);
+  context.beginPath();
+  context.rect(0, 0, frame.body.width, frame.body.height);
+  context.clip();
+
+  const invScale = 1 / (frame.scale || 1);
+  const dotRadius = 3 * invScale;
+  const headLength = 7 * invScale;
+  const headHalfAngle = Math.PI / 7;
+
+  for (const arrow of arrows) {
+    const color = arrow.isError
+      ? (palette.auditErrorColor ?? DEFAULT_AUDIT_ERROR_COLOR)
+      : (palette.auditArrowColor ?? DEFAULT_AUDIT_ARROW_COLOR);
+
+    const dx = arrow.toPoint.x - arrow.fromPoint.x;
+    const dy = arrow.toPoint.y - arrow.fromPoint.y;
+    const distance = Math.hypot(dx, dy);
+
+    context.save();
+    context.strokeStyle = color;
+    context.fillStyle = color;
+    context.lineWidth = 1.5 * invScale;
+    context.setLineDash(arrow.crossSheet ? [4 * invScale, 3 * invScale] : []);
+
+    if (distance > 0.5) {
+      const angle = Math.atan2(dy, dx);
+      const lineEndOffset = Math.min(headLength * 0.7, distance * 0.45);
+      const lineEndX = arrow.toPoint.x - Math.cos(angle) * lineEndOffset;
+      const lineEndY = arrow.toPoint.y - Math.sin(angle) * lineEndOffset;
+
+      context.beginPath();
+      context.moveTo(arrow.fromPoint.x, arrow.fromPoint.y);
+      context.lineTo(lineEndX, lineEndY);
+      context.stroke();
+
+      context.setLineDash([]);
+      context.beginPath();
+      context.moveTo(arrow.toPoint.x, arrow.toPoint.y);
+      context.lineTo(
+        arrow.toPoint.x - headLength * Math.cos(angle - headHalfAngle),
+        arrow.toPoint.y - headLength * Math.sin(angle - headHalfAngle),
+      );
+      context.lineTo(
+        arrow.toPoint.x - headLength * Math.cos(angle + headHalfAngle),
+        arrow.toPoint.y - headLength * Math.sin(angle + headHalfAngle),
+      );
+      context.closePath();
+      context.fill();
+    }
+
+    context.setLineDash([]);
+    if (arrow.crossSheet) {
+      if (arrow.direction === "precedents") {
+        paintCrossSheetBadge(context, arrow.fromPoint, color, palette.panel, frame.scale || 1);
+      } else {
+        context.beginPath();
+        context.arc(arrow.fromPoint.x, arrow.fromPoint.y, dotRadius, 0, Math.PI * 2);
+        context.fill();
+        paintCrossSheetBadge(context, arrow.toPoint, color, palette.panel, frame.scale || 1);
+      }
+    } else {
+      context.beginPath();
+      context.arc(arrow.fromPoint.x, arrow.fromPoint.y, dotRadius, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
+  }
+
+  context.restore();
+}
+
+function paintSpillBorder(
+  context: CanvasRenderingContext2D,
+  frame: SheetRenderFrame,
+  fragments: readonly SheetViewportRangeFragment[],
+  isError: boolean,
+  palette: SheetOverlayPalette,
+): void {
+  const color = isError
+    ? (palette.auditErrorColor ?? DEFAULT_AUDIT_ERROR_COLOR)
+    : (palette.spillBorderColor ?? DEFAULT_SPILL_BORDER_COLOR);
+  context.save();
+  context.globalAlpha = 0.24;
+  paintRangeOutline(context, frame, fragments, color, 4, isError ? [4, 3] : undefined);
+  context.globalAlpha = 1;
+  paintRangeOutline(context, frame, fragments, color, 1.5, isError ? [4, 3] : undefined);
+  context.restore();
+}
+
 /** Paint after explicit borders and before native editors. */
 export function paintSheetForeground(
   context: CanvasRenderingContext2D,
@@ -314,6 +465,15 @@ export function paintSheetForeground(
         paintRangeOutline(context, frame, state.activeRects, palette.actionPrimary, 1);
     }
   }
+  if (state.spillBorderRects?.length) {
+    paintSpillBorder(
+      context,
+      frame,
+      state.spillBorderRects,
+      Boolean(state.spillBorderIsError),
+      palette,
+    );
+  }
   for (const group of state.referenceGroups ?? []) {
     const color =
       palette.formulaReferenceColors[group.colorIndex % palette.formulaReferenceColors.length];
@@ -335,6 +495,9 @@ export function paintSheetForeground(
   if (state.fillPreviewRects?.length) {
     paintRangeFill(context, frame, state.fillPreviewRects, palette.actionPrimary, 0.06);
     paintRangeOutline(context, frame, state.fillPreviewRects, palette.actionPrimary, 2, [4, 3]);
+  }
+  if (state.auditArrows?.length) {
+    paintAuditArrows(context, frame, state.auditArrows, palette);
   }
 }
 

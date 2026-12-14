@@ -2,6 +2,7 @@
 import { createWorkspaceExtensions } from "./workspace-extensions";
 import { canEditPictureSelection } from "@sheetcraft/core/picture-protection";
 import { getCellContent, getCellStyle, createWorkbookEvaluator } from "@sheetcraft/core/workbook";
+import type { CellStylePatch } from "@sheetcraft/core/style";
 import { isTextCellNumberFormat } from "@sheetcraft/core/number-format";
 import { useWordProofreading } from "../modules/text-proofreading/useWordProofreading";
 const ProofreadingToolbar = defineAsyncComponent(
@@ -18,6 +19,9 @@ import {
 import { useProtectionController } from "../modules/review-tools/useProtectionController";
 const ReviewToolbar = defineAsyncComponent(
   () => import("../modules/review-tools/components/ReviewToolbar.vue"),
+);
+const SheetCommentThreadPreview = defineAsyncComponent(
+  () => import("../modules/review-tools/components/SheetCommentThreadPreview.vue"),
 );
 import { useReviewController } from "../modules/review-tools/useReviewController";
 import { formatCellAddress } from "@sheetcraft/core/coordinates";
@@ -53,6 +57,10 @@ import { useFormulaEditorController } from "../modules/formula-tools/useFormulaE
 import { useDataToolsController } from "../modules/data-tools/useDataToolsController";
 import { useDuplicateErrorChecks } from "../modules/data-tools/useDuplicateErrorChecks";
 import { describeCellErrorCheck } from "../modules/data-tools/error-check-descriptions";
+import {
+  getSpillObstructingCells,
+  getSpillObstructingRanges,
+} from "../modules/data-tools/error-check-rules";
 import type { ErrorCheckSettings } from "../modules/data-tools/duplicate-error-preferences";
 const TableToolsToolbar = defineAsyncComponent(
   () => import("../modules/table-styles/components/TableToolsToolbar.vue"),
@@ -835,7 +843,7 @@ const contextActions = useSheetContextActions({
         clearFilter();
         break;
       case "applyStyle":
-        applyCellStyle(action.patch);
+        applyCellOrSelectionStyle(action.patch);
         break;
       case "applyBorders":
         applyCellBorders(action.action);
@@ -1748,6 +1756,10 @@ const formulaTools = useFormulaToolsController({
   isBusy: () => isWorkspaceBusy() || imageBusy.value,
   execute: executeCommand,
   focusFormulaBar: focusFormulaBarOrGrid,
+  onNavigateWatchTarget: ({ sheetId, address }) => {
+    if (sheetId !== activeSheet.value.id) onSelectSheet(sheetId);
+    void nextTick(() => sheetGridRef.value?.navigateToCell(address));
+  },
   recalculate,
 });
 const duplicateErrorChecks = useDuplicateErrorChecks({
@@ -1791,11 +1803,68 @@ function recalculateFromCellError(): void {
   recalculate();
   void nextTick(focusCellEditor);
 }
+const activeSpillRegion = computed(() => {
+  void workbookRevision.value;
+  return activeSheetEvaluator.value.getSpillRegion?.(activeAddress.value);
+});
+const activeSpillSourceFormula = computed(() => {
+  void workbookRevision.value;
+  if (activeCellInput.value) return undefined;
+  const spill = activeSpillRegion.value;
+  if (!spill) return undefined;
+  const rootContent = getCellContent(activeSheet.value, spill.root);
+  return rootContent?.kind === "formula" ? rootContent.formula.source : undefined;
+});
+const RICH_RUN_STYLE_KEYS = new Set([
+  "fontFamily",
+  "fontTheme",
+  "fontSize",
+  "bold",
+  "italic",
+  "underline",
+  "strikethrough",
+  "fontScript",
+  "textColor",
+  "textColorTheme",
+]);
+function applyCellOrSelectionStyle(patch: CellStylePatch): void {
+  if (cellEditSession.state.active && cellEditSession.state.richTextMode) {
+    const keys = Object.keys(patch);
+    if (keys.length > 0 && keys.every((key) => RICH_RUN_STYLE_KEYS.has(key))) {
+      const targetAddress = cellEditSession.state.owner?.address ?? activeAddress.value;
+      const baseStyle = activeSheetDisplay.value.getCellStyle(targetAddress);
+      const selection = cellEditSession.state.selection;
+      if (
+        cellEditSession.applySelectionFormat(
+          patch as Parameters<typeof cellEditSession.applySelectionFormat>[0],
+          { baseStyle, start: selection.start, end: selection.end },
+        )
+      ) {
+        return;
+      }
+    }
+  }
+  applyCellStyle(patch);
+}
 const activeCellErrorDescription = computed(() =>
-  describeCellErrorCheck(activeCellErrorKind.value, t, {
-    trimActiveSpaces: trimActiveCellErrorSpaces,
-    recalculateWorkbook: recalculateFromCellError,
-  }),
+  describeCellErrorCheck(
+    activeCellErrorKind.value,
+    t,
+    {
+      trimActiveSpaces: trimActiveCellErrorSpaces,
+      recalculateWorkbook: recalculateFromCellError,
+      getSpillObstructingCells: () =>
+        getSpillObstructingCells(activeSheetEvaluator.value, activeAddress.value),
+      selectObstructingCells: (cells) => {
+        if (!cells.length) return;
+        const ranges = getSpillObstructingRanges(activeSheetEvaluator.value, activeAddress.value);
+        if (ranges.length) sheetGridRef.value?.navigateToRanges(ranges);
+        else sheetGridRef.value?.navigateToCell(cells[0]!);
+        void nextTick(focusCellEditor);
+      },
+    },
+    { spillRegion: activeSpillRegion.value },
+  ),
 );
 const duplicateErrorOptionsVisible = ref(false);
 function openDuplicateErrorOptions(): void {
@@ -2186,6 +2255,12 @@ const reviewToolbarActions: ReviewToolbarActions = {
   showAllNotes: () => reviewActions.setAllNotesVisible(true),
   hideAllNotes: () => reviewActions.setAllNotesVisible(false),
   resetNoteBox: reviewActions.resetBox,
+  newComment: () => reviewActions.openComment(),
+  replyComment: () => reviewActions.openComment(),
+  toggleCommentResolved: () => reviewActions.toggleCommentResolved(),
+  deleteCommentThread: () => reviewActions.deleteCommentThread(),
+  previousComment: () => reviewActions.stepComment(-1),
+  nextComment: () => reviewActions.stepComment(1),
   toggleProtection: () => protectionActions.open("sheet"),
   toggleCellsLock: protectionActions.toggleCells,
   editableRanges: () => protectionActions.open("ranges"),
@@ -2270,6 +2345,8 @@ const pivotAnalysisActions: PivotAnalysisToolbarActions = {
     if (activePivot.value) pivotActions.update({ ...activePivot.value, name });
   },
   settings: openPivotFieldSettings,
+  calculatedFields: () =>
+    pivotActions.openCalculatedFields(undefined, pivotActiveField.value?.index),
   refresh: pivotActions.refresh,
   source: pivotActions.source,
   clear: pivotActions.clear,
@@ -2286,7 +2363,7 @@ const pivotAnalysisActions: PivotAnalysisToolbarActions = {
 provideHomeToolActions({
   history: { undo, redo },
   format: {
-    applyCellStyle,
+    applyCellStyle: applyCellOrSelectionStyle,
     applyCellBorders,
     updateBorderFormat,
     openCellFormat,
@@ -2764,6 +2841,9 @@ const gridActions: SheetGridActions = {
           :recent-functions="recentFunctions"
           :name-creation-enabled="!formulaToolsDisabled"
           :calculation-settings="calculationSettings"
+          :show-formulas="formulaTools.showFormulas.value"
+          :has-audit-arrows="formulaTools.hasAuditArrows.value"
+          :watch-window-open="formulaTools.watchWindowVisible.value"
         />
       </template>
       <template #pivot-analysis-tools>
@@ -3132,6 +3212,10 @@ const gridActions: SheetGridActions = {
           :has-selected-notes="hasSelectedNotes"
           :has-notes="reviewNotes.length > 0"
           :show-active-note="showActiveNote"
+          :has-comment="reviewActions.hasComment.value"
+          :has-comments="reviewActions.hasComments.value"
+          :has-selected-comments="reviewActions.hasSelectedComments.value"
+          :is-comment-resolved="reviewActions.isCommentResolved.value"
           :edit-session-id="cellEditSession.id"
         />
       </template>
@@ -3511,8 +3595,11 @@ const gridActions: SheetGridActions = {
         :selection-dimension-label="selectionDimensionLabel"
         :defined-names="nameBoxDefinedNames"
         :input-value="activeCellInput"
+        :spill-formula="activeSpillSourceFormula"
         :content="activeCellContentValue"
         :as-text="activeCellAsText"
+        :workbook="session.workbook"
+        :evaluator="activeSheetEvaluator"
         :edit-session="cellEditSession"
         :handle-reference-keydown="handleFormulaReferenceKeydown"
         :search-open="findDialogVisible"
@@ -3661,10 +3748,41 @@ const gridActions: SheetGridActions = {
             "
             :view-state="activeSheetViewState"
             :format-painter-active="formatPainterActive"
+            :show-formulas="formulaTools.showFormulas.value"
+            :audit-arrows="formulaTools.activeAuditArrows.value"
+            :on-toggle-show-formulas="formulaTools.toggleShowFormulas"
+            :comment-anchor-address="
+              reviewActions.commentOpen.value
+                ? (reviewActions.commentTarget.value ?? activeAddress)
+                : undefined
+            "
+            @new-comment="reviewActions.openComment($event)"
+            @reply-comment="reviewActions.openComment($event)"
+            @toggle-comment-resolved="reviewActions.toggleCommentResolved($event)"
+            @delete-comment="reviewActions.deleteCommentThread($event)"
             @view-state-change="updateActiveSheetViewState"
             @selection-dragging-change="setSelectionDragging"
             @horizontal-scroll-change="updateHorizontalScrollState"
-          />
+          >
+            <template #comment-overlay>
+              <SheetCommentThreadPreview
+                v-if="reviewActions.commentOpen.value"
+                :address="reviewActions.commentTarget.value ?? activeAddress"
+                :comments="reviewActions.activeComments.value"
+                :persons="reviewActions.persons.value"
+                :read-only="!activeSheetCanEditObjects"
+                :error="reviewActions.commentError.value"
+                :auto-focus="true"
+                @add-comment="reviewActions.addComment($event)"
+                @reply="(text, parentId) => reviewActions.replyComment(text, undefined, parentId)"
+                @edit="(commentId, text) => reviewActions.editComment(commentId, text)"
+                @delete-comment="reviewActions.deleteComment($event)"
+                @delete-thread="reviewActions.deleteCommentThread()"
+                @toggle-resolved="reviewActions.setCommentThreadResolved($event)"
+                @close="reviewActions.closeComment(true)"
+              />
+            </template>
+          </SheetGrid>
         </div>
         <WorkspaceSidePanesHost
           :workbook="session.workbook"
@@ -3725,6 +3843,17 @@ const gridActions: SheetGridActions = {
           :picture-pane-image-available="picturePaneImageAvailable"
           :picture-pane-handlers="picturePaneHandlers"
           :chart-layout-preview="chartLayoutPreview"
+          :watch-window="{
+            visible: formulaTools.watchWindowVisible.value,
+            rows: formulaTools.watchRows.value,
+            selectionLabel: activeAddressLabel,
+            disabled: formulaToolsDisabled,
+            editSessionId: cellEditSession.id,
+            onAddWatch: formulaTools.addWatch,
+            onDeleteWatch: formulaTools.deleteWatch,
+            onNavigateWatch: formulaTools.navigateWatch,
+            onClose: () => formulaTools.toggleWatchWindow(false),
+          }"
         />
       </div>
     </template>

@@ -8,6 +8,7 @@ import {
   type Sheet,
   type SheetDimensionAxis,
 } from "@sheetcraft/core/workbook";
+import type { SpillRegionInfo } from "@sheetcraft/core/formula";
 import type { Point, SheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import {
   getSelectionMode,
@@ -26,6 +27,8 @@ import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame"
 import type {
   SheetAxisOperationOverlay,
   FormulaReferenceOverlay as FormulaReferenceOverlayGroup,
+  SheetAuditArrowInput,
+  SheetAuditArrowOverlay,
   SheetFreezeDragOverlay,
   SheetFreezeHandlesOverlay,
   SheetOverlayState,
@@ -66,6 +69,11 @@ export type UseSheetGridOverlayStateOptions = {
   fillPreviewRects: ComputedRef<SheetViewportRangeFragment[]>;
   selectionBorderPreviewRange: Ref<CellRange | undefined>;
   axisOperationPreview: ComputedRef<SheetAxisOperationOverlay | undefined>;
+  auditArrows?: ComputedRef<readonly SheetAuditArrowInput[]>;
+  getAuditArrows?: () => readonly SheetAuditArrowInput[];
+  spillRegion?: ComputedRef<SpillRegionInfo | undefined>;
+  spillRange?: ComputedRef<CellRange | undefined>;
+  getSpillRegion?: (address: CellAddress) => SpillRegionInfo | undefined;
   axisMoveDrag: Ref<unknown>;
   dimensionResize: Ref<DimensionResizeState | undefined>;
   onRowHeaderSelect: (payload: { row: number; shiftKey: boolean; ctrlKey?: boolean }) => void;
@@ -271,6 +279,88 @@ export function useSheetGridOverlayState(options: UseSheetGridOverlayStateOption
       : borderPreview
         ? options.layout.value.getRangeFragments(borderPreview)
         : [];
+    const resolvedSpillRegion =
+      options.spillRegion?.value ??
+      (options.spillRange?.value
+        ? {
+            root: options.spillRange.value.start,
+            range: options.spillRange.value,
+            status: "spilled" as const,
+          }
+        : options.getSpillRegion?.(options.activeCell.value));
+    const spillBorderRects = resolvedSpillRegion
+      ? getClampedRangeFragments(resolvedSpillRegion.range)
+      : undefined;
+    const spillBorderIsError = resolvedSpillRegion?.status === "spill-error";
+
+    const rawAuditArrows = options.auditArrows?.value ?? options.getAuditArrows?.() ?? [];
+    const auditArrows: SheetAuditArrowOverlay[] = [];
+    const externalOffsetCountByCell = new Map<string, number>();
+    for (const arrow of rawAuditArrows) {
+      if (arrow.crossSheet) {
+        const anchorCell = arrow.direction === "precedents" ? arrow.toCell : arrow.fromCell;
+        const cellRect = options.layout.value.getCellViewportRect(anchorCell);
+        if (!cellRect) continue;
+        const cellKey = `${arrow.direction}:${anchorCell.row}:${anchorCell.column}`;
+        const index = externalOffsetCountByCell.get(cellKey) ?? 0;
+        externalOffsetCountByCell.set(cellKey, index + 1);
+        const centerY = cellRect.y + cellRect.height / 2;
+        if (arrow.direction === "precedents") {
+          const badgePoint = {
+            x: Math.max(10, cellRect.x - 18),
+            y: Math.max(10, cellRect.y - 12 - index * 14),
+          };
+          auditArrows.push({
+            id: arrow.id,
+            direction: arrow.direction,
+            fromPoint: badgePoint,
+            toPoint: { x: cellRect.x + Math.min(8, cellRect.width / 3), y: centerY },
+            isError: arrow.isError,
+            crossSheet: true,
+          });
+        } else {
+          const badgePoint = {
+            x: cellRect.x + cellRect.width + 18,
+            y: Math.max(10, cellRect.y - 12 - index * 14),
+          };
+          auditArrows.push({
+            id: arrow.id,
+            direction: arrow.direction,
+            fromPoint: {
+              x: cellRect.x + cellRect.width - Math.min(8, cellRect.width / 3),
+              y: centerY,
+            },
+            toPoint: badgePoint,
+            isError: arrow.isError,
+            crossSheet: true,
+          });
+        }
+        continue;
+      }
+
+      const fromRect = options.layout.value.getCellViewportRect(arrow.fromCell);
+      const toRect = options.layout.value.getCellViewportRect(arrow.toCell);
+      if (!fromRect || !toRect) continue;
+      const sourceRangeRects = arrow.sourceRange
+        ? getClampedRangeFragments(arrow.sourceRange)
+        : undefined;
+      auditArrows.push({
+        id: arrow.id,
+        direction: arrow.direction,
+        fromPoint: {
+          x: fromRect.x + fromRect.width / 2,
+          y: fromRect.y + fromRect.height / 2,
+        },
+        toPoint: {
+          x: toRect.x + toRect.width / 2,
+          y: toRect.y + toRect.height / 2,
+        },
+        isError: arrow.isError,
+        crossSheet: false,
+        ...(sourceRangeRects?.length ? { sourceRangeRects } : {}),
+      });
+    }
+
     const hasFreeze =
       options.effectiveFreeze.value.rows > 0 || options.effectiveFreeze.value.columns > 0;
     return {
@@ -282,6 +372,8 @@ export function useSheetGridOverlayState(options: UseSheetGridOverlayStateOption
       clipboardRects: options.clipboardRangeRects.value,
       clipboardMode: options.clipboardMode.value ?? undefined,
       fillPreviewRects,
+      ...(spillBorderRects?.length ? { spillBorderRects, spillBorderIsError } : {}),
+      ...(auditArrows.length ? { auditArrows } : {}),
       readingRects,
       readingColor: options.highlightColor(),
       axisOperationPreview: options.axisOperationPreview.value,

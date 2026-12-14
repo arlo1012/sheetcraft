@@ -201,6 +201,7 @@ import {
 import { createSheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import { useSheetRenderEnvironment } from "../rendering/useSheetRenderEnvironment";
 import { getOutlineGutterSize } from "../outline-layout";
+import type { SheetAuditArrowInput } from "../rendering/overlay-types";
 import type { FormulaReferenceOverlay as FormulaReferenceOverlayGroup } from "../rendering/overlay-types";
 import { getCellEditorFrameStyle, getCellEditorStyle } from "../cell-presentation";
 import {
@@ -356,6 +357,10 @@ const props = withDefaults(
     notePreviewDisabled?: boolean;
     definedNames?: readonly string[];
     tableNames?: readonly string[];
+    showFormulas?: boolean;
+    auditArrows?: readonly SheetAuditArrowInput[];
+    onToggleShowFormulas?: () => void;
+    commentAnchorAddress?: CellAddress;
   }>(),
   {
     initialRowCount: DEFAULT_INITIAL_GRID_EXTENT.rowCount,
@@ -419,6 +424,10 @@ const emit = defineEmits<{
   splitActiveChange: [active: boolean];
   horizontalScrollChange: [state: SheetHorizontalScrollState];
   "update:zoom": [zoom: number];
+  newComment: [address: CellAddress];
+  replyComment: [address: CellAddress];
+  toggleCommentResolved: [address: CellAddress];
+  deleteComment: [address: CellAddress];
 }>();
 
 const ROW_HEADER_WIDTH = 48;
@@ -750,7 +759,10 @@ const {
     },
   }),
   getColumnWidths: () => effectiveColumnWidths.value,
-  getDefaultColumnWidth: () => getDefaultColumnWidth(props.sheet),
+  getDefaultColumnWidth: () =>
+    props.showFormulas
+      ? getDefaultColumnWidth(props.sheet) * 2
+      : getDefaultColumnWidth(props.sheet),
   getDefaultRowHeight: () => getDefaultRowHeight(props.sheet),
   getHiddenRows: () => props.sheet.hiddenRows,
   getHiddenColumns: () => outlineHiddenColumnSet.value,
@@ -843,6 +855,11 @@ const { start: startFormulaReferenceDrag, stop: stopFormulaReferenceDragInternal
 const effectiveColumnWidths = computed<Map<number, number>>((previous) => {
   void props.workbookRevision;
   const columnWidths = new Map(props.sheet.columnWidths);
+  if (props.showFormulas) {
+    for (const [column, width] of columnWidths) {
+      columnWidths.set(column, width * 2);
+    }
+  }
   const resize = dimensionResize.value;
   if (resize?.axis === "column") {
     for (const idx of resize.indexes) {
@@ -926,7 +943,10 @@ const automaticRowHeights = computed(() => {
       ),
     getCellStyle: snapshot.getCellStyle,
     columnWidths: effectiveColumnWidths.value,
-    defaultColumnWidth: sheet.defaultColumnWidth,
+    defaultColumnWidth:
+      props.showFormulas && sheet.defaultColumnWidth !== undefined
+        ? sheet.defaultColumnWidth * 2
+        : sheet.defaultColumnWidth,
     defaultRowHeight: getDefaultRowHeight(sheet),
     rowCount: gridExtent.rowCount,
     columnCount: gridExtent.columnCount,
@@ -2298,6 +2318,8 @@ const {
   fillPreviewRects,
   selectionBorderPreviewRange: selectionBorderDrag.previewRange,
   axisOperationPreview,
+  auditArrows: computed(() => props.auditArrows ?? []),
+  getSpillRegion: (address) => props.evaluator?.getSpillRegion?.(address),
   axisMoveDrag,
   dimensionResize,
   onRowHeaderSelect: (payload) => onRowHeaderSelect(payload),
@@ -2622,6 +2644,55 @@ const contextMenuHasNote = computed(() => {
     )?.note,
   );
 });
+const contextMenuComments = computed(() => {
+  void props.workbookRevision;
+  if (!cellContextMenu.value) return undefined;
+  return props.sheet.cells.get(
+    `${cellContextMenu.value.address.row}:${cellContextMenu.value.address.column}`,
+  )?.threadedComments;
+});
+const contextMenuHasComment = computed(() => Boolean(contextMenuComments.value?.length));
+const contextMenuCommentResolved = computed(() => {
+  const comments = contextMenuComments.value;
+  if (!comments?.length) return false;
+  const root = comments.find((comment) => !comment.parentId) ?? comments[0];
+  return Boolean(root?.done);
+});
+function requestCellComment(action: "new" | "reply" | "resolve" | "delete"): void {
+  const address = cellContextMenu.value?.address;
+  if (!address) return;
+  closeCellContextMenu(false);
+  const target = { ...address };
+  if (action === "new") emit("newComment", target);
+  else if (action === "reply") emit("replyComment", target);
+  else if (action === "resolve") emit("toggleCommentResolved", target);
+  else emit("deleteComment", target);
+}
+const commentAnchorRect = computed(() => {
+  if (!props.commentAnchorAddress) return undefined;
+  const address = renderFrame.value.layout.getAnchorForAddress(props.commentAnchorAddress);
+  const cellRect = renderFrame.value.layout.getCellViewportRect(address);
+  if (!cellRect) return undefined;
+  return {
+    x: (renderFrame.value.body.x + cellRect.x) * scale.value,
+    y: (renderFrame.value.body.y + cellRect.y) * scale.value,
+    width: cellRect.width * scale.value,
+    height: cellRect.height * scale.value,
+  };
+});
+const commentAnchorStyle = computed(() => {
+  const rect = commentAnchorRect.value;
+  if (!rect) return undefined;
+  const maxWidth = Math.max(360, viewportSize.width * scale.value);
+  const left = Math.max(8, Math.min(rect.x + rect.width + 8, maxWidth - 348));
+  const top = Math.max(8, rect.y);
+  return {
+    position: "absolute" as const,
+    left: `${left}px`,
+    top: `${top}px`,
+    zIndex: 45,
+  };
+});
 const contextMenuImageConversionDisabled = computed(() => {
   void props.workbookRevision;
   const imageAddress = cellContextMenu.value?.imageAddress;
@@ -2732,6 +2803,11 @@ const onEditorKeydown = createSheetGridEditorKeydownHandler({
   onInsertSheet: props.actions.workbook.insertSheet,
   onSwitchSheet: props.actions.workbook.switchSheet,
   onRepeatLastAction: props.actions.workbook.repeatLastAction,
+  getWorkbook: () => props.workbook!,
+  getSheetEvaluator: () => props.evaluator ?? sheetEvaluator.value,
+  onToggleShowFormulas: () => props.onToggleShowFormulas?.(),
+  setEditorSelection: (start, end) =>
+    editorRef.value?.focus({ selection: { start, end, direction: "forward" } }),
 });
 
 function restoreViewState(viewState?: SheetGridViewState): void {
@@ -3160,6 +3236,7 @@ const pageLayoutActions = {
       :show-grid-lines="showGridLines"
       :locale="locale"
       :date-system="dateSystem"
+      :show-formulas="showFormulas"
       :image-theme="theme"
       :image-asset-urls="imageAssetUrls"
       :loading-image-asset-ids="loadingImageAssetIds"
@@ -3187,6 +3264,8 @@ const pageLayoutActions = {
           :viewport-size="viewportSize"
           :style="activeCellEditorStyle"
           :frame-style="activeCellEditorFrameStyle"
+          :base-style="display.getCellStyle(activeCell)"
+          :theme="theme"
           :defined-names="editorDefinedNames"
           :table-names="editorTableNames"
           @keydown="onEditorKeydown"
@@ -3512,6 +3591,8 @@ const pageLayoutActions = {
       :has-image="Boolean(cellContextMenu.imageAddress)"
       :image-conversion-disabled="contextMenuImageConversionDisabled"
       :has-note="contextMenuHasNote"
+      :has-comment="contextMenuHasComment"
+      :comment-resolved="contextMenuCommentResolved"
       :read-only="readOnly"
       :content-read-only="selectionReadOnly"
       :paste-special-disabled="clipboardMode === 'cut'"
@@ -3524,6 +3605,10 @@ const pageLayoutActions = {
       @preview-image="requestCellImageAction('preview')"
       @edit-note="requestCellNote('edit')"
       @delete-note="requestCellNote('delete')"
+      @new-comment="requestCellComment('new')"
+      @reply-comment="requestCellComment('reply')"
+      @toggle-comment-resolved="requestCellComment('resolve')"
+      @delete-comment="requestCellComment('delete')"
       @clear="requestCellClear"
       @close="closeCellContextMenu"
     />
@@ -3553,6 +3638,15 @@ const pageLayoutActions = {
       @leave="scheduleNotePreviewLeave"
       :actions="actions.notes"
     />
+    <div
+      v-if="commentAnchorStyle && commentAnchorRect"
+      class="sheet-grid__comment-overlay"
+      :style="commentAnchorStyle"
+      @mousedown.stop
+      @pointerdown.stop
+    >
+      <slot name="comment-overlay" :cell-rect="commentAnchorRect" />
+    </div>
   </section>
 </template>
 

@@ -27,6 +27,7 @@ import type { CellEditSession } from "../../shared/cell-editing/useCellEditSessi
 import { useAppI18n } from "../../shared/i18n";
 import { insertFormulaFunction } from "../../shared/formula-editing/formula-function-insertion";
 import { formatRangeReference } from "../../shared/range-reference/formatRangeReference";
+import { useFormulaAuditing } from "./useFormulaAuditing";
 
 export type AggregateFunction = "SUM" | "AVERAGE" | "COUNT" | "MAX" | "MIN";
 
@@ -44,12 +45,20 @@ export function useFormulaToolsController(options: {
   execute: (command: WorkbookCommand) => boolean;
   focusFormulaBar: () => void;
   recalculate: () => void;
+  onNavigateWatchTarget?: (target: { sheetId: string; address: CellAddress }) => void;
 }) {
   const { t } = useAppI18n();
   const namesVisible = ref(false);
   const recentFunctions = ref<string[]>([]);
   const nameSelectionReference = ref("");
   const session = options.editSession;
+  const auditing = useFormulaAuditing({
+    getWorkbook: options.getWorkbook,
+    getRevision: options.getRevision,
+    getSelection: options.getSelection,
+    getSheetEvaluator: options.getSheetEvaluator,
+    onNavigate: options.onNavigateWatchTarget,
+  });
   const editTargetSheet = computed(() => {
     void options.getRevision?.();
     const workbook = options.getWorkbook();
@@ -247,6 +256,36 @@ export function useFormulaToolsController(options: {
     void MessagePlugin.success(t("workspace.recalculated"));
   }
 
+  function tracePrecedents(): void {
+    if (options.isBusy() || session.state.composing) return;
+    auditing.tracePrecedents();
+  }
+
+  function traceDependents(): void {
+    if (options.isBusy() || session.state.composing) return;
+    auditing.traceDependents();
+  }
+
+  function removeArrows(): void {
+    if (options.isBusy() || session.state.composing) return;
+    auditing.removeArrows();
+  }
+
+  function toggleShowFormulas(): boolean {
+    if (options.isBusy() || session.state.composing) return auditing.showFormulas.value;
+    return auditing.toggleShowFormulas();
+  }
+
+  function openEvaluateFormula(): void {
+    if (options.isBusy() || session.state.composing) return;
+    auditing.openEvaluateDialog();
+  }
+
+  function toggleWatchWindow(visible?: boolean): boolean {
+    if (options.isBusy() || session.state.composing) return auditing.watchWindowVisible.value;
+    return auditing.toggleWatchWindow(visible);
+  }
+
   return {
     disabled,
     editTargetSheet,
@@ -255,6 +294,13 @@ export function useFormulaToolsController(options: {
     namedRanges,
     calculationSettings,
     nameSelectionReference,
+    auditing,
+    activeAuditArrows: auditing.activeArrows,
+    hasAuditArrows: auditing.hasArrows,
+    showFormulas: auditing.showFormulas,
+    evaluateDialogVisible: auditing.evaluateDialogVisible,
+    watchWindowVisible: auditing.watchWindowVisible,
+    watchRows: auditing.watchRows,
     insertFunction,
     aggregate,
     focusFormulaBar,
@@ -267,5 +313,15 @@ export function useFormulaToolsController(options: {
     createNamesFromSelection,
     updateCalculationSettings,
     recalculate,
+    tracePrecedents,
+    traceDependents,
+    removeArrows,
+    toggleShowFormulas,
+    openEvaluateFormula,
+    closeEvaluateFormula: auditing.closeEvaluateDialog,
+    toggleWatchWindow,
+    addWatch: auditing.addWatch,
+    deleteWatch: auditing.deleteWatch,
+    navigateWatch: auditing.navigateToWatch,
   };
 }

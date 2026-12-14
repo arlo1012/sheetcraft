@@ -86,6 +86,9 @@ const FormulaFunctionBrowser = defineAsyncComponent(
 const FormulaEditorDialog = defineAsyncComponent(
   () => import("../../modules/formula-tools/components/FormulaEditorDialog.vue"),
 );
+const EvaluateFormulaDialog = defineAsyncComponent(
+  () => import("../../modules/formula-tools/components/EvaluateFormulaDialog.vue"),
+);
 const WorkbookFindDialog = defineAsyncComponent(
   () => import("../../modules/workbook/components/WorkbookFindDialog.vue"),
 );
@@ -510,5 +513,16 @@ export type { WorkbookFindDialogType };
     :suspended="pageLayout.pickingPageSetupRange"
     :select-reference="pageLayout.selectPageSetupReference"
     @confirm="pageLayout.onSavePageSetup"
+  />
+  <EvaluateFormulaDialog
+    v-if="formulaTools.evaluateDialogVisible.value"
+    :visible="formulaTools.evaluateDialogVisible.value"
+    :workbook="workbook"
+    :sheet-id="activeSheet.id"
+    :address="activeAddress"
+    :revision="workbookRevision"
+    :evaluator="activeSheetEvaluator"
+    :edit-session-id="editSessionId"
+    @close="formulaTools.closeEvaluateFormula()"
   />
 </template>

@@ -23,6 +23,7 @@ import type { ErrorCheckRuleKey } from "./duplicate-error-preferences";
 export type ErrorCheckKind =
   | "duplicate"
   | "calculation-incomplete"
+  | "spill-error"
   | "formula-error"
   | "data-validation"
   | "number-stored-as-text"
@@ -44,6 +45,7 @@ export type ErrorCheckIssue = {
 export const ERROR_CHECK_KIND_TO_SETTING: Readonly<Record<ErrorCheckKind, ErrorCheckRuleKey>> = {
   duplicate: "duplicateEntries",
   "calculation-incomplete": "calculationIncomplete",
+  "spill-error": "formulaError",
   "formula-error": "formulaError",
   "data-validation": "dataValidation",
   "number-stored-as-text": "numberStoredAsText",
@@ -60,17 +62,18 @@ export const ERROR_CHECK_KIND_TO_SETTING: Readonly<Record<ErrorCheckKind, ErrorC
 const KIND_PRIORITY: Readonly<Record<ErrorCheckKind, number>> = {
   duplicate: 0,
   "calculation-incomplete": 1,
-  "formula-error": 2,
-  "data-validation": 3,
-  "number-stored-as-text": 4,
-  "two-digit-year": 5,
-  "irregular-date": 6,
-  "leading-trailing-spaces": 7,
-  "calculated-column": 8,
-  "inconsistent-formula": 9,
-  "formula-omitting-cells": 10,
-  "unlocked-formula": 11,
-  "formula-refers-to-empty": 12,
+  "spill-error": 2,
+  "formula-error": 3,
+  "data-validation": 4,
+  "number-stored-as-text": 5,
+  "two-digit-year": 6,
+  "irregular-date": 7,
+  "leading-trailing-spaces": 8,
+  "calculated-column": 9,
+  "inconsistent-formula": 10,
+  "formula-omitting-cells": 11,
+  "unlocked-formula": 12,
+  "formula-refers-to-empty": 13,
 };
 
 export function pickPrimaryErrorCheckKind(issues: readonly ErrorCheckIssue[]): ErrorCheckKind {
@@ -90,6 +93,27 @@ export function pickPrimaryErrorCheckKind(issues: readonly ErrorCheckIssue[]): E
 export function stableErrorValue(value: unknown): string {
   const serialized = JSON.stringify(value);
   return serialized === undefined ? String(value) : serialized;
+}
+
+/** Returns obstructing cell coordinates for a `#SPILL!` formula root cell. */
+export function getSpillObstructingCells(
+  evaluator: SheetEvaluator | undefined,
+  address: CellAddress,
+): readonly CellAddress[] {
+  const spillRegion = evaluator?.getSpillRegion?.(address);
+  if (!spillRegion || spillRegion.status !== "spill-error") return [];
+  return (spillRegion.blockers ?? []).map((cell) => ({ row: cell.row, column: cell.column }));
+}
+
+/** Returns single-cell selection ranges for every obstructing cell blocking a `#SPILL!` formula. */
+export function getSpillObstructingRanges(
+  evaluator: SheetEvaluator | undefined,
+  address: CellAddress,
+): readonly CellRange[] {
+  return getSpillObstructingCells(evaluator, address).map((cell) => ({
+    start: { ...cell },
+    end: { ...cell },
+  }));
 }
 
 function parseCellKey(cellKey: string): CellAddress {
@@ -567,6 +591,19 @@ export function collectSheetErrorIssues(
           address,
           kind: "calculation-incomplete",
           signature: stableErrorValue({ source, code: computed.code }),
+        });
+      }
+      if (computed.code === "SPILL") {
+        const spillRegion = evaluator.getSpillRegion?.(address);
+        issues.push({
+          address,
+          kind: "spill-error",
+          signature: stableErrorValue({
+            source,
+            code: computed.code,
+            reason: spillRegion?.reason ?? "blocked",
+            blockers: spillRegion?.blockers ?? [],
+          }),
         });
       }
       issues.push({

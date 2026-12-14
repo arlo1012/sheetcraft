@@ -2,7 +2,7 @@ import {
   formulaArgumentLabelsZhCN,
   formulaFunctionCopyZhCN,
 } from "../../shared/formula-editing/function-catalog.zh-CN";
-import type { FormulaToolsMessageSchema } from "./formula-tools-messages";
+import type { FormulaAuditingMessages, FormulaToolsMessageSchema } from "./formula-tools-messages";
 
 export const formulaToolsZhCN = {
   formulaTools: {
@@ -111,3 +111,40 @@ export const formulaToolsZhCN = {
   formulaFunctions: formulaFunctionCopyZhCN,
   formulaArguments: formulaArgumentLabelsZhCN,
 } satisfies FormulaToolsMessageSchema;
+
+export const formulaAuditingZhCN: FormulaAuditingMessages = {
+  auditingGroup: "公式审核",
+  tracePrecedents: "追踪引用单元格",
+  traceDependents: "追踪从属单元格",
+  removeArrows: "移去箭头",
+  showFormulas: "显示公式",
+  showFormulasShortcut: "显示公式 (Ctrl+`)",
+  evaluateFormula: "公式求值",
+  watchWindow: "监视窗口",
+  evaluateDialogTitle: "公式求值",
+  evaluateReferenceLabel: "引用:",
+  evaluateEvaluationLabel: "求值:",
+  evaluatePreviewLabel: "结果:",
+  evaluateStepStatus: "第 {depth} 层 · {sheet}!{cell}",
+  evaluateAction: "求值",
+  stepInAction: "步入",
+  stepOutAction: "步出",
+  restartAction: "重新开始",
+  closeAction: "关闭",
+  evaluateCompleteHint: "公式求值已完成。",
+  evaluateUnavailable: "请选择包含公式的单元格以分步求值。",
+  watchWindowTitle: "监视窗口",
+  watchWindowSubtitle: "已监视 {count} 个单元格",
+  addWatch: "添加监视",
+  deleteWatch: "删除监视",
+  watchReferencePlaceholder: "输入单元格或区域（例如 A1 或 Sheet2!B2:C3）",
+  watchEmpty: "暂无监视项。点击“添加监视”可跨工作表监视单元格。",
+  watchInvalidRef: "请输入有效的单元格或区域引用。",
+  watchColSheet: "工作表",
+  watchColName: "名称",
+  watchColCell: "单元格",
+  watchColValue: "值",
+  watchColFormula: "公式",
+  watchDeleteRow: "移除监视",
+  watchNavigate: "跳转到 {target}",
+};

@@ -1,4 +1,5 @@
-import type { SheetDimensionAxis } from "@sheetcraft/core/workbook";
+import type { CellAddress, CellRange, SheetDimensionAxis } from "@sheetcraft/core/workbook";
+import type { Point } from "@sheetcraft/sheet-engine/geometry";
 import type { SheetViewportRangeFragment } from "@sheetcraft/sheet-engine/viewport-layout";
 
 export type FormulaReferenceOverlay = Readonly<{
@@ -6,6 +7,27 @@ export type FormulaReferenceOverlay = Readonly<{
   colorIndex: number;
   rects: readonly SheetViewportRangeFragment[];
   active: boolean;
+}>;
+
+export type SheetAuditArrowInput = Readonly<{
+  id: string;
+  direction: "precedents" | "dependents";
+  fromCell: CellAddress;
+  toCell: CellAddress;
+  sourceRange?: CellRange;
+  isError: boolean;
+  crossSheet: boolean;
+  externalSheetName?: string;
+}>;
+
+export type SheetAuditArrowOverlay = Readonly<{
+  id: string;
+  direction: "precedents" | "dependents";
+  fromPoint: Point;
+  toPoint: Point;
+  isError: boolean;
+  crossSheet: boolean;
+  sourceRangeRects?: readonly SheetViewportRangeFragment[];
 }>;
 
 export type SheetFreezeDragOverlay = Readonly<{
@@ -44,6 +66,9 @@ export type SheetOverlayState = Readonly<{
   clipboardRects?: readonly SheetViewportRangeFragment[];
   clipboardMode?: "copy" | "cut" | null;
   fillPreviewRects?: readonly SheetViewportRangeFragment[];
+  spillBorderRects?: readonly SheetViewportRangeFragment[];
+  spillBorderIsError?: boolean;
+  auditArrows?: readonly SheetAuditArrowOverlay[];
   readingRects?: readonly SheetViewportRangeFragment[];
   readingColor?: string;
   freezeDrag?: SheetFreezeDragOverlay | null;
@@ -60,4 +85,7 @@ export type SheetOverlayPalette = Readonly<{
   iconHover: string;
   formulaReferenceColors: readonly string[];
   readingColor?: string;
+  auditArrowColor?: string;
+  auditErrorColor?: string;
+  spillBorderColor?: string;
 }>;

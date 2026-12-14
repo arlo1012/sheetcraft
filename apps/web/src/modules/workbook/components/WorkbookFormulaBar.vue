@@ -6,8 +6,8 @@ import { vNativeControl } from "../../../shared/tdesign/native-control";
 import { useAppI18n } from "../../../shared/i18n";
 import { insertTextAtSelection } from "../../../shared/forms/text-selection";
 import { isCellEditSessionTarget } from "../../../shared/cell-editing/cell-edit-focus";
-import type { CellAddress, CellRange } from "@sheetcraft/core/workbook";
-import type { CellContent } from "@sheetcraft/core/formula";
+import type { CellAddress, CellRange, SheetEvaluator, Workbook } from "@sheetcraft/core/workbook";
+import { evaluateFormulaSelection, type CellContent } from "@sheetcraft/core/formula";
 import { getCellAddressLabel } from "@sheetcraft/core/coordinates";
 import FormulaInputAssist from "../../../shared/formula-editing/FormulaInputAssist.vue";
 import FormulaTextOverlay from "../../../shared/formula-editing/FormulaTextOverlay.vue";
@@ -39,8 +39,11 @@ const props = defineProps<{
   formulaEditorDisabled?: boolean;
   sheetId?: string;
   sheetName?: string;
+  workbook?: Workbook;
+  evaluator?: SheetEvaluator;
   editTargetSheetName?: string;
   editSession?: CellEditSession;
+  spillFormula?: string;
   handleReferenceKeydown?: (event: KeyboardEvent) => boolean;
   onCreateDefinedName?: (name: string) => void;
   readOnly?: boolean;
@@ -142,6 +145,13 @@ const formulaOwnsSession = computed(
 );
 const formulaDraft = computed(() =>
   showsSessionDraft.value ? editSession.state.draft : props.inputValue,
+);
+const showSpillGhost = computed(
+  () =>
+    !props.previewing &&
+    !showsSessionDraft.value &&
+    !formulaDraft.value &&
+    Boolean(props.spillFormula),
 );
 const formulaFontRuns = computed(() =>
   showsSessionDraft.value
@@ -308,17 +318,48 @@ function insertFormulaLineBreak(): void {
   applyFormulaTextEdit(insertion);
 }
 
-function applyFormulaTextEdit(edit: { value: string; caret: number }): void {
+function applyFormulaTextEdit(edit: { value: string; caret: number; selectionEnd?: number }): void {
   if (props.readOnly || !formulaOwnsSession.value) return;
+  const end = edit.selectionEnd ?? edit.caret;
   const input = formulaInput.value;
   editSession.setDraft(edit.value);
   if (!input) return;
   input.value = edit.value;
-  input.setSelectionRange(edit.caret, edit.caret);
-  editSession.setSelection(edit.caret, edit.caret);
+  input.setSelectionRange(edit.caret, end);
+  editSession.setSelection(edit.caret, end);
   void nextTick(() => {
-    input.setSelectionRange(edit.caret, edit.caret);
+    input.setSelectionRange(edit.caret, end);
   });
+}
+
+function tryEvaluateFormulaSelection(): boolean {
+  const source = formulaDraft.value;
+  if (!source.startsWith("=") || editSession.state.asText || props.asText) return false;
+  const workbook = props.workbook;
+  const owner = editSession.state.owner;
+  const targetSheetId = owner?.sheetId ?? props.sheetId ?? workbook?.activeSheetId;
+  const targetAddress = owner?.address ?? props.address;
+  if (!workbook || !targetSheetId) return false;
+  const input = formulaInput.value;
+  const selStart = input ? input.selectionStart : editSession.state.selection.start;
+  const selEnd = input ? input.selectionEnd : editSession.state.selection.end;
+  const resolvedEvaluator =
+    props.evaluator?.forSheet?.(targetSheetId) ??
+    (props.evaluator && workbook.activeSheetId === targetSheetId ? props.evaluator : undefined);
+  const result = evaluateFormulaSelection(
+    workbook,
+    targetSheetId,
+    targetAddress,
+    source,
+    selStart,
+    selEnd,
+    resolvedEvaluator,
+  );
+  if (!result.ok) return false;
+  const nextValue = `${source.slice(0, result.start)}${result.replacementText}${source.slice(result.end)}`;
+  const nextEnd = result.start + result.replacementText.length;
+  applyFormulaTextEdit({ value: nextValue, caret: result.start, selectionEnd: nextEnd });
+  return true;
 }
 
 function onFormulaKeydown(event: KeyboardEvent): void {
@@ -334,6 +375,23 @@ function onFormulaKeydown(event: KeyboardEvent): void {
     return;
   }
   if (!formulaOwnsSession.value) return;
+  if (
+    event.key === "F9" &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.isComposing &&
+    !isComposing.value &&
+    formulaDraft.value.startsWith("=") &&
+    !editSession.state.asText &&
+    !props.asText
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    tryEvaluateFormulaSelection();
+    return;
+  }
   if (
     event.key === "Enter" &&
     (event.ctrlKey || event.metaKey) &&
@@ -606,8 +664,18 @@ defineExpose({
               },
             }"
             class="sheetcraft-formula-textarea"
-            :class="{ 'has-formula-colors': showFormulaColors, 'is-expanded': expanded }"
-            :value="previewing ? (previewValue ?? '') : formulaDraft"
+            :class="{
+              'has-formula-colors': showFormulaColors,
+              'is-expanded': expanded,
+              'is-spill-ghost': showSpillGhost,
+            }"
+            :value="
+              previewing
+                ? (previewValue ?? '')
+                : showSpillGhost
+                  ? (spillFormula ?? '')
+                  : formulaDraft
+            "
             :readonly="readOnly || previewing"
             :placeholder="t('formulaBar.placeholder')"
             @input="onFormulaInput"
@@ -733,6 +801,11 @@ defineExpose({
     position: relative;
     min-width: 0;
     height: var(--sheetcraft-control-height-m);
+
+    :deep(.sheetcraft-formula-textarea.is-spill-ghost textarea) {
+      color: var(--sheetcraft-text-muted);
+      font-style: italic;
+    }
   }
 
   &__rich-input {

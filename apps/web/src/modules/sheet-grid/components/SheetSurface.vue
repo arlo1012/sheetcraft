@@ -87,6 +87,7 @@ const props = withDefaults(
     showGridLines?: boolean;
     locale?: string;
     dateSystem?: ExcelDateSystem;
+    showFormulas?: boolean;
     imageAssetUrls?: ReadonlyMap<string, string>;
     imageTheme?: WorkbookTheme;
     loadingImageAssetIds?: ReadonlySet<string>;
@@ -213,6 +214,7 @@ function rebuildScene(): void {
     locale: props.locale,
     dateSystem: props.dateSystem,
     fontRevision: cellTextFontRevision.value,
+    showFormulas: props.showFormulas,
     cache: presentationCache,
   });
   sceneRevision.value++;
@@ -473,6 +475,7 @@ watch(
     () => props.frame.layout.freeze.columns,
     () => props.locale,
     () => props.dateSystem,
+    () => props.showFormulas,
     cellTextFontRevision,
     fontResources.revision,
   ],

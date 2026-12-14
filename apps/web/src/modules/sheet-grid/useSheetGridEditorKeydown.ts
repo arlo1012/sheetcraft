@@ -1,3 +1,4 @@
+import { evaluateFormulaSelection } from "@sheetcraft/core/formula";
 import {
   getCellContent,
   getCellHyperlink,
@@ -5,6 +6,8 @@ import {
   type CellRange,
   type Sheet,
   type SheetDimensionAxis,
+  type SheetEvaluator,
+  type Workbook,
 } from "@sheetcraft/core/workbook";
 import type { FillDirection } from "@sheetcraft/sheet-engine/fill-selection";
 import {
@@ -104,6 +107,10 @@ export type SheetGridEditorKeydownOptions = {
   onPasteValues?: () => void;
   onOpenPasteSpecial?: () => void;
   onRecalculate?: () => void;
+  onToggleShowFormulas?: () => void;
+  getWorkbook?: () => Workbook;
+  getSheetEvaluator?: () => SheetEvaluator;
+  setEditorSelection?: (start: number, end: number) => void;
   onInsertSheet?: () => void;
   onSwitchSheet?: (direction: -1 | 1) => void;
   onRepeatLastAction?: () => void;
@@ -170,6 +177,59 @@ export function createSheetGridEditorKeydownHandler(options: SheetGridEditorKeyd
         options.setEditEntryMode?.(current === "enter" ? "edit" : "enter");
         event.preventDefault();
         return true;
+      }
+
+      if (
+        event.key === "F9" &&
+        !ctrlOrMeta &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !options.isComposing()
+      ) {
+        const source = options.getEditingValue();
+        const workbook = options.getWorkbook?.();
+        if (workbook && source.startsWith("=") && !options.editSession.state.asText) {
+          const owner = options.editSession.state.owner;
+          const targetSheetId = owner?.sheetId ?? options.getSheet().id;
+          const targetAddress = owner?.address ?? options.getActiveCell();
+          const targetElement =
+            event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement
+              ? event.target
+              : null;
+          const selStart =
+            targetElement?.selectionStart ?? options.editSession.state.selection.start;
+          const selEnd = targetElement?.selectionEnd ?? options.editSession.state.selection.end;
+          const baseEvaluator = options.getSheetEvaluator?.();
+          const sheetEvaluator =
+            baseEvaluator?.forSheet?.(targetSheetId) ??
+            (baseEvaluator && workbook.activeSheetId === targetSheetId ? baseEvaluator : undefined);
+          const result = evaluateFormulaSelection(
+            workbook,
+            targetSheetId,
+            targetAddress,
+            source,
+            selStart,
+            selEnd,
+            sheetEvaluator,
+          );
+          if (result.ok) {
+            const nextValue = `${source.slice(0, result.start)}${result.replacementText}${source.slice(result.end)}`;
+            const nextEnd = result.start + result.replacementText.length;
+            options.setEditingValue(nextValue);
+            options.editSession.setSelection(result.start, nextEnd);
+            options.setEditorSelection?.(result.start, nextEnd);
+            if (targetElement) {
+              targetElement.value = nextValue;
+              targetElement.setSelectionRange(result.start, nextEnd);
+              queueMicrotask(() => {
+                targetElement.setSelectionRange(result.start, nextEnd);
+              });
+            }
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          return true;
+        }
       }
 
       if (ctrlOrMeta && !event.altKey && (event.key === ";" || event.key === ":")) {
@@ -336,6 +396,19 @@ export function createSheetGridEditorKeydownHandler(options: SheetGridEditorKeyd
         if (options.onRecalculate) {
           event.preventDefault();
           options.onRecalculate();
+          return true;
+        }
+      }
+
+      if (
+        ctrlOrMeta &&
+        !event.altKey &&
+        !event.shiftKey &&
+        (event.key === "`" || event.code === "Backquote")
+      ) {
+        if (options.onToggleShowFormulas) {
+          event.preventDefault();
+          options.onToggleShowFormulas();
           return true;
         }
       }

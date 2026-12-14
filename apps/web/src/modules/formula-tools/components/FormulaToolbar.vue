@@ -1,17 +1,23 @@
 <script setup lang="ts">
 import {
+  ArrowDownRight,
   ArrowDownToLine,
+  ArrowUpRight,
   ArrowUpToLine,
   Banknote,
   Calculator,
   CalendarDays,
   CaseSensitive,
   ChartColumn,
+  Code2,
   Database,
+  Eraser,
+  Eye,
   FunctionSquare,
   GitBranch,
   Hash,
   Info,
+  Play,
   Plus,
   Radical,
   RotateCcw,
@@ -33,6 +39,7 @@ import type { WorkbookCalculationSettings } from "@sheetcraft/core/workbook";
 import { useDismissibleFloatingPanel } from "../../../shared/floating/useDismissibleFloatingPanel";
 import FloatingPanelSurface from "../../../shared/floating/FloatingPanelSurface.vue";
 import { useAppI18n } from "../../../shared/i18n";
+import { useFormulaAuditingMessages } from "../useFormulaAuditing";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
 import MenuSeparator from "../../../shared/menu/MenuSeparator.vue";
 import MenuSurface from "../../../shared/menu/MenuSurface.vue";
@@ -51,6 +58,12 @@ export interface FormulaToolbarActions {
   updateCalculationSettings(settings: WorkbookCalculationSettings): void;
   recalculate(): void;
   focusFormulaBar(): void;
+  tracePrecedents?: () => void;
+  traceDependents?: () => void;
+  removeArrows?: () => void;
+  toggleShowFormulas?: () => void;
+  openEvaluateFormula?: () => void;
+  toggleWatchWindow?: () => void;
 }
 
 const props = withDefaults(
@@ -62,6 +75,9 @@ const props = withDefaults(
     recentFunctions?: readonly string[];
     nameCreationEnabled?: boolean;
     calculationSettings?: WorkbookCalculationSettings;
+    showFormulas?: boolean;
+    hasAuditArrows?: boolean;
+    watchWindowOpen?: boolean;
   }>(),
   {
     disabled: false,
@@ -69,10 +85,14 @@ const props = withDefaults(
     recentFunctions: () => [],
     nameCreationEnabled: false,
     calculationSettings: undefined,
+    showFormulas: false,
+    hasAuditArrows: undefined,
+    watchWindowOpen: false,
   },
 );
 
 const { t } = useAppI18n();
+const { tAuditing } = useFormulaAuditingMessages();
 const sumSplitRef = ref<InstanceType<typeof RibbonSplitButton> | null>(null);
 const sumTriggerRef = computed(() => sumSplitRef.value?.menuElement ?? null);
 const sumPanelRef = ref<HTMLElement | null>(null);
@@ -548,6 +568,79 @@ function insertFunction(name: string): void {
               @change="updateNumericCalculationSetting('maxChange', $event)"
             /></div></FloatingPanelSurface
       ></Teleport>
+    </section>
+    <section
+      class="formula-toolbar__group"
+      data-ribbon-group="formula-auditing"
+      role="group"
+      :aria-label="tAuditing('auditingGroup')"
+    >
+      <div class="formula-toolbar__stack">
+        <RibbonButton
+          variant="compact"
+          :label="tAuditing('tracePrecedents')"
+          :text="tAuditing('tracePrecedents')"
+          :disabled="disabled || !actions.tracePrecedents"
+          data-formula-audit="trace-precedents"
+          @activate="actions.tracePrecedents?.()"
+        >
+          <ArrowUpRight />
+        </RibbonButton>
+        <RibbonButton
+          variant="compact"
+          :label="tAuditing('traceDependents')"
+          :text="tAuditing('traceDependents')"
+          :disabled="disabled || !actions.traceDependents"
+          data-formula-audit="trace-dependents"
+          @activate="actions.traceDependents?.()"
+        >
+          <ArrowDownRight />
+        </RibbonButton>
+      </div>
+      <div class="formula-toolbar__stack">
+        <RibbonButton
+          variant="compact"
+          :label="tAuditing('removeArrows')"
+          :text="tAuditing('removeArrows')"
+          :disabled="disabled || !actions.removeArrows || hasAuditArrows === false"
+          data-formula-audit="remove-arrows"
+          @activate="actions.removeArrows?.()"
+        >
+          <Eraser />
+        </RibbonButton>
+        <RibbonButton
+          variant="compact"
+          :label="tAuditing('showFormulasShortcut')"
+          :text="tAuditing('showFormulas')"
+          :pressed="showFormulas"
+          :disabled="disabled || !actions.toggleShowFormulas"
+          data-formula-audit="show-formulas"
+          @activate="actions.toggleShowFormulas?.()"
+        >
+          <Code2 />
+        </RibbonButton>
+      </div>
+      <RibbonButton
+        variant="tall"
+        :label="tAuditing('evaluateFormula')"
+        :text="tAuditing('evaluateFormula')"
+        :disabled="disabled || !actions.openEvaluateFormula"
+        data-formula-audit="evaluate-formula"
+        @activate="actions.openEvaluateFormula?.()"
+      >
+        <Play />
+      </RibbonButton>
+      <RibbonButton
+        variant="tall"
+        :label="tAuditing('watchWindow')"
+        :text="tAuditing('watchWindow')"
+        :pressed="watchWindowOpen"
+        :disabled="disabled || !actions.toggleWatchWindow"
+        data-formula-audit="watch-window"
+        @activate="actions.toggleWatchWindow?.()"
+      >
+        <Eye />
+      </RibbonButton>
     </section>
     <template #overlays>
       <FormulaFunctionBrowser

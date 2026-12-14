@@ -107,6 +107,45 @@ export type FormulaToolsMessageSchema = {
   formulaArguments: Record<string, string>;
 };
 
+export type FormulaAuditingMessages = {
+  auditingGroup: string;
+  tracePrecedents: string;
+  traceDependents: string;
+  removeArrows: string;
+  showFormulas: string;
+  showFormulasShortcut: string;
+  evaluateFormula: string;
+  watchWindow: string;
+  evaluateDialogTitle: string;
+  evaluateReferenceLabel: string;
+  evaluateEvaluationLabel: string;
+  evaluatePreviewLabel: string;
+  evaluateStepStatus: string;
+  evaluateAction: string;
+  stepInAction: string;
+  stepOutAction: string;
+  restartAction: string;
+  closeAction: string;
+  evaluateCompleteHint: string;
+  evaluateUnavailable: string;
+  watchWindowTitle: string;
+  watchWindowSubtitle: string;
+  addWatch: string;
+  deleteWatch: string;
+  watchReferencePlaceholder: string;
+  watchEmpty: string;
+  watchInvalidRef: string;
+  watchColSheet: string;
+  watchColName: string;
+  watchColCell: string;
+  watchColValue: string;
+  watchColFormula: string;
+  watchDeleteRow: string;
+  watchNavigate: string;
+};
+
+export type FormulaAuditingMessageKey = keyof FormulaAuditingMessages;
+
 export type FormulaToolsMessageKey =
   | `formulaTools.${keyof FormulaToolsMessageSchema["formulaTools"]}`
   | `formulaFunctions.${string}.description`

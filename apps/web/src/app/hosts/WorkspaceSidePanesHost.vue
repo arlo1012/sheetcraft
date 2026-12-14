@@ -41,6 +41,10 @@ const ShapeSelectionPane = defineAsyncComponent(
 const PictureSelectionPane = defineAsyncComponent(
   () => import("../../modules/sheet-images/components/PictureSelectionPane.vue"),
 );
+const WatchWindowPane = defineAsyncComponent(
+  () => import("../../modules/formula-tools/components/WatchWindowPane.vue"),
+);
+import type { WatchWindowRow } from "../../modules/formula-tools/useFormulaAuditing";
 
 type ChartFormatContext = {
   drawing: SheetChartDrawing;
@@ -109,6 +113,17 @@ const props = defineProps<{
     close: () => boolean;
   };
   chartLayoutPreview?: ChartLayoutPreview;
+  watchWindow?: {
+    visible: boolean;
+    rows: readonly WatchWindowRow[];
+    selectionLabel?: string;
+    disabled?: boolean;
+    editSessionId?: string;
+    onAddWatch?: (referenceText?: string) => { ok: boolean; added?: number } | boolean;
+    onDeleteWatch: (id: string) => void;
+    onNavigateWatch: (row: WatchWindowRow) => void;
+    onClose: () => void;
+  };
 }>();
 
 const pictureFormatOptions = computed(() => ({
@@ -226,5 +241,17 @@ export type {
     :visibility-handler="picturePaneHandlers.visibility"
     :select-handler="picturePaneHandlers.select"
     :close-handler="picturePaneHandlers.close"
+  />
+  <WatchWindowPane
+    v-if="watchWindow?.visible"
+    :visible="watchWindow.visible"
+    :rows="watchWindow.rows"
+    :selection-label="watchWindow.selectionLabel"
+    :disabled="watchWindow.disabled"
+    :edit-session-id="watchWindow.editSessionId"
+    :on-add-watch="watchWindow.onAddWatch"
+    @delete="watchWindow.onDeleteWatch"
+    @navigate="watchWindow.onNavigateWatch"
+    @close="watchWindow.onClose"
   />
 </template>
