@@ -18,6 +18,10 @@
       "types": "./dist/coordinates.d.ts",
       "import": "./dist/coordinates.js"
     },
+    "./delimited-text": {
+      "types": "./dist/delimited-text.d.ts",
+      "import": "./dist/delimited-text.js"
+    },
     "./dimension-units": {
       "types": "./dist/dimension-units.d.ts",
       "import": "./dist/dimension-units.js"

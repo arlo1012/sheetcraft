@@ -859,6 +859,7 @@ export const enUS = {
     },
     report: {
       title: "Compatibility details",
+      summary: "{categories} categories ({total} items)",
       importWarning:
         "The imported workbook will omit or change the content listed below. Cancel to keep your current document.",
       blockedDescription:
@@ -909,6 +910,53 @@ export const enUS = {
       importConfirm: "Replace and import",
       cancel: "Cancel",
       close: "Close",
+    },
+  },
+  csv: {
+    actions: {
+      import: "Import CSV / TSV",
+      exportCsv: "Export CSV",
+      exportTsv: "Export TSV",
+    },
+    import: {
+      title: "Import CSV / TSV",
+      fileSummary: "{filename} · {rows} rows × {columns} columns",
+      encoding: "File encoding",
+      encodingAuto: "Auto-detect ({detected})",
+      encodingUtf8: "UTF-8",
+      encodingGb18030: "GB18030 (Chinese)",
+      encodingGbk: "GBK (Chinese)",
+      encodingUtf16le: "UTF-16 LE",
+      delimiter: "Delimiter",
+      delimiterComma: "Comma (,)",
+      delimiterTab: "Tab (\\t)",
+      delimiterSemicolon: "Semicolon (;)",
+      target: "Import destination",
+      targetNewSheet: "Insert as new worksheet",
+      targetReplaceWorkbook: "Replace current workbook",
+      preserveLeadingZeros: "Keep leading zeros as text (e.g. 00123)",
+      previewTitle: "Data preview",
+      previewTruncated:
+        "Showing first {shownRows} of {totalRows} rows and {shownColumns} of {totalColumns} columns.",
+      previewEmpty: "No data found in this file.",
+      confirm: "Import",
+      cancel: "Cancel",
+    },
+    feedback: {
+      errorTitle: "CSV / TSV operation could not be completed",
+      imported: "CSV / TSV imported.",
+      importedUnsavedTitle: "Imported, not yet saved",
+      importedUnsaved:
+        "The imported workbook is open, but its local copy could not be saved. Keep this tab open and save a backup or retry saving.",
+      exported: "CSV download started. The current document is unchanged.",
+      exportedTsv: "TSV download started. The current document is unchanged.",
+      tooLarge: "This file exceeds the 20 MB import limit. Your document was not changed.",
+      stale:
+        "The document changed while the file was being read. Import was cancelled; select the file again.",
+      structureProtected:
+        "Workbook structure is protected. Unprotect the workbook or choose to replace the workbook.",
+      dashboardUnsupported: "Dashboard sheets cannot be exported as CSV or TSV.",
+      failed: "CSV / TSV processing failed. Please check the file and try again.",
     },
   },
   persistence: {

@@ -218,6 +218,12 @@ import type { WorkbookStore } from "../modules/workbook-persistence/workbookStor
 import XlsxFileActions from "../modules/workbook-xlsx/components/XlsxFileActions.vue";
 import XlsxFileFeedback from "../modules/workbook-xlsx/components/XlsxFileFeedback.vue";
 import { useWorkbookXlsxActions } from "../modules/workbook-xlsx/useWorkbookXlsxActions";
+import CsvFileActions from "../modules/workbook-csv/components/CsvFileActions.vue";
+import CsvFileFeedback from "../modules/workbook-csv/components/CsvFileFeedback.vue";
+import { useWorkbookCsvActions } from "../modules/workbook-csv/useWorkbookCsvActions";
+const CsvImportDialog = defineAsyncComponent(
+  () => import("../modules/workbook-csv/components/CsvImportDialog.vue"),
+);
 import type { CellAddress, SheetDimensionAxis, SheetProperties } from "@sheetcraft/core/workbook";
 
 const props = defineProps<{
@@ -376,7 +382,7 @@ const {
 } = useSpreadsheetWorkspaceController({ events: workspaceEvents });
 
 function isWorkspaceBusy(): boolean {
-  return loading.value || fileBusy.value || xlsxBusy.value;
+  return loading.value || fileBusy.value || xlsxBusy.value || csvBusy.value;
 }
 
 const workspaceRuntime = createWorkspaceRuntime({
@@ -1207,7 +1213,9 @@ const fileActions = useWorkbookFileActions({
   isBlocked: () =>
     xlsxActions.busy.value ||
     xlsxActions.passwordRequired.value ||
-    xlsxActions.confirmation.value !== undefined,
+    xlsxActions.confirmation.value !== undefined ||
+    csvActions.busy.value ||
+    csvActions.importPreview.value !== undefined,
 });
 const { busy: fileBusy, confirmation, feedback } = fileActions;
 const xlsxActions = useWorkbookXlsxActions({
@@ -1222,7 +1230,12 @@ const xlsxActions = useWorkbookXlsxActions({
   getRevision: () => workbookRevision.value,
   flushPendingEdits,
   hasPendingEdits,
-  isBlocked: () => fileBusy.value || confirmation.value !== undefined || imageBusy.value,
+  isBlocked: () =>
+    fileBusy.value ||
+    confirmation.value !== undefined ||
+    imageBusy.value ||
+    csvActions.busy.value ||
+    csvActions.importPreview.value !== undefined,
 });
 const {
   busy: xlsxBusy,
@@ -1230,6 +1243,36 @@ const {
   feedback: xlsxFeedback,
   report: xlsxReport,
 } = xlsxActions;
+const csvActions = useWorkbookCsvActions({
+  persistence,
+  getWorkbook: () => session.workbook,
+  getRevision: () => workbookRevision.value,
+  executeCommand,
+  flushPendingEdits,
+  hasPendingEdits,
+  locale: () => locale.value,
+  isBlocked: () =>
+    fileBusy.value ||
+    confirmation.value !== undefined ||
+    imageBusy.value ||
+    xlsxBusy.value ||
+    xlsxConfirmation.value !== undefined ||
+    xlsxActions.passwordRequired.value,
+});
+const { busy: csvBusy, importPreview: csvImportPreview, feedback: csvFeedback } = csvActions;
+watch(xlsxFeedback, (next) => {
+  if (!next) return;
+  if (next.error) {
+    encryptDocumentVisible.value = false;
+  } else {
+    void MessagePlugin.success(t(next.key));
+  }
+});
+watch(csvFeedback, (next) => {
+  if (next && !next.error) {
+    void MessagePlugin.success(t(next.key));
+  }
+});
 
 const workbookPrintSheets = computed(() => {
   void workbookRevision.value;
@@ -2201,6 +2244,10 @@ const gridInert = computed(
     !!wordProofreading.panel.value ||
     encryptDocumentVisible.value ||
     xlsxActions.passwordRequired.value ||
+    Boolean(xlsxConfirmation.value) ||
+    Boolean(xlsxFeedback.value?.error) ||
+    Boolean(csvImportPreview.value) ||
+    Boolean(csvFeedback.value?.error) ||
     !!findFormatDraft.value ||
     dataToolsModalOpen.value ||
     (!!textBoxReferenceDialog.value && !pickingTextBoxReference.value) ||
@@ -3043,7 +3090,7 @@ const gridActions: SheetGridActions = {
             saveError !== 'unsupported-picture-frame' &&
             saveError !== 'unsupported-shape-frame'
           "
-          :disabled="workspaceBusy || !!xlsxConfirmation"
+          :disabled="workspaceBusy || !!xlsxConfirmation || !!csvImportPreview"
           @save="fileActions.save"
           @import-json="fileActions.importJson"
           @export-json="fileActions.exportJson"
@@ -3053,11 +3100,35 @@ const gridActions: SheetGridActions = {
         >
           <template #extra-menu-actions="{ close }">
             <XlsxFileActions
-              :disabled="loading || fileBusy || imageBusy || !!confirmation || !!xlsxConfirmation"
+              :disabled="
+                loading ||
+                fileBusy ||
+                csvBusy ||
+                imageBusy ||
+                !!confirmation ||
+                !!xlsxConfirmation ||
+                !!csvImportPreview
+              "
               :busy="xlsxBusy"
               @close="close"
               @import-xlsx="xlsxActions.importXlsx"
               @export-xlsx="xlsxActions.exportXlsx"
+            />
+            <CsvFileActions
+              :disabled="
+                loading ||
+                fileBusy ||
+                xlsxBusy ||
+                imageBusy ||
+                !!confirmation ||
+                !!xlsxConfirmation ||
+                !!csvImportPreview
+              "
+              :busy="csvBusy"
+              @close="close"
+              @import-csv="csvActions.openImportFile"
+              @export-csv="csvActions.exportCsv('csv')"
+              @export-tsv="csvActions.exportCsv('tsv')"
             />
           </template>
         </WorkbookFileActions>
@@ -3222,6 +3293,20 @@ const gridActions: SheetGridActions = {
         @confirm="xlsxActions.confirm"
         @cancel="xlsxActions.cancel"
         @dismiss="xlsxActions.dismissFeedback"
+      />
+      <CsvImportDialog
+        v-if="csvImportPreview"
+        :preview="csvImportPreview"
+        :busy="csvBusy"
+        :structure-protected="structureProtected"
+        @update-options="csvActions.updateImportOptions"
+        @confirm="csvActions.confirmImport"
+        @cancel="csvActions.cancelImport"
+      />
+      <CsvFileFeedback
+        :feedback="csvFeedback"
+        :busy="csvBusy"
+        @dismiss="csvActions.dismissFeedback"
       />
     </div>
     <DashboardPanel
