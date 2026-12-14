@@ -219,6 +219,8 @@ function readWorksheet(
         throw new Error("Invalid XLSX cell position.");
       nextColumn = position.column + 1;
       const styleId = source["@_s"] === undefined ? undefined : integer(attr(source, "s"), 0);
+      const valueMetadataIndex =
+        source["@_vm"] === undefined ? undefined : integer(attr(source, "vm"), 0);
       const style =
         styleId === undefined
           ? { ...columnStyles.get(position.column), ...rowStyle }
@@ -234,6 +236,9 @@ function readWorksheet(
         value,
         style: resolvedStyle,
         ...(styleId === undefined ? {} : { styleId }),
+        ...(valueMetadataIndex !== undefined && valueMetadataIndex >= 1
+          ? { valueMetadataIndex }
+          : {}),
       };
       if (typeof resolvedStyle.numFmt === "string") cell.numFmt = resolvedStyle.numFmt;
       if (source.f !== undefined) {

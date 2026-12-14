@@ -8,6 +8,7 @@ export type NativeCell = {
   formula?: string;
   result?: unknown;
   dynamicArrayRef?: string;
+  valueMetadataIndex?: number;
   style: NativeStyle;
   styleId?: number;
   numFmt?: string;

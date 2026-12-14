@@ -29,6 +29,15 @@ import {
 import type { XlsxImportedImage } from "./types.js";
 import { strFromU8 } from "fflate/browser";
 import {
+  collectExcel365CellImages,
+  collectWpsCellImages,
+  EMPTY_CELL_IMAGES_PACKAGE,
+  isRichRelationshipType,
+  isUnsupportedOrphanRichPart,
+  type NativeCellImagesPackage,
+} from "./cell-image-reader.js";
+import { decodeXmlEntities } from "./xml-text.js";
+import {
   attr,
   child,
   nodes,
@@ -680,6 +689,7 @@ export type NativeChartPackage = {
   pictureObjectOrderWarnings: readonly string[];
   backgrounds: readonly NativePictureBackground[];
   images: readonly XlsxImportedImage[];
+  cellImages: NativeCellImagesPackage;
 };
 
 /** Admit only consumed chart/picture relationships; unrelated drawing/media parts never inherit admission. */
@@ -710,26 +720,50 @@ export async function collectNativeChartParts(
     worksheetXmlCache.set(bytes, parsed);
     return parsed;
   };
-  const hasDrawing = Object.entries(entries).some(([part, bytes]) => {
-    if (/^xl\/worksheets\/[^/]+\.xml$/i.test(part)) {
-      const worksheet = child(parseWorksheet(part, bytes), "worksheet");
-      return values(worksheet.drawing).length > 0 || values(worksheet.picture).length > 0;
-    }
-    if (part.toLowerCase() === "[content_types].xml") {
-      const text = textOf(part, bytes);
-      return text.includes(DRAWING_MIME) || text.includes("image/");
-    }
-    if (part.endsWith(".rels")) {
-      const text = textOf(part, bytes);
-      return ["drawing", "image"].some((kind) => text.includes(`${REL_NS}/${kind}`));
-    }
-    return false;
-  });
+  const hasDrawing =
+    archiveNames.some((name) => isUnsupportedOrphanRichPart(name)) ||
+    Object.entries(entries).some(([part, bytes]) => {
+      if (/^xl\/worksheets\/[^/]+\.xml$/i.test(part)) {
+        const worksheet = child(parseWorksheet(part, bytes), "worksheet");
+        return values(worksheet.drawing).length > 0 || values(worksheet.picture).length > 0;
+      }
+      const lower = part.toLowerCase();
+      if (lower === "[content_types].xml") {
+        const text = textOf(part, bytes);
+        return text.includes(DRAWING_MIME) || text.includes("image/");
+      }
+      if (lower === "xl/metadata.xml") {
+        const text = decodeXmlEntities(textOf(part, bytes));
+        return /\bXLRICHVALUE\b|<(?:\w+:)?valueMetadata\b/i.test(text);
+      }
+      if (lower.endsWith(".rels")) {
+        const text = decodeXmlEntities(textOf(part, bytes));
+        return (
+          ["drawing", "image"].some((kind) => text.includes(`${REL_NS}/${kind}`)) ||
+          /\bType\s*=\s*["'][^"']*(?:richValue|rdRichValue|cellImage)[^"']*["']/i.test(text)
+        );
+      }
+      return false;
+    });
   if (!hasDrawing) {
     if (archiveNames.some((name) => /^xl\/media\//i.test(name) && !name.endsWith("/")))
       rejectNativePicture("xl/media");
-    return { parts, charts, pictures, textBoxes, pictureObjectOrderWarnings, backgrounds, images };
+    return {
+      parts,
+      charts,
+      pictures,
+      textBoxes,
+      pictureObjectOrderWarnings,
+      backgrounds,
+      images,
+      cellImages: EMPTY_CELL_IMAGES_PACKAGE,
+    };
   }
+  const readOptional = async (part: string): Promise<Uint8Array | undefined> => {
+    const bytes = await readPart(part);
+    if (bytes) entries[part] = bytes;
+    return bytes;
+  };
   const read = async (part: string): Promise<Uint8Array> => {
     const bytes = await readPart(part);
     if (!bytes) return reject();
@@ -925,7 +959,7 @@ export async function collectNativeChartParts(
       )
         rejectNativePicture(`${sheetPart}.picture`);
       backgrounds.push({ sheetIndex, assetId: (await readImage(relationship.target)).assetId });
-      consumedImageRelationships.add(`${relationshipPath(sheetPart)}#${id}`);
+      consumedImageRelationships.add(`${relationshipPath(sheetPart).toLowerCase()}#${id}`);
     }
     const drawingNodes = values(worksheet.drawing);
     const drawingRels = [...sheetRels.values()].filter((relation) =>
@@ -995,7 +1029,7 @@ export async function collectNativeChartParts(
           rejectNativePicture(drawingPart);
         used.add(picture.relationshipId);
         consumedImageRelationships.add(
-          `${relationshipPath(drawingPart)}#${picture.relationshipId}`,
+          `${relationshipPath(drawingPart).toLowerCase()}#${picture.relationshipId}`,
         );
         const image = await readImage(relationship.target);
         if (
@@ -1284,6 +1318,26 @@ export async function collectNativeChartParts(
     if (entries[relationshipPath(drawingPart)])
       parts.add(relationshipPath(drawingPart).toLowerCase());
   }
+  const consumedRichRelationships = new Set<string>();
+  const cellImageCtx = {
+    entries,
+    archiveNames,
+    workbookRels,
+    read,
+    readOptional,
+    rels,
+    readImage,
+    textOf,
+    parts,
+    consumedImageRelationships,
+    consumedRichRelationships,
+  };
+  const byValueMetadataIndex = await collectExcel365CellImages(cellImageCtx);
+  if (!byValueMetadataIndex) rejectNativePicture("xl/richData");
+  const byDispimgId = await collectWpsCellImages(cellImageCtx);
+  if (!byDispimgId) rejectNativePicture("xl/cellimages.xml");
+  const cellImages: NativeCellImagesPackage = { byValueMetadataIndex, byDispimgId };
+
   // Content-type aliases outside xl/drawings are subject to the same orphan block.
   for (const [part, mime] of types) if (mime === DRAWING_MIME && !parts.has(part)) reject();
   for (const name of archiveNames)
@@ -1298,16 +1352,31 @@ export async function collectNativeChartParts(
       rejectNativePicture(name);
   for (const [part, mime] of types)
     if (mime.startsWith("image/") && !parts.has(part)) rejectNativePicture(part);
+  for (const name of archiveNames)
+    if (isUnsupportedOrphanRichPart(name) && !parts.has(name.toLowerCase()))
+      rejectNativePicture(name);
   for (const [part, bytes] of Object.entries(entries)) {
-    if (!part.endsWith(".rels")) continue;
+    if (!part.toLowerCase().endsWith(".rels")) continue;
+    const lowerPart = part.toLowerCase();
     for (const relation of nodes(
       child(parseXml(textOf(part, bytes)), "Relationships").Relationship,
-    ))
-      if (
-        attr(relation, "Type").endsWith("/image") &&
-        !consumedImageRelationships.has(`${part}#${attr(relation, "Id")}`)
-      )
+    )) {
+      const relationType = attr(relation, "Type");
+      const relationKey = `${lowerPart}#${attr(relation, "Id")}`;
+      if (relationType.endsWith("/image") && !consumedImageRelationships.has(relationKey))
         rejectNativePicture(`${part}#${attr(relation, "Id")}`);
+      if (isRichRelationshipType(relationType) && !consumedRichRelationships.has(relationKey))
+        rejectNativePicture(`${part}#${attr(relation, "Id")}`);
+    }
   }
-  return { parts, charts, pictures, textBoxes, pictureObjectOrderWarnings, backgrounds, images };
+  return {
+    parts,
+    charts,
+    pictures,
+    textBoxes,
+    pictureObjectOrderWarnings,
+    backgrounds,
+    images,
+    cellImages,
+  };
 }

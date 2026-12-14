@@ -71,6 +71,10 @@ export async function prepareImportedXlsxImages(
         const image = requireStandalonePicture(root);
         image.assetId = replacements.get(image.assetId)!;
       }
+      for (const cell of sheet.cells.values()) {
+        if (cell.content?.kind === "image")
+          cell.content.image.assetId = replacements.get(cell.content.image.assetId)!;
+      }
     }
     const resolved = new Set(assets.map((asset) => asset.id));
     if ([...collectWorkbookImageAssetIds(workbook)].some((id) => !resolved.has(id)))

@@ -28,6 +28,7 @@ import {
 } from "@sheetcraft/core/workbook";
 import type { CellSparkline } from "@sheetcraft/core/sparklines";
 import { readProjectedDefaultFontColors } from "./cell-font-defaults.js";
+import { parseWpsDispimgFormula } from "./cell-image-reader.js";
 import { readXlsxCellNoteVmlBoxes, readXlsxCellNotes } from "./cell-notes.js";
 import { readXlsxCellStyles, readXlsxNamedCellStyleBindings } from "./cell-styles.js";
 import { collectNativeChartParts, type NativeChartPackage } from "./chart-package-parts.js";
@@ -199,6 +200,20 @@ function readContent(
   return undefined;
 }
 
+function collectReferencedImageAssetIds(workbook: Workbook): Set<string> {
+  const ids = new Set<string>();
+  for (const sheet of workbook.sheets.values()) {
+    if (sheet.pageDecoration?.backgroundAssetId) ids.add(sheet.pageDecoration.backgroundAssetId);
+    for (const image of sheet.floatingImages) {
+      if ("assetId" in image) ids.add(image.assetId);
+    }
+    for (const cell of sheet.cells.values()) {
+      if (cell.content?.kind === "image") ids.add(cell.content.image.assetId);
+    }
+  }
+  return ids;
+}
+
 export async function decodeWithNativeXlsx(
   source: Uint8Array | ArchiveEntries,
   preflight?: {
@@ -248,6 +263,14 @@ export async function decodeWithNativeXlsx(
   const theme = readXlsxWorkbookTheme(pkg.themeBytes, () =>
     report.add("style-omitted", "warning", "xl/theme/theme1.xml.chartFontSlots"),
   );
+  const nativeCharts =
+    preflight?.nativeCharts ??
+    (await collectNativeChartParts(
+      pkg.entries,
+      async (part) => pkg.getBytes(part),
+      undefined,
+      pkg.decodedTexts,
+    ));
   let importedCells = 0;
   const sheets = nativeWorkbook.worksheets.map((sourceSheet, sheetIndex) => {
     const sheet = createSheet(
@@ -341,14 +364,35 @@ export async function decodeWithNativeXlsx(
         const cellAddress = { row: rowIndex, column: columnIndex };
         const upperAddress = cell.address.toUpperCase();
         const issueLocation = `${sourceSheet.name}!${upperAddress}`;
-        const content = readContent(
-          cell.value,
-          cell.formula,
-          cell.result,
-          dateSystem,
-          issueLocation,
-          report,
-        );
+        let content: CellContent | undefined;
+        if (cell.valueMetadataIndex !== undefined) {
+          const entry = nativeCharts.cellImages.byValueMetadataIndex.get(cell.valueMetadataIndex);
+          if (entry) {
+            content = {
+              kind: "image",
+              image: { assetId: entry.assetId, altText: entry.altText },
+            };
+          }
+        }
+        if (!content) {
+          const dispimg = parseWpsDispimgFormula(cell.formula);
+          const entry = dispimg ? nativeCharts.cellImages.byDispimgId.get(dispimg.id) : undefined;
+          if (entry) {
+            content = {
+              kind: "image",
+              image: { assetId: entry.assetId, altText: entry.altText },
+            };
+          } else {
+            content = readContent(
+              cell.value,
+              cell.formula,
+              cell.result,
+              dateSystem,
+              issueLocation,
+              report,
+            );
+          }
+        }
         let style = readStyle(cell.style, cell.numFmt, issueLocation, report);
         const rawStyleId = cell.styleId;
         const themeStyle = themeStyleBindings.get(rawStyleId ?? -1);
@@ -594,14 +638,6 @@ export async function decodeWithNativeXlsx(
   };
   validateImportedCalculatedColumns(workbook, report);
   const pivots = readXlsxPivotTables(pkg, workbook, report);
-  const nativeCharts =
-    preflight?.nativeCharts ??
-    (await collectNativeChartParts(
-      pkg.entries,
-      async (part) => pkg.getBytes(part),
-      undefined,
-      pkg.decodedTexts,
-    ));
   const drawingOrder = new Map<SheetDrawing, number>();
   const rememberDrawing = (sourceDrawing: { drawingOrder?: number }, drawing: SheetDrawing) => {
     if (sourceDrawing.drawingOrder !== undefined)
@@ -624,9 +660,11 @@ export async function decodeWithNativeXlsx(
       "The XLSX workbook contains unsupported protected or incompatible content.",
       report.build(),
     );
+  const referencedAssetIds = collectReferencedImageAssetIds(workbook);
+  const images = nativeCharts.images.filter((image) => referencedAssetIds.has(image.assetId));
   return {
     workbook,
     report: report.build(),
-    ...(nativeCharts.images.length ? { images: nativeCharts.images } : {}),
+    ...(images.length ? { images } : {}),
   };
 }

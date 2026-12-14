@@ -1,7 +1,12 @@
 import { webcrypto } from "node:crypto";
 import { effectScope, ref } from "vue";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createWorkbook, getActiveSheet } from "@sheetcraft/core/workbook";
+import {
+  createWorkbook,
+  getActiveSheet,
+  getCellContent,
+  setCellContent,
+} from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import {
   createMemoryImageAssetStore,
@@ -131,6 +136,38 @@ describe("XLSX imported picture resources", () => {
       "assetId" in floating ? floating.assetId : undefined,
     );
     expect(f.putAll?.mock.calls[0]?.[0]).toHaveLength(1);
+  });
+
+  test("decodes and remaps in-cell images alongside floating and background pictures", async () => {
+    const f = fixture([
+      image(),
+      { assetId: "cell-image", extension: "gif", bytes: new Uint8Array(actualGif).buffer },
+    ]);
+    setCellContent(
+      getActiveSheet(f.incoming),
+      { row: 0, column: 0 },
+      { kind: "image", image: { assetId: "cell-image", altText: "In cell" } },
+    );
+    await f.start();
+    expect(f.actions.confirmation.value).toBe("import");
+    await f.actions.confirm();
+    expect(f.putAll).toHaveBeenCalledOnce();
+    const next = f.replaceDocument.mock.calls[0]![0];
+    const sheet = getActiveSheet(next);
+    const cell = getCellContent(sheet, { row: 0, column: 0 });
+    expect(cell).toEqual({
+      kind: "image",
+      image: {
+        assetId: expect.stringMatching(/^image-[a-f0-9]{64}$/),
+        altText: "In cell",
+      },
+    });
+    expect(cell?.kind === "image" && (await f.assetStore.get(cell.image.assetId))).toBeDefined();
+    expect(sheet.floatingImages[0]).toMatchObject({
+      assetId: expect.stringMatching(/^image-[a-f0-9]{64}$/),
+    });
+    expect(sheet.pageDecoration?.backgroundAssetId).toMatch(/^image-[a-f0-9]{64}$/);
+    expect(f.putAll?.mock.calls[0]?.[0]).toHaveLength(2);
   });
 
   test("cancelled imports do not write any assets or change the workbook", async () => {

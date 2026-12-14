@@ -136,13 +136,6 @@ function inspectXmlPart(name: string, xml: string, report: CompatibilityReportBu
     },
   );
   if (hasExternalNonHyperlinkRelationship) report.add("external-content", "block", name);
-  if (
-    name.endsWith(".rels") &&
-    /Type\s*=\s*["'][^"']*\/(?:richValue[^"']*|rdRichValue[^"']*|cellImage[^"']*)["']/i.test(
-      normalized,
-    )
-  )
-    report.add("drawing-or-media", "block", name);
   if (/macroenabled|vbaproject|oleobject|activex|embeddedpackage/i.test(normalized))
     report.add("macro-content", "block", name);
 
@@ -392,8 +385,6 @@ async function runZipPreflight(
   const names = new Set(materialEntries.map((entry) => entry.name.toLowerCase()));
   if ([...names].some((name) => name === "xl/vbaproject.bin" || name.endsWith(".xlsm")))
     fail("macro-content", report);
-  if ([...names].some((name) => name.startsWith("xl/richdata/") || name === "xl/cellimages.xml"))
-    fail("drawing-or-media", report);
   if (
     [...names].some(
       (name) => name.startsWith("xl/externallinks/") || name.includes("encryptedpackage"),
