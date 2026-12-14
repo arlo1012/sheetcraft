@@ -9,8 +9,9 @@ import { createWorkbook } from "@sheetcraft/core/workbook";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate/browser";
 import { describe, expect, test } from "vitest";
 import { decodeXlsx, encodeXlsx } from "../../index.js";
+import type { NativeSheetData, NativeWorkbookData } from "../../native/model.js";
 import { readNativeWorkbook } from "../../native/reader.js";
-import { NativeWorkbook } from "../../native/workbook.js";
+import { writeNativeWorkbook } from "../../native/writer.js";
 
 function commandWorkbook() {
   const session = createWorkbookSession({
@@ -241,25 +242,42 @@ describe("native XLSX sheet-view metadata", () => {
     },
   );
 
-  test("native adapter writes and reads workbook views and all standard sheet states", async () => {
-    const workbook = new NativeWorkbook();
-    workbook.addWorksheet("Hidden").state = "hidden";
-    workbook.addWorksheet("Very hidden").state = "veryHidden";
-    workbook.addWorksheet("Visible").state = "visible";
-    workbook.views = [{ activeTab: 2 }];
-    const restored = new NativeWorkbook();
-    await restored.xlsx.load(await workbook.xlsx.writeBuffer());
-    expect(restored.worksheets.map((sheet) => sheet.state)).toEqual([
+  test("native writer and reader roundtrip workbook views and all standard sheet states", () => {
+    const makeSheet = (
+      name: string,
+      state: "hidden" | "veryHidden" | "visible",
+    ): NativeSheetData => ({
+      name,
+      state,
+      properties: {},
+      rows: new Map(),
+      columns: new Map(),
+      merges: [],
+      images: [],
+    });
+    const workbook: NativeWorkbookData = {
+      properties: {},
+      calcProperties: { fullCalcOnLoad: true },
+      views: [{ activeTab: 2 }],
+      sheets: [
+        makeSheet("Hidden", "hidden"),
+        makeSheet("Very hidden", "veryHidden"),
+        makeSheet("Visible", "visible"),
+      ],
+      images: [],
+    };
+    const restored = readNativeWorkbook(writeNativeWorkbook(workbook));
+    expect(restored.sheets.map((sheet) => sheet.state)).toEqual([
       "hidden",
       "veryHidden",
       "visible",
     ]);
     expect(restored.views).toEqual([{ activeTab: 2 }]);
     workbook.views = [{ activeTab: 0 }];
-    await expect(workbook.xlsx.writeBuffer()).rejects.toThrow(/active tab.*visible/);
+    expect(() => writeNativeWorkbook(workbook)).toThrow(/active tab.*visible/);
     workbook.views = undefined;
-    expect(readNativeWorkbook(await workbook.xlsx.writeBuffer()).views).toEqual([{ activeTab: 2 }]);
-    workbook.worksheets[2]!.state = "hidden";
-    await expect(workbook.xlsx.writeBuffer()).rejects.toThrow(/visible worksheet/);
+    expect(readNativeWorkbook(writeNativeWorkbook(workbook)).views).toEqual([{ activeTab: 2 }]);
+    workbook.sheets[2]!.state = "hidden";
+    expect(() => writeNativeWorkbook(workbook)).toThrow(/visible worksheet/);
   });
 });

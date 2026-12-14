@@ -15,12 +15,15 @@ import {
 import { decodeXmlEntities } from "./xml-text.js";
 
 const EOCD_SIGNATURE = 0x06054b50;
+const ZIP64_EOCD_SIGNATURE = 0x06064b50;
+const ZIP64_EOCD_LOCATOR_SIGNATURE = 0x07064b50;
 const CENTRAL_DIRECTORY_SIGNATURE = 0x02014b50;
 const LOCAL_FILE_SIGNATURE = 0x04034b50;
-const MAX_ARCHIVE_BYTES = 25 * 1024 * 1024;
-const MAX_ENTRIES = 2_000;
-const MAX_ENTRY_UNCOMPRESSED_BYTES = 8 * 1024 * 1024;
-const MAX_TOTAL_UNCOMPRESSED_BYTES = 32 * 1024 * 1024;
+const ZIP64_EXTRA_HEADER_ID = 0x0001;
+const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
+const MAX_ENTRIES = 10_000;
+const MAX_ENTRY_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
+const MAX_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
 
 type ZipEntry = Readonly<{
   name: string;
@@ -89,6 +92,129 @@ function findEndOfCentralDirectory(view: DataView): number | null {
     if (view.getUint32(offset, true) === EOCD_SIGNATURE) return offset;
   }
   return null;
+}
+
+function readSafeUint64(view: DataView, offset: number): number | null {
+  const value = view.getBigUint64(offset, true);
+  return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : null;
+}
+
+function findExtraField(
+  view: DataView,
+  start: number,
+  end: number,
+  targetId: number,
+): { offset: number; size: number } | null | "invalid" {
+  let pos = start;
+  let found: { offset: number; size: number } | null = null;
+  while (pos < end) {
+    if (pos + 4 > end) return "invalid";
+    const headerId = view.getUint16(pos, true);
+    const dataSize = view.getUint16(pos + 2, true);
+    const dataStart = pos + 4;
+    const dataEnd = dataStart + dataSize;
+    if (dataEnd > end) return "invalid";
+    if (headerId === targetId) {
+      if (found !== null) return "invalid";
+      found = { offset: dataStart, size: dataSize };
+    }
+    pos = dataEnd;
+  }
+  return found;
+}
+
+function resolveCentralDirectoryMetadata(
+  view: DataView,
+  eocdOffset: number,
+  report: CompatibilityReportBuilder,
+): {
+  entries: number;
+  directorySize: number;
+  directoryOffset: number;
+  directoryEndLimit: number;
+} {
+  const disk = view.getUint16(eocdOffset + 4, true);
+  const directoryDisk = view.getUint16(eocdOffset + 6, true);
+  const entriesOnDisk = view.getUint16(eocdOffset + 8, true);
+  const entries32 = view.getUint16(eocdOffset + 10, true);
+  const directorySize32 = view.getUint32(eocdOffset + 12, true);
+  const directoryOffset32 = view.getUint32(eocdOffset + 16, true);
+  const hasZip64Sentinel =
+    disk === 0xffff ||
+    directoryDisk === 0xffff ||
+    entriesOnDisk === 0xffff ||
+    entries32 === 0xffff ||
+    directorySize32 === 0xffffffff ||
+    directoryOffset32 === 0xffffffff;
+  const hasZip64Locator =
+    eocdOffset >= 20 &&
+    view.getUint32(eocdOffset - 20, true) === ZIP64_EOCD_LOCATOR_SIGNATURE &&
+    (hasZip64Sentinel || directoryOffset32 + directorySize32 < eocdOffset);
+
+  if (hasZip64Sentinel && !hasZip64Locator) fail("archive-invalid", report);
+
+  let entries: number;
+  let directorySize: number;
+  let directoryOffset: number;
+  let directoryEndLimit: number;
+
+  if (hasZip64Locator) {
+    const locatorOffset = eocdOffset - 20;
+    const locatorDisk = view.getUint32(locatorOffset + 4, true);
+    const zip64EocdOffset = readSafeUint64(view, locatorOffset + 8);
+    const totalDisks = view.getUint32(locatorOffset + 16, true);
+    if (
+      locatorDisk !== 0 ||
+      totalDisks !== 1 ||
+      zip64EocdOffset === null ||
+      zip64EocdOffset + 56 > locatorOffset ||
+      view.getUint32(zip64EocdOffset, true) !== ZIP64_EOCD_SIGNATURE
+    )
+      fail("archive-invalid", report);
+
+    const zip64RecordBodySize = readSafeUint64(view, zip64EocdOffset + 4);
+    const zip64Disk = view.getUint32(zip64EocdOffset + 16, true);
+    const zip64DirDisk = view.getUint32(zip64EocdOffset + 20, true);
+    const zip64EntriesOnDisk = readSafeUint64(view, zip64EocdOffset + 24);
+    const zip64Entries = readSafeUint64(view, zip64EocdOffset + 32);
+    const zip64DirSize = readSafeUint64(view, zip64EocdOffset + 40);
+    const zip64DirOffset = readSafeUint64(view, zip64EocdOffset + 48);
+    if (
+      zip64RecordBodySize === null ||
+      zip64RecordBodySize < 44 ||
+      zip64EocdOffset + 12 + zip64RecordBodySize > locatorOffset ||
+      zip64Disk !== 0 ||
+      zip64DirDisk !== 0 ||
+      zip64EntriesOnDisk === null ||
+      zip64Entries === null ||
+      zip64DirSize === null ||
+      zip64DirOffset === null ||
+      zip64EntriesOnDisk !== zip64Entries ||
+      (disk !== 0xffff && disk !== zip64Disk) ||
+      (directoryDisk !== 0xffff && directoryDisk !== zip64DirDisk) ||
+      (entriesOnDisk !== 0xffff && entriesOnDisk !== zip64EntriesOnDisk) ||
+      (entries32 !== 0xffff && entries32 !== zip64Entries) ||
+      (directorySize32 !== 0xffffffff && directorySize32 !== zip64DirSize) ||
+      (directoryOffset32 !== 0xffffffff && directoryOffset32 !== zip64DirOffset)
+    )
+      fail("archive-invalid", report);
+
+    entries = zip64Entries;
+    directorySize = zip64DirSize;
+    directoryOffset = zip64DirOffset;
+    directoryEndLimit = zip64EocdOffset;
+  } else {
+    if (disk !== 0 || directoryDisk !== 0 || entriesOnDisk !== entries32)
+      fail("archive-invalid", report);
+    entries = entries32;
+    directorySize = directorySize32;
+    directoryOffset = directoryOffset32;
+    directoryEndLimit = eocdOffset;
+  }
+
+  if (directoryOffset + directorySize > directoryEndLimit) fail("archive-invalid", report);
+  if (entries < 1 || entries > MAX_ENTRIES) fail("archive-limit", report);
+  return { entries, directorySize, directoryOffset, directoryEndLimit };
 }
 
 function isUnsafePath(name: string): boolean {
@@ -245,21 +371,12 @@ async function runZipPreflight(
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const eocdOffset = findEndOfCentralDirectory(view);
   if (eocdOffset === null) fail("archive-invalid", report);
-  const disk = view.getUint16(eocdOffset + 4, true);
-  const directoryDisk = view.getUint16(eocdOffset + 6, true);
-  const entries = view.getUint16(eocdOffset + 10, true);
-  const directorySize = view.getUint32(eocdOffset + 12, true);
-  const directoryOffset = view.getUint32(eocdOffset + 16, true);
-  if (
-    disk !== 0 ||
-    directoryDisk !== 0 ||
-    entries === 0xffff ||
-    directorySize === 0xffffffff ||
-    directoryOffset === 0xffffffff
-  )
-    fail("archive-invalid", report);
-  if (entries < 1 || entries > MAX_ENTRIES || directoryOffset + directorySize > eocdOffset)
-    fail("archive-limit", report);
+  const { entries, directorySize, directoryOffset } = resolveCentralDirectoryMetadata(
+    view,
+    eocdOffset,
+    report,
+  );
+  const directoryEnd = directoryOffset + directorySize;
 
   const archiveEntries: ZipEntry[] = [];
   const entryNames = new Set<string>();
@@ -267,33 +384,86 @@ async function runZipPreflight(
   let totalUncompressed = 0;
   for (let index = 0; index < entries; index += 1) {
     assertNotAborted(signal);
-    if (
-      cursor + 46 > directoryOffset + directorySize ||
-      view.getUint32(cursor, true) !== CENTRAL_DIRECTORY_SIGNATURE
-    )
+    if (cursor + 46 > directoryEnd || view.getUint32(cursor, true) !== CENTRAL_DIRECTORY_SIGNATURE)
       fail("archive-invalid", report);
     const flags = view.getUint16(cursor + 8, true);
     const utf8Name = (flags & 0x0800) !== 0;
     const compression = view.getUint16(cursor + 10, true);
-    const compressedSize = view.getUint32(cursor + 20, true);
-    const uncompressedSize = view.getUint32(cursor + 24, true);
+    const compressedSize32 = view.getUint32(cursor + 20, true);
+    const uncompressedSize32 = view.getUint32(cursor + 24, true);
     const nameLength = view.getUint16(cursor + 28, true);
     const extraLength = view.getUint16(cursor + 30, true);
     const commentLength = view.getUint16(cursor + 32, true);
-    const localOffset = view.getUint32(cursor + 42, true);
-    const recordEnd = cursor + 46 + nameLength + extraLength + commentLength;
-    if (
-      recordEnd > directoryOffset + directorySize ||
-      compressedSize === 0xffffffff ||
-      uncompressedSize === 0xffffffff ||
-      localOffset === 0xffffffff
-    )
-      fail("archive-invalid", report);
+    const diskNumberStart = view.getUint16(cursor + 34, true);
+    const localOffset32 = view.getUint32(cursor + 42, true);
+    const extraStart = cursor + 46 + nameLength;
+    const extraEnd = extraStart + extraLength;
+    const recordEnd = extraEnd + commentLength;
+    if (recordEnd > directoryEnd) fail("archive-invalid", report);
+    if (diskNumberStart !== 0 && diskNumberStart !== 0xffff) fail("archive-invalid", report);
+
     const name = readEntryName(bytes, cursor + 46, nameLength, utf8Name);
     if (name === null) fail("archive-invalid", report);
     if (isUnsafePath(name)) fail("archive-unsafe-path", report, name);
     if (entryNames.has(name.toLowerCase())) fail("archive-invalid", report, name);
     entryNames.add(name.toLowerCase());
+
+    let compressedSize = compressedSize32;
+    let uncompressedSize = uncompressedSize32;
+    let localOffset = localOffset32;
+    const cdNeedsZip64 =
+      compressedSize32 === 0xffffffff ||
+      uncompressedSize32 === 0xffffffff ||
+      localOffset32 === 0xffffffff ||
+      diskNumberStart === 0xffff;
+    const cdZip64Extra = findExtraField(view, extraStart, extraEnd, ZIP64_EXTRA_HEADER_ID);
+    if (cdZip64Extra === "invalid") fail("archive-invalid", report, name);
+    if (cdNeedsZip64) {
+      if (!cdZip64Extra) fail("archive-invalid", report, name);
+      let pos = cdZip64Extra.offset;
+      const cdZip64End = cdZip64Extra.offset + cdZip64Extra.size;
+      if (uncompressedSize32 === 0xffffffff) {
+        if (pos + 8 > cdZip64End) fail("archive-invalid", report, name);
+        const value = readSafeUint64(view, pos);
+        if (value === null) fail("archive-invalid", report, name);
+        uncompressedSize = value;
+        pos += 8;
+      }
+      if (compressedSize32 === 0xffffffff) {
+        if (pos + 8 > cdZip64End) fail("archive-invalid", report, name);
+        const value = readSafeUint64(view, pos);
+        if (value === null) fail("archive-invalid", report, name);
+        compressedSize = value;
+        pos += 8;
+      }
+      if (localOffset32 === 0xffffffff) {
+        if (pos + 8 > cdZip64End) fail("archive-invalid", report, name);
+        const value = readSafeUint64(view, pos);
+        if (value === null) fail("archive-invalid", report, name);
+        localOffset = value;
+        pos += 8;
+      }
+      if (diskNumberStart === 0xffff) {
+        if (pos + 4 > cdZip64End) fail("archive-invalid", report, name);
+        if (view.getUint32(pos, true) !== 0) fail("archive-invalid", report, name);
+        pos += 4;
+      }
+      if (pos !== cdZip64End) fail("archive-invalid", report, name);
+    } else if (cdZip64Extra && cdZip64Extra.size !== 0) {
+      if (cdZip64Extra.size !== 16 && cdZip64Extra.size !== 24 && cdZip64Extra.size !== 28)
+        fail("archive-invalid", report, name);
+      const uncomp = readSafeUint64(view, cdZip64Extra.offset);
+      const comp = readSafeUint64(view, cdZip64Extra.offset + 8);
+      if (uncomp !== uncompressedSize32 || comp !== compressedSize32)
+        fail("archive-invalid", report, name);
+      if (cdZip64Extra.size >= 24) {
+        const off = readSafeUint64(view, cdZip64Extra.offset + 16);
+        if (off !== localOffset32) fail("archive-invalid", report, name);
+      }
+      if (cdZip64Extra.size === 28 && view.getUint32(cdZip64Extra.offset + 24, true) !== 0)
+        fail("archive-invalid", report, name);
+    }
+
     if ((flags & 1) !== 0) fail("archive-encrypted", report, name);
     if (compression !== 0 && compression !== 8)
       fail("archive-unsupported-compression", report, name);
@@ -303,24 +473,86 @@ async function runZipPreflight(
     )
       fail("archive-limit", report, name);
     if (
-      localOffset + 30 > bytes.byteLength ||
+      localOffset + 30 > directoryOffset ||
       view.getUint32(localOffset, true) !== LOCAL_FILE_SIGNATURE
     )
       fail("archive-invalid", report, name);
     const localFlags = view.getUint16(localOffset + 6, true);
     const localCompression = view.getUint16(localOffset + 8, true);
+    const localCompressedSize32 = view.getUint32(localOffset + 18, true);
+    const localUncompressedSize32 = view.getUint32(localOffset + 22, true);
     const localNameLength = view.getUint16(localOffset + 26, true);
     const localExtraLength = view.getUint16(localOffset + 28, true);
-    const compressedOffset = localOffset + 30 + localNameLength + localExtraLength;
+    const localExtraStart = localOffset + 30 + localNameLength;
+    const compressedOffset = localExtraStart + localExtraLength;
     if (
       (localFlags & 1) !== 0 ||
       (localFlags & 0x0800) !== (flags & 0x0800) ||
       localCompression !== compression ||
-      compressedOffset + compressedSize > bytes.byteLength
+      compressedOffset > directoryOffset ||
+      compressedOffset + compressedSize > directoryOffset
     )
       fail("archive-invalid", report, name);
     if (readEntryName(bytes, localOffset + 30, localNameLength, utf8Name) !== name)
       fail("archive-invalid", report, name);
+
+    const localZip64Extra = findExtraField(
+      view,
+      localExtraStart,
+      compressedOffset,
+      ZIP64_EXTRA_HEADER_ID,
+    );
+    if (localZip64Extra === "invalid") fail("archive-invalid", report, name);
+    let localCompressedSize = localCompressedSize32;
+    let localUncompressedSize = localUncompressedSize32;
+    const localHasSentinel =
+      localCompressedSize32 === 0xffffffff || localUncompressedSize32 === 0xffffffff;
+    if (localHasSentinel) {
+      if (!localZip64Extra) fail("archive-invalid", report, name);
+      const bothSentinels =
+        localUncompressedSize32 === 0xffffffff && localCompressedSize32 === 0xffffffff;
+      if (localZip64Extra.size === 16) {
+        const uncomp = readSafeUint64(view, localZip64Extra.offset);
+        const comp = readSafeUint64(view, localZip64Extra.offset + 8);
+        if (uncomp === null || comp === null) fail("archive-invalid", report, name);
+        if (localUncompressedSize32 !== 0xffffffff && uncomp !== localUncompressedSize32)
+          fail("archive-invalid", report, name);
+        if (localCompressedSize32 !== 0xffffffff && comp !== localCompressedSize32)
+          fail("archive-invalid", report, name);
+        localUncompressedSize = uncomp;
+        localCompressedSize = comp;
+      } else if (!bothSentinels && localZip64Extra.size === 8) {
+        const value = readSafeUint64(view, localZip64Extra.offset);
+        if (value === null) fail("archive-invalid", report, name);
+        if (localUncompressedSize32 === 0xffffffff) localUncompressedSize = value;
+        else localCompressedSize = value;
+      } else {
+        fail("archive-invalid", report, name);
+      }
+    } else if (localZip64Extra) {
+      if (localZip64Extra.size !== 0 && localZip64Extra.size !== 16)
+        fail("archive-invalid", report, name);
+      if (localZip64Extra.size === 16) {
+        const uncomp = readSafeUint64(view, localZip64Extra.offset);
+        const comp = readSafeUint64(view, localZip64Extra.offset + 8);
+        if (uncomp !== localUncompressedSize32 || comp !== localCompressedSize32)
+          fail("archive-invalid", report, name);
+      }
+    }
+    const usesDataDescriptor = (localFlags & 0x0008) !== 0;
+    if (usesDataDescriptor) {
+      if (
+        (localUncompressedSize !== 0 && localUncompressedSize !== uncompressedSize) ||
+        (localCompressedSize !== 0 && localCompressedSize !== compressedSize)
+      )
+        fail("archive-invalid", report, name);
+    } else if (
+      localUncompressedSize !== uncompressedSize ||
+      localCompressedSize !== compressedSize
+    ) {
+      fail("archive-invalid", report, name);
+    }
+
     archiveEntries.push({
       name,
       compression,
@@ -331,7 +563,7 @@ async function runZipPreflight(
     totalUncompressed += uncompressedSize;
     cursor = recordEnd;
   }
-  if (cursor !== directoryOffset + directorySize) fail("archive-invalid", report);
+  if (cursor !== directoryEnd) fail("archive-invalid", report);
   const extractedEntries: ArchiveEntries = {};
   const decodedTexts = new Map<string, string>();
   const inspectedContents: Array<{ name: string; lowerName: string; content: Uint8Array }> = [];

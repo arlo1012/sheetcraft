@@ -2,10 +2,10 @@ import { strFromU8, unzipSync } from "fflate/browser";
 import type { ArchiveEntries } from "../ooxml-package.js";
 import { attr, child, nodes, parseXml, type XmlNode } from "../pivot-xml.js";
 
-const MAX_ARCHIVE_BYTES = 25 * 1024 * 1024;
-const MAX_ENTRIES = 2_000;
-const MAX_PART_BYTES = 8 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
+const MAX_ENTRIES = 10_000;
+const MAX_PART_BYTES = 64 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 256 * 1024 * 1024;
 
 type Utf8Decoder = { decode(bytes: Uint8Array): string };
 let cachedUtf8Decoder: Utf8Decoder | null | undefined;

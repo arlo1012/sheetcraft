@@ -1,4 +1,4 @@
-import { cbc } from "@noble/ciphers/aes.js";
+import { cbc, ecb } from "@noble/ciphers/aes.js";
 import { sha1 } from "@noble/hashes/legacy.js";
 import { sha256, sha384, sha512 } from "@noble/hashes/sha2.js";
 import { hmac } from "@noble/hashes/hmac.js";
@@ -26,7 +26,28 @@ function unsupported(): never {
   throw new OfficeEncryptionError("unsupported-encryption");
 }
 const SIGNATURE = Uint8Array.of(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1);
-const PREFIX = Uint8Array.of(4, 0, 4, 0, 0x40, 0, 0, 0);
+const AGILE_VERSION_MAJOR = 4;
+const AGILE_VERSION_MINOR = 4;
+const AGILE_FLAGS = 0x40;
+const STANDARD_VERSION_MINOR = 2;
+const STANDARD_SPIN_COUNT = 50_000;
+const STANDARD_FLAG_CRYPTO_API = 0x00000004;
+const STANDARD_FLAG_EXTERNAL = 0x00000010;
+const STANDARD_FLAG_AES = 0x00000020;
+const STANDARD_ALG_AES_128 = 0x0000660e;
+const STANDARD_ALG_AES_192 = 0x0000660f;
+const STANDARD_ALG_AES_256 = 0x00006610;
+const STANDARD_HASH_SHA1 = 0x00008004;
+const AGILE_PREFIX = Uint8Array.of(
+  AGILE_VERSION_MAJOR,
+  0,
+  AGILE_VERSION_MINOR,
+  0,
+  AGILE_FLAGS,
+  0,
+  0,
+  0,
+);
 const BLOCK = {
   key: Uint8Array.of(0x14, 0x6e, 0x0b, 0xe7, 0xab, 0xac, 0xd0, 0xd6),
   input: Uint8Array.of(0xfe, 0xa7, 0xd2, 0x76, 0x3b, 0x4b, 0x9e, 0x79),
@@ -134,86 +155,215 @@ function parameters(node: Record<string, unknown>): Parameters {
   return { hash, hashName, salt, keyBytes, hashSize: hash.outputLen };
 }
 
-/** MS-OFFCRYPTO 2.3.4 Agile envelope; crypto primitives are supplied by Noble. */
+function ecbDecrypt(key: Uint8Array, bytes: Uint8Array): Uint8Array {
+  return ecb(key, { disablePadding: true }).decrypt(bytes);
+}
+
+function validatePackageSize(data: Uint8Array): number {
+  const size = new DataView(data.buffer, data.byteOffset, 8).getBigUint64(0, true);
+  if (
+    size < 1n ||
+    size > BigInt(MAX_BYTES) ||
+    data.length !== 8 + Math.ceil(Number(size) / 16) * 16
+  )
+    invalid();
+  return Number(size);
+}
+
+function standardAesKeyBytes(algId: number, keySizeBits: number): number {
+  let expectedBits: number;
+  switch (algId) {
+    case STANDARD_ALG_AES_128:
+      expectedBits = 128;
+      break;
+    case STANDARD_ALG_AES_192:
+      expectedBits = 192;
+      break;
+    case STANDARD_ALG_AES_256:
+      expectedBits = 256;
+      break;
+    default:
+      unsupported();
+  }
+  if (keySizeBits === 0 && algId === STANDARD_ALG_AES_128) return 16;
+  if (keySizeBits !== expectedBits) invalid();
+  return expectedBits / 8;
+}
+
+/** MS-OFFCRYPTO 2.3.4.5/2.3.4.6/2.3.4.7 Standard Encryption (AES-ECB + SHA-1). */
+function decryptStandardOfficeFile(
+  container: { info: Uint8Array; data: Uint8Array },
+  infoView: DataView,
+  flags: number,
+  password: string,
+): Uint8Array {
+  if (
+    (flags & STANDARD_FLAG_EXTERNAL) !== 0 ||
+    (flags & STANDARD_FLAG_CRYPTO_API) === 0 ||
+    (flags & STANDARD_FLAG_AES) === 0
+  )
+    unsupported();
+  if (container.info.length < 12) invalid();
+  const headerSize = infoView.getUint32(8, true);
+  if (
+    headerSize < 32 ||
+    (headerSize - 32) % 2 !== 0 ||
+    12 + headerSize + 72 > container.info.length
+  )
+    invalid();
+  const headerFlags = infoView.getUint32(12, true);
+  const sizeExtra = infoView.getUint32(16, true);
+  const algId = infoView.getUint32(20, true);
+  const algIdHash = infoView.getUint32(24, true);
+  const keySize = infoView.getUint32(28, true);
+  if (
+    (headerFlags & STANDARD_FLAG_EXTERNAL) !== 0 ||
+    (headerFlags & STANDARD_FLAG_CRYPTO_API) === 0
+  )
+    unsupported();
+  if (sizeExtra !== 0) invalid();
+  const keyBytes = standardAesKeyBytes(algId, keySize);
+  if (algIdHash !== STANDARD_HASH_SHA1 && algIdHash !== 0) unsupported();
+
+  const verifierOffset = 12 + headerSize;
+  const saltSize = infoView.getUint32(verifierOffset, true);
+  if (saltSize !== 16) invalid();
+  const salt = container.info.subarray(verifierOffset + 4, verifierOffset + 20);
+  const encryptedVerifier = container.info.subarray(verifierOffset + 20, verifierOffset + 36);
+  const verifierHashSize = infoView.getUint32(verifierOffset + 36, true);
+  if (verifierHashSize !== 20) invalid();
+  const encryptedVerifierHash = container.info.subarray(verifierOffset + 40, verifierOffset + 72);
+
+  if (!password) throw new OfficeEncryptionError("password-required");
+  if (password.length > 255) throw new OfficeEncryptionError("incorrect-password");
+
+  let hash = sha1(concatBytes(salt, utf16(password)));
+  for (let i = 0; i < STANDARD_SPIN_COUNT; i++) {
+    hash = sha1(concatBytes(le32(i), hash));
+  }
+  const hBlock = sha1(concatBytes(hash, le32(0)));
+  const x1Buf = new Uint8Array(64).fill(0x36);
+  const x2Buf = new Uint8Array(64).fill(0x5c);
+  for (let i = 0; i < 20; i++) {
+    x1Buf[i] = x1Buf[i]! ^ hBlock[i]!;
+    x2Buf[i] = x2Buf[i]! ^ hBlock[i]!;
+  }
+  const x3 = concatBytes(sha1(x1Buf), sha1(x2Buf));
+  const key = x3.subarray(0, keyBytes);
+  try {
+    const verifier = ecbDecrypt(key, encryptedVerifier);
+    const expectedVerifierHash = ecbDecrypt(key, encryptedVerifierHash).subarray(
+      0,
+      verifierHashSize,
+    );
+    if (!equalBytes(sha1(verifier), expectedVerifierHash))
+      throw new OfficeEncryptionError("incorrect-password");
+    const size = validatePackageSize(container.data);
+    return ecbDecrypt(key, container.data.subarray(8)).slice(0, size);
+  } finally {
+    key.fill(0);
+    hash.fill(0);
+    hBlock.fill(0);
+    x3.fill(0);
+  }
+}
+
+function decryptAgileOfficeFile(
+  container: { info: Uint8Array; data: Uint8Array },
+  password: string,
+): Uint8Array {
+  const xml = utf8.encode(container.info.subarray(8));
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) invalid();
+  const parsed: unknown = new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: "",
+    removeNSPrefix: true,
+    processEntities: false,
+  }).parse(xml);
+  const root = record(record(parsed).encryption);
+  const dataParams = parameters(record(root.keyData));
+  const encryptors = record(root.keyEncryptors).keyEncryptor;
+  const candidates = Array.isArray(encryptors) ? encryptors : [encryptors];
+  const passwordNode = candidates.find(
+    (node: unknown) =>
+      record(node).uri === "http://schemas.microsoft.com/office/2006/keyEncryptor/password",
+  );
+  if (!passwordNode) unsupported();
+  const keyNode = record(record(passwordNode).encryptedKey),
+    keyParams = parameters(keyNode);
+  const spins = Number(keyNode.spinCount);
+  if (!Number.isSafeInteger(spins) || spins < 0 || spins > 1_000_000) unsupported();
+  if (!password) throw new OfficeEncryptionError("password-required");
+  if (password.length > 255) throw new OfficeEncryptionError("incorrect-password");
+  const hash = passwordHash(password, keyParams, spins),
+    saltIV = resized(keyParams.salt, 16, 0x36);
+  const decryptKeyField = (name: string, block: Uint8Array) =>
+    crypt(false, derivedKey(hash, keyParams, block), saltIV, encoded(keyNode[name]));
+  const input = decryptKeyField("encryptedVerifierHashInput", BLOCK.input).subarray(
+    0,
+    keyParams.salt.length,
+  );
+  const expected = decryptKeyField("encryptedVerifierHashValue", BLOCK.verifier).subarray(
+    0,
+    keyParams.hashSize,
+  );
+  if (!equalBytes(keyParams.hash(input), expected))
+    throw new OfficeEncryptionError("incorrect-password");
+  const key = decryptKeyField("encryptedKeyValue", BLOCK.key).subarray(0, dataParams.keyBytes);
+  // Authenticate the entire encrypted stream, including its 8-byte length prefix, before exposing plaintext.
+  const integrity = record(root.dataIntegrity);
+  const hmacKey = crypt(
+    false,
+    key,
+    iv(dataParams, BLOCK.hmacKey),
+    encoded(integrity.encryptedHmacKey),
+  ).subarray(0, dataParams.hashSize);
+  const expectedHmac = crypt(
+    false,
+    key,
+    iv(dataParams, BLOCK.hmacValue),
+    encoded(integrity.encryptedHmacValue),
+  ).subarray(0, dataParams.hashSize);
+  if (!equalBytes(hmac(dataParams.hash, hmacKey, container.data), expectedHmac)) invalid();
+  const size = validatePackageSize(container.data);
+  const output = new Uint8Array(size);
+  for (let start = 0, block = 0; start < output.length; start += 4096, block++) {
+    const length = Math.min(4096, output.length - start);
+    const part = container.data.subarray(8 + start, 8 + start + Math.ceil(length / 16) * 16);
+    output.set(crypt(false, key, iv(dataParams, le32(block)), part).subarray(0, length), start);
+  }
+  key.fill(0);
+  hash.fill(0);
+  hmacKey.fill(0);
+  return output;
+}
+
+/** MS-OFFCRYPTO 2.3.4 Agile and Standard (3.2/4.2) decryption; crypto primitives are supplied by Noble. */
 export function decryptOfficeFile(bytes: Uint8Array, password: string): Uint8Array {
   try {
     const container = unpack(bytes);
     if (!container) invalid();
-    if (!PREFIX.every((value, index) => container.info[index] === value)) unsupported();
-    if (container.info.length > 64 * 1024 || container.data.length < 24) invalid();
-    const xml = utf8.encode(container.info.subarray(8));
-    if (/<!DOCTYPE|<!ENTITY/i.test(xml)) invalid();
-    const parsed: unknown = new XMLParser({
-      ignoreAttributes: false,
-      attributeNamePrefix: "",
-      removeNSPrefix: true,
-      processEntities: false,
-    }).parse(xml);
-    const root = record(record(parsed).encryption);
-    const dataParams = parameters(record(root.keyData));
-    const encryptors = record(root.keyEncryptors).keyEncryptor;
-    const candidates = Array.isArray(encryptors) ? encryptors : [encryptors];
-    const passwordNode = candidates.find(
-      (node: unknown) =>
-        record(node).uri === "http://schemas.microsoft.com/office/2006/keyEncryptor/password",
-    );
-    if (!passwordNode) unsupported();
-    const keyNode = record(record(passwordNode).encryptedKey),
-      keyParams = parameters(keyNode);
-    const spins = Number(keyNode.spinCount);
-    if (!Number.isSafeInteger(spins) || spins < 0 || spins > 1_000_000) unsupported();
-    if (!password) throw new OfficeEncryptionError("password-required");
-    if (password.length > 255) throw new OfficeEncryptionError("incorrect-password");
-    const hash = passwordHash(password, keyParams, spins),
-      saltIV = resized(keyParams.salt, 16, 0x36);
-    const decryptKeyField = (name: string, block: Uint8Array) =>
-      crypt(false, derivedKey(hash, keyParams, block), saltIV, encoded(keyNode[name]));
-    const input = decryptKeyField("encryptedVerifierHashInput", BLOCK.input).subarray(
-      0,
-      keyParams.salt.length,
-    );
-    const expected = decryptKeyField("encryptedVerifierHashValue", BLOCK.verifier).subarray(
-      0,
-      keyParams.hashSize,
-    );
-    if (!equalBytes(keyParams.hash(input), expected))
-      throw new OfficeEncryptionError("incorrect-password");
-    const key = decryptKeyField("encryptedKeyValue", BLOCK.key).subarray(0, dataParams.keyBytes);
-    // Authenticate the entire encrypted stream, including its 8-byte length prefix, before exposing plaintext.
-    const integrity = record(root.dataIntegrity);
-    const hmacKey = crypt(
-      false,
-      key,
-      iv(dataParams, BLOCK.hmacKey),
-      encoded(integrity.encryptedHmacKey),
-    ).subarray(0, dataParams.hashSize);
-    const expectedHmac = crypt(
-      false,
-      key,
-      iv(dataParams, BLOCK.hmacValue),
-      encoded(integrity.encryptedHmacValue),
-    ).subarray(0, dataParams.hashSize);
-    if (!equalBytes(hmac(dataParams.hash, hmacKey, container.data), expectedHmac)) invalid();
-    const size = new DataView(container.data.buffer, container.data.byteOffset, 8).getBigUint64(
-      0,
-      true,
-    );
     if (
-      size < 1n ||
-      size > BigInt(MAX_BYTES) ||
-      container.data.length !== 8 + Math.ceil(Number(size) / 16) * 16
+      container.info.length < 8 ||
+      container.info.length > 64 * 1024 ||
+      container.data.length < 24
     )
       invalid();
-    const output = new Uint8Array(Number(size));
-    for (let start = 0, block = 0; start < output.length; start += 4096, block++) {
-      const length = Math.min(4096, output.length - start);
-      const part = container.data.subarray(8 + start, 8 + start + Math.ceil(length / 16) * 16);
-      output.set(crypt(false, key, iv(dataParams, le32(block)), part).subarray(0, length), start);
+    const infoView = new DataView(
+      container.info.buffer,
+      container.info.byteOffset,
+      container.info.byteLength,
+    );
+    const versionMajor = infoView.getUint16(0, true);
+    const versionMinor = infoView.getUint16(2, true);
+    const flags = infoView.getUint32(4, true);
+    if (versionMajor === AGILE_VERSION_MAJOR && versionMinor === AGILE_VERSION_MINOR) {
+      if (flags !== AGILE_FLAGS) unsupported();
+      return decryptAgileOfficeFile(container, password);
     }
-    key.fill(0);
-    hash.fill(0);
-    hmacKey.fill(0);
-    return output;
+    if ((versionMajor === 3 || versionMajor === 4) && versionMinor === STANDARD_VERSION_MINOR)
+      return decryptStandardOfficeFile(container, infoView, flags, password);
+    unsupported();
   } catch (error) {
     if (error instanceof OfficeEncryptionError) throw error;
     return invalid();
@@ -255,7 +405,7 @@ export function encryptOfficeFile(bytes: Uint8Array, password: string): Uint8Arr
     `saltSize="16" blockSize="16" keyBits="256" hashSize="64" cipherAlgorithm="AES" cipherChaining="ChainingModeCBC" hashAlgorithm="SHA512" saltValue="${base64.encode(params.salt)}"`;
   const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<encryption xmlns="http://schemas.microsoft.com/office/2006/encryption" xmlns:p="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><keyData ${attrs(dataParams)}/><dataIntegrity encryptedHmacKey="${encryptedHmacKey}" encryptedHmacValue="${encryptedHmacValue}"/><keyEncryptors><keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><p:encryptedKey spinCount="${spins}" ${attrs(keyParams)} encryptedVerifierHashInput="${field(BLOCK.input, verifier)}" encryptedVerifierHashValue="${field(BLOCK.verifier, keyParams.hash(verifier))}" encryptedKeyValue="${field(BLOCK.key, key)}"/></keyEncryptor></keyEncryptors></encryption>`;
   const container = CFB.utils.cfb_new();
-  CFB.utils.cfb_add(container, "EncryptionInfo", concatBytes(PREFIX, utf8.decode(xml)));
+  CFB.utils.cfb_add(container, "EncryptionInfo", concatBytes(AGILE_PREFIX, utf8.decode(xml)));
   CFB.utils.cfb_add(container, "EncryptedPackage", encrypted);
   CFB.utils.cfb_del(container, "\u0001Sh33tJ5");
   key.fill(0);

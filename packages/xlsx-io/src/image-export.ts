@@ -20,7 +20,12 @@ import type { CellImage } from "@sheetcraft/core/formula";
 import { normalizeImageTransform, type FloatingImage, type Sheet } from "@sheetcraft/core/workbook";
 import type { XlsxEncodeOptions, XlsxImageAsset } from "./types.js";
 import { nativeDrawingAnchor, EMU_PER_PIXEL } from "./drawing-geometry.js";
-import type { NativeImageAnchor } from "./native/model.js";
+import type {
+  NativeImage,
+  NativeImageAnchor,
+  NativeSheetData,
+  NativeWorkbookData,
+} from "./native/model.js";
 
 /** Reject unencodable geometry/appearance before normalization or resource registration. */
 export function assertSupportedXlsxImageAppearance(
@@ -171,13 +176,17 @@ function floatingAnchor(sheet: Sheet, image: StandalonePictureObject): XlsxImage
   return { tl: marker(frame.origin), ext };
 }
 
-export type XlsxImageWorksheet = {
-  addImage: (imageId: number, range: XlsxImageAnchor) => void;
-};
+export type XlsxImageWorksheet =
+  | NativeSheetData
+  | {
+      addImage: (imageId: number, range: XlsxImageAnchor) => void;
+    };
 
-export type XlsxImageWorkbook = {
-  addImage: (image: { buffer: Uint8Array; extension: "png" | "jpeg" | "gif" }) => number;
-};
+export type XlsxImageWorkbook =
+  | NativeWorkbookData
+  | {
+      addImage: (image: NativeImage) => number;
+    };
 
 function imageAssetKey(assetId: string, transform: XlsxImageAsset["transform"]): string {
   return JSON.stringify([assetId, normalizeImageTransform(transform) ?? null]);
@@ -223,7 +232,9 @@ export function createXlsxImageExporter(
       asset.height <= 0
     )
       throw new Error(`Invalid XLSX image dimensions for asset ${asset.assetId}.`);
-    const imageId = target.addImage({ buffer: asset.bytes, extension: asset.extension });
+    const payload: NativeImage = { buffer: asset.bytes, extension: asset.extension };
+    const imageId =
+      "addImage" in target ? target.addImage(payload) : target.images.push(payload) - 1;
     excelImageIds.set(key, imageId);
     return imageId;
   }
@@ -320,7 +331,7 @@ export function createXlsxImageExporter(
                   anchor.tl.nativeRowOff,
               ),
             };
-      output.addImage(addAsset(asset), {
+      const anchorRange: XlsxImageAnchor = {
         ...anchor,
         ...(transformed ? { geometry } : {}),
         transformOrigin,
@@ -330,7 +341,10 @@ export function createXlsxImageExporter(
         altText: image.altText,
         ...(image.lockAspectRatio === undefined ? {} : { lockAspectRatio: image.lockAspectRatio }),
         issueLocation: `${issueLocation}.floatingImages[${JSON.stringify(image.id)}].altText`,
-      });
+      };
+      const imageId = addAsset(asset);
+      if ("addImage" in output) output.addImage(imageId, anchorRange);
+      else output.images.push({ imageId, range: anchorRange });
     },
   };
 }

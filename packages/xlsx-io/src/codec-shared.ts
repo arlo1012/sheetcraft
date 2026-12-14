@@ -6,7 +6,7 @@ import {
 } from "@sheetcraft/core/workbook";
 import type { CompatibilityReportBuilder } from "./report.js";
 
-export const MAX_SPARSE_CELLS = 200_000;
+export const MAX_SPARSE_CELLS = 1_000_000;
 
 export function columnIndex(label: string): number | null {
   let value = 0;

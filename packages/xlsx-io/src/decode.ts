@@ -48,7 +48,7 @@ import { readXlsxDataMetadata } from "./data-tools-metadata.js";
 import { readDefinedNames } from "./defined-names.js";
 import { readXlsxHyperlinks } from "./hyperlinks.js";
 import type { NativeRow } from "./native/model.js";
-import { NativeWorkbook } from "./native/workbook.js";
+import { readNativeWorkbook } from "./native/reader.js";
 import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import { readXlsxPageSetups } from "./page-setup.js";
 import { readXlsxPictures } from "./picture-reader.js";
@@ -247,18 +247,20 @@ export async function decodeWithNativeXlsx(
       "The XLSX workbook contains unsupported protected or incompatible content.",
       report.build(),
     );
-  const nativeWorkbook = new NativeWorkbook();
-  await nativeWorkbook.xlsx.load(pkg);
-  if (nativeWorkbook.worksheets.length === 0)
-    throw new Error("The workbook contains no worksheets.");
+  const nativeData = readNativeWorkbook(pkg);
+  if (nativeData.sheets.length === 0) throw new Error("The workbook contains no worksheets.");
   const rawSparklines = readXlsxSparklines(
     pkg,
-    nativeWorkbook.worksheets.map((sheet) => sheet.name),
+    nativeData.sheets.map((sheet) => sheet.name),
     (index, reference) =>
       addWarning(report, "feature-omitted", `worksheet${index + 1}.sparkline:${reference}`),
   );
-  const pageSetups = readXlsxPageSetups(pkg, nativeWorkbook.worksheets, report);
-  const dateSystem = nativeWorkbook.properties.date1904 ? "1904" : "1900";
+  const pageSetups = readXlsxPageSetups(
+    pkg,
+    nativeData.sheets.map((sheet) => ({ name: sheet.name })),
+    report,
+  );
+  const dateSystem = nativeData.properties.date1904 ? "1904" : "1900";
   const calculation = readWorkbookCalculationSettings(pkg);
   const theme = readXlsxWorkbookTheme(pkg.themeBytes, () =>
     report.add("style-omitted", "warning", "xl/theme/theme1.xml.chartFontSlots"),
@@ -272,7 +274,7 @@ export async function decodeWithNativeXlsx(
       pkg.decodedTexts,
     ));
   let importedCells = 0;
-  const sheets = nativeWorkbook.worksheets.map((sourceSheet, sheetIndex) => {
+  const sheets = nativeData.sheets.map((sourceSheet, sheetIndex) => {
     const sheet = createSheet(
       sourceSheet.name || `Sheet${sheetIndex + 1}`,
       `xlsx-sheet-${sheetIndex + 1}`,
@@ -325,7 +327,7 @@ export async function decodeWithNativeXlsx(
     const sheetHyperlinks = rawHyperlinks[sheetIndex];
     const sheetNotes = rawNotes[sheetIndex];
 
-    for (const row of orderedRows(sourceSheet.data.rows)) {
+    for (const row of orderedRows(sourceSheet.rows)) {
       const rowNumber = row.number;
       if (typeof rowNumber !== "number" || !Number.isInteger(rowNumber) || rowNumber < 1) continue;
       const rowIndex = rowNumber - 1;
@@ -470,7 +472,7 @@ export async function decodeWithNativeXlsx(
         cells.push({ address, sparkline });
       }
     }
-    for (const column of sourceSheet.columns) {
+    for (const column of [...sourceSheet.columns.values()].sort((a, b) => a.number - b.number)) {
       const index = column.number;
       const width = column.width;
       if (typeof index !== "number" || !Number.isInteger(index) || index < 1) continue;
@@ -535,7 +537,7 @@ export async function decodeWithNativeXlsx(
       rows: Number.isInteger(view?.ySplit) ? Number(view?.ySplit) : 0,
       columns: Number.isInteger(view?.xSplit) ? Number(view?.xSplit) : 0,
     };
-    const mergedCells = sourceSheet.data.merges.flatMap((value) => {
+    const mergedCells = sourceSheet.merges.flatMap((value) => {
       const range = parseCellRangeRef(value);
       if (!range) {
         addWarning(report, "feature-omitted", `${sourceSheet.name}!${value}`);
@@ -601,7 +603,7 @@ export async function decodeWithNativeXlsx(
   const firstVisibleSheetIndex = sheets.findIndex((sheet) => !sheet.properties.hidden);
   if (firstVisibleSheetIndex < 0)
     throw new RangeError("The XLSX workbook must contain a visible worksheet.");
-  const activeTab = nativeWorkbook.views?.[0]?.activeTab;
+  const activeTab = nativeData.views?.[0]?.activeTab;
   const activeSheetIndex =
     typeof activeTab === "number" &&
     Number.isInteger(activeTab) &&

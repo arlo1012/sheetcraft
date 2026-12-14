@@ -18,7 +18,7 @@ import { assertNativeVisibleSheets, nativeSheetState } from "./sheet-state.js";
 import { colorPalette, readColor, readStyles } from "./reader-styles.js";
 import { decodeSpreadsheetText, elements as nodes, richText, textValue } from "./reader-xml.js";
 
-const MAX_CELLS = 200_000;
+const MAX_CELLS = 1_000_000;
 const MAX_FORMULA_SOURCE_UNITS = 8_192;
 const MAX_EXPANDED_FORMULA_UNITS = 32 * 1024 * 1024;
 type ImportBudget = { cells: number; formulaUnits: number };

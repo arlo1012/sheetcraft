@@ -14,6 +14,70 @@ export const COLUMN_MAX_DIGIT_WIDTH = 7;
 /** Padding Excel includes around text when calculating a column's pixel width. */
 export const COLUMN_PADDING_PIXELS = 5;
 
+const DEFAULT_FONT_SIZE_PT = 11;
+const MIN_FONT_SIZE_PT = 1;
+const MAX_FONT_SIZE_PT = 4096;
+const CJK_MAX_DIGIT_WIDTH_AT_11PT = 8;
+const ROW_PADDING_PIXELS = 3;
+
+const EAST_ASIAN_DEFAULT_FONT_FAMILIES = new Set([
+  "宋体",
+  "simsun",
+  "新宋体",
+  "nsimsun",
+  "等线",
+  "dengxian",
+  "等线 light",
+  "dengxian light",
+  "微软雅黑",
+  "microsoft yahei",
+  "microsoft yahei ui",
+  "黑体",
+  "simhei",
+]);
+
+function isEastAsianDefaultFont(fontFamily?: string): boolean {
+  if (typeof fontFamily !== "string") return false;
+  const primary = fontFamily
+    .split(",")[0]
+    ?.trim()
+    .replace(/^["']+|["']+$/g, "")
+    .trim()
+    .toLowerCase();
+  return primary ? EAST_ASIAN_DEFAULT_FONT_FAMILIES.has(primary) : false;
+}
+
+function normalizeFontSizePt(fontSizePt?: number): number {
+  if (fontSizePt === undefined || !Number.isFinite(fontSizePt)) return DEFAULT_FONT_SIZE_PT;
+  return Math.min(MAX_FONT_SIZE_PT, Math.max(MIN_FONT_SIZE_PT, fontSizePt));
+}
+
+/**
+ * Returns Excel's maximum digit width (MDW) in CSS pixels at 96 DPI for a Normal font.
+ *
+ * East Asian defaults (`宋体`/`SimSun`, `等线`/`DengXian`, `微软雅黑`/`Microsoft YaHei`,
+ * `黑体`/`SimHei`) use an 8px baseline at 11pt; Latin defaults (`Calibri`/`Inter`/`Arial`)
+ * use `COLUMN_MAX_DIGIT_WIDTH` (7px), scaled proportionally by `fontSizePt / 11`.
+ */
+export function getMaximumDigitWidthForFont(fontFamily?: string, fontSizePt?: number): number {
+  const baseWidth = isEastAsianDefaultFont(fontFamily)
+    ? CJK_MAX_DIGIT_WIDTH_AT_11PT
+    : COLUMN_MAX_DIGIT_WIDTH;
+  const sizePt = normalizeFontSizePt(fontSizePt);
+  return (baseWidth * sizePt) / DEFAULT_FONT_SIZE_PT;
+}
+
+/**
+ * Computes Excel's default row height in CSS pixels proportionally from font size
+ * (in points) plus vertical leading and cell padding.
+ */
+export function getDefaultRowHeightPixelsForFont(fontFamily?: string, fontSizePt?: number): number {
+  const sizePt = normalizeFontSizePt(fontSizePt);
+  const fontHeightPx = (sizePt * CSS_PIXELS_PER_INCH) / POINTS_PER_INCH;
+  const lineHeightFactor = isEastAsianDefaultFont(fontFamily) ? 1.05 : 1.15;
+  return Math.max(1, Math.round(fontHeightPx * lineHeightFactor + ROW_PADDING_PIXELS));
+}
+
 export type DimensionUnit = "px" | "pt" | "in" | "cm" | "mm" | "char";
 export type DimensionAxis = "row" | "column";
 

@@ -3,8 +3,8 @@ import { strFromU8, unzipSync } from "fflate/browser";
 import { describe, expect, test } from "vitest";
 import { encodeXlsx } from "../../index.js";
 import type { NativeSheetData, NativeWorkbookData } from "../../native/model.js";
-import { NativeWorkbook } from "../../native/workbook.js";
 import { writeNativeWorkbook } from "../../native/writer.js";
+import { assertNativeWorksheetName } from "../../native/writer-names.js";
 
 function workbookWithNames(names: string[]): NativeWorkbookData {
   const sheets: NativeSheetData[] = names.map((name) => ({
@@ -37,24 +37,18 @@ describe("native XLSX worksheet titles", () => {
     "📊".repeat(16),
     "Data\u0001",
   ])("rejects incompatible title %j through both writer entry points", (name) => {
-    expect(() => new NativeWorkbook().addWorksheet(name)).toThrow(/XLSX worksheet name/);
+    expect(() => assertNativeWorksheetName(name)).toThrow(/XLSX worksheet name/);
     expect(() => writeNativeWorkbook(workbookWithNames([name]))).toThrow(/XLSX worksheet name/);
   });
 
   test("rejects case-insensitive duplicates before generating a package", () => {
-    const workbook = new NativeWorkbook();
-    workbook.addWorksheet("Data");
-    expect(() => workbook.addWorksheet("dAtA")).toThrow(/unique/);
-    expect(workbook.worksheets).toHaveLength(1);
+    expect(() => assertNativeWorksheetName("dAtA", ["Data"])).toThrow(/unique/);
     expect(() => writeNativeWorkbook(workbookWithNames(["Data", "dAtA"]))).toThrow(/unique/);
   });
 
-  test("preserves valid Unicode titles, internal apostrophes, and XML escaping", async () => {
+  test("preserves valid Unicode titles, internal apostrophes, and XML escaping", () => {
     const name = `${"📊".repeat(15)}中`;
-    const workbook = new NativeWorkbook();
-    workbook.addWorksheet(name);
-    workbook.addWorksheet("数据 & O'Brien");
-    const entries = unzipSync(await workbook.xlsx.writeBuffer());
+    const entries = unzipSync(writeNativeWorkbook(workbookWithNames([name, "数据 & O'Brien"])));
     const xml = strFromU8(entries["xl/workbook.xml"]!);
     expect(xml).toContain(`name="${name}"`);
     expect(xml).toContain('name="数据 &amp; O&apos;Brien"');

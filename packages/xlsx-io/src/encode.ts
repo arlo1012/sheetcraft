@@ -21,6 +21,7 @@ import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
   normalizeCellStyleForBinding,
+  type CellRange,
   type Sheet,
   type SheetEvaluator,
   type SheetFilter,
@@ -54,7 +55,15 @@ import {
   supportsNativeLineSeriesStyles,
   unsupportedNativeChartStyles,
 } from "./native-chart-style-capabilities.js";
-import { NativeWorkbook } from "./native/workbook.js";
+import type {
+  NativeCell,
+  NativeColumn,
+  NativeRow,
+  NativeSheetData,
+  NativeWorkbookData,
+} from "./native/model.js";
+import { buildNativeWorkbookPackage } from "./native/writer.js";
+import { assertNativeWorksheetName } from "./native/writer-names.js";
 import { collectPrintAreaDefinedNames, collectPrintTitleDefinedNames } from "./page-setup.js";
 import { CompatibilityReportBuilder } from "./report.js";
 import { qualifyXlsxStructuredReferences } from "./structured-reference-export.js";
@@ -76,6 +85,8 @@ function hasColorSetFilter(filter: SheetFilter | null): boolean {
  * XLSX viewer. Materialize Core's current result, using the same workbook-aware
  * evaluator as formula caches, including table-owned and advanced filters.
  */
+const MAX_FILTER_HIDDEN_ROWS = 200_000;
+
 function filterHiddenRows(sheet: Sheet, evaluator: SheetEvaluator): number[] {
   const rows: number[] = [];
   for (const interval of createSheetFilterHiddenRowIntervals(sheet, evaluator)) {
@@ -83,7 +94,7 @@ function filterHiddenRows(sheet: Sheet, evaluator: SheetEvaluator): number[] {
     const end = Math.min(MAX_SHEET_ROWS - 1, interval.end);
     for (let row = start; row <= end; row += 1) {
       rows.push(row);
-      if (rows.length > MAX_SPARSE_CELLS)
+      if (rows.length > MAX_FILTER_HIDDEN_ROWS)
         throw new RangeError("The workbook exceeds the XLSX v1 hidden-row export limit.");
     }
   }
@@ -130,6 +141,93 @@ function hasDynamicArrayAst(source: string): boolean {
 function formulaSnapshotValue(value: FormulaValue): unknown {
   if (!isFormulaError(value)) return value;
   return { error: FORMULA_ERROR_TOKENS[value.code] };
+}
+
+function ensureRow(sheet: NativeSheetData, rowNumber: number): NativeRow {
+  let row = sheet.rows.get(rowNumber);
+  if (!row) {
+    row = { number: rowNumber, cells: new Map() };
+    sheet.rows.set(rowNumber, row);
+  }
+  return row;
+}
+
+function ensureColumn(sheet: NativeSheetData, columnNumber: number): NativeColumn {
+  let column = sheet.columns.get(columnNumber);
+  if (!column) {
+    column = { number: columnNumber };
+    sheet.columns.set(columnNumber, column);
+  }
+  return column;
+}
+
+function ensureCell(
+  sheet: NativeSheetData,
+  rowIndex: number,
+  columnIndex: number,
+  address: string,
+): NativeCell {
+  const row = ensureRow(sheet, rowIndex + 1);
+  let cell = row.cells.get(columnIndex + 1);
+  if (!cell) {
+    cell = { address, value: null, style: {} };
+    row.cells.set(columnIndex + 1, cell);
+  }
+  return cell;
+}
+
+function addMergeRange(output: NativeSheetData, range: CellRange): void {
+  const { start, end } = range;
+  if (
+    !Number.isInteger(start.row) ||
+    !Number.isInteger(start.column) ||
+    !Number.isInteger(end.row) ||
+    !Number.isInteger(end.column) ||
+    start.row < 0 ||
+    start.column < 0 ||
+    end.row < start.row ||
+    end.column < start.column ||
+    end.row >= MAX_SHEET_ROWS ||
+    end.column >= MAX_SHEET_COLUMNS
+  )
+    throw new RangeError("Invalid XLSX merged range.");
+  const first = cellAddressLabel(start.row, start.column);
+  const last = cellAddressLabel(end.row, end.column);
+  output.merges.push(`${first}:${last}`);
+  // Pin row heights for sparse merged rows without allocating empty/null cells inside the merge.
+  const rowCount = end.row - start.row + 1;
+  if (rowCount <= 10_000) {
+    for (let rowIndex = start.row; rowIndex <= end.row; rowIndex += 1) {
+      ensureRow(output, rowIndex + 1);
+    }
+  }
+  const anchor = output.rows.get(start.row + 1)?.cells.get(start.column + 1);
+  if (!anchor || (anchor.style.border === undefined && anchor.style.fill === undefined)) return;
+  const area = rowCount * (end.column - start.column + 1);
+  if (area > MAX_SPARSE_CELLS)
+    throw new RangeError("The XLSX merged range exceeds the sparse cell limit.");
+  for (let rowIndex = start.row; rowIndex <= end.row; rowIndex += 1) {
+    const row = ensureRow(output, rowIndex + 1);
+    for (let columnIndex = start.column; columnIndex <= end.column; columnIndex += 1) {
+      if (rowIndex === start.row && columnIndex === start.column) continue;
+      const existing = row.cells.get(columnIndex + 1);
+      if (existing) {
+        existing.value = null;
+        existing.formula = undefined;
+        existing.result = undefined;
+        existing.dynamicArrayRef = undefined;
+        existing.style = anchor.style;
+        existing.numFmt = anchor.numFmt;
+      } else {
+        row.cells.set(columnIndex + 1, {
+          address: cellAddressLabel(rowIndex, columnIndex),
+          value: null,
+          style: anchor.style,
+          ...(anchor.numFmt !== undefined ? { numFmt: anchor.numFmt } : {}),
+        });
+      }
+    }
+  }
 }
 
 export async function encodeWithNativeXlsx(
@@ -320,8 +418,13 @@ export async function encodeWithNativeXlsx(
       );
     }
   }
-  const target = new NativeWorkbook();
-  target.views = [{ activeTab: activeSheetIndex }];
+  const target: NativeWorkbookData = {
+    properties: { date1904: workbook.dateSystem === "1904" },
+    calcProperties: { fullCalcOnLoad: true },
+    views: [{ activeTab: activeSheetIndex }],
+    sheets: [],
+    images: [],
+  };
   const imageExporter = createXlsxImageExporter(target, options);
   const cellImages: NativeCellImage[] = [];
   const dataMetadata: Array<
@@ -330,8 +433,6 @@ export async function encodeWithNativeXlsx(
   const conditionalFormats: SheetConditionalFormatRule[][] = [];
   const pageSetups: Array<SheetPageSetup | undefined> = [];
   const sheetBackgrounds: Array<string | undefined> = [];
-  target.properties.date1904 = workbook.dateSystem === "1904";
-  target.calcProperties.fullCalcOnLoad = true;
   let encodedCells = 0;
   const workbookEvaluator = createWorkbookEvaluator(workbook, sheets[0]!.id);
   const isFormulaCacheEligible = createFormulaCacheEligibility(workbook);
@@ -355,7 +456,22 @@ export async function encodeWithNativeXlsx(
     // tables, and the workbook's date system without reusing persisted caches.
     const evaluator =
       workbookEvaluator.forSheet?.(sheet.id) ?? createWorkbookEvaluator(workbook, sheet.id);
-    const output = target.addWorksheet(sheet.name, {
+    assertNativeWorksheetName(
+      sheet.name,
+      target.sheets.map((entry) => entry.name),
+    );
+    // Pinned tabs are a local UI ordering feature with no standard XLSX field.
+    if (sheet.properties.pinned) addWarning(report, "feature-omitted", `${sheet.name}.pinned`);
+    const output: NativeSheetData = {
+      name: sheet.name,
+      state: sheet.properties.hidden ? "hidden" : "visible",
+      properties: {
+        defaultRowHeight: (getDefaultRowHeight(sheet) * 3) / 4,
+        defaultColWidth: pixelsToExcelColumnWidth(getDefaultColumnWidth(sheet)),
+        ...(sheet.properties.tabColor
+          ? { tabColor: { argb: `FF${sheet.properties.tabColor.slice(1).toUpperCase()}` } }
+          : {}),
+      },
       views: [
         {
           tabSelected: sheetIndex === activeSheetIndex,
@@ -368,19 +484,14 @@ export async function encodeWithNativeXlsx(
             : {}),
         },
       ],
-    });
-    output.state = sheet.properties.hidden ? "hidden" : "visible";
-    // Pinned tabs are a local UI ordering feature with no standard XLSX field.
-    if (sheet.properties.pinned) addWarning(report, "feature-omitted", `${sheet.name}.pinned`);
-    output.properties.defaultRowHeight = (getDefaultRowHeight(sheet) * 3) / 4;
-    output.properties.defaultColWidth = pixelsToExcelColumnWidth(getDefaultColumnWidth(sheet));
-    if (sheet.properties.tabColor) {
-      output.properties.tabColor = {
-        argb: `FF${sheet.properties.tabColor.slice(1).toUpperCase()}`,
-      };
-    }
+      rows: new Map(),
+      columns: new Map(),
+      merges: [],
+      images: [],
+    };
+    target.sheets.push(output);
     for (const [index, size] of sheet.rowHeights) {
-      output.getRow(index + 1).height = (size * 3) / 4;
+      ensureRow(output, index + 1).height = (size * 3) / 4;
     }
     const filteredRows = filterHiddenRows(sheet, evaluator);
     const filters = [sheet.filter, ...(sheet.tables ?? []).map((table) => table.filter)];
@@ -393,13 +504,13 @@ export async function encodeWithNativeXlsx(
         !advancedIntervals.some((interval) => interval.start <= row && interval.end >= row),
     );
     for (const index of new Set([...(sheet.hiddenRows ?? []), ...filteredRows])) {
-      output.getRow(index + 1).hidden = true;
+      ensureRow(output, index + 1).hidden = true;
     }
     for (const [index, size] of sheet.columnWidths) {
-      output.getColumn(index + 1).width = pixelsToExcelColumnWidth(size);
+      ensureColumn(output, index + 1).width = pixelsToExcelColumnWidth(size);
     }
     for (const index of sheet.hiddenColumns ?? []) {
-      output.getColumn(index + 1).hidden = true;
+      ensureColumn(output, index + 1).hidden = true;
     }
     const subtotalMetadata = sheet.subtotalMetadata ?? [];
     const pageBreakRows = subtotalMetadata.some((entry) => entry.pageBreakRows !== undefined)
@@ -453,7 +564,7 @@ export async function encodeWithNativeXlsx(
       if (row === undefined || column === undefined) continue;
       const cellRef = cellAddressLabel(row, column);
       const issueLocation = `${sheet.name}!${cellRef}`;
-      const outputCell = output.getCellAt(row, column, cellRef);
+      const outputCell = ensureCell(output, row, column, cellRef);
       if (cell.content?.kind === "literal") {
         outputCell.value = cell.content.value;
         if (cell.content.fontRuns?.length)
@@ -510,12 +621,10 @@ export async function encodeWithNativeXlsx(
       );
       if (cell.note) outputCell.note = { texts: [{ text: cell.note.text }] };
     }
-    // The exchange model shares the anchor style across the merge. Apply styles first
-    // so every physical cell in the merged area receives its perimeter borders.
+    // The exchange model shares the anchor border/fill style across the merge. Apply
+    // styles first so every physical cell in a bordered/filled merge receives them.
     for (const range of sheet.mergedCells) {
-      output.mergeCells(
-        `${cellAddressLabel(range.start.row, range.start.column)}:${cellAddressLabel(range.end.row, range.end.column)}`,
-      );
+      addMergeRange(output, range);
     }
     for (const image of sheet.floatingImages) {
       assertSupportedXlsxPicture(
@@ -578,12 +687,12 @@ export async function encodeWithNativeXlsx(
     // Leave wrapped content rows without a fixed height for Excel to fit on load.
     // Pin other materialized rows, including merged/styled blanks; keep gaps sparse.
     const autoFitRows = getAutoFitRowNumbers(sheet);
-    for (const row of output.data.rows.values()) {
+    for (const row of output.rows.values()) {
       if (row.height === undefined && !autoFitRows.has(row.number))
         row.height = (getDefaultRowHeight(sheet) * 3) / 4;
     }
   }
-  const pkgBuilder = target.xlsx.writePackage();
+  const pkgBuilder = buildNativeWorkbookPackage(target);
   return {
     bytes: finalizeXlsxExport(
       pkgBuilder,
