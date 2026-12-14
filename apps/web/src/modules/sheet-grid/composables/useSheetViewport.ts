@@ -15,6 +15,7 @@ import {
   type GridExtentPolicy,
 } from "@sheetcraft/sheet-engine/extent";
 import { createSheetGeometry, type Point, type Size } from "@sheetcraft/sheet-engine/geometry";
+import type { SheetSplitPanes } from "@sheetcraft/sheet-engine/frozen-layout";
 import { createSheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import {
   createPageLayoutProjection,
@@ -29,7 +30,11 @@ import {
   createRowVisibilityIndex,
   type HiddenRowInterval,
 } from "@sheetcraft/sheet-engine/visibility";
-import { getSelectionMode, type CellSelection } from "@sheetcraft/sheet-engine/selection";
+import {
+  getSelectionMode,
+  getSelectionRanges,
+  type CellSelection,
+} from "@sheetcraft/sheet-engine/selection";
 import {
   createSheetGridViewState,
   type SheetGridViewState,
@@ -67,6 +72,7 @@ export function useSheetViewport(options: {
   getContentExtent: () => GridExtent;
   getRowHeights: () => ReadonlyMap<number, number>;
   getFreezePanes: () => { rows: number; columns: number };
+  getSplit?: () => SheetSplitPanes | undefined;
   getMergedCells: () => readonly CellRange[];
   getHiddenRowIntervals: () => readonly HiddenRowInterval[];
   getSelection: () => CellSelection;
@@ -204,22 +210,29 @@ export function useSheetViewport(options: {
   );
   const viewMode = computed(() => options.getViewMode?.() ?? "normal");
 
-  function getSelectionExtent(): GridExtent {
-    const selection = options.getSelection();
+  function getSelectionExtent(selection = options.getSelection()): GridExtent {
     const mode = getSelectionMode(selection);
+    let maxRow = selection.active.row;
+    let maxColumn = selection.active.column;
+    if (mode === "cells" || mode === "rows") {
+      maxRow = Math.max(maxRow, selection.anchor.row, selection.focus.row);
+    }
+    if (mode === "cells" || mode === "columns") {
+      maxColumn = Math.max(maxColumn, selection.anchor.column, selection.focus.column);
+    }
+    for (const range of getSelectionRanges(selection)) {
+      const isWholeRows = range.start.column === 0 && range.end.column === MAX_SHEET_COLUMNS - 1;
+      const isWholeColumns = range.start.row === 0 && range.end.row === MAX_SHEET_ROWS - 1;
+      if (!isWholeColumns) {
+        maxRow = Math.max(maxRow, range.start.row, range.end.row);
+      }
+      if (!isWholeRows) {
+        maxColumn = Math.max(maxColumn, range.start.column, range.end.column);
+      }
+    }
     return {
-      rowCount:
-        Math.max(
-          selection.active.row,
-          mode === "cells" || mode === "rows" ? selection.anchor.row : 0,
-          mode === "cells" || mode === "rows" ? selection.focus.row : 0,
-        ) + 1,
-      columnCount:
-        Math.max(
-          selection.active.column,
-          mode === "cells" || mode === "columns" ? selection.anchor.column : 0,
-          mode === "cells" || mode === "columns" ? selection.focus.column : 0,
-        ) + 1,
+      rowCount: maxRow + 1,
+      columnCount: maxColumn + 1,
     };
   }
   const pageLayoutExtent = reactive<GridExtent>(getSelectionExtent());
@@ -368,11 +381,13 @@ export function useSheetViewport(options: {
           : undefined,
       });
     }
+    const split = options.getSplit?.();
     return createSheetViewportLayout({
       geometry: geometry.value,
       rows: rowVisibility.value,
       columns: viewMode.value === "page-layout" ? undefined : baseColumns.value,
-      freeze: freezePanes.value,
+      freeze: split ? { rows: 0, columns: 0 } : freezePanes.value,
+      split,
       bodyScrollPosition: scrollPosition,
       viewportSize,
       overscan: 2,
@@ -452,8 +467,8 @@ export function useSheetViewport(options: {
     const viewport = getViewportExtent();
     const content = options.getContentExtent();
     const selection = options.getSelection();
+    const selected = getSelectionExtent(selection);
     if (viewMode.value === "page-layout") {
-      const selected = getSelectionExtent();
       if (axes.y)
         pageLayoutExtent.rowCount = Math.min(
           pageLayoutExtent.rowCount,
@@ -469,20 +484,8 @@ export function useSheetViewport(options: {
     const required = expandGridExtent(
       options.initialExtent,
       {
-        rowCount: Math.max(
-          viewport.rowCount,
-          content.rowCount,
-          selection.active.row + 1,
-          selection.anchor.row + 1,
-          selection.focus.row + 1,
-        ),
-        columnCount: Math.max(
-          viewport.columnCount,
-          content.columnCount,
-          selection.active.column + 1,
-          selection.anchor.column + 1,
-          selection.focus.column + 1,
-        ),
+        rowCount: Math.max(viewport.rowCount, content.rowCount, selected.rowCount),
+        columnCount: Math.max(viewport.columnCount, content.columnCount, selected.columnCount),
       },
       options.getGridExtentPolicy().growth,
     );
@@ -547,9 +550,11 @@ export function useSheetViewport(options: {
         Object.assign(pageLayoutExtent, getSelectionExtent());
       } else {
         const selection = options.getSelection();
-        ensureGridExtentContains(selection.active);
-        ensureGridExtentContains(selection.anchor);
-        ensureGridExtentContains(selection.focus);
+        const selected = getSelectionExtent(selection);
+        ensureGridExtentContains({
+          row: selected.rowCount - 1,
+          column: selected.columnCount - 1,
+        });
         ensureGridExtentCoversViewport(false);
       }
       setNativeScrollPosition({ x: 0, y: 0 });
@@ -701,9 +706,7 @@ export function useSheetViewport(options: {
       : createSheetGridViewState({ gridExtent: options.initialExtent });
     const growth = options.getGridExtentPolicy().growth;
     let initialExtent = next.gridExtent;
-    for (const address of [next.selection.focus, next.selection.anchor, next.selection.active]) {
-      initialExtent = expandGridExtentForAddress(initialExtent, address, growth);
-    }
+    initialExtent = expandGridExtent(initialExtent, getSelectionExtent(next.selection), growth);
     initialExtent = expandGridExtent(initialExtent, options.getContentExtent(), growth);
     applyGridExtent(initialExtent);
     Object.assign(pageLayoutExtent, getSelectionExtent());

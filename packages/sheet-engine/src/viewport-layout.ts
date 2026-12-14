@@ -1,5 +1,6 @@
 import type { CellAddress, CellRange } from "@sheetcraft/core/workbook";
-import type { FreezePanes, FrozenPaneId } from "./frozen-layout.js";
+import type { FreezePanes, FrozenPaneId, SheetSplitPanes } from "./frozen-layout.js";
+export type { SheetSplitPanes } from "./frozen-layout.js";
 import type { Point, Rect, SheetGeometry, Size } from "./geometry.js";
 import type {
   ColumnVisibilityIndex,
@@ -17,6 +18,7 @@ export type ViewportAxisItem = {
 export type SheetViewportPane = {
   id: FrozenPaneId;
   clip: Rect;
+  scroll: Point;
   rows: readonly ViewportAxisItem[];
   columns: readonly ViewportAxisItem[];
 };
@@ -52,10 +54,11 @@ export type SheetViewportLayout = {
   /** The native scroll spacer size for one scroll host. */
   readonly nativeScrollSize: Size;
   readonly panes: Record<FrozenPaneId, SheetViewportPane>;
+  readonly split?: SheetSplitPanes;
   readonly viewportSize: Size;
   getTotalSize: () => Size;
   getCellRect: (address: CellAddress) => Rect | null;
-  getCellViewportRect: (address: CellAddress) => Rect | null;
+  getCellViewportRect: (address: CellAddress, pane?: FrozenPaneId) => Rect | null;
   getCellAtViewportPoint: (point: Point) => CellAddress | null;
   /** Resolves a continuous sheet point to an anchor cell, clamping beyond sheet edges. */
   getCellAtSheetPoint: (point: Point) => CellAddress | null;
@@ -65,7 +68,7 @@ export type SheetViewportLayout = {
   getRangeRect: (range: CellRange) => Rect | null;
   getRangePaneRects: (range: CellRange) => SheetViewportPaneRangeRect[];
   getRangeFragments: (range: CellRange) => SheetViewportRangeFragment[];
-  getScrollPositionForAddress: (address: CellAddress) => Point;
+  getScrollPositionForAddress: (address: CellAddress, pane?: FrozenPaneId) => Point;
   /**
    * Visits each logical visible cell once. Merged cells are reported as their
    * canonical anchor; paneId is the first pane containing a visible fragment.
@@ -136,6 +139,7 @@ export function createSheetViewportLayout(options: {
    */
   getColumnAtOffset?: (offset: number) => number | null;
   freeze?: Partial<FreezePanes>;
+  split?: SheetSplitPanes;
   bodyScrollPosition?: Point;
   viewportSize: Size;
   mergeResolver?: MergeResolver;
@@ -162,6 +166,15 @@ export function createSheetViewportLayout(options: {
   assertFreezeCount(freeze.rows, geometry.rowCount, "Frozen row count");
   assertFreezeCount(freeze.columns, geometry.columnCount, "Frozen column count");
 
+  if (options.split) {
+    assertNonNegativeFinite(options.split.splitX, "Split x");
+    assertNonNegativeFinite(options.split.splitY, "Split y");
+    assertNonNegativeFinite(options.split.scrollX.primary, "Split primary scroll x");
+    assertNonNegativeFinite(options.split.scrollX.secondary, "Split secondary scroll x");
+    assertNonNegativeFinite(options.split.scrollY.primary, "Split primary scroll y");
+    assertNonNegativeFinite(options.split.scrollY.secondary, "Split secondary scroll y");
+  }
+
   const overscan = Number.isFinite(options.overscan)
     ? Math.max(0, Math.floor(options.overscan ?? 0))
     : 0;
@@ -170,85 +183,146 @@ export function createSheetViewportLayout(options: {
     width: columns ? columns.getTotalWidth() : geometrySize.width,
     height: rows.getTotalHeight(),
   };
-  const frozenWidth = columns
-    ? freeze.columns === 0
-      ? 0
-      : (columns.getBoundaryOffset(freeze.columns) ?? 0)
-    : freeze.columns === geometry.columnCount
-      ? totalSize.width
-      : freeze.columns === 0
+
+  const splitRequested =
+    Boolean(options.split) &&
+    freeze.rows === 0 &&
+    freeze.columns === 0 &&
+    (options.split!.splitX > 0 || options.split!.splitY > 0);
+  const splitX = splitRequested ? clamp(options.split!.splitX, 0, viewportSize.width) : 0;
+  const splitY = splitRequested ? clamp(options.split!.splitY, 0, viewportSize.height) : 0;
+  const split: SheetSplitPanes | undefined = splitRequested
+    ? {
+        splitX,
+        splitY,
+        scrollX: {
+          primary: clamp(options.split!.scrollX.primary, 0, Math.max(0, totalSize.width - splitX)),
+          secondary: clamp(
+            options.split!.scrollX.secondary,
+            0,
+            Math.max(0, totalSize.width - (viewportSize.width - splitX)),
+          ),
+        },
+        scrollY: {
+          primary: clamp(options.split!.scrollY.primary, 0, Math.max(0, totalSize.height - splitY)),
+          secondary: clamp(
+            options.split!.scrollY.secondary,
+            0,
+            Math.max(0, totalSize.height - (viewportSize.height - splitY)),
+          ),
+        },
+      }
+    : undefined;
+
+  const frozenWidth = split
+    ? 0
+    : columns
+      ? freeze.columns === 0
         ? 0
-        : geometry.getColumnOffset(freeze.columns);
-  const frozenBoundary = freeze.rows === 0 ? 0 : rows.getBoundaryOffset(freeze.rows);
+        : (columns.getBoundaryOffset(freeze.columns) ?? 0)
+      : freeze.columns === geometry.columnCount
+        ? totalSize.width
+        : freeze.columns === 0
+          ? 0
+          : geometry.getColumnOffset(freeze.columns);
+  const frozenBoundary = split || freeze.rows === 0 ? 0 : rows.getBoundaryOffset(freeze.rows);
   if (frozenBoundary === null) {
     throw new RangeError("Frozen row boundary is outside the row visibility index.");
   }
   const frozenHeight = frozenBoundary;
   const frozenSize = { width: frozenWidth, height: frozenHeight };
-  const frozenViewportWidth = Math.min(viewportSize.width, frozenWidth);
-  const frozenViewportHeight = Math.min(viewportSize.height, frozenHeight);
+  const frozenViewportWidth = split ? 0 : Math.min(viewportSize.width, frozenWidth);
+  const frozenViewportHeight = split ? 0 : Math.min(viewportSize.height, frozenHeight);
+  const primaryWidth = split ? split.splitX : frozenViewportWidth;
+  const primaryHeight = split ? split.splitY : frozenViewportHeight;
   const bodyViewportSize = {
-    width: viewportSize.width - frozenViewportWidth,
-    height: viewportSize.height - frozenViewportHeight,
+    width: viewportSize.width - primaryWidth,
+    height: viewportSize.height - primaryHeight,
   };
-  const nativeScrollSize = {
-    width: frozenViewportWidth + Math.max(0, totalSize.width - frozenWidth),
-    height: frozenViewportHeight + Math.max(0, totalSize.height - frozenHeight),
-  };
+  const nativeScrollSize = split
+    ? {
+        width: Math.max(0, totalSize.width),
+        height: Math.max(0, totalSize.height),
+      }
+    : {
+        width: frozenViewportWidth + Math.max(0, totalSize.width - frozenWidth),
+        height: frozenViewportHeight + Math.max(0, totalSize.height - frozenHeight),
+      };
   const requestedBodyScroll = options.bodyScrollPosition ?? { x: 0, y: 0 };
   assertNonNegativeFinite(requestedBodyScroll.x, "Body scroll x");
   assertNonNegativeFinite(requestedBodyScroll.y, "Body scroll y");
-  const bodyScrollPosition = {
-    x: clamp(
-      requestedBodyScroll.x,
-      0,
-      Math.max(0, totalSize.width - frozenWidth - bodyViewportSize.width),
-    ),
-    y: clamp(
-      requestedBodyScroll.y,
-      0,
-      Math.max(0, totalSize.height - frozenHeight - bodyViewportSize.height),
-    ),
-  };
+  const bodyScrollPosition = split
+    ? { x: split.scrollX.secondary, y: split.scrollY.secondary }
+    : {
+        x: clamp(
+          requestedBodyScroll.x,
+          0,
+          Math.max(0, totalSize.width - frozenWidth - bodyViewportSize.width),
+        ),
+        y: clamp(
+          requestedBodyScroll.y,
+          0,
+          Math.max(0, totalSize.height - frozenHeight - bodyViewportSize.height),
+        ),
+      };
 
   const clips: Record<FrozenPaneId, Rect> = {
     topLeft: {
       x: 0,
       y: 0,
-      width: frozenViewportWidth,
-      height: frozenViewportHeight,
+      width: primaryWidth,
+      height: primaryHeight,
     },
     top: {
-      x: frozenViewportWidth,
+      x: primaryWidth,
       y: 0,
       width: bodyViewportSize.width,
-      height: frozenViewportHeight,
+      height: primaryHeight,
     },
     left: {
       x: 0,
-      y: frozenViewportHeight,
-      width: frozenViewportWidth,
+      y: primaryHeight,
+      width: primaryWidth,
       height: bodyViewportSize.height,
     },
     body: {
-      x: frozenViewportWidth,
-      y: frozenViewportHeight,
+      x: primaryWidth,
+      y: primaryHeight,
       width: bodyViewportSize.width,
       height: bodyViewportSize.height,
     },
   };
-  const paneRows: Record<FrozenPaneId, AxisBounds> = {
-    topLeft: { start: 0, end: freeze.rows },
-    top: { start: 0, end: freeze.rows },
-    left: { start: freeze.rows, end: geometry.rowCount },
-    body: { start: freeze.rows, end: geometry.rowCount },
-  };
-  const paneColumns: Record<FrozenPaneId, AxisBounds> = {
-    topLeft: { start: 0, end: freeze.columns },
-    top: { start: freeze.columns, end: geometry.columnCount },
-    left: { start: 0, end: freeze.columns },
-    body: { start: freeze.columns, end: geometry.columnCount },
-  };
+  const paneScrolls: Record<FrozenPaneId, Point> = split
+    ? {
+        topLeft: { x: split.scrollX.primary, y: split.scrollY.primary },
+        top: { x: split.scrollX.secondary, y: split.scrollY.primary },
+        left: { x: split.scrollX.primary, y: split.scrollY.secondary },
+        body: { x: split.scrollX.secondary, y: split.scrollY.secondary },
+      }
+    : {
+        topLeft: { x: 0, y: 0 },
+        top: { x: frozenWidth + bodyScrollPosition.x, y: 0 },
+        left: { x: 0, y: frozenHeight + bodyScrollPosition.y },
+        body: { x: frozenWidth + bodyScrollPosition.x, y: frozenHeight + bodyScrollPosition.y },
+      };
+  const allRows: AxisBounds = { start: 0, end: geometry.rowCount };
+  const allColumns: AxisBounds = { start: 0, end: geometry.columnCount };
+  const paneRows: Record<FrozenPaneId, AxisBounds> = split
+    ? { topLeft: allRows, top: allRows, left: allRows, body: allRows }
+    : {
+        topLeft: { start: 0, end: freeze.rows },
+        top: { start: 0, end: freeze.rows },
+        left: { start: freeze.rows, end: geometry.rowCount },
+        body: { start: freeze.rows, end: geometry.rowCount },
+      };
+  const paneColumns: Record<FrozenPaneId, AxisBounds> = split
+    ? { topLeft: allColumns, top: allColumns, left: allColumns, body: allColumns }
+    : {
+        topLeft: { start: 0, end: freeze.columns },
+        top: { start: freeze.columns, end: geometry.columnCount },
+        left: { start: 0, end: freeze.columns },
+        body: { start: freeze.columns, end: geometry.columnCount },
+      };
 
   function assertAddress(address: CellAddress): void {
     if (!Number.isSafeInteger(address.row) || address.row < 0 || address.row >= rows.rowCount) {
@@ -328,55 +402,53 @@ export function createSheetViewportLayout(options: {
     return items;
   }
 
+  function buildPane(id: FrozenPaneId): SheetViewportPane {
+    const clip = clips[id];
+    const scroll = paneScrolls[id];
+    return {
+      id,
+      clip,
+      scroll,
+      rows: getRowsInViewport(scroll.y, clip.height, paneRows[id]),
+      columns: getColumnsInViewport(scroll.x, clip.width, paneColumns[id]),
+    };
+  }
+
   const panes: Record<FrozenPaneId, SheetViewportPane> = {
-    topLeft: {
-      id: "topLeft",
-      clip: clips.topLeft,
-      rows: getRowsInViewport(0, clips.topLeft.height, paneRows.topLeft),
-      columns: getColumnsInViewport(0, clips.topLeft.width, paneColumns.topLeft),
-    },
-    top: {
-      id: "top",
-      clip: clips.top,
-      rows: getRowsInViewport(0, clips.top.height, paneRows.top),
-      columns: getColumnsInViewport(
-        frozenWidth + bodyScrollPosition.x,
-        clips.top.width,
-        paneColumns.top,
-      ),
-    },
-    left: {
-      id: "left",
-      clip: clips.left,
-      rows: getRowsInViewport(
-        frozenHeight + bodyScrollPosition.y,
-        clips.left.height,
-        paneRows.left,
-      ),
-      columns: getColumnsInViewport(0, clips.left.width, paneColumns.left),
-    },
-    body: {
-      id: "body",
-      clip: clips.body,
-      rows: getRowsInViewport(
-        frozenHeight + bodyScrollPosition.y,
-        clips.body.height,
-        paneRows.body,
-      ),
-      columns: getColumnsInViewport(
-        frozenWidth + bodyScrollPosition.x,
-        clips.body.width,
-        paneColumns.body,
-      ),
-    },
+    topLeft: buildPane("topLeft"),
+    top: buildPane("top"),
+    left: buildPane("left"),
+    body: buildPane("body"),
   };
+
+  function projectSheetRectToPane(rect: Rect, paneId: FrozenPaneId): Rect {
+    const clip = clips[paneId];
+    const scroll = paneScrolls[paneId];
+    return {
+      x: clip.x + rect.x - scroll.x,
+      y: clip.y + rect.y - scroll.y,
+      width: rect.width,
+      height: rect.height,
+    };
+  }
 
   function getPaneForAddress(address: CellAddress): FrozenPaneId {
     assertAddress(address);
-    if (address.row < freeze.rows) {
-      return address.column < freeze.columns ? "topLeft" : "top";
+    if (!split) {
+      if (address.row < freeze.rows) {
+        return address.column < freeze.columns ? "topLeft" : "top";
+      }
+      return address.column < freeze.columns ? "left" : "body";
     }
-    return address.column < freeze.columns ? "left" : "body";
+    const rect = getCellRect(address);
+    if (rect) {
+      for (const paneId of ["body", "top", "left", "topLeft"] as const) {
+        const clip = clips[paneId];
+        if (clip.width <= 0 || clip.height <= 0) continue;
+        if (intersectRect(projectSheetRectToPane(rect, paneId), clip)) return paneId;
+      }
+    }
+    return "body";
   }
 
   function getCellRect(address: CellAddress): Rect | null {
@@ -393,21 +465,10 @@ export function createSheetViewportLayout(options: {
     };
   }
 
-  function getCellViewportRect(address: CellAddress): Rect | null {
+  function getCellViewportRect(address: CellAddress, pane?: FrozenPaneId): Rect | null {
     const rect = getCellRect(address);
     if (!rect) return null;
-    return {
-      x:
-        address.column < freeze.columns
-          ? rect.x
-          : frozenViewportWidth + rect.x - frozenWidth - bodyScrollPosition.x,
-      y:
-        address.row < freeze.rows
-          ? rect.y
-          : frozenViewportHeight + rect.y - frozenHeight - bodyScrollPosition.y,
-      width: rect.width,
-      height: rect.height,
-    };
+    return projectSheetRectToPane(rect, pane ?? getPaneForAddress(address));
   }
 
   function getMergedRangeAt(address: CellAddress): CellRange | null {
@@ -442,14 +503,17 @@ export function createSheetViewportLayout(options: {
     ) {
       return null;
     }
-    const x =
-      point.x < frozenViewportWidth
-        ? point.x
-        : frozenWidth + bodyScrollPosition.x + point.x - frozenViewportWidth;
-    const y =
-      point.y < frozenViewportHeight
-        ? point.y
-        : frozenHeight + bodyScrollPosition.y + point.y - frozenViewportHeight;
+    const inPrimaryX = point.x < primaryWidth;
+    const inPrimaryY = point.y < primaryHeight;
+    const paneId: FrozenPaneId = inPrimaryY
+      ? inPrimaryX
+        ? "topLeft"
+        : "top"
+      : inPrimaryX
+        ? "left"
+        : "body";
+    const x = paneScrolls[paneId].x + (point.x - clips[paneId].x);
+    const y = paneScrolls[paneId].y + (point.y - clips[paneId].y);
     const column = options.getColumnAtOffset
       ? options.getColumnAtOffset(x)
       : columns
@@ -558,6 +622,7 @@ export function createSheetViewportLayout(options: {
     const normalized = normalizeRange(range);
     const paneRects: SheetViewportPaneRangeRect[] = [];
     for (const paneId of ["topLeft", "top", "left", "body"] as const) {
+      if (clips[paneId].width <= 0 || clips[paneId].height <= 0) continue;
       const rowBounds = paneRows[paneId];
       const columnBounds = paneColumns[paneId];
       const fragmentBounds = {
@@ -578,18 +643,7 @@ export function createSheetViewportLayout(options: {
       }
       const sheetRect = getRangeRectFromBounds(fragmentBounds);
       if (!sheetRect) continue;
-      const rect: Rect = {
-        x:
-          paneId === "topLeft" || paneId === "left"
-            ? sheetRect.x
-            : frozenViewportWidth + sheetRect.x - frozenWidth - bodyScrollPosition.x,
-        y:
-          paneId === "topLeft" || paneId === "top"
-            ? sheetRect.y
-            : frozenViewportHeight + sheetRect.y - frozenHeight - bodyScrollPosition.y,
-        width: sheetRect.width,
-        height: sheetRect.height,
-      };
+      const rect = projectSheetRectToPane(sheetRect, paneId);
       const clipped = intersectRect(rect, clips[paneId]);
       if (clipped) paneRects.push({ paneId, rect, clippedRect: clipped });
     }
@@ -603,10 +657,30 @@ export function createSheetViewportLayout(options: {
     }));
   }
 
-  function getScrollPositionForAddress(address: CellAddress): Point {
+  function getScrollPositionForAddress(address: CellAddress, pane?: FrozenPaneId): Point {
     const anchor = getAnchorForAddress(address);
     const targetRange = getMergedRangeAt(address) ?? { start: anchor, end: anchor };
     const rect = getRangeRect(targetRange);
+    if (split) {
+      const paneId = pane ?? "body";
+      const clip = clips[paneId];
+      const currentScroll = paneScrolls[paneId];
+      if (!rect) return { ...currentScroll };
+      let x = currentScroll.x;
+      let y = currentScroll.y;
+      if (clip.width > 0) {
+        if (rect.x < x) x = rect.x;
+        else if (rect.x + rect.width > x + clip.width) x = rect.x + rect.width - clip.width;
+      }
+      if (clip.height > 0) {
+        if (rect.y < y) y = rect.y;
+        else if (rect.y + rect.height > y + clip.height) y = rect.y + rect.height - clip.height;
+      }
+      return {
+        x: clamp(x, 0, Math.max(0, totalSize.width - clip.width)),
+        y: clamp(y, 0, Math.max(0, totalSize.height - clip.height)),
+      };
+    }
     if (!rect) return { ...bodyScrollPosition };
 
     let x = bodyScrollPosition.x;
@@ -634,7 +708,7 @@ export function createSheetViewportLayout(options: {
   function forEachVisibleCell(
     callback: (address: CellAddress, paneId: FrozenPaneId) => void,
   ): void {
-    if (!options.mergeResolver) {
+    if (!options.mergeResolver && !split) {
       for (const paneId of ["topLeft", "top", "left", "body"] as const) {
         const pane = panes[paneId];
         for (const row of pane.rows) {
@@ -650,7 +724,8 @@ export function createSheetViewportLayout(options: {
       const pane = panes[paneId];
       for (const row of pane.rows) {
         for (const column of pane.columns) {
-          const anchor = getAnchorForAddress({ row: row.index, column: column.index });
+          const address = { row: row.index, column: column.index };
+          const anchor = options.mergeResolver ? getAnchorForAddress(address) : address;
           const key = `${anchor.row}:${anchor.column}`;
           if (visited.has(key)) continue;
           visited.add(key);
@@ -666,6 +741,7 @@ export function createSheetViewportLayout(options: {
     frozenSize,
     nativeScrollSize,
     panes,
+    ...(split ? { split } : {}),
     viewportSize,
     getTotalSize: () => ({ ...totalSize }),
     getCellRect,

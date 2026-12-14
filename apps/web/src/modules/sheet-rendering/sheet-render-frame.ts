@@ -44,18 +44,24 @@ export function createSheetRenderFrame(
   const panes = {} as Record<FrozenPaneId, RenderPane>;
   for (const id of ["topLeft", "top", "left", "body"] as const) {
     const pane = layout.panes[id];
+    const scroll = pane.scroll ?? {
+      x:
+        id === "topLeft" || id === "left"
+          ? (layout.split?.scrollX.primary ?? 0)
+          : (layout.split?.scrollX.secondary ??
+            layout.frozenSize.width + layout.bodyScrollPosition.x),
+      y:
+        id === "topLeft" || id === "top"
+          ? (layout.split?.scrollY.primary ?? 0)
+          : (layout.split?.scrollY.secondary ??
+            layout.frozenSize.height + layout.bodyScrollPosition.y),
+    };
     panes[id] = {
       id,
       clip: pane.clip,
       translation: {
-        x:
-          id === "topLeft" || id === "left"
-            ? 0
-            : pane.clip.x - layout.frozenSize.width - layout.bodyScrollPosition.x,
-        y:
-          id === "topLeft" || id === "top"
-            ? 0
-            : pane.clip.y - layout.frozenSize.height - layout.bodyScrollPosition.y,
+        x: pane.clip.x - scroll.x,
+        y: pane.clip.y - scroll.y,
       },
     };
   }

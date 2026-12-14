@@ -6,6 +6,13 @@ export type FreezePanes = {
   columns: number;
 };
 
+export type SheetSplitPanes = Readonly<{
+  splitX: number;
+  splitY: number;
+  scrollX: Readonly<{ primary: number; secondary: number }>;
+  scrollY: Readonly<{ primary: number; secondary: number }>;
+}>;
+
 export type FrozenPaneId = "topLeft" | "top" | "left" | "body";
 
 export type FrozenPane = {

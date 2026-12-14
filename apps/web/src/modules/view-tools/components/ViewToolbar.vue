@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { Eye, Maximize2, Minimize2, FileText, Table2, RotateCcw } from "lucide-vue-next";
+import { Eye, Grid2x2, Maximize2, Minimize2, FileText, Table2, RotateCcw } from "lucide-vue-next";
 import { computed, useId } from "vue";
 import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
-import { useAppI18n } from "../../../shared/i18n";
+import { useAppI18n, type MessageKey, type MessageParams } from "../../../shared/i18n";
 import { vNativeControl } from "../../../shared/tdesign/native-control";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
 import RibbonToolbar from "../../../shared/ribbon/RibbonToolbar.vue";
@@ -20,6 +20,7 @@ export interface ViewToolbarActions {
   fitSelection(): void;
   freeze(mode: "panes" | "rows" | "columns" | "top-row" | "first-column"): void;
   unfreeze(): void;
+  toggleSplit?: () => void;
 }
 
 const props = defineProps<{
@@ -31,6 +32,7 @@ const props = defineProps<{
   freezeDisabled: boolean;
   activeCell: { row: number; column: number };
   freezePanes: { rows: number; columns: number };
+  splitActive?: boolean;
 }>();
 const showFormulaBar = defineModel<boolean>("showFormulaBar", { required: true });
 const showHeaders = defineModel<boolean>("showHeaders", { required: true });
@@ -44,6 +46,9 @@ const showPageMargins = defineModel<boolean>("showPageMargins", { default: false
 const showPageWhiteSpace = defineModel<boolean>("showPageWhiteSpace", { default: true });
 const pageRulerUnit = defineModel<"mm" | "cm" | "in">("pageRulerUnit", { default: "cm" });
 const { t } = useAppI18n();
+function tr(key: string, params?: MessageParams): string {
+  return t(key as unknown as MessageKey, params);
+}
 const rulerUnitSelectId = `view-ruler-unit-${useId()}`;
 const pageRulerUnitOptions = computed(() => [
   { label: t("pageLayout.unitMillimetres"), value: "mm" },
@@ -207,6 +212,17 @@ const pageRulerUnitOptions = computed(() => [
         @freeze="actions.freeze"
         @unfreeze="actions.unfreeze"
       />
+      <RibbonButton
+        variant="tall"
+        :label="tr(splitActive ? 'viewTools.unsplit' : 'viewTools.split')"
+        :text="tr(splitActive ? 'viewTools.unsplit' : 'viewTools.split')"
+        :title="tr('viewTools.splitTooltip')"
+        :pressed="viewMode === 'normal' && Boolean(splitActive)"
+        :disabled="viewMode !== 'normal'"
+        data-view-tool="split"
+        @activate="actions.toggleSplit?.()"
+        ><Grid2x2 aria-hidden="true"
+      /></RibbonButton>
     </section>
   </RibbonToolbar>
 </template>
