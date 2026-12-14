@@ -31,6 +31,106 @@ function ownData(value: object, key: string): unknown {
   return field.value;
 }
 
+const supportedElementTypes = new Set([
+  "column",
+  "bar",
+  "line",
+  "area",
+  "pie",
+  "doughnut",
+  "scatter",
+  "radar",
+  "combo",
+]);
+
+function comboHasColumnSeries(chart: SheetChart): boolean {
+  try {
+    const format = "format" in chart ? ownData(chart, "format") : undefined;
+    const rawSeries =
+      format && typeof format === "object" && !Array.isArray(format) && "series" in format
+        ? ownData(format, "series")
+        : undefined;
+    const lineIds = new Set<string>();
+    if (Array.isArray(rawSeries)) {
+      for (let i = 0; i < rawSeries.length; i++) {
+        const item = ownData(rawSeries, String(i));
+        if (item && typeof item === "object" && !Array.isArray(item)) {
+          const id = ownData(item, "id");
+          const drawType = "drawType" in item ? ownData(item, "drawType") : undefined;
+          if (typeof id === "string" && drawType === "line") lineIds.add(id);
+        }
+      }
+    }
+    const hiddenIds = new Set<string>();
+    if ("seriesFilter" in chart) {
+      const filter = ownData(chart, "seriesFilter");
+      if (
+        filter &&
+        typeof filter === "object" &&
+        !Array.isArray(filter) &&
+        "hiddenSeriesIds" in filter
+      ) {
+        const ids = ownData(filter, "hiddenSeriesIds");
+        if (Array.isArray(ids)) {
+          for (let i = 0; i < ids.length; i++) {
+            const id = ownData(ids, String(i));
+            if (typeof id === "string") hiddenIds.add(id);
+          }
+        }
+      }
+    }
+    if ("source" in chart) {
+      const source = ownData(chart, "source");
+      if (!source || typeof source !== "object" || Array.isArray(source)) return false;
+      const entries = ownData(source, "series");
+      if (!Array.isArray(entries)) return false;
+      for (let i = 0; i < entries.length; i++) {
+        const entry = ownData(entries, String(i));
+        if (!entry || typeof entry !== "object") return false;
+        const id = ownData(entry, "id");
+        if (typeof id === "string" && !hiddenIds.has(id) && !lineIds.has(id)) return true;
+      }
+      return false;
+    }
+    const range = ownData(chart, "range");
+    if (!range || typeof range !== "object") return false;
+    const start = ownData(range, "start") as Record<string, unknown>;
+    const end = ownData(range, "end") as Record<string, unknown>;
+    const seriesBy = ownData(chart, "seriesBy");
+    if (seriesBy !== "rows" && seriesBy !== "columns") return false;
+    const header = ownData(chart, seriesBy === "rows" ? "headerRow" : "headerColumn");
+    const axis = seriesBy === "rows" ? "row" : "column";
+    const first = Number(ownData(start, axis)) + Number(header);
+    const last = Number(ownData(end, axis));
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last < first) return false;
+    const boundByIndex = new Map<number, string>();
+    if ("rectangleSeries" in chart) {
+      const rect = ownData(chart, "rectangleSeries");
+      if (rect && typeof rect === "object" && seriesBy in rect) {
+        const list = ownData(rect, seriesBy);
+        if (Array.isArray(list)) {
+          for (let i = 0; i < list.length; i++) {
+            const entry = ownData(list, String(i));
+            if (entry && typeof entry === "object") {
+              const index = ownData(entry, "index");
+              const id = ownData(entry, "id");
+              if (typeof index === "number" && typeof id === "string") boundByIndex.set(index, id);
+            }
+          }
+        }
+      }
+    }
+    for (let idx = first; idx <= last; idx++) {
+      const id = boundByIndex.get(idx);
+      if (id !== undefined && hiddenIds.has(id)) continue;
+      if (id === undefined || !lineIds.has(id)) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A leaf capability gate, not a generic permission to serialize all elements.
  * Inspect descriptors before reads so rejected payloads cannot invoke getters.
@@ -51,7 +151,8 @@ export function unsupportedNativeChartElements(chart: SheetChart): readonly stri
     }
     const type = ownData(chart, "type");
     if (
-      !["column", "bar", "line"].includes(type as string) ||
+      typeof type !== "string" ||
+      !supportedElementTypes.has(type) ||
       "pivotTableId" in chart ||
       "dataCache" in chart
     )
@@ -61,6 +162,9 @@ export function unsupportedNativeChartElements(chart: SheetChart): readonly stri
       labels = ownData(chart, "labels");
     if (typeof title !== "string" || typeof legend !== "boolean" || typeof labels !== "boolean")
       return ["elements"];
+    const cartesian = ["column", "bar", "line", "area", "combo"].includes(type);
+    const hasColumnLabels =
+      type === "column" || type === "bar" || (type === "combo" && comboHasColumnSeries(chart));
     const issues = new Set<string>();
     const reject = (key: (typeof elementKeys)[number]) => issues.add(`elements.${key}`);
     if (Object.hasOwn(fields, "titlePosition")) {
@@ -88,14 +192,25 @@ export function unsupportedNativeChartElements(chart: SheetChart): readonly stri
         typeof value !== "string" ||
         !Object.hasOwn(nativeLabelPositions, value) ||
         !labels ||
-        type === "line"
+        !hasColumnLabels
       )
         reject("labelPosition");
     }
+    if (Object.hasOwn(fields, "labelContent")) {
+      const value = fields.labelContent;
+      if (value !== "value" && !(value === "seriesAndValue" && labels && cartesian))
+        reject("labelContent");
+    }
+    if (Object.hasOwn(fields, "labelScope")) {
+      const value = fields.labelScope;
+      if (
+        value !== "all" &&
+        !((value === "lastCategory" || value === "lastSeries") && labels && cartesian)
+      )
+        reject("labelScope");
+    }
     for (const [key, defaultValue] of [
       ["dataTable", "none"],
-      ["labelContent", "value"],
-      ["labelScope", "all"],
       ["trendline", "none"],
       ["errorBars", "none"],
     ] as const)

@@ -531,7 +531,7 @@ describe("prepareXlsxImages", () => {
         {
           id: "combo-1",
           kind: "chart",
-          chart: { type: "combo" } as never,
+          chart: { type: "treemap" } as never,
         } as never,
       ];
       await expect(prepareDirect(comboChartSnapshot, unusedAssets)).rejects.toMatchObject({

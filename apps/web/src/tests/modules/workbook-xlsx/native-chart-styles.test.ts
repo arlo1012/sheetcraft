@@ -133,9 +133,9 @@ describe("native chart style Web preparation", () => {
     const f = fixture(),
       get = vi.fn();
     f.drawing.chart.format!.title!.fontFamily = "Arial, sans-serif";
-    f.drawing.chart.format!.valueAxis!.min = 0;
+    f.drawing.chart.format!.valueAxis!.numberFormat = { kind: "custom", code: "0.000" };
     const fields = unsupportedNativeChartStyles(f.drawing.chart);
-    expect(fields).toEqual(["format.title.fontFamily", "format.valueAxis.min"]);
+    expect(fields).toEqual(["format.title.fontFamily", "format.valueAxis.numberFormat"]);
     await expect(
       prepareXlsxImages(serializeWorkbook(f.workbook), { get, put: vi.fn() }),
     ).rejects.toMatchObject({

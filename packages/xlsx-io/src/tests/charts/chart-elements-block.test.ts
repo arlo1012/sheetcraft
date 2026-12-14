@@ -98,12 +98,12 @@ describe("chart element leaf export safety gate", () => {
     await expect(encodeXlsx(f.workbook)).rejects.toBeInstanceOf(XlsxCompatibilityError);
   });
 
-  test.each(["pie", "pivot", "cache"])(
+  test.each(["stock", "pivot", "cache"])(
     "does not admit other chart ownership or family: %s",
     (kind) => {
       const f = nativeColumnFixture();
       f.drawing.chart.elements = {};
-      if (kind === "pie") f.drawing.chart.type = "pie";
+      if (kind === "stock") f.drawing.chart.type = "stock";
       if (kind === "pivot") f.drawing.chart.pivotTableId = "pivot";
       if (kind === "cache")
         Object.defineProperty(f.drawing.chart, "dataCache", { value: undefined });

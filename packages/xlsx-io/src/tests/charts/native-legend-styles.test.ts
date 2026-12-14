@@ -168,11 +168,11 @@ test.each([
   else await expect(decodeXlsx(zipSync(entries))).rejects.toBeInstanceOf(XlsxCompatibilityError);
 });
 
-test("legend styles do not widen stacked or source chart admission", () => {
+test("legend styles do not widen unsupported chart types or broken source admission", () => {
   const f = fixture();
-  f.drawing.chart.stacked = true;
+  f.drawing.chart.type = "stock";
   expect(unsupportedNativeChartStyles(f.drawing.chart)).toEqual(["format"]);
-  f.drawing.chart.stacked = false;
+  f.drawing.chart.type = "column";
   Object.defineProperty(f.drawing.chart, "source", { value: {} });
   expect(unsupportedNativeChartStyles(f.drawing.chart)).toEqual(["format"]);
 });

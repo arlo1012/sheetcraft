@@ -251,20 +251,23 @@ describe("XLSX export image preparation", () => {
       }
       if (field === "stacked") {
         delete drawing.chart.elements;
+        drawing.chart.type = "pie";
         drawing.chart.stacked = true;
       }
       if (field === "rectangleSeries") {
         delete drawing.chart.elements;
+        drawing.chart.type = "pie";
         drawing.chart.range = { start: { row: 0, column: 0 }, end: { row: 3, column: 2 } };
         drawing.chart.rectangleSeries = { rows: [], columns: [{ index: 1, id: "range-series-1" }] };
       }
       if (field === "seriesFilter") {
         delete drawing.chart.elements;
+        drawing.chart.type = "pie";
         drawing.chart.seriesFilter = { hiddenSeriesIds: ["retired-filter-id"] };
       }
       if (field === "combo") {
         delete drawing.chart.elements;
-        drawing.chart.type = "combo";
+        drawing.chart.type = "waterfall";
       }
       getActiveSheet(f.workbook).drawings = [drawing];
       const before = serializeWorkbook(f.workbook);

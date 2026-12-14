@@ -209,7 +209,7 @@ test("new fields retain getter safety and nonordinary/secondary-axis gates", () 
   f.drawing.chart.format = { secondaryValueAxis: { title: "Title", titleText: {} } };
   expect(unsupportedNativeChartStyles(f.drawing.chart)).toContain("format.secondaryValueAxis");
   f.drawing.chart.format = { categoryAxis: { title: "Title", titleText: {} } };
-  f.drawing.chart.stacked = true;
+  f.drawing.chart.type = "stock";
   expect(unsupportedNativeChartStyles(f.drawing.chart)).toContain("format");
 });
 

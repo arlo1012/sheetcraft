@@ -15,10 +15,13 @@ test("the lightweight capability entry initializes without codec, ZIP or XML", a
   const entry = await import("../../chart-capabilities.js");
   expect(Object.keys(entry)).toEqual([
     "unsupportedNativeChartElements",
+    "isSupportedNativeChart",
     "supportsNativeLineSeriesStyles",
+    "unsupportedNativeChartIssues",
     "unsupportedNativeChartStyles",
   ]);
   const f = nativeColumnFixture();
   f.drawing.chart.elements = { titlePosition: "overlay", legendPosition: "left" };
   expect(entry.unsupportedNativeChartElements(f.drawing.chart)).toEqual([]);
+  expect(entry.isSupportedNativeChart(f.drawing.chart)).toBe(true);
 });

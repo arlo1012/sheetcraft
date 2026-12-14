@@ -1,13 +1,12 @@
+import type { CellRange, Sheet, Workbook } from "@sheetcraft/core/workbook";
 import { only, single } from "./chart-package-parts.js";
 import { attr, nodes, parseRange, type XmlNode } from "./pivot-xml.js";
 
-export function readChartCache(
-  reference: XmlNode,
+function parseChartCacheRoot(
+  root: XmlNode,
   numeric: boolean,
   sparseText = false,
 ): Array<string | number | null> {
-  const root = single(reference, numeric ? "numCache" : "strCache");
-  only(reference, ["f", numeric ? "numCache" : "strCache"]);
   only(root, numeric ? ["formatCode", "ptCount", "pt"] : ["ptCount", "pt"]);
   const countText = attr(single(root, "ptCount"), "val");
   if (!/^\d+$/.test(countText)) throw new Error("Invalid chart count.");
@@ -41,6 +40,25 @@ export function readChartCache(
     throw new Error("Incomplete chart text cache.");
   return result;
 }
+
+export function readChartCache(
+  reference: XmlNode,
+  numeric: boolean,
+  sparseText = false,
+): Array<string | number | null> {
+  const root = single(reference, numeric ? "numCache" : "strCache");
+  only(reference, ["f", numeric ? "numCache" : "strCache"]);
+  return parseChartCacheRoot(root, numeric, sparseText);
+}
+
+export function readChartLiteralCache(
+  literalNode: XmlNode,
+  numeric: boolean,
+  sparseText = false,
+): Array<string | number | null> {
+  return parseChartCacheRoot(literalNode, numeric, sparseText);
+}
+
 export function chartReferenceRange(reference: XmlNode, sheetName: string) {
   if (typeof reference.f !== "string") throw new Error("Missing chart reference.");
   const match = /^(?:'((?:[^']|'')+)'|([^'!\x5b\x5d]+))!(\$[A-Z]+\$\d+(?::\$[A-Z]+\$\d+)?)$/u.exec(
@@ -52,6 +70,23 @@ export function chartReferenceRange(reference: XmlNode, sheetName: string) {
   )
     throw new Error("Unsupported chart reference.");
   return parseRange(match[3]!);
+}
+
+export function chartSheetReferenceRange(
+  reference: XmlNode,
+  workbook: Workbook,
+): { sheet: Sheet; range: CellRange } {
+  if (typeof reference.f !== "string") throw new Error("Missing chart reference.");
+  const match = /^(?:'((?:[^']|'')+)'|([^'!\x5b\x5d]+))!(\$[A-Z]+\$\d+(?::\$[A-Z]+\$\d+)?)$/u.exec(
+    reference.f,
+  );
+  if (!match) throw new Error("Unsupported chart reference.");
+  const targetName = (match[1]?.replace(/''/g, "'") ?? match[2])!;
+  const targetSheet = [...workbook.sheets.values()].find(
+    (entry) => entry.name.toLowerCase() === targetName.toLowerCase(),
+  );
+  if (!targetSheet) throw new Error("Unknown chart reference sheet.");
+  return { sheet: targetSheet, range: parseRange(match[3]!) };
 }
 export function chartBoolean(node: XmlNode, name: string, fallback: boolean): boolean {
   if (node[name] === undefined) return fallback;

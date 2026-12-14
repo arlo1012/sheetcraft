@@ -116,8 +116,12 @@ test.each([
   ["alpha text", { title: { color: "#1234" } }, "format.title.color"],
   ["italic", { title: { italic: false } }, "format.title.italic"],
   ["sub-hundredth pt", { title: { fontSize: 15.001 } }, "format.title.fontSize"],
-  ["plot", { plot: { fill: "#fff" } }, "format.plot"],
-  ["axis bounds", { valueAxis: { min: 0 } }, "format.valueAxis.min"],
+  ["plot alpha", { plot: { fill: "#1234" } }, "format.plot.fill"],
+  [
+    "custom axis format",
+    { valueAxis: { numberFormat: { kind: "custom", code: "0.000" } } },
+    "format.valueAxis.numberFormat",
+  ],
   ["series IDs", { series: [{ id: "made-up", color: "#fff" }] }, "format.series"],
 ] as const)("blocks unsupported %s at its leaf before resources", async (_name, format, path) => {
   const f = nativeColumnFixture();

@@ -198,7 +198,7 @@ describe("ordinary native straight marker lines", () => {
   });
   test.each([
     "smooth",
-    "series-smooth",
+    "series-bogus-smooth",
     "invalid-marker-flag",
     "marker-triangle",
     "marker-size",
@@ -218,7 +218,8 @@ describe("ordinary native straight marker lines", () => {
         '<c:marker val="1"/><c:smooth val="0"/>',
         '<c:marker val="1"/><c:smooth val="1"/>',
       );
-    if (mode === "series-smooth") xml = xml.replace('<c:smooth val="0"/>', '<c:smooth val="1"/>');
+    if (mode === "series-bogus-smooth")
+      xml = xml.replace('<c:smooth val="0"/>', '<c:smooth val="bogus"/>');
     if (mode === "invalid-marker-flag")
       xml = xml.replace('<c:marker val="1"/>', '<c:marker val="2"/>');
     if (mode === "marker-triangle")

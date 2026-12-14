@@ -1,20 +1,23 @@
 import { ensureChartRangeSeriesIdentity } from "@sheetcraft/core/chart-range-series";
-import type { ChartSeriesFormat } from "@sheetcraft/core/chart-format";
-import { readNativeAxisTitle } from "./native-chart-axis-titles.js";
-import type {
-  ChartFormatSettings,
-  ChartValueAxisFormat,
-  ChartTextFormat,
-  ChartSurfaceFormat,
+import {
+  CHART_AXIS_DISPLAY_UNITS,
+  type ChartAxisDisplayUnit,
+  type ChartAxisLineFormat,
+  type ChartCategoryAxisFormat,
+  type ChartFormatSettings,
+  type ChartSeriesFormat,
+  type ChartSurfaceFormat,
+  type ChartTextFormat,
+  type ChartValueAxisFormat,
 } from "@sheetcraft/core/chart-format";
+import { readNativeAxisTitle } from "./native-chart-axis-titles.js";
 import {
   DEFAULT_CHART_PALETTE,
   resolveChartSeriesColors,
 } from "@sheetcraft/core/chart-presentation";
 import type { SheetChart } from "@sheetcraft/core/sheet-charts";
 import { single } from "./chart-package-parts.js";
-import { attr, nodes, type XmlNode } from "./pivot-xml.js";
-import { xml } from "./pivot-xml.js";
+import { attr, nodes, type XmlNode, xml } from "./pivot-xml.js";
 import {
   isNativeChartFontFamily,
   nativeChartRgb,
@@ -24,13 +27,30 @@ import type { NativeChartFontTheme } from "./workbook-theme.js";
 import { fromExcelNumberFormat } from "./number-format.js";
 import type { CompatibilityReportBuilder } from "./report.js";
 
+export type NativeChartSeriesColorMeta = {
+  id?: string;
+  colorIndex?: number;
+};
+
 export function nativeChartSeriesColors(
   chart: SheetChart,
   names: readonly string[],
+  seriesMetadata?: readonly NativeChartSeriesColorMeta[],
 ): Array<string | undefined> {
+  const palette = chart.presentation?.palette ?? DEFAULT_CHART_PALETTE;
+  const byId = new Map((chart.format?.series ?? []).map((entry) => [entry.id, entry]));
   return resolveChartSeriesColors(
-    names.map((name) => ({ name })),
-    chart.presentation?.palette ?? DEFAULT_CHART_PALETTE,
+    names.map((name, index) => {
+      const meta = seriesMetadata?.[index];
+      const explicitColor = meta?.id !== undefined ? byId.get(meta.id)?.color : undefined;
+      return {
+        name,
+        color:
+          explicitColor ??
+          (meta?.colorIndex !== undefined ? palette[meta.colorIndex % palette.length] : undefined),
+      };
+    }),
+    palette,
   );
 }
 /** Web text is in CSS px; DrawingML sz is hundredths of a point (96px = 72pt). */
@@ -131,8 +151,8 @@ function categoryLabelAngle(
   return units === 0 ? 0 : -units / 60000;
 }
 
-/** Only the legend's explicitly admitted solid paint; widths are CSS px to exact EMU. */
-export function nativeChartLegendSurface(surface?: ChartSurfaceFormat): string {
+/** Only explicitly admitted solid/transparent surface paint; widths are CSS px to exact EMU. */
+export function nativeChartSurface(surface?: ChartSurfaceFormat): string {
   if (!surface || !Object.keys(surface).length) return "";
   const paint = (value: string | undefined) =>
     value === undefined
@@ -140,7 +160,7 @@ export function nativeChartLegendSurface(surface?: ChartSurfaceFormat): string {
       : value === "transparent"
         ? "<a:noFill/>"
         : `<a:solidFill><a:srgbClr val="${nativeChartRgb(value)!}"/></a:solidFill>`;
-  // Same effective defaults as Web legend rendering. Materialize only a requested border;
+  // Same effective defaults as Web legend and plot rendering. Materialize only a requested border;
   // this does not mutate sparse Core settings or add a border for fill-only formatting.
   const stroke = surface.stroke ?? (surface.strokeWidth ? "#d1d5db" : "transparent");
   const width = surface.strokeWidth ?? (surface.stroke ? 1 : 0);
@@ -149,6 +169,19 @@ export function nativeChartLegendSurface(surface?: ChartSurfaceFormat): string {
       ? ""
       : `<a:ln w="${Math.round(width * 9525)}">${paint(stroke)}</a:ln>`;
   return `<c:spPr>${paint(surface.fill)}${line}</c:spPr>`;
+}
+export const nativeChartLegendSurface = nativeChartSurface;
+
+export function nativeChartAxisLine(line?: ChartAxisLineFormat): string {
+  if (!line || !Object.keys(line).length) return "";
+  const width = line.strokeWidth === undefined ? "" : ` w="${Math.round(line.strokeWidth * 9525)}"`;
+  const paint =
+    line.stroke === undefined
+      ? ""
+      : line.stroke === "transparent"
+        ? "<a:noFill/>"
+        : `<a:solidFill><a:srgbClr val="${nativeChartRgb(line.stroke)!}"/></a:solidFill>`;
+  return `<c:spPr><a:ln${width}>${paint}</a:ln></c:spPr>`;
 }
 
 type TextLeaf = "fontSize" | "bold" | "color" | "italic";
@@ -366,6 +399,108 @@ function uniformText(
   return Object.keys(out).length ? out : undefined;
 }
 
+function checkXmlShape(
+  node: XmlNode,
+  allowed: readonly string[],
+  path: string,
+  warn: (p: string) => void,
+): boolean {
+  let valid = true;
+  for (const key of Object.keys(node)) {
+    if (key.startsWith("@_xmlns")) continue;
+    if (key === "#text" && !String(node[key]).trim()) continue;
+    if (!allowed.includes(key)) {
+      warn(`${path}.${key.replace(/^@_/, "")}`);
+      valid = false;
+    }
+  }
+  return valid;
+}
+
+function getShapeNode(parent: XmlNode, key: string): XmlNode | undefined {
+  if (parent[key] === undefined) return;
+  if (typeof parent[key] === "string" && !parent[key].trim()) return {};
+  return single(parent, key);
+}
+
+function readPaintNode(node: XmlNode, path: string, warn: (p: string) => void): string | undefined {
+  const keys = ["noFill", "solidFill", "gradFill", "pattFill", "grpFill"].filter(
+    (key) => node[key] !== undefined,
+  );
+  if (!keys.length) return;
+  if (keys.length !== 1) {
+    warn(path);
+    return;
+  }
+  if (keys[0] === "noFill") {
+    const empty = getShapeNode(node, "noFill")!;
+    if (checkXmlShape(empty, [], path, warn)) return "transparent";
+    return;
+  }
+  const value = rgbFill(node);
+  if (!value) {
+    warn(path);
+    return;
+  }
+  const fill = single(node, "solidFill"),
+    rgb = single(fill, "srgbClr");
+  if (checkXmlShape(fill, ["srgbClr"], path, warn) && checkXmlShape(rgb, ["@_val"], path, warn))
+    return value;
+}
+
+function readSurfaceShape(
+  shape: XmlNode,
+  path: string,
+  warn: (p: string) => void,
+): ChartSurfaceFormat | undefined {
+  const surface: ChartSurfaceFormat = {};
+  checkXmlShape(shape, ["solidFill", "noFill", "ln"], path, warn);
+  const fill = readPaintNode(shape, `${path}.fill`, warn);
+  if (fill !== undefined) surface.fill = fill;
+  const line = getShapeNode(shape, "ln");
+  if (line) {
+    checkXmlShape(line, ["@_w", "solidFill", "noFill"], `${path}.stroke`, warn);
+    const stroke = readPaintNode(line, `${path}.stroke`, warn);
+    if (stroke !== undefined) surface.stroke = stroke;
+    if (line["@_w"] !== undefined) {
+      const width = Number(attr(line, "w"));
+      if (
+        /^\d+$/.test(attr(line, "w")) &&
+        Number.isSafeInteger(width) &&
+        width > 0 &&
+        width <= 304800
+      )
+        surface.strokeWidth = width / 9525;
+      else warn(`${path}.strokeWidth`);
+    }
+  }
+  return Object.keys(surface).length ? surface : undefined;
+}
+
+function readAxisLineShape(
+  axis: XmlNode,
+  path: string,
+  warn: (p: string) => void,
+): ChartAxisLineFormat | undefined {
+  const shape = getShapeNode(axis, "spPr");
+  if (!shape) return;
+  checkXmlShape(shape, ["ln"], `${path}.line`, warn);
+  const lineNode = getShapeNode(shape, "ln");
+  if (!lineNode) return;
+  checkXmlShape(lineNode, ["@_w", "solidFill", "noFill"], `${path}.line`, warn);
+  const out: ChartAxisLineFormat = {};
+  const stroke = readPaintNode(lineNode, `${path}.line.stroke`, warn);
+  if (stroke !== undefined) out.stroke = stroke;
+  if (lineNode["@_w"] !== undefined) {
+    const raw = attr(lineNode, "w");
+    const width = Number(raw);
+    if (/^\d+$/.test(raw) && Number.isSafeInteger(width) && width >= 0 && width <= 304800)
+      out.strokeWidth = width / 9525;
+    else warn(`${path}.line.strokeWidth`);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Legend-only reader: unsupported paint/text never disappears without a location. */
 function readLegendStyle(
   legend: XmlNode,
@@ -374,71 +509,15 @@ function readLegendStyle(
   themeColor?: string,
   themeFonts?: NativeChartFontTheme,
 ): NonNullable<ChartFormatSettings["legend"]> | undefined {
-  const get = (node: XmlNode, key: string): XmlNode | undefined => {
-    if (node[key] === undefined) return;
-    if (typeof node[key] === "string" && !node[key].trim()) return {};
-    return single(node, key);
-  };
+  const get = getShapeNode;
   const result: NonNullable<ChartFormatSettings["legend"]> = {};
-  const check = (node: XmlNode, allowed: readonly string[], path: string): boolean => {
-    let valid = true;
-    for (const key of Object.keys(node)) {
-      if (key.startsWith("@_xmlns")) continue;
-      if (key === "#text" && !String(node[key]).trim()) continue;
-      if (!allowed.includes(key)) {
-        warn(`${path}.${key.replace(/^@_/, "")}`);
-        valid = false;
-      }
-    }
-    return valid;
-  };
-  const paint = (node: XmlNode, path: string): string | undefined => {
-    const keys = ["noFill", "solidFill", "gradFill", "pattFill", "grpFill"].filter(
-      (key) => node[key] !== undefined,
-    );
-    if (!keys.length) return;
-    if (keys.length !== 1) {
-      warn(path);
-      return;
-    }
-    if (keys[0] === "noFill") {
-      const empty = get(node, "noFill")!;
-      if (check(empty, [], path)) return "transparent";
-      return;
-    }
-    const value = rgbFill(node);
-    if (!value) {
-      warn(path);
-      return;
-    }
-    const fill = single(node, "solidFill"),
-      rgb = single(fill, "srgbClr");
-    if (check(fill, ["srgbClr"], path) && check(rgb, ["@_val"], path)) return value;
-  };
+  const check = (node: XmlNode, allowed: readonly string[], path: string) =>
+    checkXmlShape(node, allowed, path, warn);
+  const paint = (node: XmlNode, path: string) => readPaintNode(node, path, warn);
   const shape = get(legend, "spPr");
   if (shape) {
-    const surface: ChartSurfaceFormat = {};
-    check(shape, ["solidFill", "noFill", "ln"], "format.legend.surface");
-    const fill = paint(shape, "format.legend.surface.fill");
-    if (fill !== undefined) surface.fill = fill;
-    const line = get(shape, "ln");
-    if (line) {
-      check(line, ["@_w", "solidFill", "noFill"], "format.legend.surface.stroke");
-      const stroke = paint(line, "format.legend.surface.stroke");
-      if (stroke !== undefined) surface.stroke = stroke;
-      if (line["@_w"] !== undefined) {
-        const width = Number(attr(line, "w"));
-        if (
-          /^\d+$/.test(attr(line, "w")) &&
-          Number.isSafeInteger(width) &&
-          width > 0 &&
-          width <= 304800
-        )
-          surface.strokeWidth = width / 9525;
-        else warn("format.legend.surface.strokeWidth");
-      }
-    }
-    if (Object.keys(surface).length) result.surface = surface;
+    const surface = readSurfaceShape(shape, "format.legend.surface", warn);
+    if (surface) result.surface = surface;
   }
   const body = get(legend, "txPr");
   if (body) {
@@ -507,10 +586,11 @@ function readLegendStyle(
 /** numFmt leaves are coupled: an unknown link must never activate a latent code. */
 function readValueAxisNumberFormat(
   axis: XmlNode,
+  field: "valueAxis" | "xValueAxis" | "secondaryValueAxis",
   warn: (path: string) => void,
 ): ChartValueAxisFormat {
-  const numberPath = "format.valueAxis.numberFormat";
-  const linkPath = "format.valueAxis.linkedToSource";
+  const numberPath = `format.${field}.numberFormat`;
+  const linkPath = `format.${field}.linkedToSource`;
   if (axis.numFmt === undefined) return {};
   const entries = nodes(axis.numFmt);
   if (entries.length !== 1 || Array.isArray(axis.numFmt)) {
@@ -543,6 +623,235 @@ function readValueAxisNumberFormat(
   return { numberFormat: parsed, linkedToSource };
 }
 
+function readAxisFlag(axis: XmlNode, key: string): boolean | undefined {
+  if (axis[key] === undefined) return;
+  const val = attr(single(axis, key), "val");
+  if (!["0", "1", "false", "true"].includes(val)) return;
+  return val === "1" || val === "true";
+}
+
+function readAxisNumber(node: XmlNode): number | undefined {
+  const raw = attr(node, "val");
+  if (!raw || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)) return;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function readValueAxisExtras(
+  axis: XmlNode,
+  field: "valueAxis" | "xValueAxis" | "secondaryValueAxis",
+  percentStacked: boolean,
+  warn: (path: string) => void,
+): ChartValueAxisFormat {
+  const out: ChartValueAxisFormat = {};
+  const path = `format.${field}`;
+  const scaleFactor = percentStacked ? 100 : 1;
+  if (readAxisFlag(axis, "delete") === true) out.show = false;
+  const scaling = optional(axis, "scaling");
+  if (scaling) {
+    if (
+      scaling.orientation !== undefined &&
+      attr(single(scaling, "orientation"), "val") === "maxMin"
+    )
+      out.reverse = true;
+    const rawMin = scaling.min !== undefined ? readAxisNumber(single(scaling, "min")) : undefined;
+    const rawMax = scaling.max !== undefined ? readAxisNumber(single(scaling, "max")) : undefined;
+    if (scaling.min !== undefined && rawMin === undefined) warn(`${path}.min`);
+    if (scaling.max !== undefined && rawMax === undefined) warn(`${path}.max`);
+    const min = rawMin === undefined ? undefined : rawMin * scaleFactor;
+    const max = rawMax === undefined ? undefined : rawMax * scaleFactor;
+    if (min !== undefined && max !== undefined && min >= max) {
+      warn(`${path}.min`);
+      warn(`${path}.max`);
+    } else {
+      if (min !== undefined) out.min = min;
+      if (max !== undefined) out.max = max;
+    }
+  }
+  if (axis.majorGridlines === undefined) out.majorGridlines = false;
+  if (axis.minorGridlines !== undefined) out.minorGridlines = true;
+  if (axis.majorUnit !== undefined) {
+    const unit = readAxisNumber(single(axis, "majorUnit"));
+    if (unit !== undefined && unit > 0) out.majorUnit = unit * scaleFactor;
+    else warn(`${path}.majorUnit`);
+  }
+  if (axis.minorUnit !== undefined) {
+    const unit = readAxisNumber(single(axis, "minorUnit"));
+    if (unit !== undefined && unit > 0) out.minorUnit = unit * scaleFactor;
+    else warn(`${path}.minorUnit`);
+  }
+  if (out.majorUnit !== undefined && out.minorUnit !== undefined) {
+    const split = out.majorUnit / out.minorUnit;
+    if (
+      !Number.isFinite(split) ||
+      split < 1 ||
+      split > 100 ||
+      Math.abs(split - Math.round(split)) > Number.EPSILON * 16 * Math.max(1, split)
+    ) {
+      delete out.minorUnit;
+      warn(`${path}.minorUnit`);
+    }
+  }
+  if (axis.dispUnits !== undefined) {
+    const disp = single(axis, "dispUnits");
+    const builtIn =
+      disp.builtInUnit !== undefined ? attr(single(disp, "builtInUnit"), "val") : undefined;
+    if (
+      !percentStacked &&
+      builtIn !== undefined &&
+      builtIn !== "none" &&
+      CHART_AXIS_DISPLAY_UNITS.includes(builtIn as ChartAxisDisplayUnit)
+    )
+      out.displayUnit = builtIn as ChartAxisDisplayUnit;
+    else warn(`${path}.displayUnit`);
+  }
+  const line = readAxisLineShape(axis, path, warn);
+  if (line) out.line = line;
+  return out;
+}
+
+export type NativeChartSeriesStyleMeta = {
+  drawType: "column" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter" | "radar";
+  axis: "primary" | "secondary";
+  node: XmlNode;
+};
+
+export type NativeChartReadStyleOptions = {
+  orderedSeries?: readonly NativeChartSeriesStyleMeta[];
+  barPlot?: XmlNode;
+  categoryNames?: readonly string[];
+  hasScatterLine?: boolean;
+};
+
+function readSeriesDisplayName(item: XmlNode): string {
+  const tx = single(item, "tx");
+  if (tx.v !== undefined && typeof tx.v === "string") return tx.v;
+  const cache = single(single(tx, "strRef"), "strCache");
+  return String(single(cache, "pt").v ?? "");
+}
+
+function assignSeriesFormat(
+  chart: SheetChart,
+  seriesIndex: number,
+  settings: Omit<ChartSeriesFormat, "id">,
+): void {
+  if (!Object.keys(settings).length) return;
+  let id: string;
+  if (chart.source !== undefined) {
+    id = chart.source.series[seriesIndex]!.id;
+  } else {
+    if (!chart.range) return;
+    const axis = chart.seriesBy === "rows" ? "row" : "column";
+    const first =
+      chart.range.start[axis] +
+      Number(chart.seriesBy === "rows" ? chart.headerRow : chart.headerColumn);
+    const bound = ensureChartRangeSeriesIdentity(chart, {
+      seriesBy: chart.seriesBy,
+      index: first + seriesIndex,
+    });
+    Object.assign(chart, bound.chart);
+    id = bound.id;
+  }
+  chart.format = {
+    ...chart.format,
+    series: [...(chart.format?.series ?? []), { id, ...settings }],
+  };
+}
+
+function readSeriesMarkerAndStroke(
+  chart: SheetChart,
+  item: XmlNode,
+  seriesIndex: number,
+  drawType: NativeChartSeriesStyleMeta["drawType"],
+  warn: (path: string) => void,
+): { settings: Omit<ChartSeriesFormat, "id">; color?: string } {
+  const path = `format.series[${seriesIndex}]`;
+  const settings: Omit<ChartSeriesFormat, "id"> = {};
+  let color: string | undefined;
+  const isCombo = chart.type === "combo";
+  try {
+    if (drawType === "line" || drawType === "radar") {
+      if (item.marker !== undefined) {
+        const marker = single(item, "marker");
+        const symbol = attr(single(marker, "symbol"), "val");
+        if (symbol === "none") {
+          settings.markers = false;
+          if (marker.spPr !== undefined || marker.size !== undefined)
+            warn(`${path}.markerGeometry`);
+        } else if (symbol === "circle" || symbol === "square") {
+          if (isCombo || drawType === "line")
+            settings.markerSizePt = Number(attr(single(marker, "size"), "val"));
+          if (symbol === "square") settings.markerSymbol = "square";
+        }
+      }
+      const shape = single(item, "spPr");
+      const line = single(shape, "ln");
+      color = rgbFill(line);
+      if (Object.hasOwn(line, "@_w")) {
+        const width = Number(attr(line, "w"));
+        if (
+          Number.isSafeInteger(width) &&
+          width > 0 &&
+          width <= 32 * 9525 &&
+          line.noFill === undefined
+        ) {
+          const px = width / 9525;
+          if (px !== 3) settings.strokeWidth = px;
+        } else warn(`${path}.strokeWidth`);
+      }
+      if (
+        Object.keys(line).some(
+          (key) =>
+            !["@_w", "@_cap", "solidFill", "round", "prstDash"].includes(key) &&
+            !key.startsWith("@_xmlns"),
+        ) ||
+        (line["@_cap"] !== undefined && line["@_cap"] !== "rnd")
+      )
+        warn(`${path}.strokeStyle`);
+      if (line["@_cap"] !== undefined || line.round !== undefined || shape.sp3d !== undefined)
+        warn(`${path}.strokeGeometry`);
+      if (item.marker !== undefined) {
+        const marker = single(item, "marker");
+        const symbol = attr(single(marker, "symbol"), "val");
+        if (symbol === "circle" || symbol === "square") {
+          const markerShape = optional(marker, "spPr");
+          if (color && markerShape && rgbFill(markerShape) === color) settings.markers = true;
+          else if (!isCombo) warn(`${path}.markerPaint`);
+          if (markerShape?.ln !== undefined && !isCombo) {
+            // marker stroke matches line paint cleanly in our writer; keep WPS warn rule
+          }
+          if (
+            isCombo &&
+            settings.markers === undefined &&
+            (symbol === "circle" || symbol === "square")
+          )
+            settings.markers = true;
+        } else if (symbol !== "none") warn(`${path}.markers`);
+      }
+      if (chart.type === "line" && item.smooth !== undefined) {
+        const val = attr(single(item, "smooth"), "val");
+        if (val === "1" || val === "true") settings.smooth = true;
+      }
+    } else if (drawType === "scatter") {
+      const shape = optional(item, "spPr");
+      const line = shape ? optional(shape, "ln") : undefined;
+      const lineColor = line ? rgbFill(line) : undefined;
+      const marker = optional(item, "marker");
+      const markerShape = marker ? optional(marker, "spPr") : undefined;
+      color =
+        lineColor ??
+        (markerShape ? rgbFill(markerShape) : undefined) ??
+        (shape ? rgbFill(shape) : undefined);
+    } else {
+      const shape = optional(item, "spPr");
+      if (shape) color = rgbFill(shape);
+    }
+  } catch {
+    warn(path);
+  }
+  return { settings, color };
+}
+
 /** Restore only independently representable leaves; report unresolved fonts/colors precisely. */
 /** Recover only model-owned width, size and circle/square/none markers. Other
  * geometry remains a precise style loss, never an invented model setting. */
@@ -551,7 +860,7 @@ function readNativeLineSeriesStyles(
   series: readonly XmlNode[],
   warn: (path: string) => void,
 ): void {
-  if (chart.type !== "line" || !chart.range) return;
+  if (chart.type !== "line" || (!chart.range && !chart.source)) return;
   for (const [index, item] of series.entries()) {
     const path = `format.series[${index}]`;
     const settings: Omit<ChartSeriesFormat, "id"> = {};
@@ -603,23 +912,12 @@ function readNativeLineSeriesStyles(
         else warn(`${path}.markerPaint`);
         if (markerShape?.ln !== undefined) warn(`${path}.markerStroke`);
       } else if (symbol !== "none") warn(`${path}.markers`);
+      if (item.smooth !== undefined && ["1", "true"].includes(attr(single(item, "smooth"), "val")))
+        settings.smooth = true;
     } catch {
       warn(path);
     }
-    if (!Object.keys(settings).length) continue;
-    const axis = chart.seriesBy === "rows" ? "row" : "column";
-    const first =
-      chart.range.start[axis] +
-      Number(chart.seriesBy === "rows" ? chart.headerRow : chart.headerColumn);
-    const bound = ensureChartRangeSeriesIdentity(chart, {
-      seriesBy: chart.seriesBy,
-      index: first + index,
-    });
-    Object.assign(chart, bound.chart);
-    chart.format = {
-      ...chart.format,
-      series: [...(chart.format?.series ?? []), { id: bound.id, ...settings }],
-    };
+    assignSeriesFormat(chart, index, settings);
   }
 }
 
@@ -633,15 +931,33 @@ export function readNativeChartStyles(
   report: CompatibilityReportBuilder,
   themeColor?: string,
   themeFonts?: NativeChartFontTheme,
+  options?: NativeChartReadStyleOptions,
 ): void {
   const warned = new Set<string>();
   const warn = (path: string) => warned.add(path);
-  if (nodes(family.ser).length > 16) {
+  const seriesMeta =
+    options?.orderedSeries ??
+    nodes(family.ser).map((node) => ({
+      drawType: (chart.type === "bar" || chart.type === "column"
+        ? chart.type
+        : chart.type === "line" ||
+            chart.type === "area" ||
+            chart.type === "pie" ||
+            chart.type === "doughnut" ||
+            chart.type === "scatter" ||
+            chart.type === "radar"
+          ? chart.type
+          : "column") as NativeChartSeriesStyleMeta["drawType"],
+      axis: "primary" as const,
+      node,
+    }));
+  if (seriesMeta.length > 16) {
     report.add("style-omitted", "warning", `${chartPart}.format`);
     report.add("style-omitted", "warning", `${chartPart}.presentation.palette`);
     return;
   }
   const format: ChartFormatSettings = {};
+  const percentStacked = chart.presentation?.percentStacked === true;
   const rootDefaults = bodyDefaults(optional(chartSpace, "txPr"), themeColor, themeFonts);
   if (native.title !== undefined && chart.title) {
     const title = single(native, "title");
@@ -669,22 +985,39 @@ export function readNativeChartStyles(
     )
       format.title = text;
   }
-  for (const [axisName, field] of [
-    ["catAx", "categoryAxis"],
-    ["valAx", "valueAxis"],
-  ] as const) {
-    const axis = single(plot, axisName);
-    const body = optional(axis, "txPr");
-    const text = uniformText(
-      body,
-      rootDefaults,
-      `format.${field}.text`,
-      warn,
-      themeColor,
-      themeFonts,
-    );
-    if (text) format[field] = { text };
-    const title = readNativeAxisTitle(
+  const plotShape = getShapeNode(plot, "spPr");
+  if (plotShape) {
+    const surface = readSurfaceShape(plotShape, "format.plot", warn);
+    if (surface) format.plot = surface;
+  }
+  if (chart.type === "column" || chart.type === "bar" || chart.type === "combo") {
+    const barPlot =
+      options?.barPlot ?? (plot.barChart !== undefined ? nodes(plot.barChart)[0] : undefined);
+    if (barPlot) {
+      const horizontal = chart.type === "bar";
+      const defaultGap = horizontal ? 140 : 150;
+      const defaultOverlap = chart.stacked ? 100 : horizontal ? -40 : 0;
+      const barFormat: NonNullable<ChartFormatSettings["bar"]> = {};
+      if (barPlot.gapWidth !== undefined) {
+        const val = Number(attr(single(barPlot, "gapWidth"), "val"));
+        if (Number.isSafeInteger(val) && val >= 0 && val <= 500) {
+          if (val !== defaultGap) barFormat.gapWidth = val;
+        } else warn("format.bar.gapWidth");
+      }
+      if (barPlot.overlap !== undefined) {
+        const val = Number(attr(single(barPlot, "overlap"), "val"));
+        if (Number.isSafeInteger(val) && val >= -100 && val <= 100) {
+          if (val !== defaultOverlap) barFormat.overlap = val;
+        } else warn("format.bar.overlap");
+      }
+      if (Object.keys(barFormat).length) format.bar = barFormat;
+    }
+  }
+  const readAxisTitleInto = (
+    axis: XmlNode,
+    field: "categoryAxis" | "valueAxis" | "xValueAxis" | "secondaryValueAxis",
+  ) =>
+    readNativeAxisTitle(
       axis,
       `format.${field}`,
       (path) => report.add("feature-omitted", "warning", `${chartPart}.${path}`),
@@ -700,16 +1033,73 @@ export function readNativeChartStyles(
           true,
         ),
     );
-    if (Object.keys(title).length) format[field] = { ...format[field], ...title };
-    if (field === "valueAxis") {
-      const number = readValueAxisNumberFormat(axis, warn);
-      if (Object.keys(number).length) format.valueAxis = { ...format.valueAxis, ...number };
+  const readValueAxisBlock = (
+    axis: XmlNode,
+    field: "valueAxis" | "xValueAxis" | "secondaryValueAxis",
+  ) => {
+    const body = optional(axis, "txPr");
+    const text = uniformText(
+      body,
+      rootDefaults,
+      `format.${field}.text`,
+      warn,
+      themeColor,
+      themeFonts,
+    );
+    const title = readAxisTitleInto(axis, field);
+    const number = readValueAxisNumberFormat(axis, field, warn);
+    const extras = readValueAxisExtras(axis, field, field !== "xValueAxis" && percentStacked, warn);
+    const merged: ChartValueAxisFormat = {
+      ...(text ? { text } : {}),
+      ...title,
+      ...number,
+      ...extras,
+    };
+    if (Object.keys(merged).length) format[field] = merged;
+  };
+
+  if (chart.type === "scatter") {
+    const valAxes = nodes(plot.valAx);
+    if (valAxes[0]) readValueAxisBlock(valAxes[0], "xValueAxis");
+    if (valAxes[1]) readValueAxisBlock(valAxes[1], "valueAxis");
+  } else if (chart.type !== "pie" && chart.type !== "doughnut") {
+    const catAxes = nodes(plot.catAx);
+    const valAxes = nodes(plot.valAx);
+    const primaryCat = catAxes[0];
+    if (primaryCat) {
+      const body = optional(primaryCat, "txPr");
+      const text = uniformText(
+        body,
+        rootDefaults,
+        "format.categoryAxis.text",
+        warn,
+        themeColor,
+        themeFonts,
+      );
+      const title = readAxisTitleInto(primaryCat, "categoryAxis");
+      const labelAngle = categoryLabelAngle(body, primaryCat, chart.type, warn);
+      const show = readAxisFlag(primaryCat, "delete") === true ? false : undefined;
+      const scaling = optional(primaryCat, "scaling");
+      const reverse =
+        scaling?.orientation !== undefined &&
+        attr(single(scaling, "orientation"), "val") === "maxMin"
+          ? true
+          : undefined;
+      const line = readAxisLineShape(primaryCat, "format.categoryAxis", warn);
+      const cat: ChartCategoryAxisFormat = {
+        ...(text ? { text } : {}),
+        ...title,
+        ...(labelAngle !== undefined ? { labelAngle } : {}),
+        ...(show === false ? { show: false } : {}),
+        ...(reverse ? { reverse: true } : {}),
+        ...(line ? { line } : {}),
+      };
+      if (Object.keys(cat).length) format.categoryAxis = cat;
     }
-    if (field === "categoryAxis") {
-      const labelAngle = categoryLabelAngle(body, axis, chart.type, warn);
-      if (labelAngle !== undefined) format.categoryAxis = { ...format.categoryAxis, labelAngle };
-    }
+    if (valAxes[0]) readValueAxisBlock(valAxes[0], "valueAxis");
+    if (valAxes[1]) readValueAxisBlock(valAxes[1], "secondaryValueAxis");
   }
+
   if (native.legend !== undefined) {
     const legend = readLegendStyle(
       single(native, "legend"),
@@ -721,29 +1111,58 @@ export function readNativeChartStyles(
     if (legend) format.legend = legend;
   }
   if (Object.keys(format).length) chart.format = format;
-  const series = nodes(family.ser);
-  try {
-    if (series.length > 16) throw new Error("Palette budget.");
-    const palette: string[] = [];
-    const sourceNames: string[] = [],
-      actualColors: string[] = [];
-    const names = new Map<string, string>();
-    for (const item of series) {
-      const shape = single(item, "spPr");
-      const color = rgbFill(chart.type === "line" ? single(shape, "ln") : shape);
-      if (!color) throw new Error("Unresolved native series color.");
-      // Name caches were proved by recoverSource before this function is called.
-      const cache = single(single(single(item, "tx"), "strRef"), "strCache");
-      const name = String(single(cache, "pt").v ?? "");
-      sourceNames.push(name);
-      actualColors.push(color);
-      if (name && names.has(name)) {
-        if (names.get(name) !== color)
-          throw new Error("Same-name colors need unavailable series identities.");
-      } else {
-        palette.push(color);
-        if (name) names.set(name, color);
+
+  if (chart.type === "pie" || chart.type === "doughnut") {
+    const sliceCount = options?.categoryNames?.length ?? 0;
+    const points = nodes(seriesMeta[0]?.node.dPt);
+    if (points.length && sliceCount > 0 && sliceCount <= 16) {
+      try {
+        const byIdx = new Map<number, string>();
+        for (const pt of points) {
+          const idx = Number(attr(single(pt, "idx"), "val"));
+          const spPr = optional(pt, "spPr");
+          const color = spPr ? rgbFill(spPr) : undefined;
+          if (
+            !Number.isSafeInteger(idx) ||
+            idx < 0 ||
+            idx >= sliceCount ||
+            !color ||
+            byIdx.has(idx)
+          )
+            throw new Error("Invalid pie slice paint.");
+          byIdx.set(idx, color);
+        }
+        if (byIdx.size === sliceCount) {
+          const sliceColors = Array.from({ length: sliceCount }, (_, i) => byIdx.get(i)!);
+          if (
+            sliceColors.some(
+              (c, i) => c !== DEFAULT_CHART_PALETTE[i % DEFAULT_CHART_PALETTE.length],
+            )
+          ) {
+            chart.presentation = { ...chart.presentation, palette: sliceColors };
+          }
+        }
+      } catch {
+        warn("presentation.palette");
       }
+    }
+    for (const path of warned) report.add("style-omitted", "warning", `${chartPart}.${path}`);
+    return;
+  }
+
+  const series = seriesMeta.map((entry) => entry.node);
+  const actualColors: string[] = [];
+  const sourceNames: string[] = [];
+  let canRecoverColors = true;
+  const perSeriesMetaColors: Array<string | undefined> = [];
+  try {
+    for (const [index, entry] of seriesMeta.entries()) {
+      const item = entry.node;
+      sourceNames.push(readSeriesDisplayName(item));
+      const { color } = readSeriesMarkerAndStroke(chart, item, index, entry.drawType, () => {});
+      if (!color) throw new Error("Unresolved native series color.");
+      actualColors.push(color);
+      perSeriesMetaColors.push(color);
       if (chart.type === "line") {
         const marker = optional(item, "marker");
         const markerShape = marker && optional(marker, "spPr");
@@ -755,15 +1174,93 @@ export function readNativeChartStyles(
           throw new Error("Independent marker paint.");
       }
     }
-    const defaultColors = resolveChartSeriesColors(
-      sourceNames.map((name) => ({ name })),
-      DEFAULT_CHART_PALETTE,
-    );
-    if (palette.length && actualColors.some((color, index) => color !== defaultColors[index]))
-      chart.presentation = { palette };
   } catch {
+    canRecoverColors = false;
+  }
+
+  let usedExplicitSeriesColors = false;
+  if (canRecoverColors) {
+    const palette: string[] = [];
+    const names = new Map<string, string>();
+    let paletteCompatible = true;
+    for (let i = 0; i < sourceNames.length; i++) {
+      const name = sourceNames[i]!;
+      const color = actualColors[i]!;
+      if (name && names.has(name)) {
+        if (names.get(name) !== color) {
+          paletteCompatible = false;
+          break;
+        }
+      } else {
+        palette.push(color);
+        if (name) names.set(name, color);
+      }
+    }
+    if (paletteCompatible) {
+      const defaultColors = resolveChartSeriesColors(
+        sourceNames.map((name) => ({ name })),
+        DEFAULT_CHART_PALETTE,
+      );
+      if (palette.length && actualColors.some((color, index) => color !== defaultColors[index]))
+        chart.presentation = { ...chart.presentation, palette };
+    } else if (chart.type !== "scatter" && (chart.range !== null || chart.source !== undefined)) {
+      usedExplicitSeriesColors = true;
+    } else {
+      warn("presentation.palette");
+    }
+  } else {
     warn("presentation.palette");
   }
-  readNativeLineSeriesStyles(chart, series, warn);
+
+  if (chart.type === "line") {
+    readNativeLineSeriesStyles(chart, series, warn);
+    for (const [index, entry] of seriesMeta.entries()) {
+      const color = usedExplicitSeriesColors ? perSeriesMetaColors[index] : undefined;
+      if (entry.axis !== "secondary" && !color) continue;
+      let targetId: string | undefined;
+      if (chart.source !== undefined) targetId = chart.source.series[index]?.id;
+      else if (chart.range) {
+        const axis = chart.seriesBy === "rows" ? "row" : "column";
+        const first =
+          chart.range.start[axis] +
+          Number(chart.seriesBy === "rows" ? chart.headerRow : chart.headerColumn);
+        targetId = chart.rectangleSeries?.[chart.seriesBy]?.find(
+          (binding) => binding.index === first + index,
+        )?.id;
+      }
+      const existing = targetId
+        ? chart.format?.series?.find((item) => item.id === targetId)
+        : undefined;
+      const patch: Omit<ChartSeriesFormat, "id"> = {
+        ...(entry.axis === "secondary" ? { axis: "secondary" } : {}),
+        ...(color ? { color } : {}),
+      };
+      if (existing) Object.assign(existing, patch);
+      else assignSeriesFormat(chart, index, patch);
+    }
+  } else {
+    for (const [index, entry] of seriesMeta.entries()) {
+      const settings: Omit<ChartSeriesFormat, "id"> = {};
+      if (chart.type === "combo") {
+        if (entry.drawType === "line") {
+          settings.drawType = "line";
+          const lineInfo = readSeriesMarkerAndStroke(chart, entry.node, index, "line", warn);
+          Object.assign(settings, lineInfo.settings);
+        }
+        if (entry.axis === "secondary") settings.axis = "secondary";
+      } else {
+        if (entry.axis === "secondary") settings.axis = "secondary";
+        if (entry.drawType === "radar") {
+          const radarInfo = readSeriesMarkerAndStroke(chart, entry.node, index, "radar", warn);
+          if (radarInfo.settings.strokeWidth !== undefined)
+            settings.strokeWidth = radarInfo.settings.strokeWidth;
+          if (radarInfo.settings.markers === false) settings.markers = false;
+        }
+      }
+      if (usedExplicitSeriesColors && perSeriesMetaColors[index])
+        settings.color = perSeriesMetaColors[index];
+      assignSeriesFormat(chart, index, settings);
+    }
+  }
   for (const path of warned) report.add("style-omitted", "warning", `${chartPart}.${path}`);
 }

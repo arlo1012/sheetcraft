@@ -232,7 +232,7 @@ describe("bounded native elements and malformed inputs", () => {
     ],
     [
       "different label content",
-      (xml: string) => xml.replace('<c:showSerName val="0"/>', '<c:showSerName val="1"/>'),
+      (xml: string) => xml.replace('<c:showCatName val="0"/>', '<c:showCatName val="1"/>'),
     ],
   ] as const)("omits %s atomically with a located warning", async (_name, change) => {
     const f = nativeColumnFixture();

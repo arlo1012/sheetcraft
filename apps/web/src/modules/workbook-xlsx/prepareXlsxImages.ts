@@ -6,11 +6,7 @@ import {
   isSupportedNativePictureFrame,
   assertNativePictureSourceOrientation,
 } from "@sheetcraft/xlsx-io/picture-capabilities";
-import {
-  supportsNativeLineSeriesStyles,
-  unsupportedNativeChartElements,
-  unsupportedNativeChartStyles,
-} from "@sheetcraft/xlsx-io/chart-capabilities";
+import { unsupportedNativeChartIssues } from "@sheetcraft/xlsx-io/chart-capabilities";
 import { isPictureGroup } from "@sheetcraft/core/picture-group";
 import { PICTURE_PROPERTY_KEYS, type PictureProperties } from "@sheetcraft/core/picture-properties";
 import { formatFormulaAddress, type CellImage } from "@sheetcraft/core/formula";
@@ -125,75 +121,54 @@ function assertSheetDrawingsSupport(
   drawings: readonly SheetDrawing[] | undefined,
 ): void {
   for (const drawing of drawings ?? []) {
-    if (
-      drawing.kind === "chart" &&
-      Object.getOwnPropertyDescriptor(drawing.chart, "type")?.value === "combo"
-    ) {
-      const location = `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.type`;
-      throw new XlsxWorkerFailure("Column–Line Combo is not yet supported by XLSX export.", {
-        issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
-      });
-    }
-    if (drawing.kind === "chart") {
-      const fields = unsupportedNativeChartStyles(drawing.chart);
-      if (fields.length) {
-        const locations = fields.map(
-          (field) => `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.${field}`,
-        );
-        throw new XlsxWorkerFailure("Some chart style settings are not supported by XLSX export.", {
-          issues: [
-            { code: "feature-omitted", severity: "block", count: locations.length, locations },
-          ],
-        });
-      }
-    }
-    if (drawing.kind === "chart" && "seriesFilter" in drawing.chart) {
-      const location = `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.seriesFilter`;
-      throw new XlsxWorkerFailure("Chart series visibility is not yet supported by XLSX export.", {
-        issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
-      });
-    }
-    if (
-      drawing.kind === "chart" &&
-      "rectangleSeries" in drawing.chart &&
-      !supportsNativeLineSeriesStyles(drawing.chart)
-    ) {
-      const location = `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.rectangleSeries`;
-      throw new XlsxWorkerFailure("Range series identities are not yet supported by XLSX export.", {
-        issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
-      });
-    }
-
-    if (
-      drawing.kind === "chart" &&
-      drawing.chart.stacked &&
-      ["column", "bar", "line", "area"].includes(drawing.chart.type)
-    ) {
-      const field = "stacked";
-      const location = `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.${field}`;
-      throw new XlsxWorkerFailure(
-        "Chart subtypes and detailed presentation are not yet supported by XLSX export.",
-        {
-          issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
-        },
-      );
-    }
-    if (drawing.kind === "chart" && "source" in drawing.chart) {
-      const location = `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.source`;
-      throw new XlsxWorkerFailure(
-        "Custom chart series sources are not yet supported by XLSX export.",
-        {
-          issues: [{ code: "feature-omitted", severity: "block", count: 1, locations: [location] }],
-        },
-      );
-    }
     if (drawing.kind !== "chart") continue;
-    const fields = unsupportedNativeChartElements(drawing.chart);
+    if ("pivotTableId" in drawing.chart || "dataCache" in drawing.chart) {
+      const pivotLocation = `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart`;
+      if ("rectangleSeries" in drawing.chart) {
+        throw new XlsxWorkerFailure(
+          "Range series identities are not yet supported by XLSX export.",
+          {
+            issues: [
+              {
+                code: "feature-omitted",
+                severity: "block",
+                count: 1,
+                locations: [`${pivotLocation}.rectangleSeries`],
+              },
+            ],
+          },
+        );
+      }
+      if (drawing.chart.stacked && ["column", "bar", "line", "area"].includes(drawing.chart.type)) {
+        throw new XlsxWorkerFailure(
+          "Chart subtypes and detailed presentation are not yet supported by XLSX export.",
+          {
+            issues: [
+              {
+                code: "feature-omitted",
+                severity: "block",
+                count: 1,
+                locations: [`${pivotLocation}.stacked`],
+              },
+            ],
+          },
+        );
+      }
+      continue;
+    }
+    const fields = unsupportedNativeChartIssues(drawing.chart);
+    if (
+      !("source" in drawing.chart) &&
+      Object.getOwnPropertyDescriptor(drawing.chart, "range")?.value === null &&
+      fields.every((field) => field === "range")
+    ) {
+      continue;
+    }
     if (!fields.length) continue;
     const locations = fields.map(
       (field) => `${sheetName}.drawings[${JSON.stringify(drawing.id)}].chart.${field}`,
     );
-    throw new XlsxWorkerFailure("Some chart element settings are not supported by XLSX export.", {
+    throw new XlsxWorkerFailure("Some chart settings are not yet supported by XLSX export.", {
       issues: [{ code: "feature-omitted", severity: "block", count: locations.length, locations }],
     });
   }

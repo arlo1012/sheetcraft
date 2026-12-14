@@ -7,10 +7,16 @@ import { normalizeSheetDrawing, type SheetChartDrawing } from "@sheetcraft/core/
 import {
   createWorkbookEvaluator,
   getCellContent,
+  type CellRange,
   type Sheet,
   type Workbook,
 } from "@sheetcraft/core/workbook";
-import { columnChartXml, validXmlText, type ColumnChartSource } from "./column-chart-xml.js";
+import {
+  columnChartXml,
+  validXmlText,
+  type ColumnChartSeriesSourceRef,
+  type ColumnChartSource,
+} from "./column-chart-xml.js";
 import {
   addDrawingContentType,
   appendNativeChartDrawing,
@@ -64,6 +70,48 @@ export function writeNativeColumnChart(
   );
 }
 
+const SUPPORTED_ORDINARY_CHART_TYPES = new Set([
+  "column",
+  "bar",
+  "line",
+  "area",
+  "pie",
+  "doughnut",
+  "scatter",
+  "radar",
+  "combo",
+]);
+
+function vectorRangeHasHiddenCells(target: Sheet, span: CellRange): boolean {
+  const vertical = span.start.column === span.end.column;
+  if (
+    vertical ? target.hiddenColumns?.has(span.start.column) : target.hiddenRows?.has(span.start.row)
+  )
+    return true;
+  for (let row = span.start.row; row <= span.end.row; row++)
+    for (let column = span.start.column; column <= span.end.column; column++)
+      if (target.hiddenRows?.has(row) || target.hiddenColumns?.has(column)) return true;
+  return false;
+}
+
+function vectorRangeHasOnlyNumericOrBlank(
+  target: Sheet,
+  evaluator: ReturnType<typeof createWorkbookEvaluator>,
+  span: CellRange,
+): boolean {
+  for (let row = span.start.row; row <= span.end.row; row++)
+    for (let column = span.start.column; column <= span.end.column; column++) {
+      const cell = { row, column };
+      const value = evaluator.getComputedValue(cell);
+      if (
+        !(typeof value === "number" && Number.isFinite(value)) &&
+        !(value === null && getCellContent(target, cell) === null)
+      )
+        return false;
+    }
+  return true;
+}
+
 export function ordinaryColumnChartSource(
   workbook: Workbook,
   sheet: Sheet,
@@ -75,15 +123,100 @@ export function ordinaryColumnChartSource(
   } catch {
     return;
   }
+  if (
+    chart.pivotTableId !== undefined ||
+    chart.dataCache !== undefined ||
+    !SUPPORTED_ORDINARY_CHART_TYPES.has(chart.type) ||
+    (chart.stacked && !["column", "bar", "line", "area"].includes(chart.type)) ||
+    ![sheet.name, chart.title].every(validXmlText)
+  )
+    return;
+  const evaluator = createWorkbookEvaluator(workbook, sheet.id);
+  const sheetById = new Map([...workbook.sheets.values()].map((entry) => [entry.id, entry]));
+
+  if (chart.source !== undefined) {
+    const src = chart.source;
+    const data = getSheetChartData(sheet, chart, evaluator, (id) => sheetById.get(id));
+    if (
+      data.diagnostics?.some(
+        (entry) => entry.code === "broken-reference" || entry.code === "length-mismatch",
+      ) ||
+      !data.series.length ||
+      !data.categories.length ||
+      !data.series.some((entry) => entry.values.some((value) => value !== null)) ||
+      [...data.categories, ...data.series.map((entry) => entry.name)].some(
+        (value) => value.length > 32767 || !validXmlText(value),
+      )
+    )
+      return;
+    let categoryRange: CellRange | null = null;
+    let categorySheetName: string | undefined;
+    if (src.categories.kind === "range") {
+      const catSheet = sheetById.get(src.categories.sheetId);
+      if (!catSheet || !src.categories.range || !validXmlText(catSheet.name)) return;
+      if (!chart.showHidden && vectorRangeHasHiddenCells(catSheet, src.categories.range)) return;
+      categoryRange = src.categories.range;
+      categorySheetName = catSheet.name;
+    }
+    const sourceById = new Map(src.series.map((entry) => [entry.id, entry]));
+    const seriesRefs: ColumnChartSeriesSourceRef[] = [];
+    const valueRanges: CellRange[] = [];
+    const nameRanges: Array<CellRange | null> = [];
+    for (const active of data.series) {
+      const entry = active.id !== undefined ? sourceById.get(active.id) : undefined;
+      if (!entry) return;
+      let nameRange: CellRange | null = null;
+      let nameSheetName = sheet.name;
+      const nameLiteral = entry.name.kind === "literal";
+      if (entry.name.kind === "cell") {
+        const target = sheetById.get(entry.name.sheetId);
+        if (!target || !entry.name.cell || !validXmlText(target.name)) return;
+        nameRange = { start: entry.name.cell, end: entry.name.cell };
+        nameSheetName = target.name;
+      }
+      let valueRange: CellRange | null = null;
+      let valueSheetName = sheet.name;
+      if (entry.values.kind === "range") {
+        const target = sheetById.get(entry.values.sheetId);
+        if (!target || !entry.values.range || !validXmlText(target.name)) return;
+        if (!chart.showHidden && vectorRangeHasHiddenCells(target, entry.values.range)) return;
+        const targetEvaluator = evaluator.forSheet ? evaluator.forSheet(target.id) : evaluator;
+        if (
+          chart.type !== "column" &&
+          !vectorRangeHasOnlyNumericOrBlank(target, targetEvaluator, entry.values.range)
+        )
+          return;
+        valueRange = entry.values.range;
+        valueSheetName = target.name;
+        valueRanges.push(valueRange);
+      } else {
+        valueRanges.push({ start: { row: 0, column: 0 }, end: { row: 0, column: 0 } });
+      }
+      nameRanges.push(nameRange);
+      seriesRefs.push({
+        valueRange,
+        valueSheetName,
+        ...(entry.values.kind === "literal" ? { valueLiterals: [...active.values] } : {}),
+        nameRange,
+        nameSheetName,
+        nameLiteral,
+      });
+    }
+    return {
+      data,
+      valueRanges,
+      nameRanges,
+      categoryRange,
+      ...(categorySheetName ? { categorySheetName } : {}),
+      names: data.series.map((entry) => entry.name),
+      seriesRefs,
+    };
+  }
+
   const range = chart.range;
   if (
     !range ||
-    chart.pivotTableId !== undefined ||
-    chart.dataCache !== undefined ||
-    (chart.type !== "column" && chart.type !== "line" && chart.type !== "bar") ||
-    chart.stacked ||
-    (range.end.row - range.start.row + 1) * (range.end.column - range.start.column + 1) > 10000 ||
-    ![sheet.name, chart.title].every(validXmlText)
+    (range.end.row - range.start.row + 1) * (range.end.column - range.start.column + 1) > 10000
   )
     return;
   const firstRow = range.start.row + Number(chart.headerRow);
@@ -117,7 +250,7 @@ export function ordinaryColumnChartSource(
   )
     return;
   const byColumns = chart.seriesBy === "columns";
-  const valueRanges = byColumns
+  const allValueRanges = byColumns
     ? columns.map((column) => ({
         start: { row: firstRow, column },
         end: { row: range.end.row, column },
@@ -126,7 +259,7 @@ export function ordinaryColumnChartSource(
         start: { row, column: firstColumn },
         end: { row, column: range.end.column },
       }));
-  const nameRanges = byColumns
+  const allNameRanges = byColumns
     ? columns.map((column) =>
         chart.headerRow
           ? { start: { row: range.start.row, column }, end: { row: range.start.row, column } }
@@ -137,41 +270,29 @@ export function ordinaryColumnChartSource(
           ? { start: { row, column: range.start.column }, end: { row, column: range.start.column } }
           : null,
       );
-  const categoryRange = byColumns
-    ? chart.headerColumn
-      ? {
-          start: { row: firstRow, column: range.start.column },
-          end: { row: range.end.row, column: range.start.column },
-        }
-      : null
-    : chart.headerRow
-      ? {
-          start: { row: range.start.row, column: firstColumn },
-          end: { row: range.start.row, column: range.end.column },
-        }
-      : null;
-  const evaluator = createWorkbookEvaluator(workbook, sheet.id);
-  // Actual line/bar producers prove numeric points and genuinely blank gaps.
-  // No cached-text-zero normalization is inferred for these new families.
+  const categoryRange =
+    chart.type === "scatter"
+      ? null
+      : byColumns
+        ? chart.headerColumn
+          ? {
+              start: { row: firstRow, column: range.start.column },
+              end: { row: range.end.row, column: range.start.column },
+            }
+          : null
+        : chart.headerRow
+          ? {
+              start: { row: range.start.row, column: firstColumn },
+              end: { row: range.start.row, column: range.end.column },
+            }
+          : null;
   if (
     chart.type !== "column" &&
-    valueRanges.some((span) => {
-      for (let row = span.start.row; row <= span.end.row; row++)
-        for (let column = span.start.column; column <= span.end.column; column++) {
-          const cell = { row, column };
-          const value = evaluator.getComputedValue(cell);
-          if (
-            !(typeof value === "number" && Number.isFinite(value)) &&
-            !(value === null && getCellContent(sheet, cell) === null)
-          )
-            return true;
-        }
-      return false;
-    })
+    allValueRanges.some((span) => !vectorRangeHasOnlyNumericOrBlank(sheet, evaluator, span))
   )
     return;
   // This slice proves text/blank labels, not native date/numeric category axes.
-  const labelCells = nameRanges.flatMap((span) => (span ? [span.start] : []));
+  const labelCells = allNameRanges.flatMap((span) => (span ? [span.start] : []));
   if (categoryRange) {
     for (let row = categoryRange.start.row; row <= categoryRange.end.row; row++)
       for (let column = categoryRange.start.column; column <= categoryRange.end.column; column++)
@@ -185,15 +306,56 @@ export function ordinaryColumnChartSource(
   )
     return;
   const data = getSheetChartData(sheet, chart, evaluator);
+  if (!data.series.length) return;
+  const isScatter = chart.type === "scatter";
+  const expectedSeriesCount = isScatter
+    ? allValueRanges.length === 1
+      ? 2
+      : allValueRanges.length
+    : undefined;
+  let valueRanges = allValueRanges;
+  let nameRanges = allNameRanges;
+  if (chart.seriesFilter?.hiddenSeriesIds.length && !isScatter) {
+    const selectedIndices = data.series.map((entry) => entry.rangeBand?.index);
+    if (selectedIndices.some((idx) => idx === undefined)) return;
+    const firstBand = byColumns ? firstColumn : firstRow;
+    valueRanges = selectedIndices.map((idx) => allValueRanges[idx! - firstBand]!);
+    nameRanges = selectedIndices.map((idx) => allNameRanges[idx! - firstBand]!);
+  } else if (expectedSeriesCount !== undefined && data.series.length !== expectedSeriesCount) {
+    return;
+  } else if (!isScatter && data.series.length !== allValueRanges.length) {
+    return;
+  }
   if (
     data.categories.length !== (byColumns ? rows.length : columns.length) ||
-    data.series.length !== valueRanges.length ||
     !data.series.some((series) => series.values.some((value) => value !== null)) ||
     [...data.categories, ...data.series.map((series) => series.name)].some(
       (value) => value.length > 32767 || !validXmlText(value),
     )
   )
     return;
+  if (isScatter) {
+    const hasPhysicalX = allValueRanges.length > 1;
+    return {
+      data,
+      valueRanges: allValueRanges,
+      nameRanges: allNameRanges,
+      categoryRange: null,
+      names: data.series.map((series) => series.name),
+      ...(hasPhysicalX
+        ? {
+            xValueRange: allValueRanges[0]!,
+            xValueSheetName: sheet.name,
+            xName: data.series[0]!.name,
+            xNameRange: allNameRanges[0] ?? null,
+            xNumberFormat: data.series[0]!.numberFormat,
+          }
+        : {
+            xValueRange: null,
+            xValueLiterals: [...data.series[0]!.values],
+          }),
+    };
+  }
   return {
     data,
     valueRanges,

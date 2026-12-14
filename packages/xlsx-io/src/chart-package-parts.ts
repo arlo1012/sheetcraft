@@ -164,6 +164,27 @@ function inspectStrictRoot(
     "plotArea",
     "barChart",
     "lineChart",
+    "areaChart",
+    "pieChart",
+    "pie3DChart",
+    "doughnutChart",
+    "ofPieChart",
+    "scatterChart",
+    "radarChart",
+    "view3D",
+    "rotX",
+    "rotY",
+    "perspective",
+    "firstSliceAng",
+    "holeSize",
+    "ofPieType",
+    "splitType",
+    "splitPos",
+    "secondPieSize",
+    "scatterStyle",
+    "radarStyle",
+    "explosion",
+    "dPt",
     "marker",
     "symbol",
     "size",
@@ -176,10 +197,14 @@ function inspectStrictRoot(
     "tx",
     "strRef",
     "strCache",
+    "strLit",
     "numRef",
     "numCache",
+    "numLit",
     "cat",
     "val",
+    "xVal",
+    "yVal",
     "f",
     "v",
     "pt",
@@ -202,6 +227,7 @@ function inspectStrictRoot(
     "roundedCorners",
     "autoTitleDeleted",
     "dLbls",
+    "dLbl",
     "dLblPos",
     "delete",
     "showLegendKey",
@@ -210,6 +236,7 @@ function inspectStrictRoot(
     "showSerName",
     "showPercent",
     "showBubbleSize",
+    "separator",
     "showLeaderLines",
     "varyColors",
     "invertIfNegative",
@@ -220,8 +247,11 @@ function inspectStrictRoot(
     "showDLblsOverMax",
     "scaling",
     "orientation",
+    "min",
+    "max",
     "axPos",
     "majorGridlines",
+    "minorGridlines",
     "numFmt",
     "majorTickMark",
     "minorTickMark",
@@ -232,6 +262,11 @@ function inspectStrictRoot(
     "lblOffset",
     "noMultiLvlLbl",
     "crossBetween",
+    "majorUnit",
+    "minorUnit",
+    "dispUnits",
+    "builtInUnit",
+    "dispUnitsLbl",
     "spPr",
     "txPr",
     "printSettings",
@@ -434,6 +469,16 @@ function inspectStrictRoot(
           (key) => key.startsWith("@_xmlns") || key === "@_val" || key === "#text",
         ) &&
         (node["#text"] === undefined || String(node["#text"]).trim() === "");
+      const booleanFlag =
+        ["0", "1", "false", "true"].includes(String(node["@_val"] ?? "")) &&
+        Object.keys(node).every(
+          (key) => key.startsWith("@_xmlns") || key === "@_val" || key === "#text",
+        ) &&
+        (node["#text"] === undefined || String(node["#text"]).trim() === "");
+      const pieLabelLeaderPath =
+        /^chartSpace\/chart\/plotArea\/(?:pieChart|pie3DChart|doughnutChart|ofPieChart)(?:\/ser)?\/dLbls$/.test(
+          path,
+        );
       const inertLabelLeaf =
         ordinary &&
         ns === C15_NS &&
@@ -444,7 +489,20 @@ function inspectStrictRoot(
         namespace === CHART_NS &&
         ((ns === CHART_NS &&
           localName === "showLeaderLines" &&
-          (!ordinary || path !== LABEL_SERIES_PATH || !falseFlag)) ||
+          (!ordinary ||
+            !((path === LABEL_SERIES_PATH && falseFlag) || (pieLabelLeaderPath && booleanFlag)))) ||
+          (localName === "dPt" &&
+            (!ordinary ||
+              ns !== CHART_NS ||
+              !/^chartSpace\/chart\/plotArea\/(?:pieChart|pie3DChart|doughnutChart|ofPieChart)\/ser$/.test(
+                path,
+              ))) ||
+          (localName === "view3D" &&
+            (!ordinary || ns !== CHART_NS || path !== "chartSpace/chart")) ||
+          ((localName === "numLit" || localName === "strLit") &&
+            (!ordinary ||
+              ns !== CHART_NS ||
+              !/^chartSpace\/chart\/plotArea\/[^/]+\/ser\/(?:cat|val|xVal|yVal)$/.test(path))) ||
           (path === C15_LABEL_PATH && !inertLabelLeaf) ||
           (localName === "ext" &&
             path === `${LABEL_SERIES_PATH}/extLst` &&
@@ -495,10 +553,9 @@ function inspectStrictRoot(
         localName === "prstDash" &&
         (ns !== ART_NS ||
           !ordinary ||
-          ![
-            "chartSpace/chart/plotArea/lineChart/ser/spPr/ln",
-            "chartSpace/chart/plotArea/lineChart/ser/marker/spPr/ln",
-          ].includes(ancestors.join("/")) ||
+          !/^chartSpace\/chart\/plotArea\/(?:lineChart|scatterChart|radarChart)\/ser(?:\/marker)?\/spPr\/ln$/.test(
+            ancestors.join("/"),
+          ) ||
           node["@_val"] !== "solid" ||
           Object.keys(node).some(
             (key) => key !== "@_val" && key !== "#text" && !key.startsWith("@_xmlns"),
@@ -1148,6 +1205,7 @@ export async function collectNativeChartParts(
       only(nativeChart, [
         "title",
         "autoTitleDeleted",
+        "view3D",
         "plotArea",
         "legend",
         "plotVisOnly",
@@ -1181,79 +1239,392 @@ export async function collectNativeChartParts(
           reject();
       }
       const plot = single(nativeChart, "plotArea");
-      only(plot, ["layout", "barChart", "lineChart", "catAx", "valAx", "spPr"]);
-      const line = plot.lineChart !== undefined;
-      if (line && (plot.barChart !== undefined || kind !== "ordinary")) reject();
-      const bar = single(plot, line ? "lineChart" : "barChart");
-      // C1 ordinary label placement does not expand the PivotChart reader.
-      if (kind === "pivot" && nodes(bar.dLbls).some((labels) => labels.dLblPos !== undefined))
-        reject();
-      only(
-        bar,
-        line
-          ? ["grouping", "varyColors", "ser", "dLbls", "marker", "smooth", "axId"]
-          : ["barDir", "grouping", "varyColors", "ser", "dLbls", "gapWidth", "overlap", "axId"],
-      );
-      if (
-        (!line &&
-          (!["col", "bar"].includes(attr(single(bar, "barDir"), "val")) ||
-            (kind === "pivot" && attr(single(bar, "barDir"), "val") !== "col"))) ||
-        attr(single(bar, "grouping"), "val") !== (line ? "standard" : "clustered")
-      )
-        reject();
-      const categoryAxis = single(plot, "catAx");
-      const valueAxis = single(plot, "valAx");
-      const categoryId = attr(single(categoryAxis, "axId"), "val");
-      const valueId = attr(single(valueAxis, "axId"), "val");
-      const axisIds = nodes(bar.axId).map((node) => attr(node, "val"));
-      if (
-        ![categoryId, valueId].every(
-          (id) => /^\d+$/.test(id) && Number.isSafeInteger(Number(id)),
-        ) ||
-        categoryId === valueId ||
-        axisIds.length !== 2 ||
-        axisIds[0] !== categoryId ||
-        axisIds[1] !== valueId ||
-        attr(single(categoryAxis, "crossAx"), "val") !== valueId ||
-        attr(single(valueAxis, "crossAx"), "val") !== categoryId
-      )
-        reject();
-      const series = nodes(bar.ser);
-      if (values(bar.ser).length !== series.length) reject();
-      if (!series.length || series.length > 10000) reject();
-      for (const [index, seriesNode] of series.entries()) {
+      if (kind === "pivot") {
+        if (nativeChart.view3D !== undefined) reject();
+        only(plot, ["layout", "barChart", "catAx", "valAx", "spPr"]);
+        const bar = single(plot, "barChart");
+        // C1 ordinary label placement does not expand the PivotChart reader.
+        if (nodes(bar.dLbls).some((labels) => labels.dLblPos !== undefined)) reject();
+        only(bar, [
+          "barDir",
+          "grouping",
+          "varyColors",
+          "ser",
+          "dLbls",
+          "gapWidth",
+          "overlap",
+          "axId",
+        ]);
         if (
-          kind === "pivot" &&
-          nodes(seriesNode.dLbls).some((labels) => labels.dLblPos !== undefined)
+          attr(single(bar, "barDir"), "val") !== "col" ||
+          attr(single(bar, "grouping"), "val") !== "clustered"
         )
           reject();
-        only(
-          seriesNode,
-          line
-            ? ["idx", "order", "tx", "spPr", "marker", "dLbls", "cat", "val", "smooth"]
-            : ["idx", "order", "tx", "spPr", "invertIfNegative", "dLbls", "cat", "val"],
+        const categoryAxis = single(plot, "catAx");
+        const valueAxis = single(plot, "valAx");
+        const categoryId = attr(single(categoryAxis, "axId"), "val");
+        const valueId = attr(single(valueAxis, "axId"), "val");
+        const axisIds = nodes(bar.axId).map((node) => attr(node, "val"));
+        if (
+          ![categoryId, valueId].every(
+            (id) => /^\d+$/.test(id) && Number.isSafeInteger(Number(id)),
+          ) ||
+          categoryId === valueId ||
+          axisIds.length !== 2 ||
+          axisIds[0] !== categoryId ||
+          axisIds[1] !== valueId ||
+          attr(single(categoryAxis, "crossAx"), "val") !== valueId ||
+          attr(single(valueAxis, "crossAx"), "val") !== categoryId
+        )
+          reject();
+        const series = nodes(bar.ser);
+        if (values(bar.ser).length !== series.length) reject();
+        if (!series.length || series.length > 10000) reject();
+        for (const [index, seriesNode] of series.entries()) {
+          if (nodes(seriesNode.dLbls).some((labels) => labels.dLblPos !== undefined)) reject();
+          only(seriesNode, [
+            "idx",
+            "order",
+            "tx",
+            "spPr",
+            "invertIfNegative",
+            "dLbls",
+            "cat",
+            "val",
+          ]);
+          if (
+            attr(single(seriesNode, "idx"), "val") !== String(index) ||
+            attr(single(seriesNode, "order"), "val") !== String(index)
+          )
+            reject();
+        }
+      } else {
+        only(plot, [
+          "layout",
+          "barChart",
+          "lineChart",
+          "areaChart",
+          "pieChart",
+          "pie3DChart",
+          "doughnutChart",
+          "ofPieChart",
+          "scatterChart",
+          "radarChart",
+          "catAx",
+          "valAx",
+          "spPr",
+        ]);
+        const plotKeys = [
+          "barChart",
+          "lineChart",
+          "areaChart",
+          "pieChart",
+          "pie3DChart",
+          "doughnutChart",
+          "ofPieChart",
+          "scatterChart",
+          "radarChart",
+        ] as const;
+        const plotEntries: Array<{ key: (typeof plotKeys)[number]; node: XmlNode }> = [];
+        for (const key of plotKeys) {
+          if (plot[key] === undefined) continue;
+          const items = nodes(plot[key]);
+          if (values(plot[key]).length !== items.length || !items.length) reject();
+          for (const item of items) plotEntries.push({ key, node: item });
+        }
+        if (!plotEntries.length) reject();
+        const pieKey = plotEntries.find((entry) =>
+          ["pieChart", "pie3DChart", "doughnutChart", "ofPieChart"].includes(entry.key),
         );
-        if (line) {
-          const marker = single(seriesNode, "marker");
-          // The observed marker stroke belongs to one shape, never competing spPr payloads.
-          if (marker.spPr !== undefined) single(marker, "spPr");
-          if (nodes(seriesNode.spPr).some((shape) => shape.sp3d !== undefined)) {
-            const shape = single(seriesNode, "spPr");
-            const contour = single(shape, "sp3d");
-            const width = attr(single(shape, "ln"), "w");
+        if (pieKey) {
+          if (plotEntries.length !== 1 || plot.catAx !== undefined || plot.valAx !== undefined)
+            reject();
+          if (pieKey.key !== "pie3DChart" && nativeChart.view3D !== undefined) reject();
+          if (pieKey.key === "pie3DChart" && nativeChart.view3D !== undefined)
+            only(single(nativeChart, "view3D"), ["rotX", "rotY", "perspective"]);
+          const allowedPlot =
+            pieKey.key === "pieChart"
+              ? ["varyColors", "ser", "dLbls", "firstSliceAng"]
+              : pieKey.key === "pie3DChart"
+                ? ["varyColors", "ser", "dLbls"]
+                : pieKey.key === "doughnutChart"
+                  ? ["varyColors", "ser", "dLbls", "firstSliceAng", "holeSize"]
+                  : [
+                      "ofPieType",
+                      "varyColors",
+                      "ser",
+                      "dLbls",
+                      "splitType",
+                      "splitPos",
+                      "secondPieSize",
+                    ];
+          only(pieKey.node, allowedPlot);
+          if (pieKey.key === "doughnutChart" && pieKey.node.holeSize !== undefined) {
+            const hole = attr(single(pieKey.node, "holeSize"), "val");
+            if (!/^\d+$/.test(hole) || Number(hole) < 10 || Number(hole) > 90) reject();
+          }
+          if (pieKey.key === "ofPieChart") {
+            if (!["pie", "bar"].includes(attr(single(pieKey.node, "ofPieType"), "val"))) reject();
             if (
-              attr(contour, "contourW") !== width ||
-              !Number.isSafeInteger(Number(width)) ||
-              Number(width) > 32 * 9525
+              pieKey.node.splitType !== undefined &&
+              !["pos", "auto"].includes(attr(single(pieKey.node, "splitType"), "val"))
             )
               reject();
           }
+          const series = nodes(pieKey.node.ser);
+          if (values(pieKey.node.ser).length !== series.length) reject();
+          if (!series.length || (pieKey.key !== "doughnutChart" && series.length !== 1)) reject();
+          for (const [index, seriesNode] of series.entries()) {
+            only(seriesNode, [
+              "idx",
+              "order",
+              "tx",
+              "spPr",
+              "invertIfNegative",
+              "dPt",
+              "dLbls",
+              "explosion",
+              "cat",
+              "val",
+            ]);
+            for (const point of nodes(seriesNode.dPt))
+              only(point, ["idx", "invertIfNegative", "explosion", "spPr"]);
+            if (
+              attr(single(seriesNode, "idx"), "val") !== String(index) ||
+              attr(single(seriesNode, "order"), "val") !== String(index)
+            )
+              reject();
+          }
+        } else {
+          if (nativeChart.view3D !== undefined) reject();
+          const scatter = plotEntries.find((entry) => entry.key === "scatterChart");
+          const radar = plotEntries.find((entry) => entry.key === "radarChart");
+          if (scatter) {
+            if (plotEntries.length !== 1 || plot.catAx !== undefined) reject();
+            const valAxes = nodes(plot.valAx);
+            if (values(plot.valAx).length !== 2 || valAxes.length !== 2) reject();
+            only(scatter.node, ["scatterStyle", "varyColors", "ser", "dLbls", "axId"]);
+            if (
+              !["marker", "smoothMarker", "smooth", "lineMarker", "line"].includes(
+                attr(single(scatter.node, "scatterStyle"), "val"),
+              )
+            )
+              reject();
+            const firstId = attr(single(valAxes[0]!, "axId"), "val");
+            const secondId = attr(single(valAxes[1]!, "axId"), "val");
+            const axisIds = nodes(scatter.node.axId).map((node) => attr(node, "val"));
+            if (
+              ![firstId, secondId].every(
+                (id) => /^\d+$/.test(id) && Number.isSafeInteger(Number(id)),
+              ) ||
+              firstId === secondId ||
+              axisIds.length !== 2 ||
+              axisIds[0] !== firstId ||
+              axisIds[1] !== secondId ||
+              attr(single(valAxes[0]!, "crossAx"), "val") !== secondId ||
+              attr(single(valAxes[1]!, "crossAx"), "val") !== firstId
+            )
+              reject();
+            const series = nodes(scatter.node.ser);
+            if (
+              values(scatter.node.ser).length !== series.length ||
+              !series.length ||
+              series.length > 10000
+            )
+              reject();
+            for (const [index, seriesNode] of series.entries()) {
+              only(seriesNode, [
+                "idx",
+                "order",
+                "tx",
+                "spPr",
+                "marker",
+                "dLbls",
+                "xVal",
+                "yVal",
+                "smooth",
+              ]);
+              if (
+                attr(single(seriesNode, "idx"), "val") !== String(index) ||
+                attr(single(seriesNode, "order"), "val") !== String(index)
+              )
+                reject();
+            }
+          } else if (radar) {
+            if (plotEntries.length !== 1) reject();
+            const categoryAxis = single(plot, "catAx");
+            const valueAxis = single(plot, "valAx");
+            const categoryId = attr(single(categoryAxis, "axId"), "val");
+            const valueId = attr(single(valueAxis, "axId"), "val");
+            only(radar.node, ["radarStyle", "varyColors", "ser", "dLbls", "axId"]);
+            if (
+              !["standard", "marker", "filled"].includes(
+                attr(single(radar.node, "radarStyle"), "val"),
+              )
+            )
+              reject();
+            const axisIds = nodes(radar.node.axId).map((node) => attr(node, "val"));
+            if (
+              ![categoryId, valueId].every(
+                (id) => /^\d+$/.test(id) && Number.isSafeInteger(Number(id)),
+              ) ||
+              categoryId === valueId ||
+              axisIds.length !== 2 ||
+              axisIds[0] !== categoryId ||
+              axisIds[1] !== valueId ||
+              attr(single(categoryAxis, "crossAx"), "val") !== valueId ||
+              attr(single(valueAxis, "crossAx"), "val") !== categoryId
+            )
+              reject();
+            const series = nodes(radar.node.ser);
+            if (
+              values(radar.node.ser).length !== series.length ||
+              !series.length ||
+              series.length > 10000
+            )
+              reject();
+            for (const [index, seriesNode] of series.entries()) {
+              only(seriesNode, ["idx", "order", "tx", "spPr", "marker", "dLbls", "cat", "val"]);
+              if (
+                attr(single(seriesNode, "idx"), "val") !== String(index) ||
+                attr(single(seriesNode, "order"), "val") !== String(index)
+              )
+                reject();
+            }
+          } else {
+            // barChart / lineChart / areaChart (single, secondary-axis, or combo barChart+lineChart)
+            const hasArea = plotEntries.some((entry) => entry.key === "areaChart");
+            const hasBarOrLine = plotEntries.some(
+              (entry) => entry.key === "barChart" || entry.key === "lineChart",
+            );
+            if ((hasArea && hasBarOrLine) || plotEntries.length > 4) reject();
+            const catAxes = nodes(plot.catAx);
+            const valAxes = nodes(plot.valAx);
+            if (
+              values(plot.catAx).length !== catAxes.length ||
+              values(plot.valAx).length !== valAxes.length ||
+              catAxes.length < 1 ||
+              catAxes.length > 2 ||
+              valAxes.length < 1 ||
+              valAxes.length > 2
+            )
+              reject();
+            const axisMap = new Map<string, { role: "cat" | "val"; crossAx: string }>();
+            for (const [role, list] of [
+              ["cat", catAxes],
+              ["val", valAxes],
+            ] as const) {
+              for (const axis of list) {
+                const id = attr(single(axis, "axId"), "val");
+                const cross = attr(single(axis, "crossAx"), "val");
+                if (!/^\d+$/.test(id) || !Number.isSafeInteger(Number(id)) || axisMap.has(id))
+                  reject();
+                axisMap.set(id, { role, crossAx: cross });
+              }
+            }
+            for (const axis of axisMap.values()) {
+              const target = axisMap.get(axis.crossAx);
+              if (!target || target.role === axis.role) reject();
+            }
+            const seenIndices = new Set<number>();
+            let totalSeries = 0;
+            const singlePlot = plotEntries.length === 1;
+            for (const entry of plotEntries) {
+              if (entry.key === "barChart") {
+                only(entry.node, [
+                  "barDir",
+                  "grouping",
+                  "varyColors",
+                  "ser",
+                  "dLbls",
+                  "gapWidth",
+                  "overlap",
+                  "axId",
+                ]);
+                if (
+                  !["col", "bar"].includes(attr(single(entry.node, "barDir"), "val")) ||
+                  !["clustered", "stacked", "percentStacked"].includes(
+                    attr(single(entry.node, "grouping"), "val"),
+                  )
+                )
+                  reject();
+              } else if (entry.key === "lineChart") {
+                only(entry.node, [
+                  "grouping",
+                  "varyColors",
+                  "ser",
+                  "dLbls",
+                  "marker",
+                  "smooth",
+                  "axId",
+                ]);
+                if (
+                  !["standard", "stacked", "percentStacked"].includes(
+                    attr(single(entry.node, "grouping"), "val"),
+                  )
+                )
+                  reject();
+              } else {
+                only(entry.node, ["grouping", "varyColors", "ser", "dLbls", "axId"]);
+                if (
+                  !["standard", "stacked", "percentStacked"].includes(
+                    attr(single(entry.node, "grouping"), "val"),
+                  )
+                )
+                  reject();
+              }
+              const axisIds = nodes(entry.node.axId).map((node) => attr(node, "val"));
+              if (
+                axisIds.length !== 2 ||
+                axisMap.get(axisIds[0]!)?.role !== "cat" ||
+                axisMap.get(axisIds[1]!)?.role !== "val" ||
+                (catAxes.length === 2 && axisMap.get(axisIds[0]!)!.crossAx !== axisIds[1]!) ||
+                (catAxes.length === 2 && axisMap.get(axisIds[1]!)!.crossAx !== axisIds[0]!)
+              )
+                reject();
+              const series = nodes(entry.node.ser);
+              if (values(entry.node.ser).length !== series.length || !series.length) reject();
+              totalSeries += series.length;
+              for (const [index, seriesNode] of series.entries()) {
+                only(
+                  seriesNode,
+                  entry.key === "lineChart"
+                    ? ["idx", "order", "tx", "spPr", "marker", "dLbls", "cat", "val", "smooth"]
+                    : entry.key === "barChart"
+                      ? ["idx", "order", "tx", "spPr", "invertIfNegative", "dLbls", "cat", "val"]
+                      : ["idx", "order", "tx", "spPr", "dLbls", "cat", "val"],
+                );
+                if (entry.key === "lineChart") {
+                  const marker = single(seriesNode, "marker");
+                  if (marker.spPr !== undefined) single(marker, "spPr");
+                  if (nodes(seriesNode.spPr).some((shape) => shape.sp3d !== undefined)) {
+                    const shape = single(seriesNode, "spPr");
+                    const contour = single(shape, "sp3d");
+                    const width = attr(single(shape, "ln"), "w");
+                    if (
+                      attr(contour, "contourW") !== width ||
+                      !Number.isSafeInteger(Number(width)) ||
+                      Number(width) > 32 * 9525
+                    )
+                      reject();
+                  }
+                }
+                const idx = attr(single(seriesNode, "idx"), "val");
+                const order = attr(single(seriesNode, "order"), "val");
+                if (singlePlot) {
+                  if (idx !== String(index) || order !== String(index)) reject();
+                } else {
+                  if (!/^\d+$/.test(idx) || idx !== order || seenIndices.has(Number(idx))) reject();
+                  seenIndices.add(Number(idx));
+                }
+              }
+            }
+            if (totalSeries > 10000) reject();
+            if (!singlePlot) {
+              for (let i = 0; i < totalSeries; i++) if (!seenIndices.has(i)) reject();
+            }
+          }
         }
-        if (
-          attr(single(seriesNode, "idx"), "val") !== String(index) ||
-          attr(single(seriesNode, "order"), "val") !== String(index)
-        )
-          reject();
       }
       const companions = await rels(chartPart);
       const companionTypes = new Set<string>();

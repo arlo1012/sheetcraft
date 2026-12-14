@@ -206,28 +206,29 @@ describe("marker size fail-closed export", () => {
     },
   );
 
-  test("the effective per-series visibility overrides a global hidden default", () => {
+  test("the effective per-series visibility overrides a global hidden default", async () => {
     const f = fixture();
     f.drawing.chart.presentation = { lineMarkers: false };
     f.drawing.chart.format!.series![0]!.markers = true;
     expect(supportsNativeLineSeriesStyles(f.drawing.chart)).toBe(true);
-    // Global presentation admission remains deliberately unchanged in this slice.
-    expect(unsupportedNativeChartStyles(f.drawing.chart)).toEqual(["presentation.lineMarkers"]);
+    expect(unsupportedNativeChartStyles(f.drawing.chart)).toEqual([]);
+    const encoded = await encodeXlsx(f.workbook);
+    expect(imported(await decodeXlsx(encoded.bytes)).styles[0]).toMatchObject({
+      markers: true,
+      markerSizePt: 9,
+    });
   });
 
   test.each([
     "column",
     "bar",
     "area",
-    "radar",
     "combo",
-    "stacked",
     "pivot",
     "cache",
     "source",
     "filter",
     "dormant",
-    "unmatched-binding",
     "opposite",
     "header",
     "outside",

@@ -164,7 +164,7 @@ describe("ordinary native horizontal clustered bars", () => {
   });
   test.each([
     "axis-position",
-    "reverse-axis",
+    "bogus-orientation",
     "axis-crossing",
     "category-placement",
     "zero-gap",
@@ -178,8 +178,8 @@ describe("ordinary native horizontal clustered bars", () => {
     let xml = strFromU8(entries["xl/charts/chart1.xml"]!);
     const before = xml;
     if (mode === "axis-position") xml = xml.replace('<c:axPos val="l"/>', '<c:axPos val="b"/>');
-    if (mode === "reverse-axis")
-      xml = xml.replace('<c:orientation val="minMax"/>', '<c:orientation val="maxMin"/>');
+    if (mode === "bogus-orientation")
+      xml = xml.replace('<c:orientation val="minMax"/>', '<c:orientation val="bogus"/>');
     if (mode === "axis-crossing")
       xml = xml.replace('<c:crosses val="autoZero"/>', '<c:crosses val="max"/>');
     if (mode === "category-placement")
@@ -215,7 +215,7 @@ describe("ordinary native horizontal clustered bars", () => {
     "wrong-namespace",
     "unknown-leaf",
     "direction",
-    "stacked",
+    "bogus-grouping",
     "line-style-leaf",
   ])("retains package rejection for %s", async (mode) => {
     const f = fixture();
@@ -235,8 +235,8 @@ describe("ordinary native horizontal clustered bars", () => {
     if (mode === "unknown-leaf") xml = xml.replace("</c:barChart>", "<c:unproven/></c:barChart>");
     if (mode === "direction")
       xml = xml.replace('<c:barDir val="bar"/>', '<c:barDir val="diagonal"/>');
-    if (mode === "stacked")
-      xml = xml.replace('<c:grouping val="clustered"/>', '<c:grouping val="stacked"/>');
+    if (mode === "bogus-grouping")
+      xml = xml.replace('<c:grouping val="clustered"/>', '<c:grouping val="bogus"/>');
     if (mode === "line-style-leaf")
       xml = xml.replace("<a:noFill/>", '<a:noFill/><a:prstDash val="solid"/>');
     entries["xl/charts/chart1.xml"] = strToU8(xml);

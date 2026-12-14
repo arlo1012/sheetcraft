@@ -238,22 +238,26 @@ describe("marker symbol fail-closed export", () => {
     },
   );
 
-  test("per-series visibility does not widen family-wide hidden-marker admission", async () => {
+  test("per-series visibility overrides family-wide hidden-marker default on export", async () => {
     const f = fixture();
     f.drawing.chart.presentation = { lineMarkers: false };
     f.drawing.chart.format!.series![0]!.markers = true;
     expect(supportsNativeLineSeriesStyles(f.drawing.chart)).toBe(true);
-    expect(unsupportedNativeChartStyles(f.drawing.chart)).toEqual(["presentation.lineMarkers"]);
-    await expect(encodeXlsx(f.workbook)).rejects.toBeInstanceOf(XlsxCompatibilityError);
+    expect(unsupportedNativeChartStyles(f.drawing.chart)).toEqual([]);
+    const encoded = await encodeXlsx(f.workbook);
+    const decoded = await decodeXlsx(encoded.bytes);
+    expect(imported(decoded).styles[0]).toMatchObject({
+      markers: true,
+      markerSymbol: "square",
+      markerSizePt: 5,
+    });
   });
 
   test.each([
     "column",
     "bar",
     "area",
-    "radar",
     "combo",
-    "stacked",
     "pivot",
     "cache",
     "source",

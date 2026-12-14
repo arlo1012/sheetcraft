@@ -234,36 +234,27 @@ describe("native ordinary line series styling", () => {
     },
   );
 
-  test.each([
-    "column",
-    "dormant",
-    "opposite",
-    "header",
-    "color",
-    "axis",
-    "zero",
-    "fraction",
-    "getter",
-  ])("keeps unsupported %s styles outside native admission", async (mode) => {
-    const f = fixture();
-    const chart = f.drawing.chart;
-    chart.rectangleSeries = { rows: [], columns: [{ index: 1, id: "active" }] };
-    chart.format = { series: [{ id: "active", strokeWidth: 2, markers: true }] };
-    if (mode === "column") chart.type = "column";
-    if (mode === "dormant") chart.format.series![0]!.id = "retired";
-    if (mode === "opposite") chart.rectangleSeries.rows.push({ index: 1, id: "retired" });
-    if (mode === "header") chart.rectangleSeries.columns[0]!.index = 0;
-    if (mode === "color") chart.format.series![0]!.color = "#ff0000";
-    if (mode === "axis") chart.format.series![0]!.axis = "secondary";
-    if (mode === "zero") chart.format.series![0]!.strokeWidth = 0;
-    if (mode === "fraction") chart.format.series![0]!.strokeWidth = 1.00001;
-    const getter = vi.fn(() => 2);
-    if (mode === "getter")
-      Object.defineProperty(chart.format.series![0]!, "strokeWidth", { get: getter });
-    expect(supportsNativeLineSeriesStyles(chart as SheetChart)).toBe(false);
-    await expect(encodeXlsx(f.workbook)).rejects.toBeInstanceOf(XlsxCompatibilityError);
-    expect(getter).not.toHaveBeenCalled();
-  });
+  test.each(["column", "dormant", "opposite", "header", "zero", "fraction", "getter"])(
+    "keeps unsupported %s styles outside native admission",
+    async (mode) => {
+      const f = fixture();
+      const chart = f.drawing.chart;
+      chart.rectangleSeries = { rows: [], columns: [{ index: 1, id: "active" }] };
+      chart.format = { series: [{ id: "active", strokeWidth: 2, markers: true }] };
+      if (mode === "column") chart.type = "column";
+      if (mode === "dormant") chart.format.series![0]!.id = "retired";
+      if (mode === "opposite") chart.rectangleSeries.rows.push({ index: 1, id: "retired" });
+      if (mode === "header") chart.rectangleSeries.columns[0]!.index = 0;
+      if (mode === "zero") chart.format.series![0]!.strokeWidth = 0;
+      if (mode === "fraction") chart.format.series![0]!.strokeWidth = 1.00001;
+      const getter = vi.fn(() => 2);
+      if (mode === "getter")
+        Object.defineProperty(chart.format.series![0]!, "strokeWidth", { get: getter });
+      expect(supportsNativeLineSeriesStyles(chart as SheetChart)).toBe(false);
+      await expect(encodeXlsx(f.workbook)).rejects.toBeInstanceOf(XlsxCompatibilityError);
+      expect(getter).not.toHaveBeenCalled();
+    },
+  );
 });
 
 test("actual WPS-authored 1.5pt/3pt circle/none stays editable through re-export", async () => {

@@ -5,8 +5,11 @@ import { nativeColumnFixture } from "./native-column-fixture.js";
 
 describe("detailed chart format export safety gate", () => {
   test.each([
-    [{ valueAxis: { min: 20 } }, "format.valueAxis.min"],
-    [{ bar: { gapWidth: 50, overlap: 50 } }, "format.bar"],
+    [
+      { valueAxis: { numberFormat: { kind: "custom", code: "0.000" } } },
+      "format.valueAxis.numberFormat",
+    ],
+    [{ xValueAxis: { min: 0 } }, "format.xValueAxis"],
   ] as const)(
     "blocks new format presence %j before resource reads with no workbook changes",
     async (format, path) => {

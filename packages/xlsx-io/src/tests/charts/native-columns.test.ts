@@ -243,7 +243,7 @@ describe("ordinary native clustered-column charts", () => {
     "title-range",
     "disjoint-category",
     "stale-cache",
-    "axis-reversed",
+    "axis-bogus-orientation",
     "zero-fill-blanks",
     "series-labels",
   ])("omits unproven %s chart while preserving worksheet cells", async (mode) => {
@@ -259,8 +259,8 @@ describe("ordinary native clustered-column charts", () => {
       if (mode === "disjoint-category")
         return xml.replace("&apos;Data&apos;!$A$2:$A$4", "&apos;Data&apos;!$A$3:$A$4");
       if (mode === "stale-cache") return xml.replace("<c:v>100</c:v>", "<c:v>110</c:v>");
-      if (mode === "axis-reversed")
-        return xml.replace('orientation val="minMax"', 'orientation val="maxMin"');
+      if (mode === "axis-bogus-orientation")
+        return xml.replace('orientation val="minMax"', 'orientation val="bogus"');
       if (mode === "zero-fill-blanks")
         return xml.replace('dispBlanksAs val="gap"', 'dispBlanksAs val="zero"');
       return xml.replace("<c:cat>", '<c:dLbls><c:showVal val="1"/></c:dLbls><c:cat>');
