@@ -851,7 +851,7 @@ test.each([false, true])(
     await pane.get('[role="tab"][id$="text-box-tab"]').trigger("click");
     const textbox = () => pane.get('[id$="text-box-panel"]').getComponent(ShapeFormatTextBox);
     const sections = () => textbox().findAllComponents(FormatSection);
-    const originalPane = pane.vm;
+    const originalPaneUid = pane.vm.$.uid;
     const numeric = textbox().getComponent(NumericField);
     const retiredCommit = numeric.props("onCommit");
     const retiredContext = {
@@ -883,7 +883,7 @@ test.each([false, true])(
     });
     await flushPromises();
     pane = wrapper.getComponent(ShapeFormatPane);
-    expect(pane.vm).not.toBe(originalPane);
+    expect(pane.vm.$.uid).not.toBe(originalPaneUid);
     expect(pane.props("presentationState")).toBe(presentation);
     expect(sections().map((section) => section.props("open"))).toEqual([false, false, true]);
     expect(pane.get<HTMLElement>(".format-pane-shell__body").element.scrollTop).toBe(73);

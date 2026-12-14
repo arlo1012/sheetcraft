@@ -20,7 +20,8 @@ retain the destination definition unless Replace styles with the same name is
 selected. The merge changes only the style library, and stale imports are
 ignored after switching workbooks.
 
-Custom definitions are stored in version 14 snapshots; earlier snapshots remain
-readable. XLSX writes named cellStyleXfs/cellStyles and reads custom named styles.
+Custom definitions were originally introduced in version 14 snapshots; Core now
+writes and strictly validates `V116` (`CURRENT_SNAPSHOT_VERSION`). XLSX writes
+named cellStyleXfs/cellStyles and reads custom named styles.
 The builtin gallery is supplied by Core. The adapter currently materializes RGB
 style colors; resolving imported theme/indexed named-style colors is not covered.

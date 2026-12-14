@@ -27,17 +27,13 @@ choosing measure sorting uses an ascending or descending rule.
 
 ## Snapshot migration
 
-- The reader continues to accept workbook envelopes V1 through V43 with their
-  existing feature gates. The ordinary writer still emits V43.
-- A workbook containing a manual member rule emits V44. V44 has the V43 shape
-  plus the new sort variant, rather than a whole-document structural migration.
-- V1–V43 envelopes containing `order: "manual"` or a `members` property are
-  rejected with a version-44 requirement. The feature is not silently interpreted
-  under an old version.
-- V44 readers retain and clone manual members. Standalone sheet deserialization
-  infers the needed feature version and supports the same validation.
-- Earlier application versions cannot be assumed to read V44 documents. Removing
-  all manual rules allows the current writer to emit V43 again.
+- Manual member order was originally introduced in V44 snapshots as an
+  extension over V43. Core now writes and strictly validates `V116`
+  (`CURRENT_SNAPSHOT_VERSION`) for all workbook envelopes and rejects any
+  non-`V116` snapshot version.
+- Both workbook deserialization and standalone sheet deserialization retain,
+  clone, and enforce the same validation on manual member rules (`order: "manual"`
+  with valid `members`, rejecting `members` on ascending/descending rules).
 
 ## Verified checks, 2026-10-10 UTC
 

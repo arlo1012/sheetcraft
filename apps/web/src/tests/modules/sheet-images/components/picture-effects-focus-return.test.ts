@@ -198,7 +198,7 @@ test.each([false, true])(
       before = f.forest();
     const choice = await openChoice(f);
     const oldTrigger = f.wrapper.get('[aria-label="Effects"]').element;
-    const oldAppearance = f.wrapper.getComponent(PictureAppearanceTools).vm;
+    const oldAppearanceUid = f.wrapper.getComponent(PictureAppearanceTools).vm.$.uid;
     const oldToolbar = f.wrapper.findComponent(owned ? PictureOwnedLeafRibbon : PictureToolbar).vm
       .$;
     choice.click();
@@ -206,7 +206,7 @@ test.each([false, true])(
     const newTrigger = f.wrapper.get('[aria-label="Effects"]').element;
     expect(oldTrigger.isConnected).toBe(false);
     expect(newTrigger).not.toBe(oldTrigger);
-    expect(f.wrapper.getComponent(PictureAppearanceTools).vm).not.toBe(oldAppearance);
+    expect(f.wrapper.getComponent(PictureAppearanceTools).vm.$.uid).not.toBe(oldAppearanceUid);
     if (owned) expect(f.wrapper.getComponent(PictureOwnedLeafRibbon).vm.$).not.toBe(oldToolbar);
     else expect(f.wrapper.getComponent(PictureToolbar).vm.$).toBe(oldToolbar);
     expect(document.activeElement).toBe(newTrigger);

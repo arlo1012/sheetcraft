@@ -87,8 +87,15 @@ bun run dev -- --port 7201
 
 Mirror source ownership in `apps/web/src/tests`. Run the affected test
 directory first. Use Node tests for `core` (`bun run test:core`), `sheet-engine`
-(`bun run test:sheet-engine`), and `xlsx-io` (`bun run test:xlsx-io`);
-browser/DOM tests belong to Web.
+(`bun run test:sheet-engine`), `xlsx-io` (`bun run test:xlsx-io`), and workspace
+scripts (`bun run test:scripts`, which runs `node --test scripts/performance/sheet-canvas.test.mts`
+against built `@sheetcraft/core` exports); browser/DOM tests belong to Web.
+
+Web tests and script tests consume built package exports (`packages/*/dist`).
+`bun run test:web` runs `bun run build:packages` first, while `bun run test`
+builds the packages once before running the package suites and Web tests. When
+running Vitest directly inside `apps/web` or running `bun run test:scripts`
+standalone after package edits, ensure `bun run build:packages` has been run.
 
 Run typecheck, lint, format, build, or the full `bun run ci` gate when a shared
 contract, package boundary, build configuration, or multiple modules change.

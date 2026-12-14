@@ -245,8 +245,9 @@ concrete Vue tools and dialogs; persistent edits run through Core commands.
   when equal keys are not adjacent. Applying, replacing and removing subtotals are
   undoable document edits.
 
-JSON snapshots use version 12 and retain filters, validation, outlines,
-subtotal metadata, and duplicate-owned rules. Duplicate document operations are
+Filters, validation, outlines, subtotal metadata, and duplicate-owned rules were
+originally introduced in version 12 JSON snapshots; Core now writes and strictly
+validates `V116` (`CURRENT_SNAPSHOT_VERSION`). Duplicate document operations are
 undoable; browser-only error-check preferences do not enter workbook history. XLSX import/export handles the supported filter conditions, standard
 validation settings, and row/column outlines. XLSX export reports that
 duplicate-owned highlight/rejection rules were omitted because it does not map

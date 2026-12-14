@@ -59,9 +59,9 @@ feedback is checked against the owner again after the callback.
 
 ## Persistence and external-format boundary
 
-Internal snapshots containing local cell frames use version 53. Earlier versions
-reject the new fields; documents without them keep their previous required
-version. Normalization, cloning and equality preserve complete local geometry and
+Local cell frames were originally introduced in version 53 internal snapshots.
+Core now writes and strictly validates `V116` (`CURRENT_SNAPSHOT_VERSION`).
+Normalization, cloning and equality preserve complete local geometry and
 reject malformed records, accessors, cyclic data and excessive data trees.
 
 Native XLSX and portable JSON packaging of framed cell pictures remain explicitly

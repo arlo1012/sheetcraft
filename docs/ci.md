@@ -51,9 +51,16 @@ to test the browser runner without launching a browser. See the
 ## Full gate
 
 `bun run ci` runs formatting, lint, strict types, all package and Web unit tests,
-architecture boundaries, offline compatibility checks, public package imports,
-Worker smoke tests and production bundle budgets. The Worker tests build for
-a browser target and execute in Bun's Worker runtime.
+script unit tests (`bun run test:scripts`), architecture boundaries, offline
+compatibility checks, public package imports, Worker smoke tests and production
+bundle budgets. The Worker tests build for a browser target and execute in Bun's
+Worker runtime.
+
+Standalone Web runs via `bun run test:web` build the workspace packages first
+(`bun run build:packages`) so Web tests consume current built exports, while
+`bun run test` builds the packages once before running all package suites and Web
+tests. `bun run test:scripts` executes `node --test scripts/performance/sheet-canvas.test.mts`
+against those built `@sheetcraft/core` exports.
 
 High-risk visible interaction changes also need browser verification as
 described in [the development guide](development.md). Routine feature work

@@ -29,9 +29,9 @@ the genuine named cache source `Table1`, six records and total 520.
 
 ## Persistence and native XLSX
 
-Snapshot V43 retains optional `sourceTableId`. V1–V42 input remains supported and
-never auto-binds a matching rectangle. Older-version payloads containing the new
-field are rejected. The public `resolvePivotTableSource` supplies the authoritative
+Optional `sourceTableId` was originally introduced in snapshot V43. Core now
+writes and strictly validates `V116` (`CURRENT_SNAPSHOT_VERSION`); omitting
+`sourceTableId` never auto-binds a matching rectangle. The public `resolvePivotTableSource` supplies the authoritative
 sheet/range/table; the workbook-free range helper describes last-refresh geometry.
 
 Native export emits `worksheetSource name="CurrentTableName"` while preserving

@@ -442,12 +442,13 @@ describe("picture format pane draft ownership and real input events", () => {
       const oldEnter = component.getComponent(Input).vm.$.vnode.props!.onEnter as () => void;
       const oldEdit = component.getComponent(Input).vm.$.vnode.props!.onChange as (
         value: string,
+        context: { e: Event },
       ) => void;
       await wrapper.setProps({
         snapshot: { ...snapshot(), owner: { ...snapshot().owner, [ownerField]: "new" } },
       });
       expect(field.element.value).toBe("270");
-      oldEdit("999");
+      oldEdit("999", { e: new Event("input") });
       oldEnter();
       expect(onIntent).not.toHaveBeenCalled();
       expect(field.element.value).toBe("270");

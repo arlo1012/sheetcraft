@@ -110,10 +110,11 @@ dialog, which has four concrete tabs:
 Leaving the print area empty uses the content extent. The dialog validates the
 complete local draft before applying one undoable Core command.
 
-Core V16 snapshots save `Sheet.pageSetup` alongside table, style, and hyperlink
-metadata. Missing fields in earlier snapshots receive defaults.
-V1-V12 snapshots receive default page settings; V13 receives default header/footer
-options while preserving its existing text. Axis insert/delete/move commands
+`Sheet.pageSetup` was originally introduced in V16 snapshots alongside table,
+style, and hyperlink metadata. Core now writes and strictly validates `V116`
+(`CURRENT_SNAPSHOT_VERSION`), rejecting any non-`V116` snapshot version while
+defaulting omitted optional `pageSetup` fields inside a `V116` sheet payload.
+Axis insert/delete/move commands
 transform the print range, manual breaks, and repeated-title ranges. Sheet Engine
 owns pagination and paper projection without DOM dependencies; Web owns Canvas
 painting, text fields, and pointer interaction.

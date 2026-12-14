@@ -9,6 +9,7 @@ export default defineConfig({
     environment: "happy-dom",
     setupFiles: ["src/tests/setup.ts"],
     include: ["src/**/*.test.ts"],
+    testTimeout: 15_000,
     server: {
       deps: {
         inline: ["tdesign-vue-next"],

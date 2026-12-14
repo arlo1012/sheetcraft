@@ -46,7 +46,9 @@ document revisions.
 
 Commands provide atomic edits and undo/redo. Clearing a selection subtracts only
 that rectangle from rule scopes, retaining outside areas and the original anchor.
-Version 12 JSON snapshots preserve rules and accept previous snapshot versions.
+Conditional-formatting rules were originally introduced in version 12 JSON
+snapshots; Core now writes and strictly validates `V116`
+(`CURRENT_SNAPSHOT_VERSION`).
 Internal copy/all-format paste carries rules, rebases relative formulas, and
 replaces destination rule coverage. Values-only paste retains destination rules.
 Filtered pastes apply rules only to destination rows receiving copied cells.

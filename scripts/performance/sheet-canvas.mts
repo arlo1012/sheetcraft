@@ -23,9 +23,9 @@ import {
  * benchmarks.  It deliberately includes formatting, borders, a merge and
  * frozen panes, so a result cannot be attributed to an empty-grid fast path.
  */
-function createFixture(): WorkbookSnapshot {
-  const rows = 500;
-  const columns = 200;
+export function createFixture(options?: { rows?: number; columns?: number }): WorkbookSnapshot {
+  const rows = options?.rows ?? 500;
+  const columns = options?.columns ?? 200;
   const thinBorder = { style: "thin", color: "#94a3b8" } as const;
   const workbook = createWorkbook({
     id: "sheet-canvas-benchmark",
@@ -70,16 +70,27 @@ function createFixture(): WorkbookSnapshot {
     }
   }
 
-  setRowHeight(sheet, 0, 28);
-  setColumnWidth(sheet, 0, 128);
-  applyWorkbookCommand(
-    workbook,
-    createSetSheetFreezePanesCommand(sheet.id, { rows: 1, columns: 1 }),
-  );
-  applyWorkbookCommand(
-    workbook,
-    createMergeCellsCommand(sheet.id, { start: { row: 2, column: 2 }, end: { row: 3, column: 4 } }),
-  );
+  if (rows > 0) {
+    setRowHeight(sheet, 0, 28);
+  }
+  if (columns > 0) {
+    setColumnWidth(sheet, 0, 128);
+  }
+  if (rows > 1 && columns > 1) {
+    applyWorkbookCommand(
+      workbook,
+      createSetSheetFreezePanesCommand(sheet.id, { rows: 1, columns: 1 }),
+    );
+  }
+  if (rows > 3 && columns > 4) {
+    applyWorkbookCommand(
+      workbook,
+      createMergeCellsCommand(sheet.id, {
+        start: { row: 2, column: 2 },
+        end: { row: 3, column: 4 },
+      }),
+    );
+  }
 
   return serializeWorkbook(workbook);
 }
@@ -95,4 +106,9 @@ async function main(): Promise<void> {
   process.stdout.write(`${outputPath}\n`);
 }
 
-void main();
+if (
+  import.meta.main ||
+  (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+) {
+  void main();
+}

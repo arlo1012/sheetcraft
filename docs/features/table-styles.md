@@ -111,9 +111,9 @@ Custom styles with the same ID update tables using that definition.
 
 ## Persistence and XLSX
 
-Tables were introduced in snapshot version 13. Current snapshots use version 43,
-or version 44 when explicit manual PivotTable ordering is present; older table
-snapshots remain readable. Pre-table versions migrate to an empty table model.
+Tables were originally introduced in snapshot version 13 (with later extensions
+such as V43/V44); Core now writes and strictly validates `V116`
+(`CURRENT_SNAPSHOT_VERSION`).
 Table metadata and both custom/default style libraries survive local autosave and
 JSON reload; runtime calculation caches and editor drafts remain transient.
 Snapshots contain plain objects suitable for IndexedDB structured cloning.
