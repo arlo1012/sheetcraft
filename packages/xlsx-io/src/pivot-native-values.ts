@@ -24,6 +24,7 @@ export function nativeValueXml(
   caption: string,
   numberFormat: number,
   shared: FormulaValue[][],
+  fieldIndex = value.field,
 ): string {
   const display = value.display;
   let baseItem = 0;
@@ -41,7 +42,7 @@ export function nativeValueXml(
   const extension = extended.has(type)
     ? `<extLst><ext uri="${DATA_FIELD_EXT}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:dataField pivotShowAs="${type}"/></ext></extLst>`
     : "";
-  return `<dataField name="${xml(caption)}" fld="${value.field}" subtotal="${nativeAggregate(value.aggregate)}" numFmtId="${numberFormat}" baseField="${display?.baseField ?? 0}" baseItem="${baseItem}"${!extended.has(type) && type !== "normal" ? ` showDataAs="${type}"` : ""}>${extension}</dataField>`;
+  return `<dataField name="${xml(caption)}" fld="${fieldIndex}" subtotal="${nativeAggregate(value.aggregate)}" numFmtId="${numberFormat}" baseField="${display?.baseField ?? 0}" baseItem="${baseItem}"${!extended.has(type) && type !== "normal" ? ` showDataAs="${type}"` : ""}>${extension}</dataField>`;
 }
 export function readNativeValue(
   field: XmlNode,

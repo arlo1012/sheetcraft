@@ -6,8 +6,11 @@ import { strToU8, strFromU8 } from "fflate/browser";
 import type { Workbook, CellValue } from "@sheetcraft/core/workbook";
 import {
   MAX_PIVOT_CACHE_CELLS,
+  getPivotGroupLabels,
   getRawPivotTableSource,
   resolvePivotTableSource,
+  type PivotDateGroupUnit,
+  type PivotFieldGroup,
   type SheetPivotTable,
 } from "@sheetcraft/core/pivot-tables";
 import { isFormulaError, type FormulaValue } from "@sheetcraft/core/formula";
@@ -23,6 +26,45 @@ import {
   type XmlNode,
 } from "./pivot-xml.js";
 
+const DATE_UNIT_HEADERS: Record<PivotDateGroupUnit, string> = {
+  seconds: "Seconds",
+  minutes: "Minutes",
+  hours: "Hours",
+  days: "Days",
+  months: "Months",
+  quarters: "Quarters",
+  years: "Years",
+};
+
+export function resolveVirtualCacheHeaders(
+  rawHeaders: readonly string[],
+  groups: readonly PivotFieldGroup[] | undefined,
+): string[] {
+  if (!groups?.some((group) => group.field >= rawHeaders.length)) return [...rawHeaders];
+  const resolved = [...rawHeaders];
+  const used = new Set(rawHeaders.map((header) => header.toLowerCase()));
+  const virtualGroups = [...groups]
+    .filter((group) => group.field >= rawHeaders.length)
+    .sort((a, b) => a.field - b.field);
+  for (const group of virtualGroups) {
+    while (resolved.length <= group.field) resolved.push(`Field ${resolved.length + 1}`);
+    let name =
+      group.caption ??
+      (group.kind === "date" ? DATE_UNIT_HEADERS[group.unit] : `Group ${group.field + 1}`);
+    if (!group.caption && used.has(name.toLowerCase())) {
+      const base = rawHeaders[group.baseField ?? group.field] ?? "Field";
+      let candidate = `${base} ${name}`;
+      for (let suffix = 2; used.has(candidate.toLowerCase()); suffix += 1) {
+        candidate = `${base} ${name} (${suffix})`;
+      }
+      name = candidate;
+    }
+    used.add(name.toLowerCase());
+    resolved[group.field] = name;
+  }
+  return resolved;
+}
+
 export const pivotValueKey = (value: FormulaValue): string =>
   value === null || value === "" ? "blank" : JSON.stringify(value);
 export type PivotCache = {
@@ -31,6 +73,7 @@ export type PivotCache = {
   records: number[][];
   numberFormats: number[];
   valueNumberFormats?: Array<number | undefined>;
+  calculatedFieldNumberFormats?: number[];
 };
 export function createPivotCache(workbook: Workbook, table: SheetPivotTable): PivotCache {
   const source = table.dataCache
@@ -50,6 +93,14 @@ export function createPivotCache(workbook: Workbook, table: SheetPivotTable): Pi
       return index;
     }),
   );
+  for (const item of table.calculatedItems ?? []) {
+    if (item.field < 0 || item.field >= shared.length) continue;
+    const key = pivotValueKey(item.name);
+    if (indices[item.field]!.has(key)) continue;
+    const index = shared[item.field]!.length;
+    shared[item.field]!.push(item.name);
+    indices[item.field]!.set(key, index);
+  }
   return { headers: source.headers, shared, records, numberFormats: source.headers.map(() => 0) };
 }
 function sourceXml(workbook: Workbook, table: SheetPivotTable): string {
@@ -100,30 +151,70 @@ export function cacheDefinitionXml(
   cache: PivotCache,
   recordId: string,
 ): Uint8Array {
+  const calcFieldBase = Math.max(
+    cache.headers.length,
+    ...(table.groups?.map((group) => group.field + 1) ?? [0]),
+  );
+  const virtualHeaders = resolveVirtualCacheHeaders(cache.headers, table.groups);
+  const calculatedFields = table.calculatedFields ?? [];
+  const totalFields = calcFieldBase + calculatedFields.length;
+  const physicalFieldsXml = cache.headers.map((name, field) => {
+    const values = cache.shared[field]!;
+    const group = table.groups?.find((group) => group.field === field);
+    const date =
+      table.groups?.some(
+        (candidate) =>
+          (candidate.baseField ?? candidate.field) === field && candidate.kind === "date",
+      ) ?? false;
+    const numbers = values.filter((value): value is number => typeof value === "number");
+    const blank = values.some((value) => value === null || value === "");
+    // Office treats boolean/error items as strings for these type flags and excludes
+    // blank items from mixed types. Semi-mixed means any text/blank/boolean/error.
+    const types = new Set(
+      values
+        .filter((value) => value !== null && value !== "")
+        .map((value) => (typeof value === "number" ? (date ? "date" : "number") : "string")),
+    );
+    const numeric = types.has("number");
+    const strings = types.has("string");
+    // MS-OI29500 18.10.1.90: even containsInteger="0" requires containsNumber="1".
+    const integer = numeric ? ` containsInteger="${numbers.every(Number.isInteger) ? 1 : 0}"` : "";
+    return `<cacheField name="${xml(name)}" numFmtId="${cache.numberFormats[field] ?? 0}"><sharedItems count="${values.length}" containsSemiMixedTypes="${strings || blank ? 1 : 0}" containsNonDate="${numeric || strings ? 1 : 0}" containsDate="${types.has("date") ? 1 : 0}" containsString="${strings ? 1 : 0}" containsBlank="${blank ? 1 : 0}" containsNumber="${numeric ? 1 : 0}"${integer} containsMixedTypes="${types.size > 1 ? 1 : 0}">${values.map((value) => (date && typeof value === "number" ? `<d v="${nativePivotDateTime(value, workbook.dateSystem)}"/>` : pivotCacheValueXml(value))).join("")}</sharedItems>${group ? nativePivotGroupXml(group, workbook.dateSystem, table.groups) : ""}</cacheField>`;
+  });
+  const virtualFieldsXml = Array.from(
+    { length: calcFieldBase - cache.headers.length },
+    (_, offset) => {
+      const field = cache.headers.length + offset;
+      const group = table.groups?.find((candidate) => candidate.field === field);
+      const groupXml = group ? nativePivotGroupXml(group, workbook.dateSystem, table.groups) : "";
+      return `<cacheField name="${xml(virtualHeaders[field]!)}" numFmtId="0" databaseField="0">${groupXml}</cacheField>`;
+    },
+  );
+  const calculatedFieldsXml = calculatedFields.map((cf, index) => {
+    const formula = cf.formula.trim().replace(/^=\s*/, "");
+    const numFmtId = cache.calculatedFieldNumberFormats?.[index] ?? 0;
+    return `<cacheField name="${xml(cf.name)}" numFmtId="${numFmtId}" databaseField="0" formula="${xml(formula)}"/>`;
+  });
+  const calculatedItemsXml = table.calculatedItems?.length
+    ? `<calculatedItems count="${table.calculatedItems.length}">${table.calculatedItems
+        .map((item) => {
+          const formula = item.formula.trim().replace(/^=\s*/, "");
+          const group = table.groups?.find((candidate) => candidate.field === item.field);
+          const members = group
+            ? getPivotGroupLabels(group, workbook.dateSystem)
+            : cache.shared[item.field];
+          const memberIndex =
+            members?.findIndex((v) => pivotValueKey(v) === pivotValueKey(item.name)) ?? -1;
+          const area =
+            memberIndex >= 0
+              ? `<pivotArea type="normal" dataOnly="0" outline="0"><references count="1"><reference field="${item.field}" count="1" selected="0"><x v="${memberIndex}"/></reference></references></pivotArea>`
+              : "";
+          return `<calculatedItem field="${item.field}" formula="${xml(formula)}"${item.solveOrder !== undefined ? ` solveOrder="${item.solveOrder}"` : ""}${memberIndex >= 0 ? "" : ` name="${xml(item.name)}"`}>${area}</calculatedItem>`;
+        })
+        .join("")}</calculatedItems>`
+    : "";
   return strToU8(
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><pivotCacheDefinition xmlns="${MAIN_NS}" xmlns:r="${REL_NS}" r:id="${recordId}" refreshOnLoad="${table.sourceTableId === undefined && !table.dataCache && canRefreshNativePivotOnLoad(table) ? 1 : 0}" enableRefresh="1" saveData="1" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="${cache.records.length}">${sourceXml(workbook, table)}<cacheFields count="${cache.headers.length}">${cache.headers
-      .map((name, field) => {
-        const values = cache.shared[field]!;
-        const group = table.groups?.find((group) => group.field === field);
-        const date = group?.kind === "date";
-        const numbers = values.filter((value): value is number => typeof value === "number");
-        const blank = values.some((value) => value === null || value === "");
-        // Office treats boolean/error items as strings for these type flags and excludes
-        // blank items from mixed types. Semi-mixed means any text/blank/boolean/error.
-        const types = new Set(
-          values
-            .filter((value) => value !== null && value !== "")
-            .map((value) => (typeof value === "number" ? (date ? "date" : "number") : "string")),
-        );
-        const numeric = types.has("number");
-        const strings = types.has("string");
-        // MS-OI29500 18.10.1.90: even containsInteger="0" requires containsNumber="1".
-        const integer = numeric
-          ? ` containsInteger="${numbers.every(Number.isInteger) ? 1 : 0}"`
-          : "";
-        return `<cacheField name="${xml(name)}" numFmtId="${cache.numberFormats[field] ?? 0}"><sharedItems count="${values.length}" containsSemiMixedTypes="${strings || blank ? 1 : 0}" containsNonDate="${numeric || strings ? 1 : 0}" containsDate="${types.has("date") ? 1 : 0}" containsString="${strings ? 1 : 0}" containsBlank="${blank ? 1 : 0}" containsNumber="${numeric ? 1 : 0}"${integer} containsMixedTypes="${types.size > 1 ? 1 : 0}">${values.map((value) => (date && typeof value === "number" ? `<d v="${nativePivotDateTime(value, workbook.dateSystem)}"/>` : pivotCacheValueXml(value))).join("")}</sharedItems>${group ? nativePivotGroupXml(group, workbook.dateSystem) : ""}</cacheField>`;
-      })
-      .join("")}</cacheFields></pivotCacheDefinition>`,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><pivotCacheDefinition xmlns="${MAIN_NS}" xmlns:r="${REL_NS}" r:id="${recordId}" refreshOnLoad="${table.sourceTableId === undefined && !table.dataCache && canRefreshNativePivotOnLoad(table, workbook.dateSystem) ? 1 : 0}" enableRefresh="1" saveData="1" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="${cache.records.length}">${sourceXml(workbook, table)}<cacheFields count="${totalFields}">${physicalFieldsXml.join("")}${virtualFieldsXml.join("")}${calculatedFieldsXml.join("")}</cacheFields>${calculatedItemsXml}</pivotCacheDefinition>`,
   );
 }
 export function cacheRecordsXml(cache: PivotCache): Uint8Array {
@@ -138,6 +229,8 @@ export function readPivotSharedItems(
 ): {
   headers: string[];
   shared: FormulaValue[][];
+  databaseFields: number[];
+  databaseHeaders: string[];
 } {
   const root = child(parseXml(bytes), "pivotCacheDefinition");
   const fields = nodes(child(root, "cacheFields").cacheField);
@@ -163,7 +256,21 @@ export function readPivotSharedItems(
       return readPivotCacheValue(kind, value, dateSystem);
     }),
   );
-  return { headers: fields.map((field) => attr(field, "name")), shared };
+  const headers = fields.map((field) => attr(field, "name"));
+  const databaseFields: number[] = [];
+  for (const [index, field] of fields.entries()) {
+    const isVirtual = attr(field, "databaseField", "1") === "0";
+    const hasFormula = attr(field, "formula") !== "";
+    if (hasFormula && !isVirtual)
+      throw new Error("Unsupported non-virtual calculated cache field.");
+    if (!isVirtual && !hasFormula) databaseFields.push(index);
+  }
+  return {
+    headers,
+    shared,
+    databaseFields,
+    databaseHeaders: databaseFields.map((index) => headers[index]!),
+  };
 }
 export function primitivePivotValue(value: FormulaValue): CellValue {
   if (isFormulaError(value))
@@ -173,9 +280,11 @@ export function primitivePivotValue(value: FormulaValue): CellValue {
 
 export function readPivotCacheRecords(
   bytes: Uint8Array,
-  cache: { headers: string[]; shared: FormulaValue[][] },
+  cache: { headers: string[]; shared: FormulaValue[][]; databaseFields?: number[] },
   dateSystem: "1900" | "1904",
 ): FormulaValue[][] {
+  const databaseFields = cache.databaseFields ?? cache.headers.map((_, index) => index);
+  const width = databaseFields.length;
   const parser = new XMLParser({
     ignoreAttributes: false,
     removeNSPrefix: true,
@@ -187,12 +296,13 @@ export function readPivotCacheRecords(
   const root = ordered.find((node) => "pivotCacheRecords" in node);
   const rows = (root?.pivotCacheRecords ?? []) as XmlNode[];
   const records = rows.filter((node) => "r" in node);
-  if ((records.length + 1) * cache.headers.length > MAX_PIVOT_CACHE_CELLS)
+  if ((records.length + 1) * width > MAX_PIVOT_CACHE_CELLS)
     throw new Error("Pivot cache is too large.");
   return records.map((node) => {
     const items = node.r as XmlNode[];
-    if (items.length !== cache.headers.length) throw new Error("Invalid cache record width.");
-    return items.map((item, field) => {
+    if (items.length !== width) throw new Error("Invalid cache record width.");
+    return items.map((item, column) => {
+      const field = databaseFields[column]!;
       const kind = Object.keys(item).find((key) => key !== ":@");
       const value = attr((item[":@"] ?? {}) as XmlNode, "v");
       if (kind !== "x") return readPivotCacheValue(kind, value, dateSystem);

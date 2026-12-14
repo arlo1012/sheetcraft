@@ -7,7 +7,10 @@ import {
   buildPivotResult,
   getPivotTableSource,
   normalizePivotTable,
+  parsePivotFormula,
   resolvePivotTableSource,
+  type PivotCalculatedField,
+  type PivotCalculatedItem,
   type SheetPivotTable,
 } from "@sheetcraft/core/pivot-tables";
 import {
@@ -199,12 +202,51 @@ function restoreMetadata(
     });
     // External edits to the native axes/source/layout take precedence over stale extension data.
     const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+    const width =
+      native.dataCache?.headers.length ??
+      native.consolidation?.labels.length ??
+      (native.source ? native.source.end.column - native.source.start.column + 1 : 0);
+    const valueSignatures = (table: SheetPivotTable) => {
+      const calcBase = Math.max(width, ...(table.groups?.map((group) => group.field + 1) ?? [0]));
+      return table.values.map((value) => ({
+        aggregate: value.aggregate,
+        target:
+          value.calculatedField !== undefined
+            ? `calc:${value.calculatedField.trim().toLowerCase()}`
+            : table.calculatedFields && value.field >= calcBase
+              ? `calc:${(table.calculatedFields[value.field - calcBase]?.name ?? "").trim().toLowerCase()}`
+              : `field:${value.field}`,
+      }));
+    };
+    const normFormula = (formula: string) => formula.trim().replace(/^=\s*/, "");
+    const calcFieldSignatures = (fields: PivotCalculatedField[] | undefined) =>
+      (fields ?? []).map((cf) => ({
+        name: cf.name.trim().toLowerCase(),
+        formula: normFormula(cf.formula),
+        ...(cf.numberFormat ? { numberFormat: cf.numberFormat } : {}),
+      }));
+    const calcItemSignatures = (items: PivotCalculatedItem[] | undefined) =>
+      (items ?? []).map((item) => ({
+        field: item.field,
+        name: item.name.trim().toLowerCase(),
+        formula: normFormula(item.formula),
+        ...(item.solveOrder !== undefined ? { solveOrder: item.solveOrder } : {}),
+      }));
     if (
       !same(restored.rowFields, native.rowFields) ||
       !same(restored.columnFields, native.columnFields) ||
+      Boolean(restored.dataOnRows) !== Boolean(native.dataOnRows) ||
+      (native.dataOnRows &&
+        (restored.dataPosition ?? restored.rowFields.length) !==
+          (native.dataPosition ?? native.rowFields.length)) ||
+      !same(valueSignatures(restored), valueSignatures(native)) ||
       !same(
-        restored.values.map(({ field, aggregate }) => ({ field, aggregate })),
-        native.values.map(({ field, aggregate }) => ({ field, aggregate })),
+        calcFieldSignatures(restored.calculatedFields),
+        calcFieldSignatures(native.calculatedFields),
+      ) ||
+      !same(
+        calcItemSignatures(restored.calculatedItems),
+        calcItemSignatures(native.calculatedItems),
       ) ||
       (data.table.sourceTableId === undefined) !== (native.sourceTableId === undefined) ||
       !(restored.sourceTableId !== undefined && restored.source && native.source
@@ -238,33 +280,68 @@ export function readPivotTable(
 ): { table: SheetPivotTable; cachedLeafLayout: boolean } {
   const root = child(parseXml(definitionBytes), "pivotTableDefinition");
   const cacheRoot = child(parseXml(cacheBytes), "pivotCacheDefinition");
-  if (flag(root, "dataOnRows") || "calculatedItems" in cacheRoot || "cacheHierarchies" in cacheRoot)
-    throw new Error("Unsupported pivot layout or calculated cache.");
+  if ("cacheHierarchies" in cacheRoot) throw new Error("Unsupported pivot cache hierarchy.");
   const cacheFields = nodes(child(cacheRoot, "cacheFields").cacheField);
-  if (
-    cacheFields.some((field) => attr(field, "databaseField", "1") === "0" || attr(field, "formula"))
-  )
-    throw new Error("Unsupported grouped/calculated pivot.");
   const cache = readPivotSharedItems(cacheBytes, workbook.dateSystem);
   const groups = readNativePivotGroups(cacheRoot, workbook.dateSystem);
+  const calculatedFields: PivotCalculatedField[] = [];
+  const calcFieldByCacheIndex = new Map<number, string>();
+  for (const [index, field] of cacheFields.entries()) {
+    const rawFormula = attr(field, "formula");
+    if (rawFormula === "") continue;
+    if (attr(field, "databaseField", "1") !== "0")
+      throw new Error("Unsupported non-virtual calculated cache field.");
+    const name = attr(field, "name");
+    const trimmed = rawFormula.trim();
+    const formula = trimmed.startsWith("=") ? trimmed : `=${trimmed}`;
+    parsePivotFormula(formula);
+    const formatId = Number(attr(field, "numFmtId", "0"));
+    const numberFormat = formatId > 0 ? readNumberFormat?.(formatId) : undefined;
+    calculatedFields.push({
+      name,
+      formula,
+      ...(numberFormat ? { numberFormat } : {}),
+    });
+    calcFieldByCacheIndex.set(index, name);
+  }
   const fields = nodes(child(root, "pivotFields").pivotField);
   const source = nativeSource(
     workbook,
     cacheRoot,
-    cache.headers,
+    cache.databaseHeaders,
     requiresBoundTable(root, cacheRoot),
   );
-  const location = parseRange(attr(child(root, "location"), "ref"));
-  const axisFields = (tag: string) =>
-    nodes(child(root, tag).field)
-      .map((field) => Number(attr(field, "x", "-1")))
-      .filter((field) => field !== -2);
-  const rowFields = axisFields("rowFields");
-  const columnFields = axisFields("colFields");
+  const locationNode = child(root, "location");
+  const location = parseRange(attr(locationNode, "ref"));
+  const rawTokens = (tag: string) =>
+    nodes(child(root, tag).field).map((field) => Number(attr(field, "x", "-1")));
+  const rawRowTokens = rawTokens("rowFields");
+  const rawColTokens = rawTokens("colFields");
+  const rowFields = rawRowTokens.filter((field) => field !== -2);
+  const columnFields = rawColTokens.filter((field) => field !== -2);
+  const dataOnRows = flag(root, "dataOnRows") || rawRowTokens.includes(-2);
+  const rowDataTokenIdx = rawRowTokens.indexOf(-2);
+  const rawDataPosAttr = attr(root, "dataPosition") || attr(locationNode, "dataPosition");
+  const parsedDataPos = rawDataPosAttr !== "" ? Number(rawDataPosAttr) : undefined;
+  const dataPosition = dataOnRows
+    ? rowDataTokenIdx >= 0
+      ? rowDataTokenIdx
+      : parsedDataPos !== undefined &&
+          Number.isInteger(parsedDataPos) &&
+          parsedDataPos >= 0 &&
+          parsedDataPos <= rowFields.length
+        ? parsedDataPos
+        : undefined
+    : undefined;
   const readValues = (
     field: number,
   ): { values: FormulaValue[]; hidden: boolean; itemValues: FormulaValue[] } => {
-    if (!Number.isInteger(field) || field < 0 || field >= cache.headers.length)
+    if (
+      !Number.isInteger(field) ||
+      field < 0 ||
+      field >= cache.headers.length ||
+      calcFieldByCacheIndex.has(field)
+    )
       throw new Error("Invalid pivot field.");
     const members = groups.find((group) => group.field === field)?.labels ?? cache.shared[field]!;
     const items = nodes(child(fields[field] ?? {}, "items").item).filter((item) =>
@@ -299,6 +376,7 @@ export function readPivotTable(
     };
   });
   const baseMembers = cache.headers.map((_, index) => {
+    if (calcFieldByCacheIndex.has(index)) return [];
     const items = readValues(index).itemValues;
     return items.length
       ? items
@@ -306,6 +384,7 @@ export function readPivotTable(
   });
   const values = nodes(child(root, "dataFields").dataField).map((field) => {
     const index = Number(attr(field, "fld", "-1"));
+    const calcName = calcFieldByCacheIndex.get(index);
     const value = readNativeValue(field, baseMembers);
     const formatId = Number(attr(field, "numFmtId", "0"));
     const type = value.display?.type;
@@ -316,9 +395,49 @@ export function readPivotTable(
         : undefined);
     return {
       field: index,
+      ...(calcName !== undefined ? { calculatedField: calcName } : {}),
       ...value,
       ...(format ? { numberFormat: format } : {}),
       caption: attr(field, "name", cache.headers[index] ?? "Value"),
+    };
+  });
+  const rawCalcItems = nodes(child(cacheRoot, "calculatedItems").calculatedItem);
+  const calcItemNodes = rawCalcItems.length
+    ? rawCalcItems
+    : nodes(child(root, "calculatedItems").calculatedItem);
+  const calculatedItems: PivotCalculatedItem[] = calcItemNodes.map((ci) => {
+    const field = Number(attr(ci, "field", "-1"));
+    if (
+      !Number.isInteger(field) ||
+      field < 0 ||
+      field >= cache.headers.length ||
+      calcFieldByCacheIndex.has(field)
+    )
+      throw new Error("Invalid calculated item field.");
+    const rawFormula = attr(ci, "formula");
+    const trimmed = rawFormula.trim();
+    if (!trimmed) throw new Error("Missing calculated item formula.");
+    const formula = trimmed.startsWith("=") ? trimmed : `=${trimmed}`;
+    parsePivotFormula(formula);
+    const solveAttr = attr(ci, "solveOrder");
+    const solveOrder = solveAttr !== "" ? Number(solveAttr) : undefined;
+    let itemName = attr(ci, "name");
+    if (!itemName) {
+      const refs = nodes(child(child(ci, "pivotArea"), "references").reference);
+      const ref = refs.find((r) => Number(attr(r, "field", "-1")) === field) ?? refs[0];
+      const xIndex = ref ? Number(attr(child(ref, "x"), "v", "-1")) : -1;
+      const members =
+        groups.find((group) => group.field === field)?.labels ?? cache.shared[field] ?? [];
+      const resolved = members[xIndex];
+      if (typeof resolved !== "string" || !resolved.trim())
+        throw new Error("Invalid calculated item reference.");
+      itemName = resolved;
+    }
+    return {
+      field,
+      name: itemName,
+      formula,
+      ...(solveOrder !== undefined ? { solveOrder } : {}),
     };
   });
   const compact = flag(root, "compact", true);
@@ -328,10 +447,12 @@ export function readPivotTable(
   const table: SheetPivotTable = {
     id,
     ...(groups.length ? { groups } : {}),
+    ...(calculatedFields.length ? { calculatedFields } : {}),
+    ...(calculatedItems.length ? { calculatedItems } : {}),
     ...(recordsBytes
       ? {
           dataCache: {
-            headers: cache.headers,
+            headers: cache.databaseHeaders,
             records: readPivotCacheRecords(recordsBytes, cache, workbook.dateSystem),
           },
         }
@@ -353,6 +474,8 @@ export function readPivotTable(
     columnFields,
     values,
     filters,
+    ...(dataOnRows ? { dataOnRows: true } : {}),
+    ...(dataPosition !== undefined ? { dataPosition } : {}),
     rowTotals: flag(root, "colGrandTotals", true),
     columnTotals: flag(root, "rowGrandTotals", true),
     includeHidden: true,
@@ -417,7 +540,7 @@ export function readPivotTable(
       }
     }
   }
-  readNativePivotFilters(root, table);
+  readNativePivotFilters(root, table, workbook.dateSystem, cache);
   const normalized = normalizePivotTable(table);
   // Validate actual sources without replacing the already cached worksheet results.
   const width =
@@ -427,7 +550,7 @@ export function readPivotTable(
       : normalized.source
         ? normalized.source.end.column - normalized.source.start.column + 1
         : 0);
-  if (width !== cache.headers.length) throw new Error("Pivot source fields changed.");
+  if (width !== cache.databaseHeaders.length) throw new Error("Pivot source fields changed.");
   if (!normalized.dataCache) getPivotTableSource(workbook, normalized);
   const restored = restoreMetadata(root, cacheRoot, workbook, normalized);
   let cachedLeafLayout = false;
@@ -456,15 +579,18 @@ export function readPivotTable(
         result.matrix[0]?.length === restored.outputRange.end.column - restored.anchor.column + 1
       ) {
         const evaluator = createWorkbookEvaluator(workbook, reportSheetId);
+        const norm = (value: unknown) => (value === "" ? null : value);
         const matches = result.matrix.every((row, rowIndex) =>
           row.every(
             (value, column) =>
-              JSON.stringify(value === "" ? null : value) ===
+              JSON.stringify(norm(value)) ===
               JSON.stringify(
-                evaluator.getComputedValue({
-                  row: restored.anchor.row + rowIndex,
-                  column: restored.anchor.column + column,
-                }),
+                norm(
+                  evaluator.getComputedValue({
+                    row: restored.anchor.row + rowIndex,
+                    column: restored.anchor.column + column,
+                  }),
+                ),
               ),
           ),
         );
@@ -475,6 +601,7 @@ export function readPivotTable(
             rowLabels: result.rowLabels,
             headerRows: result.headerRows,
             rowFieldIndices: result.rowFieldIndices,
+            ...(result.rowMeasureIndices ? { rowMeasureIndices: result.rowMeasureIndices } : {}),
             valueRows: result.rowMembers.flatMap((members, row) => (members === null ? [] : [row])),
             seriesLabels: result.seriesLabels,
           };

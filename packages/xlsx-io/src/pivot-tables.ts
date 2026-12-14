@@ -63,10 +63,14 @@ export function writeXlsxPivotTables(
       }
       const cache = createPivotCache(workbook, table);
       try {
+        const seenGroupFields = new Set<number>();
         for (const group of table.groups ?? []) {
-          nativePivotGroupXml(group, workbook.dateSystem);
+          if (seenGroupFields.has(group.field))
+            throw new Error("Duplicate pivot group target field.");
+          seenGroupFields.add(group.field);
+          nativePivotGroupXml(group, workbook.dateSystem, table.groups);
           if (group.kind === "date")
-            for (const value of cache.shared[group.field]!)
+            for (const value of cache.shared[group.baseField ?? group.field]!)
               if (typeof value === "number") nativePivotDateTime(value, workbook.dateSystem);
         }
       } catch {
@@ -75,6 +79,7 @@ export function writeXlsxPivotTables(
       }
       cache.numberFormats = readNumberFormats.source(table, cache.headers.length);
       cache.valueNumberFormats = readNumberFormats.values(sheet.id, table);
+      cache.calculatedFieldNumberFormats = readNumberFormats.calculatedFields(table);
       index++;
       const cachePart = `xl/pivotCache/pivotCacheDefinition${index}.xml`;
       const recordsPart = `xl/pivotCache/pivotCacheRecords${index}.xml`;
