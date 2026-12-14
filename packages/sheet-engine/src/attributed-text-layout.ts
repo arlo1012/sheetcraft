@@ -1,12 +1,35 @@
 import { normalizeCellTextFontRuns, type CellTextDocument } from "@sheetcraft/core/text-font-runs";
-import type { CellTextDirection } from "@sheetcraft/core/style";
+import type {
+  CellFontScript,
+  CellStyle,
+  CellTextDirection,
+  CellUnderlineStyle,
+} from "@sheetcraft/core/style";
+import {
+  resolveThemeColor,
+  resolveThemeFontFamily,
+  type WorkbookTheme,
+} from "@sheetcraft/core/workbook-theme";
 import {
   getCellTextGraphemes,
   getCellTextWrapTokens,
   MAX_CELL_TEXT_LAYOUT_LINES,
-  type AutoRowHeightFont,
+  type AutoRowHeightFont as BaseAutoRowHeightFont,
   type TextMeasurer,
 } from "./text-layout.js";
+
+/** Relative font scale applied to superscript and subscript text segments. */
+export const ATTRIBUTED_TEXT_SCRIPT_SCALE = 0.75;
+
+export type AutoRowHeightFont = BaseAutoRowHeightFont & {
+  /** Optional shrink-to-fit multiplier applied relative to unshrunk run sizes. */
+  scale?: number;
+};
+
+export type AttributedTextLayoutOptions = {
+  baseStyle?: Readonly<CellStyle>;
+  theme?: WorkbookTheme;
+};
 
 export type AttributedTextSegment = {
   text: string;
@@ -14,6 +37,11 @@ export type AttributedTextSegment = {
   start: number;
   end: number;
   font: AutoRowHeightFont;
+  underline?: CellUnderlineStyle;
+  strikethrough?: boolean;
+  fontScript?: CellFontScript;
+  textColor?: string;
+  baseFontSize?: number;
 };
 
 export type MeasuredAttributedTextSegment = AttributedTextSegment & {
@@ -34,8 +62,19 @@ export type AttributedTextLine = {
   descent?: number;
 };
 
-type FontInterval = { start: number; end: number; font: AutoRowHeightFont };
-type LayoutContext = {
+type ResolvedSegmentStyle = {
+  font: AutoRowHeightFont;
+  underline?: CellUnderlineStyle;
+  strikethrough?: boolean;
+  fontScript?: CellFontScript;
+  textColor?: string;
+  baseFontSize?: number;
+  signature: string;
+};
+
+type FontInterval = { start: number; end: number; style: ResolvedSegmentStyle };
+
+export type AttributedTextLayoutContext = {
   document: CellTextDocument;
   baseFont: AutoRowHeightFont;
   intervals: FontInterval[];
@@ -49,27 +88,149 @@ export function supportsAttributedGraphemeSegmentation(): boolean {
 
 /** Nominal leading is retained, but actual glyph extents may require a taller advance. */
 export function getAttributedTextLineHeight(
-  line: Pick<AttributedTextLine, "ascent" | "descent">,
+  line: Pick<AttributedTextLine, "ascent" | "descent"> & {
+    segments?: readonly Pick<AttributedTextSegment, "font">[];
+  },
   baseFont: AutoRowHeightFont,
   nominalLineHeight = 1.25,
 ): number {
   const ascent = Number.isFinite(line.ascent) && line.ascent! >= 0 ? line.ascent! : 0;
   const descent = Number.isFinite(line.descent) && line.descent! >= 0 ? line.descent! : 0;
-  return Math.max(baseFont.size * nominalLineHeight, ascent + descent);
+  let nominalFontSize = baseFont.size;
+  if (line.segments?.length) {
+    nominalFontSize = 0;
+    for (const segment of line.segments) {
+      if (segment.font.size > nominalFontSize) nominalFontSize = segment.font.size;
+    }
+  }
+  return Math.max(nominalFontSize * nominalLineHeight, ascent + descent);
+}
+
+type BaseResolvedStyle = {
+  family: string;
+  bold: boolean;
+  italic: boolean;
+  underline?: CellUnderlineStyle;
+  strikethrough?: true;
+  fontScript?: CellFontScript;
+  textColor?: string;
+  preScriptSize: number;
+  scale?: number;
+  theme?: WorkbookTheme;
+};
+
+function resolveBaseStyle(
+  baseFont: AutoRowHeightFont,
+  options?: AttributedTextLayoutOptions,
+): BaseResolvedStyle {
+  const baseStyle = options?.baseStyle;
+  const theme = options?.theme;
+  const scale = baseFont.scale;
+  const family =
+    (baseStyle?.fontTheme && theme
+      ? resolveThemeFontFamily(theme, baseStyle.fontTheme)
+      : baseStyle?.fontFamily) ?? baseFont.family;
+  const bold = baseStyle?.bold ?? baseFont.weight === 700;
+  const italic = baseStyle?.italic ?? baseFont.italic;
+  const textColor =
+    baseStyle?.textColorTheme && theme
+      ? resolveThemeColor(theme, baseStyle.textColorTheme)
+      : baseStyle?.textColor;
+  const preScriptSize =
+    baseStyle?.fontSize !== undefined
+      ? scale !== undefined
+        ? Math.max(1, baseStyle.fontSize * scale)
+        : baseStyle.fontSize
+      : baseFont.size;
+  return {
+    family,
+    bold,
+    italic,
+    underline: baseStyle?.underline,
+    strikethrough: baseStyle?.strikethrough,
+    fontScript: baseStyle?.fontScript,
+    textColor,
+    preScriptSize,
+    scale,
+    theme,
+  };
+}
+
+function resolveSegmentStyle(
+  run: NonNullable<CellTextDocument["fontRuns"]>[number] | undefined,
+  base: BaseResolvedStyle,
+): ResolvedSegmentStyle {
+  const family =
+    run?.fontTheme && base.theme
+      ? resolveThemeFontFamily(base.theme, run.fontTheme)
+      : (run?.fontFamily ?? base.family);
+  const bold = run?.bold !== undefined ? run.bold : base.bold;
+  const italic = run?.italic !== undefined ? run.italic : base.italic;
+  const underline = run?.underline === false ? undefined : (run?.underline ?? base.underline);
+  const strikethrough =
+    run?.strikethrough !== undefined
+      ? run.strikethrough || undefined
+      : base.strikethrough || undefined;
+  const fontScript: CellFontScript | undefined =
+    run?.fontScript === false ? undefined : (run?.fontScript ?? base.fontScript);
+  const textColor =
+    run?.textColorTheme && base.theme
+      ? resolveThemeColor(base.theme, run.textColorTheme)
+      : (run?.textColor ?? base.textColor);
+  const preScriptSize =
+    run?.fontSize !== undefined
+      ? base.scale !== undefined
+        ? Math.max(1, run.fontSize * base.scale)
+        : run.fontSize
+      : base.preScriptSize;
+  const size = fontScript ? preScriptSize * ATTRIBUTED_TEXT_SCRIPT_SCALE : preScriptSize;
+  const baseFontSize = fontScript ? preScriptSize : undefined;
+  const weight: 400 | 700 = bold ? 700 : 400;
+  const font: AutoRowHeightFont = {
+    family,
+    size,
+    weight,
+    italic,
+    ...(base.scale !== undefined ? { scale: base.scale } : {}),
+  };
+  const signature = [
+    `${family.length}:${family}`,
+    size,
+    weight,
+    italic ? 1 : 0,
+    base.scale ?? "",
+    underline === true ? "1" : (underline ?? ""),
+    strikethrough ? 1 : 0,
+    fontScript ?? "",
+    textColor ?? "",
+    baseFontSize ?? "",
+  ].join("\0");
+  return {
+    font,
+    ...(underline !== undefined ? { underline } : {}),
+    ...(strikethrough ? { strikethrough } : {}),
+    ...(fontScript !== undefined ? { fontScript } : {}),
+    ...(textColor !== undefined ? { textColor } : {}),
+    ...(baseFontSize !== undefined ? { baseFontSize } : {}),
+    signature,
+  };
 }
 
 /**
- * A run only changes family; size, weight, and italic always inherit the cell font.
- * If scalar-safe stored runs divide a grapheme, the family at its leading scalar
- * governs the entire cluster. This avoids splitting combining/ZWJ shaping without
- * rewriting stored metadata. This partition is logical order, not a bidi algorithm.
- * Full cluster safety requires Intl.Segmenter; the inherited fallback is scalar-only.
+ * Resolves full per-run typography overrides relative to the cell's base font and style.
+ * If scalar-safe stored runs divide a grapheme, the style at its leading scalar governs
+ * the entire cluster. This avoids splitting combining/ZWJ shaping without rewriting stored
+ * metadata. This partition is logical order, not a bidi algorithm. Full cluster safety
+ * requires Intl.Segmenter; the inherited fallback is scalar-only.
  */
-function createLayoutContext(
+export function createLayoutContext(
   textDocument: CellTextDocument,
   baseFont: AutoRowHeightFont,
-): LayoutContext {
+  options?: AttributedTextLayoutOptions,
+): AttributedTextLayoutContext {
   const runs = normalizeCellTextFontRuns(textDocument.text, textDocument.fontRuns) ?? [];
+  const base = resolveBaseStyle(baseFont, options);
+  const resolvedBaseStyle = resolveSegmentStyle(undefined, base);
   const intervals: FontInterval[] = [];
   const boundaries = new Set<number>([0]);
   let start = 0;
@@ -78,18 +239,18 @@ function createLayoutContext(
     const end = start + grapheme.length;
     while (runIndex < runs.length && runs[runIndex]!.end <= start) runIndex++;
     const run = runs[runIndex];
-    const family =
-      run && run.start <= start && run.fontFamily !== undefined ? run.fontFamily : baseFont.family;
+    const activeRun = run && run.start <= start ? run : undefined;
+    const style = activeRun ? resolveSegmentStyle(activeRun, base) : resolvedBaseStyle;
     const previous = intervals.at(-1);
-    if (previous?.font.family === family) previous.end = end;
-    else intervals.push({ start, end, font: { ...baseFont, family } });
+    if (previous?.style.signature === style.signature) previous.end = end;
+    else intervals.push({ start, end, style });
     boundaries.add(end);
     start = end;
   }
-  return { document: textDocument, baseFont, intervals, boundaries };
+  return { document: textDocument, baseFont: resolvedBaseStyle.font, intervals, boundaries };
 }
 
-function assertRange(context: LayoutContext, start: number, end: number): void {
+function assertRange(context: AttributedTextLayoutContext, start: number, end: number): void {
   if (start > end || !context.boundaries.has(start) || !context.boundaries.has(end)) {
     throw new RangeError(
       "Attributed text measurement ranges must be grapheme-aligned UTF-16 offsets.",
@@ -97,7 +258,11 @@ function assertRange(context: LayoutContext, start: number, end: number): void {
   }
 }
 
-function getSegments(context: LayoutContext, start: number, end: number): AttributedTextSegment[] {
+function getSegments(
+  context: AttributedTextLayoutContext,
+  start: number,
+  end: number,
+): AttributedTextSegment[] {
   // Locate the first intersecting interval without rescanning a large document for each line.
   let low = 0;
   let high = context.intervals.length;
@@ -112,19 +277,25 @@ function getSegments(context: LayoutContext, start: number, end: number): Attrib
     if (interval.start >= end) break;
     const segmentStart = Math.max(start, interval.start);
     const segmentEnd = Math.min(end, interval.end);
+    const { font, underline, strikethrough, fontScript, textColor, baseFontSize } = interval.style;
     segments.push({
       text: context.document.text.slice(segmentStart, segmentEnd),
       start: segmentStart,
       end: segmentEnd,
-      font: interval.font,
+      font,
+      ...(underline !== undefined ? { underline } : {}),
+      ...(strikethrough ? { strikethrough } : {}),
+      ...(fontScript !== undefined ? { fontScript } : {}),
+      ...(textColor !== undefined ? { textColor } : {}),
+      ...(baseFontSize !== undefined ? { baseFontSize } : {}),
     });
   }
   return segments;
 }
 
 /**
- * Complete effective-family segments, including inherited gaps, merged for shaping.
- * A run boundary inside a grapheme uses its leading scalar's family for the whole
+ * Complete effective-style segments, including inherited gaps, merged for shaping.
+ * A run boundary inside a grapheme uses its leading scalar's style for the whole
  * cluster, leaving stored runs untouched. Full cluster safety requires Intl.Segmenter;
  * supportsAttributedGraphemeSegmentation reports when the scalar-only fallback applies.
  * Segments are logical-order spans; this function does not implement bidi layout.
@@ -132,24 +303,55 @@ function getSegments(context: LayoutContext, start: number, end: number): Attrib
 export function getAttributedTextSegments(
   textDocument: CellTextDocument,
   baseFont: AutoRowHeightFont,
-  start = 0,
+  options?: AttributedTextLayoutOptions,
+): AttributedTextSegment[];
+export function getAttributedTextSegments(
+  textDocument: CellTextDocument,
+  baseFont: AutoRowHeightFont,
+  start?: number,
+  end?: number,
+  options?: AttributedTextLayoutOptions,
+): AttributedTextSegment[];
+export function getAttributedTextSegments(
+  textDocument: CellTextDocument,
+  baseFont: AutoRowHeightFont,
+  startOrOptions: number | AttributedTextLayoutOptions = 0,
   end = textDocument.text.length,
+  options?: AttributedTextLayoutOptions,
 ): AttributedTextSegment[] {
-  const context = createLayoutContext(textDocument, baseFont);
+  const start = typeof startOrOptions === "number" ? startOrOptions : 0;
+  const resolvedOptions = typeof startOrOptions === "number" ? options : startOrOptions;
+  const context = createLayoutContext(textDocument, baseFont, resolvedOptions);
   assertRange(context, start, end);
   return getSegments(context, start, end);
 }
 
+function getSegmentStyleSignature(segment: AttributedTextSegment): string {
+  return [
+    `${segment.font.family.length}:${segment.font.family}`,
+    segment.font.size,
+    segment.font.weight,
+    segment.font.italic ? 1 : 0,
+    segment.font.scale ?? "",
+    segment.underline === true ? "1" : (segment.underline ?? ""),
+    segment.strikethrough ? 1 : 0,
+    segment.fontScript ?? "",
+    segment.textColor ?? "",
+    segment.baseFontSize ?? "",
+  ].join("\0");
+}
+
 /**
- * Conservative native-layout signal for text using multiple effective families.
+ * Conservative native-layout signal for text using multiple effective segment styles.
  * This is not a Unicode bidi algorithm or a Unicode-version conformance claim.
- * Inherited gaps and leading-grapheme family affinity match attributed measurement;
- * a family assigned only to CR/LF delimiters does not add an effective text family.
+ * Inherited gaps and leading-grapheme style affinity match attributed measurement;
+ * a style assigned only to CR/LF delimiters does not add an effective text span.
  */
 export function requiresAttributedNativeBidiLayout(
   textDocument: CellTextDocument,
   baseFont: AutoRowHeightFont,
   direction?: CellTextDirection,
+  options?: AttributedTextLayoutOptions,
 ): boolean {
   if (
     !textDocument.fontRuns?.length ||
@@ -159,18 +361,18 @@ export function requiresAttributedNativeBidiLayout(
       ))
   )
     return false;
-  const families = new Set<string>();
-  for (const segment of getAttributedTextSegments(textDocument, baseFont)) {
+  const signatures = new Set<string>();
+  for (const segment of getAttributedTextSegments(textDocument, baseFont, options)) {
     if (!segment.text.replace(/[\r\n]/gu, "")) continue;
-    families.add(segment.font.family);
-    if (families.size > 1) return true;
+    signatures.add(getSegmentStyleSignature(segment));
+    if (signatures.size > 1) return true;
   }
   return false;
 }
 
 /**
  * Shared measured advances for renderer and automatic dimensions. Native
- * multi-family bidi paragraphs inherit one CSS line-height, so every estimated
+ * multi-style bidi paragraphs inherit one CSS line-height, so every estimated
  * line conservatively reserves the largest measured advance in that document.
  * Other attributed layouts retain per-line extents. Browser-native wrapping,
  * justification and rotated bounding boxes are not pixel-exact guarantees here.
@@ -178,24 +380,29 @@ export function requiresAttributedNativeBidiLayout(
  */
 export function getAttributedTextLayoutLineHeights(
   textDocument: CellTextDocument,
-  lines: readonly Pick<AttributedTextLine, "ascent" | "descent">[],
+  lines: readonly (Pick<AttributedTextLine, "ascent" | "descent"> & {
+    segments?: readonly Pick<AttributedTextSegment, "font">[];
+  })[],
   baseFont: AutoRowHeightFont,
   nominalLineHeight = 1.25,
   direction?: CellTextDirection,
+  options?: AttributedTextLayoutOptions,
 ): number[] {
+  const context = createLayoutContext(textDocument, baseFont, options);
   const heights = lines.map((line) =>
-    getAttributedTextLineHeight(line, baseFont, nominalLineHeight),
+    getAttributedTextLineHeight(line, context.baseFont, nominalLineHeight),
   );
-  if (!requiresAttributedNativeBidiLayout(textDocument, baseFont, direction)) return heights;
+  if (!requiresAttributedNativeBidiLayout(textDocument, baseFont, direction, options))
+    return heights;
   const maximum = heights.reduce(
     (height, current) => Math.max(height, current),
-    baseFont.size * nominalLineHeight,
+    context.baseFont.size * nominalLineHeight,
   );
   return heights.map(() => maximum);
 }
 
 function measureRange(
-  context: LayoutContext,
+  context: AttributedTextLayoutContext,
   start: number,
   end: number,
   measurer: TextMeasurer,
@@ -257,18 +464,35 @@ function measureRange(
 }
 
 /**
- * Measure each complete effective-family span once, preserving kerning within that span.
- * Ranges must be grapheme-aligned. Family affinity and fallback limitations match
+ * Measure each complete effective-style span once, preserving kerning within that span.
+ * Ranges must be grapheme-aligned. Style affinity and fallback limitations match
  * getAttributedTextSegments; exact per-scalar mixed fonts inside a cluster are not promised.
  */
 export function measureAttributedText(
   textDocument: CellTextDocument,
   baseFont: AutoRowHeightFont,
   measurer: TextMeasurer,
-  start = 0,
+  options?: AttributedTextLayoutOptions,
+): number;
+export function measureAttributedText(
+  textDocument: CellTextDocument,
+  baseFont: AutoRowHeightFont,
+  measurer: TextMeasurer,
+  start?: number,
+  end?: number,
+  options?: AttributedTextLayoutOptions,
+): number;
+export function measureAttributedText(
+  textDocument: CellTextDocument,
+  baseFont: AutoRowHeightFont,
+  measurer: TextMeasurer,
+  startOrOptions: number | AttributedTextLayoutOptions = 0,
   end = textDocument.text.length,
+  options?: AttributedTextLayoutOptions,
 ): number {
-  const context = createLayoutContext(textDocument, baseFont);
+  const start = typeof startOrOptions === "number" ? startOrOptions : 0;
+  const resolvedOptions = typeof startOrOptions === "number" ? options : startOrOptions;
+  const context = createLayoutContext(textDocument, baseFont, resolvedOptions);
   assertRange(context, start, end);
   return measureRange(context, start, end, measurer, true).width;
 }
@@ -284,9 +508,9 @@ function* getParagraphs(text: string): Generator<{ start: number; end: number }>
 
 /**
  * Word/CJK/grapheme wrapping is independent of font boundaries. Candidate lines
- * are remeasured as whole family spans instead of adding per-character widths.
+ * are remeasured as whole effective-style spans instead of adding per-character widths.
  * Explicit CRLF/CR/LF delimiters are omitted from lines without shifting offsets.
- * Family affinity and Intl.Segmenter fallback limitations match getAttributedTextSegments.
+ * Style affinity and Intl.Segmenter fallback limitations match getAttributedTextSegments.
  */
 export function splitAttributedTextLines(
   textDocument: CellTextDocument,
@@ -294,8 +518,9 @@ export function splitAttributedTextLines(
   baseFont: AutoRowHeightFont,
   measurer: TextMeasurer,
   wrapText: boolean,
+  options?: AttributedTextLayoutOptions,
 ): AttributedTextLine[] {
-  const context = createLayoutContext(textDocument, baseFont);
+  const context = createLayoutContext(textDocument, baseFont, options);
   const lines: AttributedTextLine[] = [];
   const normalizedWidth = Math.max(1, availableWidth);
   const measure = (start: number, end: number, paragraphEnd = false) =>

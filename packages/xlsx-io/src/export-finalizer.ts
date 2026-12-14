@@ -35,6 +35,7 @@ import type { CellStyleDefinition } from "@sheetcraft/core/cell-styles";
 import type { SheetPageSetup } from "@sheetcraft/core/page-setup";
 import { resolveThemeFont, type WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { writeXlsxWorkbookTheme } from "./workbook-theme.js";
+import { isValidNormalFontPreset } from "./native/default-font.js";
 import { canonicalizeNativeWorksheetXml } from "./native/worksheet-order.js";
 
 type ProtectionPassword = NonNullable<Workbook["structurePassword"]>;
@@ -74,14 +75,25 @@ export function finalizeXlsxExport(
   const entries = builder.entries;
   const styles = entries["xl/styles.xml"];
   if (!styles) throw new Error("Missing generated XLSX styles.");
-  // Column-width conversion requires an explicit, unthemed Calibri 11 Normal font.
+  // Column-width conversion requires an explicit, unthemed Normal font preset.
   let normalized = false;
-  const fixedStyles = strFromU8(styles).replace(/<font>.*?<\/font>/s, (font) => {
-    if (!font.includes('<name val="Calibri"/>') || !font.includes('<sz val="11"/>'))
-      throw new Error("Unexpected generated XLSX Normal font.");
-    normalized = true;
-    return font.replace(/<scheme\b[^>]*\/>/g, "");
-  });
+  const fixedStyles = strFromU8(styles).replace(
+    /(<fonts\b[^>]*>)([\s\S]*?)(<\/fonts>)/,
+    (_fontsBlock, open: string, body: string, close: string) => {
+      const fixedBody = body.replace(/<font\b[^>]*\/>|<font\b[^>]*>[\s\S]*?<\/font>/, (font) => {
+        const name = /<name\b[^>]*\bval=(["'])([^"']*)\1/i.exec(font)?.[2];
+        const sizeText = /<sz\b[^>]*\bval=(["'])([^"']*)\1/i.exec(font)?.[2]?.trim();
+        const size =
+          sizeText && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(sizeText) ? Number(sizeText) : Number.NaN;
+        if (!name || !isValidNormalFontPreset(name, size)) {
+          throw new Error("Unexpected generated XLSX Normal font.");
+        }
+        normalized = true;
+        return font.replace(/<scheme\b[^>]*(?:\/>|><\/scheme>)/g, "");
+      });
+      return `${open}${fixedBody}${close}`;
+    },
+  );
   if (!normalized) throw new Error("Missing generated XLSX Normal font.");
   entries["xl/styles.xml"] = strToU8(fixedStyles);
   for (const [name, content] of Object.entries(entries)) {

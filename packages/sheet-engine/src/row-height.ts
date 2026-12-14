@@ -6,6 +6,7 @@ import {
 import type { FormulaValue } from "@sheetcraft/core/formula";
 import { formatComputedValueForDisplay } from "@sheetcraft/core/input";
 import { type CellTextDocument } from "@sheetcraft/core/text-font-runs";
+import { resolveThemeFontFamily, type WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import {
   DEFAULT_COLUMN_WIDTH,
   DEFAULT_ROW_HEIGHT,
@@ -17,16 +18,18 @@ import {
   getCellTextGraphemes,
   isCellTextCjkGrapheme,
   splitCellTextLines,
-  type AutoRowHeightFont,
   type TextMeasurer,
 } from "./text-layout.js";
 import {
   getAttributedTextLineHeight,
   getAttributedTextLayoutLineHeights,
   splitAttributedTextLines,
+  type AttributedTextLayoutOptions,
+  type AutoRowHeightFont,
 } from "./attributed-text-layout.js";
 
-export type { AutoRowHeightFont, TextMeasurer } from "./text-layout.js";
+export type { AutoRowHeightFont } from "./attributed-text-layout.js";
+export type { TextMeasurer } from "./text-layout.js";
 
 export const WRAPPED_CELL_HORIZONTAL_PADDING = 10;
 export const WRAPPED_CELL_VERTICAL_PADDING = 4;
@@ -69,6 +72,7 @@ export type AutoRowHeightInput = {
   columnCount: number;
   defaultFontFamily?: string;
   measurementVersion?: number;
+  theme?: WorkbookTheme;
 };
 
 export type AutoRowHeightDelta = {
@@ -96,6 +100,7 @@ type AutoRowHeightConfigSnapshot = {
   defaultRowHeight: number;
   defaultColumnWidth: number;
   measurementVersion: number;
+  themeFontKey: string;
   rowCount: number;
   columnCount: number;
   columnWidths: Map<number, number>;
@@ -111,12 +116,30 @@ function parseCellKey(key: string): { row: number; column: number } | null {
   return Number.isInteger(row) && Number.isInteger(column) ? { row, column } : null;
 }
 
+function getThemeFontKey(theme: WorkbookTheme | undefined): string {
+  if (!theme) return "";
+  return JSON.stringify({
+    headingFont: theme.headingFont,
+    bodyFont: theme.bodyFont,
+    fonts: theme.fonts
+      ? {
+          headingEastAsia: theme.fonts.headingEastAsia,
+          bodyEastAsia: theme.fonts.bodyEastAsia,
+        }
+      : undefined,
+  });
+}
+
 function getCellFont(
   style: Readonly<CellStyle> | undefined,
   defaultFontFamily: string,
+  theme?: WorkbookTheme,
 ): AutoRowHeightFont {
   return {
-    family: style?.fontFamily ?? defaultFontFamily,
+    family:
+      (style?.fontTheme && theme
+        ? resolveThemeFontFamily(theme, style.fontTheme)
+        : style?.fontFamily) ?? defaultFontFamily,
     size: style?.fontSize ?? DEFAULT_CELL_FONT_SIZE,
     weight: style?.bold ? 700 : 400,
     italic: Boolean(style?.italic),
@@ -247,6 +270,7 @@ function getShrinkToFitFont(
   font: AutoRowHeightFont,
   measurer: TextMeasurer,
   wraps: boolean,
+  theme?: WorkbookTheme,
 ): AutoRowHeightFont {
   const { text } = textDocument;
   const textRotation = style?.textRotation;
@@ -260,9 +284,11 @@ function getShrinkToFitFont(
     return font;
   }
   const radians = typeof textRotation === "number" ? (Math.abs(textRotation) * Math.PI) / 180 : 0;
+  const layoutOptions: AttributedTextLayoutOptions | undefined =
+    style || theme ? { baseStyle: style, theme } : undefined;
   const naturalLine =
-    textDocument.fontRuns?.length || measurer.measureMetrics
-      ? splitAttributedTextLines(textDocument, Infinity, font, measurer, false)[0]
+    textDocument.fontRuns?.length || measurer.measureMetrics || style?.fontScript
+      ? splitAttributedTextLines(textDocument, Infinity, font, measurer, false, layoutOptions)[0]
       : undefined;
   const naturalWidth = naturalLine?.width ?? measurer.measure(text, font);
   const naturalHeight = naturalLine
@@ -272,7 +298,12 @@ function getShrinkToFitFont(
     naturalWidth * Math.abs(Math.cos(radians)) + naturalHeight * Math.abs(Math.sin(radians));
   const availableWidth = getSingleLineAvailableTextWidth(columnWidth, style, measurer);
   const factor = rotatedWidth > 0 ? Math.min(1, availableWidth / rotatedWidth) : 1;
-  return { ...font, size: Math.max(1, font.size * factor) };
+  if (factor >= 1) return font;
+  return {
+    ...font,
+    size: Math.max(1, font.size * factor),
+    scale: (font.scale ?? 1) * factor,
+  };
 }
 
 function measureCellHeight(
@@ -282,12 +313,21 @@ function measureCellHeight(
   font: AutoRowHeightFont,
   measurer: TextMeasurer,
   defaultRowHeight: number,
+  theme?: WorkbookTheme,
 ): number {
   const { text } = textDocument;
   const availableWidth = getAvailableTextWidth(columnWidth, style, measurer);
   const wraps = shouldWrapText(style, text);
-  const measuredFont = getShrinkToFitFont(textDocument, columnWidth, style, font, measurer, wraps);
-  if (textDocument.fontRuns?.length || measurer.measureMetrics) {
+  const measuredFont = getShrinkToFitFont(
+    textDocument,
+    columnWidth,
+    style,
+    font,
+    measurer,
+    wraps,
+    theme,
+  );
+  if (textDocument.fontRuns?.length || measurer.measureMetrics || style?.fontScript) {
     return measureAttributedCellHeight(
       textDocument,
       availableWidth,
@@ -296,6 +336,7 @@ function measureCellHeight(
       measurer,
       wraps,
       defaultRowHeight,
+      theme,
     );
   }
   const lines = splitCellTextLines(text, availableWidth, measuredFont, measurer, wraps);
@@ -349,9 +390,17 @@ function getAttributedStackedHeight(
   font: AutoRowHeightFont,
   measurer: TextMeasurer,
   defaultRowHeight: number,
+  layoutOptions?: AttributedTextLayoutOptions,
 ): number {
   let maximum = font.size * WRAPPED_CELL_LINE_HEIGHT;
-  for (const paragraph of splitAttributedTextLines(textDocument, Infinity, font, measurer, false)) {
+  for (const paragraph of splitAttributedTextLines(
+    textDocument,
+    Infinity,
+    font,
+    measurer,
+    false,
+    layoutOptions,
+  )) {
     let offset = paragraph.start;
     let segmentIndex = 0;
     let height = 0;
@@ -381,16 +430,33 @@ function measureAttributedCellHeight(
   measurer: TextMeasurer,
   wraps: boolean,
   defaultRowHeight: number,
+  theme?: WorkbookTheme,
 ): number {
+  const layoutOptions: AttributedTextLayoutOptions | undefined =
+    style || theme ? { baseStyle: style, theme } : undefined;
   if (style?.textRotation === "vertical")
-    return getAttributedStackedHeight(textDocument, font, measurer, defaultRowHeight);
-  const lines = splitAttributedTextLines(textDocument, availableWidth, font, measurer, wraps);
+    return getAttributedStackedHeight(
+      textDocument,
+      font,
+      measurer,
+      defaultRowHeight,
+      layoutOptions,
+    );
+  const lines = splitAttributedTextLines(
+    textDocument,
+    availableWidth,
+    font,
+    measurer,
+    wraps,
+    layoutOptions,
+  );
   const heights = getAttributedTextLayoutLineHeights(
     textDocument,
     lines,
     font,
     WRAPPED_CELL_LINE_HEIGHT,
     style?.textDirection,
+    layoutOptions,
   );
   const textHeight = heights.reduce(
     (height, lineHeight) => Math.min(MAX_ROW_HEIGHT, height + lineHeight),
@@ -416,6 +482,7 @@ function buildCellHeightCacheKey(
   style: Readonly<CellStyle> | undefined,
   measurementVersion: number,
   defaultRowHeight: number,
+  themeFontKey: string,
 ): string {
   const runsKey = fontRuns?.length ? JSON.stringify(fontRuns) : "";
   return [
@@ -426,11 +493,16 @@ function buildCellHeightCacheKey(
     font.size,
     font.weight,
     font.italic ? 1 : 0,
+    font.scale ?? "",
+    style?.fontSize ?? "",
+    style?.wrapText ? 1 : 0,
+    style?.fontScript ?? "",
     style?.horizontalAlign ?? "",
     style?.indent ?? "",
     style?.shrinkToFit ? 1 : 0,
     style?.textRotation ?? "",
     style?.textDirection ?? "",
+    `${themeFontKey.length}:${themeFontKey}`,
     `${runsKey.length}:${runsKey}`,
     text,
   ].join("\0");
@@ -444,6 +516,7 @@ function normalizeAutoRowHeightConfig(
     defaultRowHeight: input.defaultRowHeight ?? DEFAULT_ROW_HEIGHT,
     defaultColumnWidth: input.defaultColumnWidth ?? DEFAULT_COLUMN_WIDTH,
     measurementVersion: input.measurementVersion ?? 0,
+    themeFontKey: getThemeFontKey(input.theme),
     rowCount: input.rowCount,
     columnCount: input.columnCount,
   };
@@ -460,6 +533,7 @@ function hasGlobalConfigChanged(
     lastConfig.defaultRowHeight !== next.defaultRowHeight ||
     lastConfig.defaultColumnWidth !== next.defaultColumnWidth ||
     lastConfig.measurementVersion !== next.measurementVersion ||
+    lastConfig.themeFontKey !== next.themeFontKey ||
     lastConfig.rowCount !== next.rowCount ||
     lastConfig.columnCount !== next.columnCount
   ) {
@@ -493,9 +567,23 @@ function measureEligibleCellHeight(
 ): number | null {
   if (cell.content?.kind === "image") return null;
   const value = input.getComputedValue(address, cell);
-  const textDocument = input.formatPresentation?.(address, cell, value) ?? {
-    text: input.formatValue?.(address, cell, value) ?? formatComputedValueForDisplay(value),
-  };
+  const textDocument =
+    input.formatPresentation?.(address, cell, value) ??
+    (() => {
+      const text =
+        input.formatValue?.(address, cell, value) ?? formatComputedValueForDisplay(value);
+      return {
+        text,
+        ...(!input.formatValue &&
+        cell.content?.kind === "literal" &&
+        typeof cell.content.value === "string" &&
+        cell.content.value === value &&
+        text === value &&
+        cell.content.fontRuns?.length
+          ? { fontRuns: cell.content.fontRuns }
+          : {}),
+      };
+    })();
   const { text } = textDocument;
   if (!text) return null;
 
@@ -517,7 +605,7 @@ function measureEligibleCellHeight(
 
   const needsColumnWidth = wrapText || hasTextRotation || Boolean(style?.shrinkToFit);
   const columnWidth = input.columnWidths.get(address.column) ?? config.defaultColumnWidth;
-  const font = getCellFont(style, config.defaultFontFamily);
+  const font = getCellFont(style, config.defaultFontFamily, input.theme);
   const fingerprint = buildCellHeightCacheKey(
     text,
     textDocument.fontRuns,
@@ -526,6 +614,7 @@ function measureEligibleCellHeight(
     style,
     config.measurementVersion,
     config.defaultRowHeight,
+    config.themeFontKey,
   );
   const cached = cellHeights.get(key);
   const height =
@@ -538,6 +627,7 @@ function measureEligibleCellHeight(
           font,
           measurer,
           config.defaultRowHeight,
+          input.theme,
         );
   if (!cached || cached.fingerprint !== fingerprint) {
     cellHeights.set(key, { fingerprint, height });

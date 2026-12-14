@@ -1,3 +1,4 @@
+import { DEFAULT_WORKBOOK_THEME } from "@sheetcraft/core/workbook-theme";
 import { describe, expect, test, vi } from "vitest";
 import { type CellTextDocument } from "@sheetcraft/core/text-font-runs";
 import { DEFAULT_ROW_HEIGHT, MAX_ROW_HEIGHT } from "@sheetcraft/core/workbook";
@@ -206,5 +207,160 @@ describe("attributed automatic row height", () => {
         )
         .get(0),
     ).toBe(MAX_ROW_HEIGHT);
+  });
+
+  test("fits mixed fontSize, fractional sizes, bold/italic, script overrides, and theme font runs", () => {
+    const scaledMeasurer: TextMeasurer = {
+      measure: (text, currentFont) =>
+        getCellTextGraphemes(text).length *
+        currentFont.size *
+        (currentFont.weight === 700 ? 1.5 : 1) *
+        (currentFont.italic ? 1.2 : 1),
+    };
+    const calculator = createAutoRowHeightCalculator(scaledMeasurer);
+
+    const tallRun = calculator
+      .reconcile({
+        cells: new Map([
+          [
+            "0:0",
+            {
+              content: {
+                kind: "literal",
+                value: "ab",
+                fontRuns: [{ start: 1, end: 2, fontSize: 24.5 }],
+              },
+              style: { fontSize: 10 },
+            },
+          ],
+        ]),
+        getComputedValue: (_address, cell) =>
+          cell.content?.kind === "literal" ? cell.content.value : null,
+        columnWidths: new Map([[0, 200]]),
+        rowCount: 1,
+        columnCount: 1,
+      })
+      .get(0);
+    expect(tallRun).toBe(Math.ceil(24.5 * 1.25 + 5));
+
+    // Bold false override reduces segment width and avoids wrapping compared to bold cell text.
+    const boldCell = {
+      content: {
+        kind: "literal" as const,
+        value: "aaaa",
+        fontRuns: [{ start: 0, end: 4, bold: false }],
+      },
+      style: { fontSize: 10, bold: true as const, wrapText: true as const },
+    };
+    const unboldedRunHeight = calculator
+      .reconcile({
+        cells: new Map([["0:0", boldCell]]),
+        getComputedValue: (_address, cell) =>
+          cell.content?.kind === "literal" ? cell.content.value : null,
+        columnWidths: new Map([[0, 52]]),
+        rowCount: 1,
+        columnCount: 1,
+      })
+      .get(0);
+    expect(unboldedRunHeight).toBeUndefined();
+
+    // Flipping cell style.fontScript or fontRuns invalidates cached cell heights.
+    const scriptedDoc: CellTextDocument = {
+      text: "ab",
+      fontRuns: [{ start: 0, end: 1, fontScript: false }],
+    };
+    const scriptCell = {
+      content: { kind: "literal" as const, value: "ab" },
+      style: { fontSize: 20, fontScript: "superscript" as const },
+    };
+    const withScriptFalseOverride = calculator
+      .reconcile({
+        cells: new Map([["0:0", scriptCell]]),
+        getComputedValue: () => "ab",
+        formatPresentation: () => scriptedDoc,
+        columnWidths: new Map([[0, 200]]),
+        rowCount: 1,
+        columnCount: 1,
+      })
+      .get(0);
+    expect(withScriptFalseOverride).toBe(30);
+
+    const allSuperscript = calculator
+      .reconcile({
+        cells: new Map([["0:0", scriptCell]]),
+        getComputedValue: () => "ab",
+        formatPresentation: () => ({ text: "ab", fontRuns: [{ start: 0, end: 2, italic: true }] }),
+        columnWidths: new Map([[0, 200]]),
+        defaultRowHeight: 20,
+        rowCount: 1,
+        columnCount: 1,
+      })
+      .get(0);
+    expect(allSuperscript).toBe(24);
+    expect(
+      calculator
+        .reconcile({
+          cells: new Map([["0:0", scriptCell]]),
+          getComputedValue: () => "ab",
+          formatPresentation: () => ({
+            text: "ab",
+            fontRuns: [{ start: 0, end: 2, italic: true }],
+          }),
+          columnWidths: new Map([[0, 200]]),
+          rowCount: 1,
+          columnCount: 1,
+        })
+        .get(0),
+    ).toBeUndefined();
+
+    // Theme font runs and shrinkToFit scaling across mixed fontSize runs.
+    const wideWhenMajor: TextMeasurer = {
+      measure: (text, currentFont) =>
+        getCellTextGraphemes(text).length *
+        currentFont.size *
+        (currentFont.family.includes("WideTheme") ? 2 : 1),
+    };
+    const themeCalculator = createAutoRowHeightCalculator(wideWhenMajor);
+    const themeLayout: AutoRowHeightInput = {
+      cells: new Map([
+        [
+          "0:0",
+          {
+            content: {
+              kind: "literal",
+              value: "abcd",
+              fontRuns: [{ start: 0, end: 4, fontTheme: "major" }],
+            },
+            style: { fontSize: 10, wrapText: true },
+          },
+        ],
+        [
+          "1:0",
+          {
+            content: {
+              kind: "literal",
+              value: "abcd",
+              fontRuns: [{ start: 1, end: 3, fontSize: 20 }],
+            },
+            style: { fontSize: 10, shrinkToFit: true, textRotation: 45 },
+          },
+        ],
+      ]),
+      getComputedValue: (_address, cell) =>
+        cell.content?.kind === "literal" ? cell.content.value : null,
+      columnWidths: new Map([[0, 51]]),
+      rowCount: 2,
+      columnCount: 1,
+      theme: DEFAULT_WORKBOOK_THEME,
+    };
+    const defaultThemeHeights = themeCalculator.reconcile(themeLayout);
+    expect(defaultThemeHeights.has(0)).toBe(false);
+    expect(defaultThemeHeights.get(1)).toBeGreaterThan(DEFAULT_ROW_HEIGHT);
+
+    const wideThemeHeights = themeCalculator.reconcile({
+      ...themeLayout,
+      theme: { ...DEFAULT_WORKBOOK_THEME, headingFont: "WideTheme" },
+    });
+    expect(wideThemeHeights.get(0)).toBe(30);
   });
 });

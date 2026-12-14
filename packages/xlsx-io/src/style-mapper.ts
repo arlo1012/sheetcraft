@@ -272,9 +272,17 @@ export function writeStyle(
   style: CellStyle | undefined,
   issueLocation: string,
   report: CompatibilityReportBuilder,
+  normalFont: NativeStyle = NATIVE_NORMAL_FONT,
 ): void {
+  const defaultFontName =
+    typeof normalFont.name === "string" && normalFont.name.length > 0
+      ? normalFont.name
+      : (NATIVE_NORMAL_FONT.name as string);
+  const isDefaultNormalFont = normalFont === NATIVE_NORMAL_FONT;
   if (!style || !hasOwnKeys(style)) {
-    cell.style = DEFAULT_CELL_NATIVE_STYLE;
+    cell.style = isDefaultNormalFont
+      ? DEFAULT_CELL_NATIVE_STYLE
+      : { font: { ...normalFont, name: defaultFontName, size: DEFAULT_CELL_FONT_SIZE } };
     return;
   }
   const next: Record<string, unknown> = {};
@@ -286,8 +294,8 @@ export function writeStyle(
     // turn the default into a table-color override. Keep explicit RGB/theme
     // colors in their existing sparse representation, distinct from that base.
     const font: Record<string, unknown> = {
-      ...(!style.textColor && !style.textColorTheme ? NATIVE_NORMAL_FONT : {}),
-      name: style.fontFamily ?? "Calibri",
+      ...(!style.textColor && !style.textColorTheme ? normalFont : {}),
+      name: style.fontFamily ?? defaultFontName,
       size: style.fontSize ?? DEFAULT_CELL_FONT_SIZE,
     };
     if (style.bold) font.bold = true;
@@ -298,7 +306,9 @@ export function writeStyle(
     if (style.textColor) font.color = { argb: `FF${style.textColor.slice(1).toUpperCase()}` };
     next.font = font;
   } else {
-    next.font = DEFAULT_CELL_NATIVE_FONT;
+    next.font = isDefaultNormalFont
+      ? DEFAULT_CELL_NATIVE_FONT
+      : { ...normalFont, name: defaultFontName, size: DEFAULT_CELL_FONT_SIZE };
   }
   if (style.fillGradient) {
     next.fill =
