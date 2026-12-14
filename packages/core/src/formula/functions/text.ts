@@ -668,7 +668,436 @@ export const TEXT_FUNCTIONS = [
       }
     },
   ),
+  defineFunction(
+    {
+      name: "PROPER",
+      category: "Text",
+      minArgs: 1,
+      maxArgs: 1,
+      arguments: [{ name: "text" }],
+      lazy: false,
+    },
+    (context) => {
+      const value = text(direct(context, 0));
+      if (isFormulaError(value)) return value;
+      let capitalizeNext = true;
+      let result = "";
+      for (const ch of value) {
+        if (UNICODE_LETTER_RE.test(ch)) {
+          result += capitalizeNext ? ch.toUpperCase() : ch.toLowerCase();
+          capitalizeNext = false;
+        } else {
+          result += ch;
+          capitalizeNext = true;
+        }
+      }
+      return result;
+    },
+  ),
+  defineFunction(
+    {
+      name: "LENB",
+      category: "Text",
+      minArgs: 1,
+      maxArgs: 1,
+      arguments: [{ name: "text" }],
+      lazy: false,
+    },
+    (context) => {
+      const value = text(direct(context, 0));
+      if (isFormulaError(value)) return value;
+      let bytes = 0;
+      for (const ch of value) bytes += charByteWidth(ch);
+      return bytes;
+    },
+  ),
+  defineFunction(
+    {
+      name: "LEFTB",
+      category: "Text",
+      minArgs: 1,
+      maxArgs: 2,
+      arguments: [{ name: "text" }, { name: "num_bytes", optional: true }],
+      lazy: false,
+    },
+    (context) => {
+      const value = text(direct(context, 0));
+      if (isFormulaError(value)) return value;
+      const numBytes = optionalCount(context, 1, 1);
+      if (isFormulaError(numBytes)) return numBytes;
+      if (numBytes < 0) return formulaError("VALUE");
+      let used = 0;
+      let result = "";
+      for (const ch of value) {
+        const width = charByteWidth(ch);
+        if (used + width > numBytes) break;
+        result += ch;
+        used += width;
+      }
+      return result;
+    },
+  ),
+  defineFunction(
+    {
+      name: "RIGHTB",
+      category: "Text",
+      minArgs: 1,
+      maxArgs: 2,
+      arguments: [{ name: "text" }, { name: "num_bytes", optional: true }],
+      lazy: false,
+    },
+    (context) => {
+      const value = text(direct(context, 0));
+      if (isFormulaError(value)) return value;
+      const numBytes = optionalCount(context, 1, 1);
+      if (isFormulaError(numBytes)) return numBytes;
+      if (numBytes < 0) return formulaError("VALUE");
+      const chars = Array.from(value);
+      let used = 0;
+      let start = chars.length;
+      for (let i = chars.length - 1; i >= 0; i -= 1) {
+        const width = charByteWidth(chars[i]!);
+        if (used + width > numBytes) break;
+        used += width;
+        start = i;
+      }
+      return chars.slice(start).join("");
+    },
+  ),
+  defineFunction(
+    {
+      name: "MIDB",
+      category: "Text",
+      minArgs: 3,
+      maxArgs: 3,
+      arguments: [{ name: "text" }, { name: "start_num" }, { name: "num_bytes" }],
+      lazy: false,
+    },
+    (context) => {
+      const value = text(direct(context, 0));
+      const start = count(context, 1);
+      const numBytes = count(context, 2);
+      if (isFormulaError(value) || isFormulaError(start) || isFormulaError(numBytes)) {
+        return isFormulaError(value) ? value : isFormulaError(start) ? start : numBytes;
+      }
+      if (start < 1 || numBytes < 0) return formulaError("VALUE");
+      const layout = byteLayout(value);
+      if (numBytes === 0 || start > layout.totalBytes) return "";
+      return sliceByBytes(layout, start, start + numBytes - 1);
+    },
+  ),
+  defineFunction(
+    {
+      name: "FINDB",
+      category: "Text",
+      minArgs: 2,
+      maxArgs: 3,
+      arguments: [
+        { name: "find_text" },
+        { name: "within_text" },
+        { name: "start_num", optional: true },
+      ],
+      lazy: false,
+    },
+    (context) => findBytes(context, false),
+  ),
+  defineFunction(
+    {
+      name: "SEARCHB",
+      category: "Text",
+      minArgs: 2,
+      maxArgs: 3,
+      arguments: [
+        { name: "find_text" },
+        { name: "within_text" },
+        { name: "start_num", optional: true },
+      ],
+      lazy: false,
+    },
+    (context) => findBytes(context, true),
+  ),
+  defineFunction(
+    {
+      name: "REPLACEB",
+      category: "Text",
+      minArgs: 4,
+      maxArgs: 4,
+      arguments: [
+        { name: "old_text" },
+        { name: "start_num" },
+        { name: "num_bytes" },
+        { name: "new_text" },
+      ],
+      lazy: false,
+    },
+    (context) => {
+      const source = text(direct(context, 0));
+      const start = count(context, 1);
+      const numBytes = count(context, 2);
+      const replacement = text(direct(context, 3));
+      if (
+        isFormulaError(source) ||
+        isFormulaError(start) ||
+        isFormulaError(numBytes) ||
+        isFormulaError(replacement)
+      ) {
+        return isFormulaError(source)
+          ? source
+          : isFormulaError(start)
+            ? start
+            : isFormulaError(numBytes)
+              ? numBytes
+              : replacement;
+      }
+      if (start < 1 || numBytes < 0) return formulaError("VALUE");
+      const layout = byteLayout(source);
+      const prefix = sliceByBytes(layout, 1, Math.min(layout.totalBytes, start - 1));
+      const suffix = sliceByBytes(layout, start + numBytes, layout.totalBytes);
+      return `${prefix}${replacement}${suffix}`;
+    },
+  ),
+  defineFunction(
+    {
+      name: "ASC",
+      category: "Text",
+      minArgs: 1,
+      maxArgs: 1,
+      arguments: [{ name: "text" }],
+      lazy: false,
+    },
+    (context) => {
+      const value = text(direct(context, 0));
+      if (isFormulaError(value)) return value;
+      return toHalfwidthText(value);
+    },
+  ),
+  defineFunction(
+    {
+      name: "DBCS",
+      category: "Text",
+      minArgs: 1,
+      maxArgs: 1,
+      arguments: [{ name: "text" }],
+      lazy: false,
+    },
+    (context) => {
+      const value = text(direct(context, 0));
+      if (isFormulaError(value)) return value;
+      return toFullwidthText(value);
+    },
+  ),
 ] as const satisfies readonly FormulaFunctionDefinition[];
+
+const UNICODE_LETTER_RE = /\p{L}/u;
+
+const FULLWIDTH_TO_HALFWIDTH_KATAKANA: readonly (readonly [string, string])[] = [
+  ["。", "｡"],
+  ["「", "｢"],
+  ["」", "｣"],
+  ["、", "､"],
+  ["・", "･"],
+  ["ヲ", "ｦ"],
+  ["ァ", "ｧ"],
+  ["ィ", "ｨ"],
+  ["ゥ", "ｩ"],
+  ["ェ", "ｪ"],
+  ["ォ", "ｫ"],
+  ["ャ", "ｬ"],
+  ["ュ", "ｭ"],
+  ["ョ", "ｮ"],
+  ["ッ", "ｯ"],
+  ["ー", "ｰ"],
+  ["ア", "ｱ"],
+  ["イ", "ｲ"],
+  ["ウ", "ｳ"],
+  ["エ", "ｴ"],
+  ["オ", "ｵ"],
+  ["カ", "ｶ"],
+  ["キ", "ｷ"],
+  ["ク", "ｸ"],
+  ["ケ", "ｹ"],
+  ["コ", "ｺ"],
+  ["サ", "ｻ"],
+  ["シ", "ｼ"],
+  ["ス", "ｽ"],
+  ["セ", "ｾ"],
+  ["ソ", "ｿ"],
+  ["タ", "ﾀ"],
+  ["チ", "ﾁ"],
+  ["ツ", "ﾂ"],
+  ["テ", "ﾃ"],
+  ["ト", "ﾄ"],
+  ["ナ", "ﾅ"],
+  ["ニ", "ﾆ"],
+  ["ヌ", "ﾇ"],
+  ["ネ", "ﾈ"],
+  ["ノ", "ﾉ"],
+  ["ハ", "ﾊ"],
+  ["ヒ", "ﾋ"],
+  ["フ", "ﾌ"],
+  ["ヘ", "ﾍ"],
+  ["ホ", "ﾎ"],
+  ["マ", "ﾏ"],
+  ["ミ", "ﾐ"],
+  ["ム", "ﾑ"],
+  ["メ", "ﾒ"],
+  ["モ", "ﾓ"],
+  ["ヤ", "ﾔ"],
+  ["ユ", "ﾕ"],
+  ["ヨ", "ﾖ"],
+  ["ラ", "ﾗ"],
+  ["リ", "ﾘ"],
+  ["ル", "ﾙ"],
+  ["レ", "ﾚ"],
+  ["ロ", "ﾛ"],
+  ["ワ", "ﾜ"],
+  ["ン", "ﾝ"],
+  ["゛", "ﾞ"],
+  ["゜", "ﾟ"],
+  ["\u3099", "ﾞ"],
+  ["\u309A", "ﾟ"],
+  ["ヴ", "ｳﾞ"],
+  ["ガ", "ｶﾞ"],
+  ["ギ", "ｷﾞ"],
+  ["グ", "ｸﾞ"],
+  ["ゲ", "ｹﾞ"],
+  ["ゴ", "ｺﾞ"],
+  ["ザ", "ｻﾞ"],
+  ["ジ", "ｼﾞ"],
+  ["ズ", "ｽﾞ"],
+  ["ゼ", "ｾﾞ"],
+  ["ゾ", "ｿﾞ"],
+  ["ダ", "ﾀﾞ"],
+  ["ヂ", "ﾁﾞ"],
+  ["ヅ", "ﾂﾞ"],
+  ["デ", "ﾃﾞ"],
+  ["ド", "ﾄﾞ"],
+  ["バ", "ﾊﾞ"],
+  ["ビ", "ﾋﾞ"],
+  ["ブ", "ﾌﾞ"],
+  ["ベ", "ﾍﾞ"],
+  ["ボ", "ﾎﾞ"],
+  ["ヷ", "ﾜﾞ"],
+  ["ヺ", "ｦﾞ"],
+  ["パ", "ﾊﾟ"],
+  ["ピ", "ﾋﾟ"],
+  ["プ", "ﾌﾟ"],
+  ["ペ", "ﾍﾟ"],
+  ["ポ", "ﾎﾟ"],
+];
+
+const ASC_KATAKANA_MAP = new Map<string, string>(FULLWIDTH_TO_HALFWIDTH_KATAKANA);
+const DBCS_KATAKANA_MAP = new Map<string, string>();
+for (const [full, half] of FULLWIDTH_TO_HALFWIDTH_KATAKANA) {
+  if (!DBCS_KATAKANA_MAP.has(half)) DBCS_KATAKANA_MAP.set(half, full);
+}
+
+function toHalfwidthText(value: string): string {
+  let result = "";
+  for (const ch of value) {
+    const codePoint = ch.codePointAt(0)!;
+    if (codePoint === 0x3000) {
+      result += " ";
+    } else if (codePoint >= 0xff01 && codePoint <= 0xff5e) {
+      result += String.fromCodePoint(codePoint - 0xfee0);
+    } else {
+      result += ASC_KATAKANA_MAP.get(ch) ?? ch;
+    }
+  }
+  return result;
+}
+
+function toFullwidthText(value: string): string {
+  const chars = Array.from(value);
+  let result = "";
+  for (let index = 0; index < chars.length; index += 1) {
+    const ch = chars[index]!;
+    const next = chars[index + 1];
+    if (next === "ﾞ" || next === "ﾟ") {
+      const combined = DBCS_KATAKANA_MAP.get(ch + next);
+      if (combined) {
+        result += combined;
+        index += 1;
+        continue;
+      }
+    }
+    const codePoint = ch.codePointAt(0)!;
+    if (codePoint === 0x0020) {
+      result += "\u3000";
+    } else if (codePoint >= 0x0021 && codePoint <= 0x007e) {
+      result += String.fromCodePoint(codePoint + 0xfee0);
+    } else {
+      result += DBCS_KATAKANA_MAP.get(ch) ?? ch;
+    }
+  }
+  return result;
+}
+
+function charByteWidth(ch: string): 1 | 2 {
+  const codePoint = ch.codePointAt(0)!;
+  return codePoint <= 0x007f || (codePoint >= 0xff61 && codePoint <= 0xff9f) ? 1 : 2;
+}
+
+type ByteLayout = Readonly<{
+  chars: readonly string[];
+  widths: readonly (1 | 2)[];
+  byteStarts: readonly number[];
+  totalBytes: number;
+}>;
+
+function byteLayout(value: string): ByteLayout {
+  const chars = Array.from(value);
+  const widths: (1 | 2)[] = [];
+  const byteStarts: number[] = [];
+  let offset = 1;
+  for (const ch of chars) {
+    const width = charByteWidth(ch);
+    widths.push(width);
+    byteStarts.push(offset);
+    offset += width;
+  }
+  return { chars, widths, byteStarts, totalBytes: offset - 1 };
+}
+
+function sliceByBytes(layout: ByteLayout, sliceStart: number, sliceEnd: number): string {
+  if (sliceEnd < sliceStart || sliceStart > layout.totalBytes || sliceEnd < 1) return "";
+  const start = Math.max(1, sliceStart);
+  const end = Math.min(layout.totalBytes, sliceEnd);
+  let result = "";
+  for (let i = 0; i < layout.chars.length; i += 1) {
+    const bStart = layout.byteStarts[i]!;
+    const width = layout.widths[i]!;
+    const bEnd = bStart + width - 1;
+    if (bEnd < start || bStart > end) continue;
+    result += width === 1 || (bStart >= start && bEnd <= end) ? layout.chars[i]! : " ";
+  }
+  return result;
+}
+
+function findBytes(context: FormulaFunctionContext, insensitive: boolean): FormulaValue {
+  const needle = text(direct(context, 0));
+  const haystack = text(direct(context, 1));
+  if (isFormulaError(needle) || isFormulaError(haystack))
+    return isFormulaError(needle) ? needle : haystack;
+  const start = optionalCount(context, 2, 1);
+  if (isFormulaError(start) || start < 1) return formulaError("VALUE");
+  const layout = byteLayout(haystack);
+  const target = Array.from(insensitive ? needle.toLocaleLowerCase() : needle);
+  if (layout.totalBytes === 0) {
+    return target.length === 0 && start === 1 ? 1 : formulaError("VALUE");
+  }
+  if (start > layout.totalBytes) return formulaError("VALUE");
+  if (target.length === 0) return start;
+  const charStart = layout.byteStarts.findIndex((offset) => offset >= start);
+  if (charStart < 0) return formulaError("VALUE");
+  const source = insensitive ? layout.chars.map((ch) => ch.toLocaleLowerCase()) : layout.chars;
+  const matched = insensitive
+    ? findWildcardCharacters(source, target, charStart)
+    : findCharacters(source, target, charStart);
+  return matched < 0 || matched >= layout.byteStarts.length
+    ? formulaError("VALUE")
+    : layout.byteStarts[matched]!;
+}
 
 function find(context: FormulaFunctionContext, insensitive: boolean): FormulaValue {
   const needle = text(direct(context, 0));

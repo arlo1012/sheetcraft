@@ -1,5 +1,6 @@
-import { isFormulaArray } from "../runtime.js";
-import { isFormulaError, type FormulaValue } from "../types.js";
+import { MAX_MATRIX_CELLS } from "../evaluate.js";
+import { formulaArray, isFormulaArray } from "../runtime.js";
+import { createFormulaError, isFormulaError, type FormulaValue } from "../types.js";
 import type { FormulaFunctionArgument, FormulaFunctionDefinition } from "./contracts.js";
 import {
   compareValues,
@@ -173,7 +174,7 @@ function toConditionalReader(
 
 function conditional(
   context: Parameters<FormulaFunctionDefinition["evaluate"]>[0],
-  mode: "count" | "sum" | "average",
+  mode: "count" | "sum" | "average" | "min" | "max",
   anchorValueRange = false,
 ): FormulaValue {
   const anchorArg = context.evaluateArgument(0);
@@ -244,6 +245,7 @@ function conditional(
   let count = 0;
   let total = 0;
   let mean = 0;
+  let extremum = 0;
   for (let row = 0; row < scanRows; row += 1) {
     for (let column = 0; column < scanCols; column += 1) {
       let matches = true;
@@ -263,13 +265,18 @@ function conditional(
       const value = valueGetAt!(row, column);
       if (isFormulaError(value)) return value;
       if (typeof value === "number") {
+        if (!Number.isFinite(value)) return formulaError("VALUE");
         count += 1;
         if (mode === "sum") {
           total += value;
           if (!Number.isFinite(total)) return formulaError("NUM");
-        } else {
+        } else if (mode === "average") {
           mean += (value - mean) / count;
           if (!Number.isFinite(mean)) return formulaError("NUM");
+        } else if (mode === "min") {
+          if (count === 1 || value < extremum) extremum = value;
+        } else {
+          if (count === 1 || value > extremum) extremum = value;
         }
       }
     }
@@ -289,7 +296,10 @@ function conditional(
     if (tailMatches && mode === "count") count += tailCount;
   }
 
-  return mode === "count" ? count : mode === "sum" ? total : count ? mean : formulaError("DIV0");
+  if (mode === "count") return count;
+  if (mode === "sum") return total;
+  if (mode === "min" || mode === "max") return count ? extremum : 0;
+  return count ? mean : formulaError("DIV0");
 }
 
 export const STATISTICAL_FUNCTIONS = [
@@ -503,6 +513,99 @@ export const STATISTICAL_FUNCTIONS = [
         "average",
       );
     },
+  ),
+  ...(["MAXIFS", "MINIFS"] as const).map((name) =>
+    defineFunction(
+      {
+        name,
+        category: "Statistical",
+        minArgs: 3,
+        maxArgs: null,
+        arguments: [
+          { name: name === "MAXIFS" ? "max_range" : "min_range" },
+          { name: "criteria_range1" },
+          { name: "criteria1" },
+        ],
+        lazy: false,
+      },
+      (context) => {
+        if (context.argumentCount % 2 === 0) return formulaError("VALUE");
+        const target = context.evaluateArgument(0);
+        return conditional(
+          {
+            ...context,
+            argumentCount: context.argumentCount,
+            evaluateArgument: (i) =>
+              i === context.argumentCount - 1 ? target : context.evaluateArgument(i + 1),
+          },
+          name === "MAXIFS" ? "max" : "min",
+        );
+      },
+    ),
+  ),
+  defineFunction(
+    {
+      name: "CORREL",
+      category: "Statistical",
+      minArgs: 2,
+      maxArgs: 2,
+      arguments: [{ name: "array1" }, { name: "array2" }],
+      lazy: false,
+    },
+    (context) => linearStats(context.evaluateArgument(0), context.evaluateArgument(1), "correl"),
+  ),
+  defineFunction(
+    {
+      name: "SLOPE",
+      category: "Statistical",
+      minArgs: 2,
+      maxArgs: 2,
+      arguments: [{ name: "known_y" }, { name: "known_x" }],
+      lazy: false,
+    },
+    (context) => linearStats(context.evaluateArgument(0), context.evaluateArgument(1), "slope"),
+  ),
+  defineFunction(
+    {
+      name: "INTERCEPT",
+      category: "Statistical",
+      minArgs: 2,
+      maxArgs: 2,
+      arguments: [{ name: "known_y" }, { name: "known_x" }],
+      lazy: false,
+    },
+    (context) => linearStats(context.evaluateArgument(0), context.evaluateArgument(1), "intercept"),
+  ),
+  defineFunction(
+    {
+      name: "FORECAST",
+      category: "Statistical",
+      minArgs: 3,
+      maxArgs: 3,
+      arguments: [{ name: "x" }, { name: "known_y" }, { name: "known_x" }],
+      lazy: false,
+    },
+    (context) => {
+      const targetX = finiteNumber(scalar(context.evaluateArgument(0)));
+      if (isFormulaError(targetX)) return targetX;
+      return linearStats(
+        context.evaluateArgument(1),
+        context.evaluateArgument(2),
+        "forecast",
+        targetX,
+      );
+    },
+  ),
+  defineFunction(
+    {
+      name: "FREQUENCY",
+      category: "Statistical",
+      minArgs: 2,
+      maxArgs: 2,
+      arguments: [{ name: "data_array" }, { name: "bins_array" }],
+      lazy: false,
+    },
+    (context) => frequency(context.evaluateArgument(0), context.evaluateArgument(1)),
   ),
   defineFunction(
     {
@@ -866,4 +969,214 @@ function rank(context: Parameters<FormulaFunctionDefinition["evaluate"]>[0]): Fo
   if (isFormulaError(order)) return order;
   if (!values.includes(n)) return formulaError("NA");
   return values.filter((value) => (order === 0 ? value > n : value < n)).length + 1;
+}
+
+function argumentLength(argument: FormulaFunctionArgument): {
+  total: number;
+  rows: number;
+  cols: number;
+} {
+  if (argument.kind === "range" && argument.bounds) {
+    const rows = argument.bounds.end.row - argument.bounds.start.row + 1;
+    const cols = argument.bounds.end.column - argument.bounds.start.column + 1;
+    return { total: rows * cols, rows, cols };
+  }
+  if (argument.kind === "scalar" && isFormulaArray(argument.value)) {
+    const rows = argument.value.rows.length;
+    const cols = argument.value.rows[0]?.length ?? 0;
+    return { total: rows * cols, rows, cols };
+  }
+  return { total: 1, rows: 1, cols: 1 };
+}
+
+function collectNumericPairs(
+  yArg: FormulaFunctionArgument,
+  xArg: FormulaFunctionArgument,
+): Array<readonly [number, number]> | FormulaValue {
+  if (yArg.kind === "areas" || xArg.kind === "areas") return formulaError("VALUE");
+  const yDims = argumentLength(yArg);
+  const xDims = argumentLength(xArg);
+  if (yDims.total !== xDims.total) return formulaError("NA");
+
+  const pairs: Array<readonly [number, number]> = [];
+  if (
+    yDims.total > MAX_MATRIX_CELLS &&
+    yArg.kind === "range" &&
+    xArg.kind === "range" &&
+    yArg.bounds &&
+    xArg.bounds &&
+    yArg.getValue &&
+    xArg.getValue &&
+    yDims.rows === xDims.rows &&
+    yDims.cols === xDims.cols
+  ) {
+    const yStart = yArg.bounds.start;
+    const xStart = xArg.bounds.start;
+    const yUsedRows = yArg.usedBounds
+      ? Math.min(yDims.rows, Math.max(0, yArg.usedBounds.end.row - yStart.row + 1))
+      : yDims.rows;
+    const yUsedCols = yArg.usedBounds
+      ? Math.min(yDims.cols, Math.max(0, yArg.usedBounds.end.column - yStart.column + 1))
+      : yDims.cols;
+    const xUsedRows = xArg.usedBounds
+      ? Math.min(xDims.rows, Math.max(0, xArg.usedBounds.end.row - xStart.row + 1))
+      : xDims.rows;
+    const xUsedCols = xArg.usedBounds
+      ? Math.min(xDims.cols, Math.max(0, xArg.usedBounds.end.column - xStart.column + 1))
+      : xDims.cols;
+    const scanRows = Math.max(yUsedRows, xUsedRows);
+    const scanCols = Math.max(yUsedCols, xUsedCols);
+    if (scanRows * scanCols > MAX_MATRIX_CELLS) return createFormulaError("CALC");
+    for (let r = 0; r < scanRows; r += 1) {
+      for (let c = 0; c < scanCols; c += 1) {
+        const yv = yArg.getValue(yStart.row + r, yStart.column + c);
+        const xv = xArg.getValue(xStart.row + r, xStart.column + c);
+        if (isFormulaError(yv)) return yv;
+        if (isFormulaError(xv)) return xv;
+        if (typeof yv === "number" && !Number.isFinite(yv)) return formulaError("VALUE");
+        if (typeof xv === "number" && !Number.isFinite(xv)) return formulaError("VALUE");
+        if (typeof yv === "number" && typeof xv === "number") pairs.push([xv, yv]);
+      }
+    }
+    return pairs;
+  }
+
+  if (yDims.total > MAX_MATRIX_CELLS) return createFormulaError("CALC");
+  const ys = argumentValues(yArg);
+  const xs = argumentValues(xArg);
+  for (let i = 0; i < ys.length; i += 1) {
+    const yv = ys[i]!;
+    const xv = xs[i]!;
+    if (isFormulaError(yv)) return yv;
+    if (isFormulaError(xv)) return xv;
+    if (typeof yv === "number" && !Number.isFinite(yv)) return formulaError("VALUE");
+    if (typeof xv === "number" && !Number.isFinite(xv)) return formulaError("VALUE");
+    if (typeof yv === "number" && typeof xv === "number") pairs.push([xv, yv]);
+  }
+  return pairs;
+}
+
+function linearStats(
+  yArg: FormulaFunctionArgument,
+  xArg: FormulaFunctionArgument,
+  mode: "correl" | "slope" | "intercept" | "forecast",
+  targetX = 0,
+): FormulaValue {
+  const pairs = collectNumericPairs(yArg, xArg);
+  if (!Array.isArray(pairs)) return pairs;
+  if (pairs.length < 2) return formulaError("DIV0");
+
+  let sumX = 0;
+  let sumY = 0;
+  for (const [x, y] of pairs) {
+    sumX += x;
+    sumY += y;
+  }
+  const meanX = sumX / pairs.length;
+  const meanY = sumY / pairs.length;
+  if (!Number.isFinite(meanX) || !Number.isFinite(meanY)) return formulaError("NUM");
+
+  let sumXX = 0;
+  let sumYY = 0;
+  let sumXY = 0;
+  for (const [x, y] of pairs) {
+    const dx = x - meanX;
+    const dy = y - meanY;
+    sumXX += dx * dx;
+    sumYY += dy * dy;
+    sumXY += dx * dy;
+  }
+  if (!Number.isFinite(sumXX) || !Number.isFinite(sumYY) || !Number.isFinite(sumXY)) {
+    return formulaError("NUM");
+  }
+  if (sumXX === 0) return formulaError("DIV0");
+  if (mode === "correl") {
+    if (sumYY === 0) return formulaError("DIV0");
+    const denom = Math.sqrt(sumXX) * Math.sqrt(sumYY);
+    if (denom === 0 || !Number.isFinite(denom)) return formulaError("DIV0");
+    const r = sumXY / denom;
+    return Math.max(-1, Math.min(1, r));
+  }
+  const slope = sumXY / sumXX;
+  if (!Number.isFinite(slope)) return formulaError("NUM");
+  if (mode === "slope") return slope;
+  const result = mode === "intercept" ? meanY - slope * meanX : meanY + slope * (targetX - meanX);
+  return Number.isFinite(result) ? result : formulaError("NUM");
+}
+
+function scanFrequencyValues(
+  argument: FormulaFunctionArgument,
+  propagateErrors: boolean,
+): number[] | FormulaValue {
+  if (argument.kind === "areas") return formulaError("VALUE");
+  if (argument.kind === "scalar" && !isFormulaArray(argument.value)) {
+    const value = scalar(argument);
+    if (isFormulaError(value)) return value;
+    if (typeof value === "number") {
+      return Number.isFinite(value) ? [value] : formulaError("VALUE");
+    }
+    return [];
+  }
+  const numbers: number[] = [];
+  if (argument.kind === "range" && argument.bounds && argument.usedBounds && argument.getValue) {
+    const startRow = argument.bounds.start.row;
+    const startCol = argument.bounds.start.column;
+    const rows = argument.bounds.end.row - startRow + 1;
+    const cols = argument.bounds.end.column - startCol + 1;
+    const usedRows = Math.min(rows, Math.max(0, argument.usedBounds.end.row - startRow + 1));
+    const usedCols = Math.min(cols, Math.max(0, argument.usedBounds.end.column - startCol + 1));
+    for (let r = 0; r < usedRows; r += 1) {
+      for (let c = 0; c < usedCols; c += 1) {
+        const value = argument.getValue(startRow + r, startCol + c);
+        if (isFormulaError(value)) {
+          if (propagateErrors) return value;
+          continue;
+        }
+        if (typeof value === "number") {
+          if (!Number.isFinite(value)) return formulaError("VALUE");
+          numbers.push(value);
+        }
+      }
+    }
+    return numbers;
+  }
+  for (const value of values(argument)) {
+    if (isFormulaError(value)) {
+      if (propagateErrors) return value;
+      continue;
+    }
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) return formulaError("VALUE");
+      numbers.push(value);
+    }
+  }
+  return numbers;
+}
+
+function frequency(
+  dataArg: FormulaFunctionArgument,
+  binsArg: FormulaFunctionArgument,
+): ReturnType<typeof formulaArray> | FormulaValue {
+  const data = scanFrequencyValues(dataArg, false);
+  if (!Array.isArray(data)) return data;
+  const bins = scanFrequencyValues(binsArg, true);
+  if (!Array.isArray(bins)) return bins;
+  if (bins.length + 1 > MAX_MATRIX_CELLS) return createFormulaError("CALC");
+
+  const sorted = bins
+    .map((threshold, index) => ({ threshold, index }))
+    .sort((a, b) => a.threshold - b.threshold || a.index - b.index);
+  const counts = Array.from({ length: bins.length + 1 }, () => 0);
+  for (const value of data) {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (value <= sorted[mid]!.threshold) hi = mid;
+      else lo = mid + 1;
+    }
+    if (lo < sorted.length) counts[sorted[lo]!.index]! += 1;
+    else counts[bins.length]! += 1;
+  }
+  return formulaArray(counts.map((count) => [count]));
 }

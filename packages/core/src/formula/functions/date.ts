@@ -320,6 +320,255 @@ function datePartsFromSerial(day: number, context: FormulaFunctionContext): Exce
   return excelSerialToDateParts(day, system(context));
 }
 
+const MONTH_NAMES: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+
+function parseYearToken(raw: string): number | null {
+  if (!/^\d{2}$|^\d{4}$/.test(raw)) return null;
+  const parsed = Number(raw);
+  if (raw.length === 4) return parsed >= 1 && parsed <= 9_999 ? parsed : null;
+  return parsed <= 29 ? 2000 + parsed : 1900 + parsed;
+}
+
+function defaultYear(context: FormulaFunctionContext): number | null {
+  const now = clock(context);
+  return isFormulaError(now) ? null : now.year;
+}
+
+function parseDatePartsText(
+  raw: string,
+  context: FormulaFunctionContext,
+): { year: number; month: number; day: number } | null {
+  const normalized = raw.trim().replace(/\s+/g, " ");
+  if (!normalized) return null;
+
+  let match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(normalized);
+  if (match) {
+    return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+  }
+
+  match = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(normalized);
+  if (match) {
+    return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+  }
+
+  match = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(normalized);
+  if (match) {
+    const year = parseYearToken(match[3]!);
+    return year === null ? null : { year, month: Number(match[1]), day: Number(match[2]) };
+  }
+
+  match = /^(\d{1,2})\/(\d{1,2})$/.exec(normalized);
+  if (match) {
+    const year = defaultYear(context);
+    return year === null ? null : { year, month: Number(match[1]), day: Number(match[2]) };
+  }
+
+  match = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(normalized);
+  if (match) {
+    return { year: Number(match[3]), month: Number(match[1]), day: Number(match[2]) };
+  }
+
+  match = /^(\d{1,2})[-\s]+([A-Za-z]+)\.?(?:[-\s,]+(\d{2}|\d{4}))?$/.exec(normalized);
+  if (match) {
+    const month = MONTH_NAMES[match[2]!.toLowerCase()];
+    const year = match[3] ? parseYearToken(match[3]) : defaultYear(context);
+    return month && year !== null ? { year, month, day: Number(match[1]) } : null;
+  }
+
+  match = /^([A-Za-z]+)\.?(?:\s+|-)(\d{1,2})(?:(?:,\s*|\s+|-)(\d{2}|\d{4}))?$/.exec(normalized);
+  if (match) {
+    const month = MONTH_NAMES[match[1]!.toLowerCase()];
+    const year = match[3] ? parseYearToken(match[3]) : defaultYear(context);
+    return month && year !== null ? { year, month, day: Number(match[2]) } : null;
+  }
+
+  match = /^(\d{4})[-\s]+([A-Za-z]+)\.?[-\s]+(\d{1,2})$/.exec(normalized);
+  if (match) {
+    const month = MONTH_NAMES[match[2]!.toLowerCase()];
+    return month ? { year: Number(match[1]), month, day: Number(match[3]) } : null;
+  }
+
+  return null;
+}
+
+function parseTimeFractionText(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const amPmMatch = /^(\d{1,2})(?::(\d{1,2})(?::(\d{1,2})(?:\.(\d+))?)?)?\s*(AM|PM)$/i.exec(
+    trimmed,
+  );
+  if (amPmMatch) {
+    const rawHour = Number(amPmMatch[1]);
+    const minute = amPmMatch[2] !== undefined ? Number(amPmMatch[2]) : 0;
+    const second = amPmMatch[3] !== undefined ? Number(amPmMatch[3]) : 0;
+    const fraction = amPmMatch[4] !== undefined ? Number(`0.${amPmMatch[4]}`) : 0;
+    if (rawHour < 1 || rawHour > 12 || minute < 0 || minute > 59 || second < 0 || second > 59) {
+      return null;
+    }
+    const isPm = amPmMatch[5]!.toUpperCase() === "PM";
+    const hour = isPm ? (rawHour === 12 ? 12 : rawHour + 12) : rawHour === 12 ? 0 : rawHour;
+    return (hour * 3_600 + minute * 60 + second + fraction) / 86_400;
+  }
+
+  const h24Match = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d+))?)?$/.exec(trimmed);
+  if (h24Match) {
+    const hour = Number(h24Match[1]);
+    const minute = Number(h24Match[2]);
+    const second = h24Match[3] !== undefined ? Number(h24Match[3]) : 0;
+    const fraction = h24Match[4] !== undefined ? Number(`0.${h24Match[4]}`) : 0;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
+      return null;
+    }
+    return (hour * 3_600 + minute * 60 + second + fraction) / 86_400;
+  }
+
+  return null;
+}
+
+function splitDateAndTime(
+  raw: string,
+  context: FormulaFunctionContext,
+): { dateText: string; timeText: string } | null {
+  const trimmed = raw.trim();
+  const isoMatch = /^(.+?)T(\d{1,2}:\d{1,2}(?::\d{1,2}(?:\.\d+)?)?)Z?$/i.exec(trimmed);
+  if (isoMatch) {
+    return { dateText: isoMatch[1]!, timeText: isoMatch[2]! };
+  }
+  const trailingMatch =
+    /^(.+?)\s+(\d{1,2}(?::\d{1,2}(?::\d{1,2}(?:\.\d+)?)?)?\s*(?:AM|PM)|\d{1,2}:\d{1,2}(?::\d{1,2}(?:\.\d+)?)?)$/i.exec(
+      trimmed,
+    );
+  if (trailingMatch) {
+    // Reject strings like "Jan 5, 2024" where trailing number isn't a time (2024 already excluded above).
+    const dateCandidate = trailingMatch[1]!;
+    if (parseDatePartsText(dateCandidate, context) !== null) {
+      return { dateText: dateCandidate, timeText: trailingMatch[2]! };
+    }
+  }
+  return null;
+}
+
+function toValidDateSerial(
+  parts: { year: number; month: number; day: number },
+  context: FormulaFunctionContext,
+): number | null {
+  try {
+    return datePartsToExcelSerial(
+      { ...parts, hour: 0, minute: 0, second: 0, millisecond: 0 },
+      system(context),
+    );
+  } catch {
+    return null;
+  }
+}
+
+function datedif(context: FormulaFunctionContext): FormulaValue {
+  const startDay = serialDay(context, 0);
+  const endDay = serialDay(context, 1);
+  const unitRaw = scalar(context.evaluateArgument(2));
+  if (isFormulaError(startDay)) return startDay;
+  if (isFormulaError(endDay)) return endDay;
+  if (isFormulaError(unitRaw)) return unitRaw;
+  if (startDay > endDay) return formulaError("NUM");
+  const unit = typeof unitRaw === "string" ? unitRaw.toUpperCase() : "";
+  if (unit === "D") return endDay - startDay;
+
+  const start = datePartsFromSerial(startDay, context);
+  const end = datePartsFromSerial(endDay, context);
+  const years =
+    end.year -
+    start.year -
+    (end.month < start.month || (end.month === start.month && end.day < start.day) ? 1 : 0);
+  if (unit === "Y") return years;
+
+  const months =
+    (end.year - start.year) * 12 + (end.month - start.month) - (end.day < start.day ? 1 : 0);
+  if (unit === "M") return months;
+  if (unit === "YM") return months % 12;
+
+  if (unit === "MD") {
+    if (end.day >= start.day) return end.day - start.day;
+    if (months === 0) return endDay - startDay;
+    const anchorYear = start.year + Math.floor((start.month - 1 + months) / 12);
+    const anchorMonth = ((((start.month - 1 + months) % 12) + 12) % 12) + 1;
+    const maxDay =
+      system(context) === "1900" && anchorYear === 1900 && anchorMonth === 2
+        ? 29
+        : daysInMonth(anchorYear, anchorMonth);
+    const anchorDay = Math.min(start.day, maxDay);
+    const anchorSerial = serial(
+      {
+        year: anchorYear,
+        month: anchorMonth,
+        day: anchorDay,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        millisecond: 0,
+      },
+      context,
+    );
+    return typeof anchorSerial === "number" ? endDay - anchorSerial : anchorSerial;
+  }
+
+  if (unit === "YD") {
+    if (years === 0) return endDay - startDay;
+    const anchorYear = start.year + years;
+    if (start.day === 0) {
+      const jan1 = serial(
+        { year: anchorYear, month: 1, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0 },
+        context,
+      );
+      return typeof jan1 === "number" ? endDay - (jan1 - 1) : jan1;
+    }
+    const maxDay =
+      system(context) === "1900" && anchorYear === 1900 && start.month === 2
+        ? 29
+        : daysInMonth(anchorYear, start.month);
+    const anchorSerial = serial(
+      {
+        year: anchorYear,
+        month: start.month,
+        day: Math.min(start.day, maxDay),
+        hour: 0,
+        minute: 0,
+        second: 0,
+        millisecond: 0,
+      },
+      context,
+    );
+    return typeof anchorSerial === "number" ? endDay - anchorSerial : anchorSerial;
+  }
+
+  return formulaError("NUM");
+}
+
 export const DATE_FUNCTIONS = [
   defineFunction(
     {
@@ -681,6 +930,69 @@ export const DATE_FUNCTIONS = [
     (context) => {
       const now = clock(context);
       return isFormulaError(now) ? now : serial(now, context);
+    },
+  ),
+  defineFunction(
+    {
+      name: "DATEDIF",
+      category: "Date",
+      minArgs: 3,
+      maxArgs: 3,
+      arguments: [{ name: "start_date" }, { name: "end_date" }, { name: "unit" }],
+      lazy: false,
+    },
+    datedif,
+  ),
+  defineFunction(
+    {
+      name: "DATEVALUE",
+      category: "Date",
+      minArgs: 1,
+      maxArgs: 1,
+      arguments: [{ name: "date_text" }],
+      lazy: false,
+    },
+    (context) => {
+      const raw = scalar(context.evaluateArgument(0));
+      if (isFormulaError(raw)) return raw;
+      if (typeof raw !== "string") return formulaError("VALUE");
+      const trimmed = raw.trim();
+      const split = splitDateAndTime(trimmed, context);
+      if (split) {
+        if (parseTimeFractionText(split.timeText) === null) return formulaError("VALUE");
+        const parts = parseDatePartsText(split.dateText, context);
+        const day = parts ? toValidDateSerial(parts, context) : null;
+        return day === null ? formulaError("VALUE") : day;
+      }
+      const parts = parseDatePartsText(trimmed, context);
+      const day = parts ? toValidDateSerial(parts, context) : null;
+      return day === null ? formulaError("VALUE") : day;
+    },
+  ),
+  defineFunction(
+    {
+      name: "TIMEVALUE",
+      category: "Date",
+      minArgs: 1,
+      maxArgs: 1,
+      arguments: [{ name: "time_text" }],
+      lazy: false,
+    },
+    (context) => {
+      const raw = scalar(context.evaluateArgument(0));
+      if (isFormulaError(raw)) return raw;
+      if (typeof raw !== "string") return formulaError("VALUE");
+      const trimmed = raw.trim();
+      const directTime = parseTimeFractionText(trimmed);
+      if (directTime !== null) return directTime;
+      const split = splitDateAndTime(trimmed, context);
+      if (split) {
+        const parts = parseDatePartsText(split.dateText, context);
+        const day = parts ? toValidDateSerial(parts, context) : null;
+        const time = day !== null ? parseTimeFractionText(split.timeText) : null;
+        return time === null ? formulaError("VALUE") : time;
+      }
+      return formulaError("VALUE");
     },
   ),
 ] as const satisfies readonly FormulaFunctionDefinition[];

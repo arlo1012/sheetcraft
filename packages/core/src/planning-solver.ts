@@ -440,7 +440,11 @@ function buildModel(workbook: Workbook, request: PlanningRequest): BuiltModel {
       }
       case "function": {
         const name = expression.name.toUpperCase();
-        if (new Set(["RAND", "RANDBETWEEN", "NOW", "TODAY", "INDIRECT", "OFFSET"]).has(name))
+        if (
+          new Set(["RAND", "RANDBETWEEN", "RANDARRAY", "NOW", "TODAY", "INDIRECT", "OFFSET"]).has(
+            name,
+          )
+        )
           throw new PlanningFailure("unsupported", `${name} is volatile or dynamic.`);
         if (name === "SUM") {
           return expression.args.reduce((total, argument) => {

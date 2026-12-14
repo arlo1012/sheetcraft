@@ -285,8 +285,7 @@ export function resolveIndexSelection(
   colArg?: FormulaFunctionArgument,
   areaArg?: FormulaFunctionArgument,
 ): IndexSelection {
-  const areaValue =
-    areaArg && !isOmittedArgument(areaArg) ? finiteNumber(scalar(areaArg)) : 1;
+  const areaValue = areaArg && !isOmittedArgument(areaArg) ? finiteNumber(scalar(areaArg)) : 1;
   if (isFormulaError(areaValue)) return { error: areaValue };
   if (!Number.isInteger(areaValue)) return { error: formulaError("VALUE") };
 
@@ -674,6 +673,141 @@ export const LOOKUP_FUNCTIONS = [
       lazy: false,
     },
     address,
+  ),
+  defineFunction(
+    {
+      name: "FORMULATEXT",
+      category: "Lookup",
+      minArgs: 1,
+      maxArgs: 1,
+      arguments: [{ name: "reference" }],
+      lazy: false,
+    },
+    (context) => {
+      const arg = context.evaluateArgument(0);
+      if (arg.kind === "areas") return formulaError("VALUE");
+      const addr =
+        arg.kind === "range"
+          ? arg.bounds
+            ? {
+                row: Math.min(arg.bounds.start.row, arg.bounds.end.row),
+                column: Math.min(arg.bounds.start.column, arg.bounds.end.column),
+              }
+            : undefined
+          : arg.address;
+      const sheetName = arg.kind === "range" ? arg.bounds?.sheetName : arg.address?.sheetName;
+      if (!addr || (arg.kind === "scalar" && arg.source !== "reference")) {
+        return formulaError("VALUE");
+      }
+      if (!context.getCellFormula) return formulaError("NA");
+      const raw = context.getCellFormula(addr, sheetName);
+      if (raw === undefined) return formulaError("REF");
+      return raw ?? formulaError("NA");
+    },
+  ),
+  defineFunction(
+    {
+      name: "INDIRECT",
+      category: "Lookup",
+      minArgs: 1,
+      maxArgs: 2,
+      arguments: [{ name: "ref_text" }, { name: "a1", optional: true }],
+      lazy: false,
+      volatile: true,
+    },
+    (context) => {
+      const refText = scalar(context.evaluateArgument(0));
+      if (isFormulaError(refText)) return refText;
+      if (typeof refText !== "string") return formulaError("REF");
+      let useA1 = true;
+      if (context.argumentCount === 2) {
+        const a1Arg = context.evaluateArgument(1);
+        if (!isOmittedArgument(a1Arg)) {
+          const a1Raw = scalar(a1Arg);
+          if (isFormulaError(a1Raw)) return a1Raw;
+          if (typeof a1Raw === "boolean") {
+            useA1 = a1Raw;
+          } else if (typeof a1Raw === "number" && Number.isFinite(a1Raw)) {
+            useA1 = a1Raw !== 0;
+          } else {
+            return formulaError("VALUE");
+          }
+        }
+      }
+      const resolved = context.resolveDynamicReference?.(refText, useA1, context.address);
+      if (!resolved) return formulaError("REF");
+      if (isFormulaError(resolved)) return resolved;
+      return null;
+    },
+  ),
+  defineFunction(
+    {
+      name: "OFFSET",
+      category: "Lookup",
+      minArgs: 3,
+      maxArgs: 5,
+      arguments: [
+        { name: "reference" },
+        { name: "rows" },
+        { name: "cols" },
+        { name: "height", optional: true },
+        { name: "width", optional: true },
+      ],
+      lazy: false,
+      volatile: true,
+    },
+    (context) => {
+      const ref = context.evaluateArgument(0);
+      if (ref.kind === "areas") return formulaError("VALUE");
+      const origin =
+        ref.kind === "range"
+          ? ref.bounds
+          : ref.source === "reference" && ref.address
+            ? {
+                start: ref.address,
+                end: ref.address,
+                ...(ref.address.sheetName ? { sheetName: ref.address.sheetName } : {}),
+              }
+            : undefined;
+      if (!origin) return formulaError("VALUE");
+      const rows = finiteNumber(scalar(context.evaluateArgument(1)));
+      if (isFormulaError(rows)) return rows;
+      const cols = finiteNumber(scalar(context.evaluateArgument(2)));
+      if (isFormulaError(cols)) return cols;
+      const heightArg = context.argumentCount >= 4 ? context.evaluateArgument(3) : undefined;
+      const widthArg = context.argumentCount === 5 ? context.evaluateArgument(4) : undefined;
+      const height =
+        heightArg && !isOmittedArgument(heightArg) ? finiteNumber(scalar(heightArg)) : undefined;
+      if (height !== undefined && isFormulaError(height)) return height;
+      const width =
+        widthArg && !isOmittedArgument(widthArg) ? finiteNumber(scalar(widthArg)) : undefined;
+      if (width !== undefined && isFormulaError(width)) return width;
+      const resolved = context.resolveOffsetReference?.(origin, rows, cols, height, width);
+      if (!resolved) return formulaError("REF");
+      if (isFormulaError(resolved)) return resolved;
+      return null;
+    },
+  ),
+  defineFunction(
+    {
+      name: "HYPERLINK",
+      category: "Lookup",
+      minArgs: 1,
+      maxArgs: 2,
+      arguments: [{ name: "link_location" }, { name: "friendly_name", optional: true }],
+      lazy: false,
+    },
+    (context) => {
+      const linkLocation = scalar(context.evaluateArgument(0));
+      if (isFormulaError(linkLocation)) return linkLocation;
+      if (context.argumentCount === 2) {
+        const friendlyArg = context.evaluateArgument(1);
+        if (!isOmittedArgument(friendlyArg)) {
+          return scalar(friendlyArg);
+        }
+      }
+      return linkLocation;
+    },
   ),
 ] as const satisfies readonly FormulaFunctionDefinition[];
 

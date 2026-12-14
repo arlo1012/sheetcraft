@@ -1,3 +1,5 @@
+import { parseArithmeticString } from "../evaluate.js";
+import { isFormulaArray } from "../runtime.js";
 import { isFormulaError, type FormulaValue } from "../types.js";
 import { excelSerialToDateParts } from "../date-system.js";
 import type { FormulaFunctionContext, FormulaFunctionDefinition } from "./contracts.js";
@@ -250,6 +252,58 @@ function irr(cashflows: readonly number[], guess: number): FormulaValue {
   return formulaError("NUM");
 }
 
+function npvCashflows(context: FormulaFunctionContext): number[] | ReturnType<typeof formulaError> {
+  const result: number[] = [];
+  for (let index = 1; index < context.argumentCount; index += 1) {
+    const argument = context.evaluateArgument(index);
+    if (
+      argument.kind === "scalar" &&
+      argument.source !== "reference" &&
+      !isFormulaArray(argument.value)
+    ) {
+      if (isOmittedArgument(argument)) {
+        result.push(0);
+        continue;
+      }
+      const value = scalar(argument);
+      if (isFormulaError(value)) return value;
+      if (value === null) {
+        result.push(0);
+      } else if (typeof value === "number") {
+        if (!Number.isFinite(value)) return formulaError("VALUE");
+        result.push(value);
+      } else if (typeof value === "boolean") {
+        result.push(value ? 1 : 0);
+      } else {
+        const parsed = parseArithmeticString(value);
+        if (parsed === null) return formulaError("VALUE");
+        result.push(parsed);
+      }
+      continue;
+    }
+    for (const value of values(argument)) {
+      if (isFormulaError(value)) return value;
+      if (typeof value === "number") {
+        if (!Number.isFinite(value)) return formulaError("VALUE");
+        result.push(value);
+      }
+    }
+  }
+  return result;
+}
+
+function npv(rateValue: number, cashflows: readonly number[]): FormulaValue {
+  if (rateValue === -1) return formulaError("DIV0");
+  let total = 0;
+  for (let index = 0; index < cashflows.length; index += 1) {
+    const factor = (1 + rateValue) ** (index + 1);
+    if (factor === 0) return formulaError("DIV0");
+    total += cashflows[index]! / factor;
+  }
+  if (!Number.isFinite(total)) return formulaError("NUM");
+  return total === 0 ? 0 : total;
+}
+
 function xnpv(
   rateValue: number,
   cashflows: readonly number[],
@@ -347,6 +401,22 @@ function cumulativePayment(
 }
 
 export const FINANCIAL_FUNCTIONS = [
+  defineFunction(
+    {
+      name: "NPV",
+      category: "Financial",
+      minArgs: 2,
+      maxArgs: null,
+      arguments: [{ name: "rate" }, { name: "value1" }, { name: "value2", optional: true }],
+      lazy: false,
+    },
+    (context) => {
+      const rateValue = number(context, 0);
+      if (isFormulaError(rateValue)) return rateValue;
+      const cashflows = npvCashflows(context);
+      return isFormulaError(cashflows) ? cashflows : npv(rateValue, cashflows);
+    },
+  ),
   defineFunction(
     {
       name: "FV",

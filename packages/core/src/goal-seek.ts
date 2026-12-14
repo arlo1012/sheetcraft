@@ -131,7 +131,7 @@ export function hasVolatileDependency(
     if (!ast) return true;
     const tokens = formulaTokens(ast.expression);
     if (
-      ["NOW", "TODAY", "RAND", "RANDBETWEEN", "INDIRECT", "OFFSET"].some((name) =>
+      ["NOW", "TODAY", "RAND", "RANDBETWEEN", "RANDARRAY", "INDIRECT", "OFFSET"].some((name) =>
         tokens.functions.has(name),
       )
     )

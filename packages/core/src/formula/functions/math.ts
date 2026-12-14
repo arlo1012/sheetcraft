@@ -1,5 +1,6 @@
-import { isFormulaArray } from "../runtime.js";
-import { isFormulaError, type FormulaValue } from "../types.js";
+import { MAX_MATRIX_CELLS } from "../evaluate.js";
+import { formulaArray, isFormulaArray, scalarize } from "../runtime.js";
+import { createFormulaError, isFormulaError, type FormulaValue } from "../types.js";
 import type { FormulaFunctionArgument, FormulaFunctionDefinition } from "./contracts.js";
 import {
   defineFunction,
@@ -573,6 +574,39 @@ export const MATH_FUNCTIONS = [
           : Math.sqrt(value * Math.PI);
     },
   ),
+  defineFunction(
+    {
+      name: "MMULT",
+      category: "Math",
+      minArgs: 2,
+      maxArgs: 2,
+      arguments: [{ name: "array1" }, { name: "array2" }],
+      lazy: false,
+    },
+    (context) => matrixMultiply(context.evaluateArgument(0), context.evaluateArgument(1)),
+  ),
+  defineFunction(
+    {
+      name: "MINVERSE",
+      category: "Math",
+      minArgs: 1,
+      maxArgs: 1,
+      arguments: [{ name: "array" }],
+      lazy: false,
+    },
+    (context) => matrixInverse(context.evaluateArgument(0)),
+  ),
+  defineFunction(
+    {
+      name: "MDETERM",
+      category: "Math",
+      minArgs: 1,
+      maxArgs: 1,
+      arguments: [{ name: "array" }],
+      lazy: false,
+    },
+    (context) => matrixDeterminant(context.evaluateArgument(0)),
+  ),
 ] as const satisfies readonly FormulaFunctionDefinition[];
 
 function subtotal(
@@ -913,4 +947,196 @@ function sumProduct(context: Parameters<FormulaFunctionDefinition["evaluate"]>[0
     }
   }
   return Number.isFinite(total) ? total : formulaError("NUM");
+}
+
+function numericMatrix(argument: FormulaFunctionArgument): number[][] | FormulaValue {
+  if (argument.kind === "areas") return formulaError("VALUE");
+  if (argument.kind === "scalar") {
+    if (isFormulaArray(argument.value)) {
+      const rows = argument.value.rows.length;
+      const cols = argument.value.rows[0]?.length ?? 0;
+      if (rows === 0 || cols === 0) return formulaError("VALUE");
+      if (rows * cols > MAX_MATRIX_CELLS) return createFormulaError("CALC");
+      const out: number[][] = [];
+      for (let r = 0; r < rows; r += 1) {
+        const row: number[] = [];
+        for (let c = 0; c < cols; c += 1) {
+          const cell = argument.value.rows[r]?.[c] ?? null;
+          if (isFormulaError(cell)) return cell;
+          if (typeof cell !== "number" || !Number.isFinite(cell)) return formulaError("VALUE");
+          row.push(cell);
+        }
+        out.push(row);
+      }
+      return out;
+    }
+    const cell = scalarize(argument.value);
+    if (isFormulaError(cell)) return cell;
+    if (typeof cell !== "number" || !Number.isFinite(cell)) return formulaError("VALUE");
+    return [[cell]];
+  }
+  if (argument.bounds && argument.getValue) {
+    const startRow = argument.bounds.start.row;
+    const startCol = argument.bounds.start.column;
+    const rows = argument.bounds.end.row - startRow + 1;
+    const cols = argument.bounds.end.column - startCol + 1;
+    if (rows * cols > MAX_MATRIX_CELLS) return createFormulaError("CALC");
+    const out: number[][] = [];
+    for (let r = 0; r < rows; r += 1) {
+      const row: number[] = [];
+      for (let c = 0; c < cols; c += 1) {
+        const cell = argument.getValue(startRow + r, startCol + c);
+        if (isFormulaError(cell)) return cell;
+        if (typeof cell !== "number" || !Number.isFinite(cell)) return formulaError("VALUE");
+        row.push(cell);
+      }
+      out.push(row);
+    }
+    return out;
+  }
+  const items = [...argument.values];
+  if (items.length === 0) return formulaError("VALUE");
+  if (items.length > MAX_MATRIX_CELLS) return createFormulaError("CALC");
+  const out: number[][] = [];
+  for (const item of items) {
+    if (isFormulaError(item)) return item;
+    if (typeof item !== "number" || !Number.isFinite(item)) return formulaError("VALUE");
+    out.push([item]);
+  }
+  return out;
+}
+
+function matrixMultiply(
+  leftArg: FormulaFunctionArgument,
+  rightArg: FormulaFunctionArgument,
+): ReturnType<typeof formulaArray> | FormulaValue {
+  const left = numericMatrix(leftArg);
+  if (!Array.isArray(left)) return left;
+  const right = numericMatrix(rightArg);
+  if (!Array.isArray(right)) return right;
+
+  const leftRows = left.length;
+  const leftCols = left[0]!.length;
+  const rightRows = right.length;
+  const rightCols = right[0]!.length;
+  if (leftCols !== rightRows) return formulaError("VALUE");
+  if (leftRows * rightCols > MAX_MATRIX_CELLS) return createFormulaError("CALC");
+
+  const product: number[][] = Array.from({ length: leftRows }, (_, r) =>
+    Array.from({ length: rightCols }, (_, c) => {
+      let sum = 0;
+      for (let k = 0; k < leftCols; k += 1) sum += left[r]![k]! * right[k]![c]!;
+      return sum === 0 ? 0 : sum;
+    }),
+  );
+  for (const row of product) {
+    for (const value of row) {
+      if (!Number.isFinite(value)) return formulaError("NUM");
+    }
+  }
+  return formulaArray(product);
+}
+
+function matrixDeterminant(argument: FormulaFunctionArgument): FormulaValue {
+  const source = numericMatrix(argument);
+  if (!Array.isArray(source)) return source;
+  const size = source.length;
+  if (size !== source[0]!.length) return formulaError("VALUE");
+  if (size === 1) {
+    const value = source[0]![0]!;
+    return Math.abs(value) < 1e-12 ? 0 : value;
+  }
+  const work = source.map((row) => [...row]);
+  let det = 1;
+  for (let col = 0; col < size; col += 1) {
+    let pivotRow = col;
+    let maxAbs = Math.abs(work[col]![col]!);
+    for (let row = col + 1; row < size; row += 1) {
+      const candidate = Math.abs(work[row]![col]!);
+      if (candidate > maxAbs) {
+        maxAbs = candidate;
+        pivotRow = row;
+      }
+    }
+    if (maxAbs === 0) return 0;
+    if (pivotRow !== col) {
+      const temp = work[col]!;
+      work[col] = work[pivotRow]!;
+      work[pivotRow] = temp;
+      det = -det;
+    }
+    const pivot = work[col]![col]!;
+    det *= pivot;
+    for (let row = col + 1; row < size; row += 1) {
+      const factor = work[row]![col]! / pivot;
+      if (factor !== 0) {
+        for (let k = col + 1; k < size; k += 1) {
+          work[row]![k]! -= factor * work[col]![k]!;
+        }
+      }
+    }
+  }
+  if (!Number.isFinite(det)) return formulaError("NUM");
+  return Math.abs(det) < 1e-12 ? 0 : det;
+}
+
+function matrixInverse(
+  argument: FormulaFunctionArgument,
+): ReturnType<typeof formulaArray> | FormulaValue {
+  const source = numericMatrix(argument);
+  if (!Array.isArray(source)) return source;
+  const size = source.length;
+  if (size !== source[0]!.length) return formulaError("VALUE");
+
+  const augmented = source.map((row, r) => [
+    ...row,
+    ...Array.from({ length: size }, (_, c) => (r === c ? 1 : 0)),
+  ]);
+  let det = 1;
+  for (let col = 0; col < size; col += 1) {
+    let pivotRow = col;
+    let maxAbs = Math.abs(augmented[col]![col]!);
+    for (let row = col + 1; row < size; row += 1) {
+      const candidate = Math.abs(augmented[row]![col]!);
+      if (candidate > maxAbs) {
+        maxAbs = candidate;
+        pivotRow = row;
+      }
+    }
+    if (maxAbs === 0) return formulaError("NUM");
+    if (pivotRow !== col) {
+      const temp = augmented[col]!;
+      augmented[col] = augmented[pivotRow]!;
+      augmented[pivotRow] = temp;
+      det = -det;
+    }
+    const pivot = augmented[col]![col]!;
+    det *= pivot;
+    augmented[col]![col] = 1;
+    for (let j = col + 1; j < size * 2; j += 1) {
+      augmented[col]![j]! /= pivot;
+    }
+    for (let row = 0; row < size; row += 1) {
+      if (row === col) continue;
+      const factor = augmented[row]![col]!;
+      if (factor !== 0) {
+        augmented[row]![col] = 0;
+        for (let j = col + 1; j < size * 2; j += 1) {
+          augmented[row]![j]! -= factor * augmented[col]![j]!;
+        }
+      }
+    }
+  }
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return formulaError("NUM");
+  const inverse: number[][] = [];
+  for (let r = 0; r < size; r += 1) {
+    const row: number[] = [];
+    for (let c = 0; c < size; c += 1) {
+      const val = augmented[r]![size + c]!;
+      if (!Number.isFinite(val)) return formulaError("NUM");
+      row.push(val === 0 ? 0 : val);
+    }
+    inverse.push(row);
+  }
+  return formulaArray(inverse);
 }
