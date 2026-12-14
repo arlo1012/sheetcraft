@@ -25,6 +25,8 @@ export const pagePrintZhCN = {
     failed: "图片尚未加载完成或打印失败，请稍后重试。",
     title: "打印预览",
     print: "打印",
+    exportPdf: "导出 PDF",
+    pdfExportFailed: "导出 PDF 失败。",
     previous: "上一页",
     next: "下一页",
     pageOf: "第 {page} 页，共 {count} 页",

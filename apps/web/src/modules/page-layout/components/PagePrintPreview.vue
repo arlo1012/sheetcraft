@@ -7,7 +7,7 @@ import { MessagePlugin } from "tdesign-vue-next/es/message";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { InputNumber } from "tdesign-vue-next/es/input-number";
 import { Radio, RadioGroup } from "tdesign-vue-next/es/radio";
-import { ChevronLeft, ChevronRight, Printer } from "lucide-vue-next";
+import { ChevronLeft, ChevronRight, FileDown, Printer } from "lucide-vue-next";
 import type { CellRange, Sheet, SheetEvaluator } from "@sheetcraft/core/workbook";
 import {
   TextBoxReferenceUnavailableError,
@@ -32,6 +32,7 @@ import {
   type PrintSheetSource,
   type PrintOutputPage,
 } from "../page-print-job";
+import { exportPrintPreviewPdf } from "../page-print-pdf";
 
 const props = withDefaults(
   defineProps<{
@@ -70,6 +71,8 @@ const effectiveSetup = computed(() =>
     : toRaw(props.setup),
 );
 const printing = ref(false);
+const exportingPdf = ref(false);
+const busy = computed(() => printing.value || exportingPdf.value);
 const resourcePreparing = ref(false);
 const resourceFailure = ref<string>();
 let mounted = true;
@@ -251,6 +254,16 @@ watch(
   { immediate: true },
 );
 const activePage = computed(() => pages.value[selected.value] ?? pages.value[0]);
+const canOutput = computed(
+  () =>
+    documentsPreview.value.length > 0 &&
+    !preparing.value &&
+    !renderFailure.value &&
+    !resourceFailure.value &&
+    !equationFailure.value &&
+    !chartFailure.value &&
+    validPageRange.value,
+);
 const canPrevious = computed(() => selected.value > 0);
 const canNext = computed(() => selected.value < pages.value.length - 1);
 const thumbnailPages = computed(() => {
@@ -310,18 +323,88 @@ function close(): void {
   for (const renderer of renderers.values()) renderer.clearCharts();
   emit("update:visible", false);
 }
+function captureOutputSession(extraCheck?: () => boolean) {
+  const snapshot = {
+    sources: printSources.value,
+    previews: documentsPreview.value,
+    revision: props.workbookRevision,
+    theme: props.theme,
+    assetUrls: props.imageAssetUrls,
+    fileName: props.fileName,
+    locale: props.locale,
+    dateSystem: props.dateSystem,
+    textBoxReferenceResolver: props.textBoxReferenceResolver,
+    resolveChartSheet: props.resolveChartSheet,
+    from: pageFrom.value,
+    to: pageTo.value,
+  };
+  const sourceCurrent = captureChartOwner();
+  const isCurrent = () =>
+    sourceCurrent() &&
+    (extraCheck ? extraCheck() : true) &&
+    pageFrom.value === snapshot.from &&
+    pageTo.value === snapshot.to &&
+    props.theme === snapshot.theme &&
+    props.imageAssetUrls === snapshot.assetUrls &&
+    props.fileName === snapshot.fileName &&
+    props.locale === snapshot.locale &&
+    props.dateSystem === snapshot.dateSystem &&
+    props.textBoxReferenceResolver === snapshot.textBoxReferenceResolver;
+  return { snapshot, isCurrent };
+}
+
+async function prepareFinalDocuments(
+  snapshot: ReturnType<typeof captureOutputSession>["snapshot"],
+  isCurrent: () => boolean,
+): Promise<PrintPreviewDocument[] | undefined> {
+  const documents: PrintPreviewDocument[] = [];
+  for (const [index, source] of snapshot.sources.entries()) {
+    if (!isCurrent()) return undefined;
+    const renderer = rendererFor(source.sheet);
+    const preview = snapshot.previews[index]!;
+    const urls = [
+      ...getPrintPictureAssetIds(
+        preview.sheet,
+        preview.shapeMetrics,
+        preview.shapeRenderPass,
+        snapshot.resolveChartSheet,
+      ),
+    ].map((id) => snapshot.assetUrls?.get(id));
+    if (urls.some((url) => !url)) throw new Error("Image assets are not ready.");
+    await renderer.prepareImages(urls as string[], preview);
+    await renderer.prepareShapes(preview);
+    if (!isCurrent()) return undefined;
+    // Rebuild each sheet after font/image readiness without mutating page setup.
+    const document = createPrintPreviewDocument({
+      sheet: source.sheet,
+      evaluator: source.evaluator,
+      setup: source.setup,
+      displayedNoteKeys: source.displayedNoteKeys,
+      theme: snapshot.theme,
+      sheetName: source.sheet.name,
+      fileName: snapshot.fileName,
+      locale: snapshot.locale,
+      dateSystem: snapshot.dateSystem,
+      revision: snapshot.revision,
+      shapePaintResources: renderer.getShapePaintResources(snapshot.theme, snapshot.assetUrls),
+      requireReadyGroupPaint: true,
+      textBoxReferenceResolver: snapshot.textBoxReferenceResolver,
+      nativeEquationConsumer: true,
+      nativeChartConsumer: true,
+      resolveChartSheet: snapshot.resolveChartSheet,
+      isChartSourceCurrent: isCurrent,
+    });
+    await renderer.prepareChartFonts(document, { isCurrent });
+    await renderer.prepareEquations(document, { isCurrent });
+    await renderer.prepareCharts(document, { isCurrent });
+    if (!isCurrent()) return undefined;
+    documents.push(document);
+  }
+  return documents;
+}
+
 async function print(): Promise<void> {
-  if (
-    printing.value ||
-    !documentsPreview.value.length ||
-    preparing.value ||
-    equationFailure.value ||
-    chartFailure.value ||
-    renderFailure.value ||
-    resourceFailure.value ||
-    !validPageRange.value
-  )
-    return;
+  if (busy.value || !canOutput.value) return;
   const printWindow = window.open("", "_blank");
   if (!printWindow) {
     void MessagePlugin.error(t("pagePrint.popupBlocked"));
@@ -330,104 +413,36 @@ async function print(): Promise<void> {
   printing.value = true;
   try {
     printWindow.opener = null;
-    const sources = printSources.value;
-    const previews = documentsPreview.value;
-    const revision = props.workbookRevision,
-      theme = props.theme,
-      assetUrls = props.imageAssetUrls,
-      fileName = props.fileName,
-      locale = props.locale,
-      dateSystem = props.dateSystem,
-      textBoxReferenceResolver = props.textBoxReferenceResolver,
-      resolveChartSheet = props.resolveChartSheet,
-      from = pageFrom.value,
-      to = pageTo.value;
-    const sourceCurrent = captureChartOwner();
-    const isCurrent = () =>
-      sourceCurrent() &&
-      !printWindow.closed &&
-      pageFrom.value === from &&
-      pageTo.value === to &&
-      props.theme === theme &&
-      props.imageAssetUrls === assetUrls &&
-      props.fileName === fileName &&
-      props.locale === locale &&
-      props.dateSystem === dateSystem &&
-      props.textBoxReferenceResolver === textBoxReferenceResolver;
-    const documents: PrintPreviewDocument[] = [];
-    for (const [index, source] of sources.entries()) {
-      if (!isCurrent()) {
-        printWindow.close();
-        return;
-      }
-      const renderer = rendererFor(source.sheet);
-      const preview = previews[index]!;
-      const urls = [
-        ...getPrintPictureAssetIds(
-          preview.sheet,
-          preview.shapeMetrics,
-          preview.shapeRenderPass,
-          resolveChartSheet,
-        ),
-      ].map((id) => assetUrls?.get(id));
-      if (urls.some((url) => !url)) throw new Error("Image assets are not ready.");
-      await renderer.prepareImages(urls as string[], preview);
-      await renderer.prepareShapes(preview);
-      if (!isCurrent()) {
-        printWindow.close();
-        return;
-      }
-      // Rebuild each sheet after font/image readiness without mutating page setup.
-      const document = createPrintPreviewDocument({
-        sheet: source.sheet,
-        evaluator: source.evaluator,
-        setup: source.setup,
-        displayedNoteKeys: source.displayedNoteKeys,
-        theme,
-        sheetName: source.sheet.name,
-        fileName,
-        locale,
-        dateSystem,
-        revision,
-        shapePaintResources: renderer.getShapePaintResources(theme, assetUrls),
-        requireReadyGroupPaint: true,
-        textBoxReferenceResolver,
-        nativeEquationConsumer: true,
-        nativeChartConsumer: true,
-        resolveChartSheet,
-        isChartSourceCurrent: isCurrent,
-      });
-      await renderer.prepareChartFonts(document, { isCurrent });
-      await renderer.prepareEquations(document, { isCurrent });
-      await renderer.prepareCharts(document, { isCurrent });
-      if (!isCurrent()) {
-        printWindow.close();
-        return;
-      }
-      documents.push(document);
+    const { snapshot, isCurrent } = captureOutputSession(() => !printWindow.closed);
+    const documents = await prepareFinalDocuments(snapshot, isCurrent);
+    if (!documents) {
+      printWindow.close();
+      return;
     }
     const finalPages = collectPrintJobPages(documents);
-    if (to > finalPages.length) throw new Error(t("pagePrint.invalidPages"));
-    const images: PrintOutputPage[] = finalPages.slice(from - 1, to).map(({ document, page }) => {
-      const canvas = window.document.createElement("canvas");
-      rendererFor(document.sheet).render({
-        canvas,
-        document,
-        page,
-        imageAssetUrls: assetUrls,
-        theme,
-        scale: 1,
-        density: 2,
+    if (snapshot.to > finalPages.length) throw new Error(t("pagePrint.invalidPages"));
+    const images: PrintOutputPage[] = finalPages
+      .slice(snapshot.from - 1, snapshot.to)
+      .map(({ document, page }) => {
+        const canvas = window.document.createElement("canvas");
+        rendererFor(document.sheet).render({
+          canvas,
+          document,
+          page,
+          imageAssetUrls: snapshot.assetUrls,
+          theme: snapshot.theme,
+          scale: 1,
+          density: 2,
+        });
+        const paper = document.pagination.paperSize;
+        return {
+          source: canvas.toDataURL("image/png"),
+          widthMm: ((paper.width * document.pagination.printScale) / 96) * 25.4,
+          heightMm: ((paper.height * document.pagination.printScale) / 96) * 25.4,
+        };
       });
-      const paper = document.pagination.paperSize;
-      return {
-        source: canvas.toDataURL("image/png"),
-        widthMm: ((paper.width * document.pagination.printScale) / 96) * 25.4,
-        heightMm: ((paper.height * document.pagination.printScale) / 96) * 25.4,
-      };
-    });
     const printDocument = printWindow.document;
-    writePrintOutput(printDocument, fileName, images);
+    writePrintOutput(printDocument, snapshot.fileName, images);
     printWindow.addEventListener(
       "load",
       () => {
@@ -447,6 +462,29 @@ async function print(): Promise<void> {
     void MessagePlugin.error(`${t("pagePrint.failed")} ${detail}`);
   } finally {
     printing.value = false;
+  }
+}
+
+async function exportPdf(): Promise<void> {
+  if (busy.value || !canOutput.value) return;
+  exportingPdf.value = true;
+  try {
+    const { snapshot, isCurrent } = captureOutputSession();
+    const documents = await prepareFinalDocuments(snapshot, isCurrent);
+    if (!documents) return;
+    const finalPages = collectPrintJobPages(documents);
+    if (snapshot.to > finalPages.length) throw new Error(t("pagePrint.invalidPages"));
+    await exportPrintPreviewPdf(finalPages.slice(snapshot.from - 1, snapshot.to), {
+      fileName: snapshot.fileName,
+      imageAssetUrls: snapshot.assetUrls,
+      theme: snapshot.theme,
+      isCurrent,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    void MessagePlugin.error(`${t("pagePrint.pdfExportFailed")} ${detail}`);
+  } finally {
+    exportingPdf.value = false;
   }
 }
 watch(
@@ -565,7 +603,7 @@ onBeforeUnmount(() => {
     @close="close"
   >
     <div class="page-print-preview__options">
-      <RadioGroup v-model="scope" :disabled="printing" :aria-label="t('pagePrint.scope')">
+      <RadioGroup v-model="scope" :disabled="busy" :aria-label="t('pagePrint.scope')">
         <Radio
           value="workbook"
           :disabled="!workbookSheets?.some(({ sheet }) => !sheet.properties.hidden)"
@@ -581,7 +619,7 @@ onBeforeUnmount(() => {
           :min="1"
           :max="pages.length || 1"
           :decimal-places="0"
-          :disabled="printing"
+          :disabled="busy"
           theme="column"
           class="sheetcraft-input-number--persistent-controls"
           :aria-label="t('pagePrint.fromPage')"
@@ -594,7 +632,7 @@ onBeforeUnmount(() => {
           :min="1"
           :max="pages.length || 1"
           :decimal-places="0"
-          :disabled="printing"
+          :disabled="busy"
           theme="column"
           class="sheetcraft-input-number--persistent-controls"
           :aria-label="t('pagePrint.toPage')"
@@ -616,7 +654,7 @@ onBeforeUnmount(() => {
       <TButton
         theme="default"
         variant="base"
-        :disabled="printing || setupDisabled || scope === 'workbook'"
+        :disabled="busy || setupDisabled || scope === 'workbook'"
         @click="emit('pageSetup')"
         >{{ t("pageLayout.pageSetup") }}</TButton
       >
@@ -667,18 +705,18 @@ onBeforeUnmount(() => {
         </template>
         <TButton theme="default" variant="base" @click="close">{{ t("pagePrint.close") }}</TButton>
         <TButton
+          theme="default"
+          variant="base"
+          :loading="exportingPdf"
+          :disabled="!canOutput || printing"
+          @click="exportPdf"
+          ><FileDown :size="15" aria-hidden="true" />{{ t("pagePrint.exportPdf") }}</TButton
+        >
+        <TButton
           theme="primary"
           variant="base"
           :loading="printing"
-          :disabled="
-            !documentsPreview.length ||
-            preparing ||
-            Boolean(renderFailure) ||
-            Boolean(resourceFailure) ||
-            Boolean(equationFailure) ||
-            Boolean(chartFailure) ||
-            !validPageRange
-          "
+          :disabled="!canOutput || exportingPdf"
           @click="print"
           ><Printer :size="15" aria-hidden="true" />{{ t("pagePrint.print") }}</TButton
         >

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Measured production budgets include the first-party formula engine (240 registered functions), XLSX Worker, offline dictionaries/proofreading workers, lazy ECharts charts, KaTeX equations, and docx-preview modules while keeping boot entryAssets strictly bounded.",
+  "description": "Measured production budgets include the first-party formula engine (289 registered functions + auditing/spill), XLSX Worker (native charts/pivots/rich-text/threadedComments/ZIP64/AES), offline dictionaries/proofreading workers, lazy ECharts charts, KaTeX equations, docx-preview, and vector PDF export while keeping boot entryAssets strictly bounded.",
   "distDirectory": "apps/web/dist",
   "entryAssets": {
     "javascript": {
@@ -16,8 +16,8 @@
   },
   "totalAssets": {
     "javascript": {
-      "maximumRawBytes": 13600000,
-      "maximumGzipBytes": 4350000
+      "maximumRawBytes": 14100000,
+      "maximumGzipBytes": 4500000
     },
     "css": {
       "maximumRawBytes": 910000,
@@ -26,7 +26,7 @@
   },
   "deferredWorkers": {
     "pattern": "^(?:workbookXlsx\\.worker|worker-).*\\.js$",
-    "maximumRawBytes": 3600000,
+    "maximumRawBytes": 3750000,
     "maximumGzipBytes": 1320000
   }
 }

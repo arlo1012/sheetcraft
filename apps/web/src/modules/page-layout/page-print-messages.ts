@@ -20,6 +20,8 @@ export type PagePrintMessageSchema = {
     preparingCharts: string;
     preparingEquations: string;
     print: string;
+    exportPdf: string;
+    pdfExportFailed: string;
     previous: string;
     next: string;
     pageOf: string;

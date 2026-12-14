@@ -27,6 +27,8 @@ export const pagePrintEnUS = {
     failed: "Images are not ready or printing failed. Please try again.",
     title: "Print preview",
     print: "Print",
+    exportPdf: "Export PDF",
+    pdfExportFailed: "Could not export PDF.",
     previous: "Previous page",
     next: "Next page",
     pageOf: "Page {page} of {count}",
