@@ -110,10 +110,10 @@ describe("cell style model", () => {
     ).toEqual({
       borderDiagonalDown: { style: "medium", color: "#abcdef" },
     });
-    for (const fontSize of [1, 7, 23, 90, 999]) {
+    for (const fontSize of [1, 7.5, 10.5, 12.5, 23, 90, 999]) {
       expect(normalizeCellStyle({ fontSize })).toEqual({ fontSize });
     }
-    for (const fontSize of [0, -1, 12.5, NaN, Infinity]) {
+    for (const fontSize of [0, -1, 0.5, NaN, Infinity]) {
       expect(() => normalizeCellStyle({ fontSize })).toThrow(RangeError);
     }
     expect(() => normalizeCellStyle({ fillColor: "red" })).toThrow(TypeError);

@@ -21,7 +21,7 @@ export {
   type CellFillPatternStyle,
 } from "./cell-fill.js";
 
-// Presets are suggestions; document styles accept any positive integer size.
+// Presets are suggestions; document styles accept any finite size of at least 1.
 export const MIN_CELL_FONT_SIZE = 1;
 export const MAX_CELL_FONT_SIZE = Number.MAX_VALUE;
 export const DEFAULT_CELL_FONT_SIZE = 13;
@@ -485,11 +485,11 @@ export function normalizeFontFamily(value: unknown): string {
 function normalizeFontSize(value: unknown): number {
   if (
     typeof value !== "number" ||
-    !Number.isInteger(value) ||
+    !Number.isFinite(value) ||
     value < MIN_CELL_FONT_SIZE ||
     value > MAX_CELL_FONT_SIZE
   ) {
-    throw new RangeError("Cell font size must be a positive integer.");
+    throw new RangeError("Cell font size must be a finite number of at least 1.");
   }
   return value;
 }

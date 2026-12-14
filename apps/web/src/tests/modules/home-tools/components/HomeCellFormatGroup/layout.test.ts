@@ -98,6 +98,8 @@ describe("HomeCellFormatGroup layout", () => {
   });
 
   test.each([
+    [10.5, "increase", 11],
+    [10.5, "decrease", 10],
     [13, "increase", 14],
     [14, "increase", 16],
     [16, "decrease", 14],

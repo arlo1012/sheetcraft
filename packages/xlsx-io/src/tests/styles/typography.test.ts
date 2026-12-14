@@ -10,6 +10,8 @@ import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { DEFAULT_CELL_FONT_SIZE, type CellStyle } from "@sheetcraft/core/style";
 import { describe, expect, test } from "vitest";
 import { decodeXlsx, encodeXlsx } from "../../index.js";
+import { CompatibilityReportBuilder } from "../../report.js";
+import { readStyle } from "../../style-mapper.js";
 
 const implicitAlignmentStyles: Array<CellStyle | undefined> = [
   undefined,
@@ -86,6 +88,46 @@ describe("XLSX typography", () => {
       });
     }
     expect(serializeWorkbook(workbook)).toEqual(before);
+  });
+
+  test("roundtrips fractional font sizes in XML and after reimport", async () => {
+    const workbook = createWorkbook({ id: "fractional-font-sizes", sheetId: "sheet" });
+    const sheet = getActiveSheet(workbook);
+    const sizes = [7.5, 10.5, 12.5];
+    for (const [row, size] of sizes.entries()) {
+      const address = { row, column: 0 };
+      setCellContent(sheet, address, { kind: "literal", value: size });
+      setCellStyle(sheet, address, { fontSize: size });
+    }
+    const result = await encodeXlsx(workbook);
+    const restored = getActiveSheet((await decodeXlsx(result.bytes)).workbook);
+    for (const [row, size] of sizes.entries()) {
+      const { font } = cellFormat(result.bytes, `A${row + 1}`);
+      expect(font).toContain(`<sz val="${size}"/>`);
+      expect(getCellStyle(restored, { row, column: 0 })).toMatchObject({ fontSize: size });
+    }
+  });
+
+  test("readStyle accepts finite fractional font sizes and diagnoses invalid ones", () => {
+    for (const size of [7.5, 10.5, 12.5]) {
+      const report = new CompatibilityReportBuilder();
+      expect(
+        readStyle({ font: { name: "Calibri", size } }, undefined, "Sheet1!A1", report),
+      ).toEqual({
+        fontFamily: "Calibri",
+        fontSize: size,
+      });
+      expect(report.build().issues).toEqual([]);
+    }
+    for (const invalidSize of [0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const report = new CompatibilityReportBuilder();
+      expect(
+        readStyle({ font: { name: "Calibri", size: invalidSize } }, undefined, "Sheet1!A1", report),
+      ).toEqual({ fontFamily: "Calibri" });
+      expect(report.build().issues).toEqual([
+        expect.objectContaining({ code: "style-omitted", severity: "warning" }),
+      ]);
+    }
   });
 
   test.each(implicitAlignmentStyles)(

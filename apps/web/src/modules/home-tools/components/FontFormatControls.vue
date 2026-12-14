@@ -70,12 +70,21 @@ const fontFamilyValue = computed(() => {
   }
   return family ?? DEFAULT_CELL_FONT_FAMILY;
 });
+function isValidCellFontSize(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= MIN_CELL_FONT_SIZE &&
+    value <= MAX_CELL_FONT_SIZE
+  );
+}
+
 const fontSizeValue = computed(() =>
   props.state.fontSize.mixed ? undefined : (props.state.fontSize.value ?? DEFAULT_CELL_FONT_SIZE),
 );
 const fontSizeOptions = computed(() => {
   const values = new Set<number>(CELL_FONT_SIZE_PRESETS);
-  if (props.state.fontSize.value !== undefined) {
+  if (isValidCellFontSize(props.state.fontSize.value)) {
     values.add(props.state.fontSize.value);
   }
   return [...values]
@@ -113,12 +122,7 @@ function setFontFamily(value: string | number): void {
 function setFontSize(value: string | number): void {
   if (props.disabled) return;
   if (typeof value === "string" && value.trim()) value = Number(value);
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < MIN_CELL_FONT_SIZE ||
-    value > MAX_CELL_FONT_SIZE
-  ) {
+  if (!isValidCellFontSize(value)) {
     return;
   }
   const currentValue = props.state.fontSize.value ?? DEFAULT_CELL_FONT_SIZE;

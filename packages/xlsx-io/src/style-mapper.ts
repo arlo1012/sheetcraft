@@ -124,7 +124,7 @@ export function readStyle(
       : undefined;
   const fontSize =
     typeof font?.size === "number" &&
-    Number.isInteger(font.size) &&
+    Number.isFinite(font.size) &&
     font.size >= MIN_CELL_FONT_SIZE &&
     font.size <= MAX_CELL_FONT_SIZE
       ? font.size
