@@ -2,7 +2,8 @@ import { normalizeCellTextCaption } from "./text-font-runs.js";
 import type { TableStyleDefinition } from "./table-styles.js";
 import type { PivotTableStyleDefinition } from "./pivot-table-styles.js";
 import { resolveTableReferenceBounds } from "./table-references.js";
-export { resolveTableReferenceBounds };
+import { createRestoreTableTransactionCommand } from "./commands/table-transaction.js";
+export { resolveTableReferenceBounds, createRestoreTableTransactionCommand };
 import {
   createSheetSparseState,
   createWorkbookEvaluator,
@@ -175,25 +176,6 @@ function restore(
   state: ReturnType<typeof createSheetSparseState>,
 ): RestoreFullSheetStateCommand {
   return { type: "restoreSheetState", sheetId, state };
-}
-
-export function createRestoreTableTransactionCommand(
-  workbook: Workbook,
-): RestoreTableTransactionCommand {
-  return {
-    type: "restoreTableTransaction",
-    states: [...workbook.sheets.values()].map((sheet) => ({
-      sheetId: sheet.id,
-      state: createSheetSparseState(sheet),
-    })),
-    tableStyles: clone(workbook.tableStyles ?? []),
-    ...(workbook.defaultTableStyleId ? { defaultTableStyleId: workbook.defaultTableStyleId } : {}),
-    pivotTableStyles: clone(workbook.pivotTableStyles ?? []),
-    ...(workbook.defaultPivotTableStyleId
-      ? { defaultPivotTableStyleId: workbook.defaultPivotTableStyleId }
-      : {}),
-    definedNames: clone([...workbook.definedNames.values()]),
-  };
 }
 
 export function applyRestoreTableTransactionCommand(

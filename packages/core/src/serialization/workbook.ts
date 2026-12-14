@@ -8,7 +8,6 @@ import {
   type CellStyleDefinition,
 } from "../cell-styles.js";
 import { normalizeDashboard } from "../dashboard.js";
-import { WorkbookDomainError } from "../errors.js";
 import { normalizeExcelDateSystem, type ExcelDateSystem } from "../formula/date-system.js";
 import { parseA1FormulaReference } from "../formula/reference-model.js";
 import { cloneWatermarkPresets, normalizeWatermarkPresets } from "../page-decoration.js";
@@ -35,6 +34,7 @@ import {
   type WorkbookTheme,
 } from "../workbook-theme.js";
 import { parseSheetSnapshot } from "./metadata.js";
+import { migrateWorkbookSnapshot } from "./migrations.js";
 import {
   asArray,
   asIdentifier,
@@ -157,38 +157,28 @@ export function serializeWorkbook(workbook: Workbook): WorkbookSnapshot {
 
 export function deserializeWorkbook(value: unknown): Workbook {
   const record = asRecord(value, "$.");
-  if (record.version !== CURRENT_SNAPSHOT_VERSION) {
-    throw new WorkbookDomainError(
-      {
-        code: "unsupported_snapshot_version",
-        details: {
-          version:
-            typeof record.version === "string" || typeof record.version === "number"
-              ? record.version
-              : null,
-        },
-      },
-      `Unsupported workbook snapshot version ${String(record.version)}.`,
-    );
-  }
+  const migrated = migrateWorkbookSnapshot(record);
 
-  const id = asIdentifier(record.id, "$.id");
-  const activeSheetId = asIdentifier(record.activeSheetId, "$.activeSheetId");
-  const sheetValues = asArray(record.sheets, "$.sheets");
+  const id = asIdentifier(migrated.id, "$.id");
+  const activeSheetId = asIdentifier(migrated.activeSheetId, "$.activeSheetId");
+  const sheetValues = asArray(migrated.sheets, "$.sheets");
   if (sheetValues.length === 0) {
     return failSnapshot("$.sheets", "A workbook must contain at least one sheet.");
   }
 
   const structurePassword = normalizeProtectionPassword(
-    record.structurePassword as ProtectionPassword | undefined,
+    migrated.structurePassword as ProtectionPassword | undefined,
   );
-  if (record.structureProtected !== undefined && typeof record.structureProtected !== "boolean") {
+  if (
+    migrated.structureProtected !== undefined &&
+    typeof migrated.structureProtected !== "boolean"
+  ) {
     return failSnapshot("$.structureProtected", "Expected a boolean.");
   }
 
   let dateSystem: ExcelDateSystem;
   try {
-    dateSystem = normalizeExcelDateSystem(record.dateSystem);
+    dateSystem = normalizeExcelDateSystem(migrated.dateSystem);
   } catch {
     return failSnapshot("$.dateSystem", "Expected '1900' or '1904'.");
   }
@@ -230,10 +220,10 @@ export function deserializeWorkbook(value: unknown): Workbook {
     return failSnapshot("$.activeSheetId", "The active sheet cannot be hidden.");
   }
 
-  const definedNames = parseDefinedNames(record.definedNames, sheetIds);
+  const definedNames = parseDefinedNames(migrated.definedNames, sheetIds);
 
   let calculation: WorkbookCalculationSettings;
-  const settings = asRecord(record.calculation, "$.calculation");
+  const settings = asRecord(migrated.calculation, "$.calculation");
   try {
     calculation = normalizeWorkbookCalculationSettings(settings as WorkbookCalculationSettings);
   } catch (error) {
@@ -245,7 +235,7 @@ export function deserializeWorkbook(value: unknown): Workbook {
 
   let theme: WorkbookTheme;
   try {
-    theme = normalizeWorkbookTheme(record.theme as WorkbookTheme);
+    theme = normalizeWorkbookTheme(migrated.theme as WorkbookTheme);
   } catch (error) {
     return failSnapshot(
       "$.theme",
@@ -254,8 +244,8 @@ export function deserializeWorkbook(value: unknown): Workbook {
   }
 
   const tableStyles =
-    record.tableStyles !== undefined
-      ? asArray(record.tableStyles, "$.tableStyles").map((style, index) => {
+    migrated.tableStyles !== undefined
+      ? asArray(migrated.tableStyles, "$.tableStyles").map((style, index) => {
           try {
             return normalizeTableStyleDefinition(style as TableStyleDefinition);
           } catch (error) {
@@ -268,8 +258,8 @@ export function deserializeWorkbook(value: unknown): Workbook {
       : [];
 
   const pivotTableStyles =
-    record.pivotTableStyles !== undefined
-      ? asArray(record.pivotTableStyles, "$.pivotTableStyles").map((style, index) => {
+    migrated.pivotTableStyles !== undefined
+      ? asArray(migrated.pivotTableStyles, "$.pivotTableStyles").map((style, index) => {
           try {
             return normalizePivotTableStyleDefinition(style as PivotTableStyleDefinition);
           } catch (error) {
@@ -282,11 +272,11 @@ export function deserializeWorkbook(value: unknown): Workbook {
       : [];
 
   const cellStyles =
-    record.cellStyles !== undefined
+    migrated.cellStyles !== undefined
       ? (() => {
           try {
             return normalizeWorkbookCellStyles(
-              asArray(record.cellStyles, "$.cellStyles") as CellStyleDefinition[],
+              asArray(migrated.cellStyles, "$.cellStyles") as CellStyleDefinition[],
             );
           } catch (error) {
             return failSnapshot(
@@ -299,7 +289,7 @@ export function deserializeWorkbook(value: unknown): Workbook {
 
   let watermarkPresets: ReturnType<typeof normalizeWatermarkPresets>;
   try {
-    watermarkPresets = normalizeWatermarkPresets(record.watermarkPresets);
+    watermarkPresets = normalizeWatermarkPresets(migrated.watermarkPresets);
   } catch (error) {
     return failSnapshot(
       "$.watermarkPresets",
@@ -309,7 +299,7 @@ export function deserializeWorkbook(value: unknown): Workbook {
 
   return {
     id,
-    ...(record.structureProtected ? { structureProtected: true } : {}),
+    ...(migrated.structureProtected ? { structureProtected: true } : {}),
     ...(structurePassword ? { structurePassword } : {}),
     dateSystem,
     calculation,
@@ -321,11 +311,11 @@ export function deserializeWorkbook(value: unknown): Workbook {
     pivotTableStyles,
     cellStyles,
     watermarkPresets,
-    ...(typeof record.defaultTableStyleId === "string"
-      ? { defaultTableStyleId: record.defaultTableStyleId }
+    ...(typeof migrated.defaultTableStyleId === "string"
+      ? { defaultTableStyleId: migrated.defaultTableStyleId }
       : {}),
-    ...(typeof record.defaultPivotTableStyleId === "string"
-      ? { defaultPivotTableStyleId: record.defaultPivotTableStyleId }
+    ...(typeof migrated.defaultPivotTableStyleId === "string"
+      ? { defaultPivotTableStyleId: migrated.defaultPivotTableStyleId }
       : {}),
   };
 }

@@ -28,14 +28,17 @@ import {
   normalizeCellStyleIncludes,
   type CellStyleDefinition,
 } from "../cell-styles.js";
+import { cloneCellSparkline } from "../sparklines.js";
 import {
-  createSheetSparseState,
+  cloneCellContent,
+  cloneCellHyperlink,
+  cloneCellNamedStyleBinding,
+  cloneCellNote,
+  createCellKey,
   getCellStyle,
   getCellContent,
   setCellContent,
   getCellNamedStyle,
-  cloneCellNamedStyleBinding,
-  replaceSheetSparseState,
   setCellNamedStyle,
   type CellAddress,
   type CellRange,
@@ -58,10 +61,15 @@ import type {
   AdjustCellNumberFormatDecimalsCommand,
   ApplyCellStyleCommand,
   CellFormatChange,
-  RestoreFullSheetStateCommand,
+  MoveCellRangeDeltaCell,
   RestoreCellStylesCommand,
+  RestoreMergedCellsCommand,
 } from "./contracts.js";
-import { applyMergeCellsCommand, applyUnmergeCellsCommand } from "./metadata.js";
+import {
+  applyMergeCellsCommand,
+  applyRestoreMergedCellsCommand,
+  applyUnmergeCellsCommand,
+} from "./metadata.js";
 import {
   assertCellAddress,
   assertCellRange,
@@ -239,6 +247,19 @@ export function createRestoreCellStylesCommand(
   };
 }
 
+function rollbackStyleChanges(
+  sheet: Sheet,
+  changes: readonly RestoreCellStylesCommand["changes"][number][],
+): void {
+  for (let index = changes.length - 1; index >= 0; index -= 1) {
+    const change = changes[index]!;
+    setCellNamedStyle(sheet, change.address, change.style, change.namedStyle ?? null);
+    if ("content" in change) {
+      setCellContent(sheet, change.address, change.content ?? null);
+    }
+  }
+}
+
 function applyStylePatches(
   workbook: Workbook,
   sheetId: string,
@@ -246,43 +267,54 @@ function applyStylePatches(
 ): RestoreCellStylesCommand | null {
   const sheet = getSheetOrThrow(workbook, sheetId);
   const reverseChanges: RestoreCellStylesCommand["changes"] = [];
-  for (const { address, patch } of patches.values()) {
-    const previousStyle = cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined);
-    const previousNamedStyle = cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address));
-    const nextNamedStyle = previousNamedStyle
-      ? {
-          ...previousNamedStyle,
-          overrides: [
-            ...new Set([
-              ...(previousNamedStyle.overrides ?? []),
-              ...(Object.keys(patch) as Array<keyof CellStyle>),
-            ]),
-          ],
+  try {
+    for (const { address, patch } of patches.values()) {
+      const previousStyle = cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined);
+      const previousNamedStyle = cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address));
+      const nextNamedStyle = previousNamedStyle
+        ? {
+            ...previousNamedStyle,
+            overrides: [
+              ...new Set([
+                ...(previousNamedStyle.overrides ?? []),
+                ...(Object.keys(patch) as Array<keyof CellStyle>),
+              ]),
+            ],
+          }
+        : undefined;
+      const previousContent = getCellContent(sheet, address);
+      const resetRuns =
+        ("fontFamily" in patch || "fontTheme" in patch) &&
+        previousContent?.kind === "literal" &&
+        typeof previousContent.value === "string" &&
+        !!previousContent.fontRuns?.length;
+      const nextStyle = normalizeCellStyle(mergeCellStyle(previousStyle, patch));
+      const styleChanged = setCellNamedStyle(sheet, address, nextStyle, nextNamedStyle);
+      if (resetRuns) {
+        try {
+          setCellContent(sheet, address, { kind: "literal", value: previousContent.value });
+        } catch (error) {
+          if (styleChanged) {
+            setCellNamedStyle(sheet, address, previousStyle ?? null, previousNamedStyle ?? null);
+          }
+          throw error;
         }
-      : undefined;
-    const previousContent = getCellContent(sheet, address);
-    const resetRuns =
-      ("fontFamily" in patch || "fontTheme" in patch) &&
-      previousContent?.kind === "literal" &&
-      typeof previousContent.value === "string" &&
-      !!previousContent.fontRuns?.length;
-    const styleChanged = setCellNamedStyle(
-      sheet,
-      address,
-      normalizeCellStyle(mergeCellStyle(previousStyle, patch)),
-      nextNamedStyle,
-    );
-    if (resetRuns)
-      setCellContent(sheet, address, { kind: "literal", value: previousContent.value });
-    if (!styleChanged && !resetRuns) continue;
-    reverseChanges.push({
-      address: { ...address },
-      style: previousStyle ?? null,
-      namedStyle: previousNamedStyle ?? null,
-      ...(resetRuns ? { content: previousContent } : {}),
-    });
+      }
+      if (!styleChanged && !resetRuns) continue;
+      reverseChanges.push({
+        address: { ...address },
+        style: previousStyle ?? null,
+        namedStyle: previousNamedStyle ?? null,
+        ...(resetRuns ? { content: previousContent } : {}),
+      });
+    }
+    return reverseChanges.length > 0
+      ? createRestoreCellStylesCommand(sheetId, reverseChanges)
+      : null;
+  } catch (error) {
+    rollbackStyleChanges(sheet, reverseChanges);
+    throw error;
   }
-  return reverseChanges.length > 0 ? createRestoreCellStylesCommand(sheetId, reverseChanges) : null;
 }
 
 function addPatch(
@@ -366,38 +398,53 @@ export function applyCellStyleCommand(
   }
   const includes = normalizeCellStyleIncludes(command.includes);
   const sheetReverse: RestoreCellStylesCommand["changes"] = [];
-  for (const { address, patch } of patches.values()) {
-    const previousStyle = cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined);
-    const previousNamedStyle = cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address));
-    const nextStyle = mergeCellStyle(
-      undefined,
-      applyCellStyleIncludes(previousStyle, patch, includes),
-    );
-    const priorOverrides = new Set(previousNamedStyle?.overrides ?? []);
-    for (const key of Object.keys(patch) as Array<keyof CellStyle>) priorOverrides.delete(key);
-    const previousContent = getCellContent(sheet, address);
-    const resetRuns =
-      includes.includes("font") &&
-      previousContent?.kind === "literal" &&
-      typeof previousContent.value === "string" &&
-      !!previousContent.fontRuns?.length;
-    const styleChanged = setCellNamedStyle(sheet, address, nextStyle, {
-      styleId: command.styleId,
-      includes,
-      ...(priorOverrides.size ? { overrides: [...priorOverrides] } : {}),
-    });
-    if (resetRuns)
-      setCellContent(sheet, address, { kind: "literal", value: previousContent.value });
-    if (styleChanged || resetRuns) {
-      sheetReverse.push({
-        ...(resetRuns ? { content: previousContent } : {}),
-        address: { ...address },
-        style: previousStyle ?? null,
-        namedStyle: previousNamedStyle ?? null,
+  try {
+    for (const { address, patch } of patches.values()) {
+      const previousStyle = cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined);
+      const previousNamedStyle = cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address));
+      const nextStyle = mergeCellStyle(
+        undefined,
+        applyCellStyleIncludes(previousStyle, patch, includes),
+      );
+      const priorOverrides = new Set(previousNamedStyle?.overrides ?? []);
+      for (const key of Object.keys(patch) as Array<keyof CellStyle>) priorOverrides.delete(key);
+      const previousContent = getCellContent(sheet, address);
+      const resetRuns =
+        includes.includes("font") &&
+        previousContent?.kind === "literal" &&
+        typeof previousContent.value === "string" &&
+        !!previousContent.fontRuns?.length;
+      const styleChanged = setCellNamedStyle(sheet, address, nextStyle, {
+        styleId: command.styleId,
+        includes,
+        ...(priorOverrides.size ? { overrides: [...priorOverrides] } : {}),
       });
+      if (resetRuns) {
+        try {
+          setCellContent(sheet, address, { kind: "literal", value: previousContent.value });
+        } catch (error) {
+          if (styleChanged) {
+            setCellNamedStyle(sheet, address, previousStyle ?? null, previousNamedStyle ?? null);
+          }
+          throw error;
+        }
+      }
+      if (styleChanged || resetRuns) {
+        sheetReverse.push({
+          ...(resetRuns ? { content: previousContent } : {}),
+          address: { ...address },
+          style: previousStyle ?? null,
+          namedStyle: previousNamedStyle ?? null,
+        });
+      }
     }
+    return sheetReverse.length
+      ? createRestoreCellStylesCommand(command.sheetId, sheetReverse)
+      : null;
+  } catch (error) {
+    rollbackStyleChanges(sheet, sheetReverse);
+    throw error;
   }
-  return sheetReverse.length ? createRestoreCellStylesCommand(command.sheetId, sheetReverse) : null;
 }
 
 function adjustNumberFormat(
@@ -741,7 +788,7 @@ function reconcileAndApply(
 export function applyCellFormatCommand(
   workbook: Workbook,
   command: ApplyCellFormatCommand,
-): RestoreCellStylesCommand | RestoreFullSheetStateCommand | null {
+): RestoreCellStylesCommand | RestoreMergedCellsCommand | null {
   const range = normalizeRange(command.range);
   assertCellRange(range);
   assertSupportedRange(range);
@@ -749,22 +796,22 @@ export function applyCellFormatCommand(
     normalizeCellFormatChange(command.change),
   );
   const sheet = getSheetOrThrow(workbook, command.sheetId);
-  const previousState = change.merge === undefined ? undefined : createSheetSparseState(sheet);
+  const mergeInverse =
+    change.merge === undefined
+      ? null
+      : change.merge
+        ? applyMergeCellsCommand(workbook, {
+            type: "mergeCells",
+            sheetId: command.sheetId,
+            range,
+          })
+        : applyUnmergeCellsCommand(workbook, {
+            type: "unmergeCells",
+            sheetId: command.sheetId,
+            range,
+          });
+  let styleInverse: RestoreCellStylesCommand | null = null;
   try {
-    const mergeInverse =
-      change.merge === undefined
-        ? null
-        : change.merge
-          ? applyMergeCellsCommand(workbook, {
-              type: "mergeCells",
-              sheetId: command.sheetId,
-              range,
-            })
-          : applyUnmergeCellsCommand(workbook, {
-              type: "unmergeCells",
-              sheetId: command.sheetId,
-              range,
-            });
     const resolver = new MergedCellRangeResolver(sheet.mergedCells);
     const patches: StylePatchMap = new Map();
     const targets: BorderPatchMap = new Map();
@@ -799,12 +846,48 @@ export function applyCellFormatCommand(
         targets,
       );
     }
-    const styleInverse = reconcileAndApply(workbook, command.sheetId, resolver, patches, targets);
-    if (change.merge === undefined) return styleInverse;
+    styleInverse = reconcileAndApply(workbook, command.sheetId, resolver, patches, targets);
     if (!mergeInverse) return styleInverse;
-    return { type: "restoreSheetState", sheetId: command.sheetId, state: previousState! };
+    if (!styleInverse) return mergeInverse;
+
+    const cellsByKey = new Map<string, MoveCellRangeDeltaCell>();
+    for (const cell of mergeInverse.cells ?? []) {
+      cellsByKey.set(createCellKey(cell.address), cell);
+    }
+    for (const styleChange of styleInverse.changes) {
+      const key = createCellKey(styleChange.address);
+      if (cellsByKey.has(key)) continue;
+      const current = sheet.cells.get(key);
+      cellsByKey.set(key, {
+        address: { ...styleChange.address },
+        content:
+          "content" in styleChange
+            ? styleChange.content
+              ? cloneCellContent(styleChange.content)
+              : null
+            : current?.content
+              ? cloneCellContent(current.content)
+              : null,
+        style: cloneCellStyle(styleChange.style ?? undefined) ?? null,
+        namedStyle: cloneCellNamedStyleBinding(styleChange.namedStyle ?? undefined) ?? null,
+        hyperlink: cloneCellHyperlink(current?.hyperlink) ?? null,
+        note: cloneCellNote(current?.note) ?? null,
+        sparkline: cloneCellSparkline(current?.sparkline) ?? null,
+      });
+    }
+    return {
+      type: "restoreMergedCells",
+      sheetId: command.sheetId,
+      mergedCells: mergeInverse.mergedCells,
+      ...(cellsByKey.size ? { cells: [...cellsByKey.values()] } : {}),
+    };
   } catch (error) {
-    if (previousState) replaceSheetSparseState(sheet, previousState);
+    if (styleInverse) {
+      applyRestoreCellStylesCommand(workbook, styleInverse, true);
+    }
+    if (mergeInverse) {
+      applyRestoreMergedCellsCommand(workbook, mergeInverse);
+    }
     throw error;
   }
 }
