@@ -46,6 +46,7 @@ import {
   cloneCellHyperlink,
   cloneCellNamedStyleBinding,
   cloneCellNote,
+  cloneCellThreadedComments,
   cloneFloatingImage,
   createCellKey,
   getTableDataRows,
@@ -373,6 +374,9 @@ function createSparseCellFromRecord(
     ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
     ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
     ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
+    ...(cell.threadedComments
+      ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+      : {}),
     ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
   };
 }
@@ -384,6 +388,9 @@ function createRecordFromSparseCell(sparse: SheetSparseCell): Cell {
     ...(sparse.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(sparse.namedStyle) } : {}),
     ...(sparse.hyperlink ? { hyperlink: cloneCellHyperlink(sparse.hyperlink) } : {}),
     ...(sparse.note ? { note: cloneCellNote(sparse.note) } : {}),
+    ...(sparse.threadedComments
+      ? { threadedComments: cloneCellThreadedComments(sparse.threadedComments) }
+      : {}),
     ...(sparse.sparkline ? { sparkline: cloneCellSparkline(sparse.sparkline) } : {}),
   };
 }
@@ -713,7 +720,9 @@ export function applyCellShiftCommand(
     }
     survivingTransformed.push(resolved);
   }
-  const nextDrawings = drawingsChanged ? normalizeSheetDrawings(survivingTransformed) : previousDrawings;
+  const nextDrawings = drawingsChanged
+    ? normalizeSheetDrawings(survivingTransformed)
+    : previousDrawings;
   if (drawingsChanged) {
     assertShapeObjectsWithConnectorsForSheet(nextDrawings, sheet);
   }
@@ -881,7 +890,9 @@ export function applyCellShiftCommand(
     ...(deletedDrawings.length ? { deletedDrawings } : {}),
     ...(changedDrawings.length ? { changedDrawings } : {}),
     ...(cellResult.formulaSources.length ? { formulaSources: cellResult.formulaSources } : {}),
-    ...(cellResult.sparklineSources.length ? { sparklineSources: cellResult.sparklineSources } : {}),
+    ...(cellResult.sparklineSources.length
+      ? { sparklineSources: cellResult.sparklineSources }
+      : {}),
     ...(tablesChanged ? { tables: previousTables } : {}),
     ...(workbookFormulaSources.length ? { workbookFormulaSources } : {}),
     ...(changedCalcSources.length
@@ -952,7 +963,12 @@ export function applyRestoreCellShiftDeltaCommand(
       throw invalidCommandPayload("formulaSources", command.formulaSources);
     }
     for (const entry of command.formulaSources) {
-      if (!entry || !entry.address || !isCellAddressInBounds(entry.address) || typeof entry.source !== "string") {
+      if (
+        !entry ||
+        !entry.address ||
+        !isCellAddressInBounds(entry.address) ||
+        typeof entry.source !== "string"
+      ) {
         throw invalidCommandPayload("formulaSources", entry);
       }
     }
@@ -972,7 +988,12 @@ export function applyRestoreCellShiftDeltaCommand(
       throw invalidCommandPayload("workbookFormulaSources", command.workbookFormulaSources);
     }
     for (const entry of command.workbookFormulaSources) {
-      if (!entry || !entry.address || !isCellAddressInBounds(entry.address) || typeof entry.source !== "string") {
+      if (
+        !entry ||
+        !entry.address ||
+        !isCellAddressInBounds(entry.address) ||
+        typeof entry.source !== "string"
+      ) {
         throw invalidCommandPayload("workbookFormulaSources", entry);
       }
       getSheetOrThrow(workbook, entry.sheetId);
@@ -1079,8 +1100,7 @@ export function applyRestoreCellShiftDeltaCommand(
   let imagesChanged = false;
   if (command.floatingImageState !== undefined) {
     nextFloatingImages = command.floatingImageState.map(cloneFloatingImage);
-    imagesChanged =
-      JSON.stringify(nextFloatingImages) !== JSON.stringify(sheet.floatingImages);
+    imagesChanged = JSON.stringify(nextFloatingImages) !== JSON.stringify(sheet.floatingImages);
   } else if (
     deletedImagesSorted.length > 0 ||
     sheet.floatingImages.some((image) => isLegacyPictureObject(image))
@@ -1159,7 +1179,9 @@ export function applyRestoreCellShiftDeltaCommand(
   // Step 3: Restore local formula & sparkline sources at pre-shift addresses.
   if (command.formulaSources) {
     for (const entry of command.formulaSources) {
-      if (setCellContent(sheet, entry.address, { kind: "formula", formula: { source: entry.source } })) {
+      if (
+        setCellContent(sheet, entry.address, { kind: "formula", formula: { source: entry.source } })
+      ) {
         changed = true;
       }
     }

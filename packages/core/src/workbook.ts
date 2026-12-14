@@ -17,6 +17,32 @@ import {
 } from "./text-font-runs.js";
 import type { SheetPivotTable } from "./pivot-tables.js";
 import { cloneCellSparkline, normalizeCellSparkline, type CellSparkline } from "./sparklines.js";
+import {
+  areCellThreadedCommentsEqual,
+  areWorkbookPersonsEqual,
+  cloneCellThreadedComments,
+  cloneWorkbookPerson,
+  cloneWorkbookPersons,
+  normalizeCellThreadedComments,
+  normalizeWorkbookPerson,
+  normalizeWorkbookPersons,
+  type CellThreadedComment,
+  type ThreadedCommentMention,
+  type WorkbookPerson,
+} from "./threaded-comments.js";
+export {
+  areCellThreadedCommentsEqual,
+  areWorkbookPersonsEqual,
+  cloneCellThreadedComments,
+  cloneWorkbookPerson,
+  cloneWorkbookPersons,
+  normalizeCellThreadedComments,
+  normalizeWorkbookPerson,
+  normalizeWorkbookPersons,
+  type CellThreadedComment,
+  type ThreadedCommentMention,
+  type WorkbookPerson,
+};
 import type { SheetDrawing } from "./sheet-drawings.js";
 import type { ProtectionPassword } from "./protection-password.js";
 import type { SheetProtection } from "./protection.js";
@@ -361,6 +387,7 @@ export type Cell = {
   namedStyle?: CellNamedStyleBinding;
   hyperlink?: CellHyperlink;
   note?: CellNote;
+  threadedComments?: CellThreadedComment[];
   sparkline?: CellSparkline;
 };
 
@@ -440,6 +467,7 @@ export type SheetSparseCell = {
   namedStyle?: CellNamedStyleBinding;
   hyperlink?: CellHyperlink;
   note?: CellNote;
+  threadedComments?: CellThreadedComment[];
   sparkline?: CellSparkline;
 };
 
@@ -494,6 +522,8 @@ export type Workbook = {
   cellStyles?: CellStyleDefinition[];
   /** Workbook-local watermarks saved for reuse in the watermark gallery. */
   watermarkPresets?: WatermarkPreset[];
+  /** Author directory referenced by cell threaded comments and mentions. */
+  persons?: WorkbookPerson[];
 };
 
 /** A workbook- or sheet-scoped name that points at one rectangular range. */
@@ -875,6 +905,42 @@ export function getCellNote(sheet: Sheet, address: CellAddress): Readonly<CellNo
   return getCell(sheet, address)?.note;
 }
 
+export function getCellThreadedComments(
+  sheet: Sheet,
+  address: CellAddress,
+): readonly CellThreadedComment[] | undefined {
+  return getCell(sheet, address)?.threadedComments;
+}
+
+export function getWorkbookPerson(
+  workbook: Workbook,
+  personId: string,
+): Readonly<WorkbookPerson> | undefined {
+  const normalizedId = personId.trim();
+  if (!normalizedId) return undefined;
+  return workbook.persons?.find((person) => person.id === normalizedId);
+}
+
+export function upsertWorkbookPerson(workbook: Workbook, person: WorkbookPerson): boolean {
+  const normalized = normalizeWorkbookPerson(person);
+  const existing = workbook.persons ?? [];
+  const index = existing.findIndex((entry) => entry.id === normalized.id);
+  const current = index >= 0 ? existing[index] : undefined;
+  if (
+    current &&
+    current.displayName === normalized.displayName &&
+    current.userId === normalized.userId &&
+    current.providerId === normalized.providerId
+  ) {
+    return false;
+  }
+  const next = [...existing];
+  if (index >= 0) next[index] = normalized;
+  else next.push(normalized);
+  workbook.persons = next;
+  return true;
+}
+
 const VALID_CELL_STYLE_OVERRIDE_KEYS = new Set<string>([
   "fontFamily",
   "fontSize",
@@ -1050,12 +1116,22 @@ export function setCellContent(
   const cell = sheet.cells.get(key);
   if (areCellContentsEqual(cell?.content, normalizedContent)) return false;
   if (!normalizedContent) {
-    if (cell?.style || cell?.namedStyle || cell?.hyperlink || cell?.note || cell?.sparkline)
+    if (
+      cell?.style ||
+      cell?.namedStyle ||
+      cell?.hyperlink ||
+      cell?.note ||
+      cell?.threadedComments ||
+      cell?.sparkline
+    )
       sheet.cells.set(key, {
         ...(cell.style ? { style: cell.style } : {}),
         ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
         ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
         ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
+        ...(cell.threadedComments
+          ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+          : {}),
         ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
       });
     else sheet.cells.delete(key);
@@ -1066,6 +1142,9 @@ export function setCellContent(
       ...(cell?.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(cell?.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell?.note ? { note: cloneCellNote(cell.note) } : {}),
+      ...(cell?.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
       ...(cell?.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
     });
   }
@@ -1090,13 +1169,25 @@ export function setCellStyle(
       ...(normalizedStyle ? { style: normalizedStyle } : {}),
       ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
+      ...(cell.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
       ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
     });
-  } else if (normalizedStyle || cell?.hyperlink || cell?.note || cell?.sparkline) {
+  } else if (
+    normalizedStyle ||
+    cell?.hyperlink ||
+    cell?.note ||
+    cell?.threadedComments ||
+    cell?.sparkline
+  ) {
     sheet.cells.set(key, {
       ...(normalizedStyle ? { style: normalizedStyle } : {}),
       ...(cell?.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell?.note ? { note: cloneCellNote(cell.note) } : {}),
+      ...(cell?.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
       ...(cell?.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
     });
   } else {
@@ -1126,6 +1217,7 @@ export function setCellNamedStyle(
     normalizedBinding ||
     cell?.hyperlink ||
     cell?.note ||
+    cell?.threadedComments ||
     cell?.sparkline
   ) {
     sheet.cells.set(key, {
@@ -1134,6 +1226,9 @@ export function setCellNamedStyle(
       ...(normalizedBinding ? { namedStyle: normalizedBinding } : {}),
       ...(cell?.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell?.note ? { note: cloneCellNote(cell.note) } : {}),
+      ...(cell?.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
       ...(cell?.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
     });
   } else sheet.cells.delete(key);
@@ -1165,6 +1260,7 @@ export function setCellHyperlink(
     cell?.namedStyle ||
     normalized ||
     cell?.note ||
+    cell?.threadedComments ||
     cell?.sparkline
   ) {
     sheet.cells.set(key, {
@@ -1173,6 +1269,9 @@ export function setCellHyperlink(
       ...(cell?.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(normalized ? { hyperlink: normalized } : {}),
       ...(cell?.note ? { note: cloneCellNote(cell.note) } : {}),
+      ...(cell?.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
       ...(cell?.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
     });
   } else sheet.cells.delete(key);
@@ -1194,6 +1293,7 @@ export function setCellNote(
     cell?.style ||
     cell?.namedStyle ||
     cell?.hyperlink ||
+    cell?.threadedComments ||
     cell?.sparkline ||
     normalized
   ) {
@@ -1203,6 +1303,41 @@ export function setCellNote(
       ...(cell?.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(cell?.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(normalized ? { note: normalized } : {}),
+      ...(cell?.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
+      ...(cell?.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
+    });
+  } else sheet.cells.delete(key);
+  return true;
+}
+
+export function setCellThreadedComments(
+  sheet: Sheet,
+  address: CellAddress,
+  threadedComments: readonly CellThreadedComment[] | null | undefined,
+): boolean {
+  if (!isCellAddressInBounds(address)) throw new RangeError("Cell address is outside the sheet.");
+  const normalized = normalizeCellThreadedComments(threadedComments);
+  const key = createCellKey(address);
+  const cell = sheet.cells.get(key);
+  if (areCellThreadedCommentsEqual(cell?.threadedComments, normalized)) return false;
+  if (
+    cell?.content !== undefined ||
+    cell?.style ||
+    cell?.namedStyle ||
+    cell?.hyperlink ||
+    cell?.note ||
+    cell?.sparkline ||
+    normalized
+  ) {
+    sheet.cells.set(key, {
+      ...(cell?.content !== undefined ? { content: cloneCellContent(cell.content) } : {}),
+      ...(cell?.style ? { style: cloneCellStyle(cell.style) } : {}),
+      ...(cell?.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
+      ...(cell?.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
+      ...(cell?.note ? { note: cloneCellNote(cell.note) } : {}),
+      ...(normalized ? { threadedComments: normalized } : {}),
       ...(cell?.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
     });
   } else sheet.cells.delete(key);

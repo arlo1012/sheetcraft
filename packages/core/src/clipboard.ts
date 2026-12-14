@@ -23,10 +23,13 @@ import {
   createSheetEvaluator,
   cloneCellContent,
   cloneCellNote,
+  cloneCellThreadedComments,
   getCellContent,
   getCellNote,
+  getCellThreadedComments,
   type CellAddress,
   type CellRange,
+  type CellThreadedComment,
   type CellValue,
   type Sheet,
   type SheetEvaluator,
@@ -36,6 +39,7 @@ export type CellValueMatrix = CellValue[][];
 export type CellContentMatrix = (CellContent | null)[][];
 export type CellSparklineMatrix = (CellSparkline | null)[][];
 export type CellNoteMatrix = (import("./workbook.js").CellNote | null)[][];
+export type CellThreadedCommentMatrix = (CellThreadedComment[] | null)[][];
 export type CellComputedValueMatrix = FormulaValue[][];
 
 export type CellMatrixSize = {
@@ -110,6 +114,25 @@ export function getCellRangeNotes(sheet: Sheet, range: CellRange): CellNoteMatri
     notes.push(rowNotes);
   }
   return notes;
+}
+
+/** A cloned sparse threaded-comment projection that follows the copied cell rectangle. */
+export function getCellRangeThreadedComments(
+  sheet: Sheet,
+  range: CellRange,
+): CellThreadedCommentMatrix {
+  const normalized = normalizeCellRange(range);
+  const comments: CellThreadedCommentMatrix = [];
+  for (let row = normalized.start.row; row <= normalized.end.row; row += 1) {
+    const rowComments: Array<CellThreadedComment[] | null> = [];
+    for (let column = normalized.start.column; column <= normalized.end.column; column += 1) {
+      rowComments.push(
+        cloneCellThreadedComments(getCellThreadedComments(sheet, { row, column })) ?? null,
+      );
+    }
+    comments.push(rowComments);
+  }
+  return comments;
 }
 
 export function getCellRangeSparklines(sheet: Sheet, range: CellRange): CellSparklineMatrix {

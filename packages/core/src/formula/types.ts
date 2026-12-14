@@ -1,5 +1,7 @@
 import type { PictureProperties } from "../picture-properties.js";
 import type { CellPictureFrame } from "../cell-picture-frame.js";
+import type { CellFontScript, CellUnderlineStyle } from "../style.js";
+import type { ThemeColorReference, ThemeFontRole } from "../workbook-theme.js";
 export const MAX_FORMULA_ROWS = 1_048_576;
 export const MAX_FORMULA_COLUMNS = 16_384;
 
@@ -81,7 +83,20 @@ export type FramedCellImage = PictureProperties & {
 };
 export type CellImage = LegacyCellImage | FramedCellImage;
 
-export type CellTextFontRun = Readonly<{ start: number; end: number; fontFamily: string }>;
+export type CellTextRunStyle = Readonly<{
+  fontFamily?: string;
+  fontTheme?: ThemeFontRole;
+  fontSize?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: CellUnderlineStyle | false;
+  strikethrough?: boolean;
+  fontScript?: CellFontScript | false;
+  textColor?: string;
+  textColorTheme?: ThemeColorReference;
+}>;
+
+export type CellTextFontRun = Readonly<{ start: number; end: number }> & CellTextRunStyle;
 
 export type CellTextLiteralContent = {
   kind: "literal";

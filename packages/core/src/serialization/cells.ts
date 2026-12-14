@@ -14,9 +14,11 @@ import {
   normalizeCellHyperlink,
   normalizeCellNamedStyleBinding,
   normalizeCellNote,
+  normalizeCellThreadedComments,
   type CellHyperlink,
   type CellNamedStyleBinding,
   type CellNote,
+  type CellThreadedComment,
   type CellValue,
 } from "../workbook.js";
 import { asRecord, failSnapshot, parseAddress, type CellSnapshot } from "./schema.js";
@@ -145,8 +147,28 @@ export function parseCell(value: unknown, path: string): CellSnapshot {
   const hasHyperlink = Object.hasOwn(record, "hyperlink");
   const hasSparkline = Object.hasOwn(record, "sparkline");
   const hasNote = Object.hasOwn(record, "note");
-  if (!hasContent && !hasStyle && !hasNamedStyle && !hasHyperlink && !hasNote && !hasSparkline) {
+  const hasThreadedComments = Object.hasOwn(record, "threadedComments");
+  if (
+    !hasContent &&
+    !hasStyle &&
+    !hasNamedStyle &&
+    !hasHyperlink &&
+    !hasNote &&
+    !hasThreadedComments &&
+    !hasSparkline
+  ) {
     return failSnapshot(path, "Expected content or style.");
+  }
+  let threadedComments: CellThreadedComment[] | undefined;
+  if (hasThreadedComments) {
+    try {
+      threadedComments = normalizeCellThreadedComments(record.threadedComments);
+    } catch (error) {
+      return failSnapshot(
+        `${path}.threadedComments`,
+        error instanceof Error ? error.message : "Invalid threaded comments.",
+      );
+    }
   }
   return {
     address: parseAddress(record.address, `${path}.address`),
@@ -162,5 +184,6 @@ export function parseCell(value: unknown, path: string): CellSnapshot {
       ? { sparkline: normalizeCellSparkline(record.sparkline as CellSparkline) }
       : {}),
     ...(hasNote ? { note: normalizeCellNote(record.note as CellNote) } : {}),
+    ...(threadedComments ? { threadedComments } : {}),
   };
 }

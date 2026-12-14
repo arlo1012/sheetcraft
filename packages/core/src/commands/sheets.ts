@@ -769,9 +769,7 @@ export function applyBatchSetSheetPropertiesCommand(
 
   const allSheets = getWorkbookSheets(workbook);
   if (
-    !allSheets.some(
-      (sheet) => !(stagedProperties.get(sheet.id)?.hidden ?? sheet.properties.hidden),
-    )
+    !allSheets.some((sheet) => !(stagedProperties.get(sheet.id)?.hidden ?? sheet.properties.hidden))
   ) {
     const firstHiddenTarget = updateOrder.find((id) => stagedProperties.get(id)?.hidden);
     throw new WorkbookDomainError(
@@ -916,7 +914,9 @@ export function applyBatchDeleteSheetsCommand(
     for (const sheetId of command.sheetIds) {
       const currentActiveSheet = workbook.sheets.get(workbook.activeSheetId);
       const targetActiveSheetId =
-        sheetId === workbook.activeSheetId || !currentActiveSheet || currentActiveSheet.properties.hidden
+        sheetId === workbook.activeSheetId ||
+        !currentActiveSheet ||
+        currentActiveSheet.properties.hidden
           ? fallbackActiveSheetId
           : workbook.activeSheetId;
       inverses.push(

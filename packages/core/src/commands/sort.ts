@@ -6,7 +6,9 @@ import {
   cloneCellContent,
   cloneCellHyperlink,
   cloneCellNote,
+  cloneCellThreadedComments,
   getCellNote,
+  getCellThreadedComments,
   cloneCellNamedStyleBinding,
   createWorkbookEvaluator,
   createSheetEvaluator,
@@ -16,6 +18,7 @@ import {
   getCellNamedStyle,
   setCellHyperlink,
   setCellNote,
+  setCellThreadedComments,
   setCellNamedStyle,
   setCellContent,
   type CellAddress,
@@ -581,6 +584,9 @@ export function applySortSheetRangeCommand(
         ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
         ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
         ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
+        ...(cell.threadedComments
+          ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+          : {}),
         ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
       },
     ];
@@ -594,6 +600,7 @@ export function applySortSheetRangeCommand(
       namedStyle?: import("../workbook.js").CellNamedStyleBinding;
       hyperlink?: import("../workbook.js").CellHyperlink;
       note?: import("../workbook.js").CellNote;
+      threadedComments?: import("../workbook.js").CellThreadedComment[];
       sparkline?: CellSparkline;
     }
   >();
@@ -614,6 +621,9 @@ export function applySortSheetRangeCommand(
       ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
+      ...(cell.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
       ...(cell.sparkline
         ? {
             sparkline: translateCellSparkline(cell.sparkline, {
@@ -639,6 +649,7 @@ export function applySortSheetRangeCommand(
       namedStyle: cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address)) ?? null,
       hyperlink: cloneCellHyperlink(getCellHyperlink(sheet, address)) ?? null,
       note: cloneCellNote(getCellNote(sheet, address)) ?? null,
+      threadedComments: cloneCellThreadedComments(getCellThreadedComments(sheet, address)) ?? null,
       sparkline: cloneCellSparkline(getCellSparkline(sheet, address)) ?? null,
     });
   };
@@ -649,6 +660,7 @@ export function applySortSheetRangeCommand(
     setCellNamedStyle(sheet, address, next?.style ?? null, next?.namedStyle ?? null);
     setCellHyperlink(sheet, address, next?.hyperlink ?? null);
     setCellNote(sheet, address, next?.note ?? null);
+    setCellThreadedComments(sheet, address, next?.threadedComments ?? null);
     setCellSparkline(sheet, address, next?.sparkline ?? null);
   }
 

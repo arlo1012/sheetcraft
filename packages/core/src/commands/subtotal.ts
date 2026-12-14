@@ -1,4 +1,8 @@
-import { capturePivotTables, restorePivotTables, type PivotTablesSnapshot } from "../pivot-tables.js";
+import {
+  capturePivotTables,
+  restorePivotTables,
+  type PivotTablesSnapshot,
+} from "../pivot-tables.js";
 import { cloneCellSparkline } from "../sparklines.js";
 import { cloneCellStyle } from "../style.js";
 import {
@@ -6,6 +10,7 @@ import {
   cloneCellHyperlink,
   cloneCellNamedStyleBinding,
   cloneCellNote,
+  cloneCellThreadedComments,
   cloneFloatingImage,
   createCellKey,
   createWorkbookEvaluator,
@@ -119,6 +124,9 @@ function captureAxisBackup(
         ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
         ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
         ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
+        ...(cell.threadedComments
+          ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+          : {}),
         ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
       });
     } else if (cell.content?.kind === "formula") {
@@ -186,6 +194,9 @@ function recoverDeleteAxisFailure(
       ...(sparse.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(sparse.namedStyle) } : {}),
       ...(sparse.hyperlink ? { hyperlink: cloneCellHyperlink(sparse.hyperlink) } : {}),
       ...(sparse.note ? { note: cloneCellNote(sparse.note) } : {}),
+      ...(sparse.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(sparse.threadedComments) }
+        : {}),
       ...(sparse.sparkline ? { sparkline: cloneCellSparkline(sparse.sparkline) } : {}),
     });
   }
@@ -323,10 +334,7 @@ function pushMetadataCheckpoint(sheet: SheetWithSubtotals, rollbackSteps: Workbo
   });
 }
 
-function rollbackIncremental(
-  workbook: Workbook,
-  rollbackSteps: readonly WorkbookCommand[],
-): void {
+function rollbackIncremental(workbook: Workbook, rollbackSteps: readonly WorkbookCommand[]): void {
   for (const step of [...rollbackSteps].reverse()) {
     applyWorkbookCommand(workbook, step, { fromHistory: true });
   }
@@ -449,13 +457,10 @@ export function applyApplySubtotalsCommand(
       sheet.outlineGroups = (sheet.outlineGroups ?? []).filter(
         (group) => !existing.some((entry) => group.id.startsWith(`${entry.id}-group-`)),
       );
-      const removedColumns = removeEmptyGeneratedColumns(
-        workbook,
-        sheet,
-        existing,
-        rollbackSteps,
-        [...command.groupByColumns, ...command.summaryColumns],
-      );
+      const removedColumns = removeEmptyGeneratedColumns(workbook, sheet, existing, rollbackSteps, [
+        ...command.groupByColumns,
+        ...command.summaryColumns,
+      ]);
       for (const column of removedColumns) {
         const shift = (value: number) => (value > column ? value - 1 : value);
         command = {
@@ -488,13 +493,7 @@ export function applyApplySubtotalsCommand(
       rollbackIncremental(workbook, rollbackSteps);
       return null;
     }
-    const prepared = prepareSubtotalLabelColumn(
-      workbook,
-      sheet,
-      command,
-      range,
-      rollbackSteps,
-    );
+    const prepared = prepareSubtotalLabelColumn(workbook, sheet, command, range, rollbackSteps);
     command = prepared.command;
     range = prepared.range;
     const labelPlacement = prepared.placement;
@@ -564,11 +563,16 @@ export function applyApplySubtotalsCommand(
       }
       if (command.labels && labelPlacement && groupLabels) {
         const value = groupLabels[groupIndex];
-        recordWrittenCell(sheet, { row: subtotalRow, column: labelPlacement.target }, writtenCells, {
-          kind: "literal",
-          value:
-            `${value === null || value === undefined ? "" : String(value)} ${command.labels.subtotal}`.trim(),
-        });
+        recordWrittenCell(
+          sheet,
+          { row: subtotalRow, column: labelPlacement.target },
+          writtenCells,
+          {
+            kind: "literal",
+            value:
+              `${value === null || value === undefined ? "" : String(value)} ${command.labels.subtotal}`.trim(),
+          },
+        );
       }
     }
     for (const column of command.summaryColumns) {
@@ -580,10 +584,15 @@ export function applyApplySubtotalsCommand(
       });
     }
     if (command.labels && labelPlacement)
-      recordWrittenCell(sheet, { row: grandTotalRow, column: labelPlacement.target }, writtenCells, {
-        kind: "literal",
-        value: command.labels.grandTotal,
-      });
+      recordWrittenCell(
+        sheet,
+        { row: grandTotalRow, column: labelPlacement.target },
+        writtenCells,
+        {
+          kind: "literal",
+          value: command.labels.grandTotal,
+        },
+      );
     if (writtenCells.length > 0) {
       rollbackSteps.push({
         type: "restoreCellContentAndStyle",

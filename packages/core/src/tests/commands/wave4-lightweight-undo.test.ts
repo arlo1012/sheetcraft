@@ -155,7 +155,11 @@ describe("wave4 shared atomic commands and validation", () => {
 
     const batch = createBatchCommandsCommand(
       [
-        createSetCellContentCommand(sheet.id, { row: 0, column: 0 }, { kind: "literal", value: 10 }),
+        createSetCellContentCommand(
+          sheet.id,
+          { row: 0, column: 0 },
+          { kind: "literal", value: 10 },
+        ),
         createRenameSheetCommand(sheet.id, "Summary"),
         createUpsertDefinedNameCommand(session.workbook, {
           id: "rate",
@@ -216,7 +220,11 @@ describe("wave4 shared atomic commands and validation", () => {
     const failing = createBatchCommandsCommand([
       createSetCellContentCommand(first.id, { row: 0, column: 0 }, { kind: "literal", value: "x" }),
       createRenameSheetCommand(first.id, "RenamedBeforeFail"),
-      createSetCellContentCommand(second.id, { row: 0, column: 0 }, { kind: "literal", value: "fail" }),
+      createSetCellContentCommand(
+        second.id,
+        { row: 0, column: 0 },
+        { kind: "literal", value: "fail" },
+      ),
     ]);
 
     expect(() => executeWorkbookCommand(session, failing)).toThrow(WorkbookDomainError);
@@ -282,10 +290,7 @@ describe("wave4 shared atomic commands and validation", () => {
     expect(serializeWorkbook(session.workbook)).toEqual(after);
 
     // Workbook structure protection blocks hidden changes in batch.
-    applyWorkbookCommand(
-      session.workbook,
-      createSetWorkbookStructureProtectionCommand(true),
-    );
+    applyWorkbookCommand(session.workbook, createSetWorkbookStructureProtectionCommand(true));
     expect(() =>
       applyWorkbookCommand(
         session.workbook,
@@ -304,7 +309,11 @@ describe("wave4 shared atomic commands and validation", () => {
     insertSheet(session.workbook, s3);
     session.workbook.activeSheetId = s2.id;
     setCellContent(s2, { row: 0, column: 0 }, { kind: "literal", value: 42 });
-    setCellContent(s1, { row: 0, column: 0 }, { kind: "formula", formula: { source: "=Second!A1*2" } });
+    setCellContent(
+      s1,
+      { row: 0, column: 0 },
+      { kind: "formula", formula: { source: "=Second!A1*2" } },
+    );
 
     const before = serializeWorkbook(session.workbook);
     const cmd = createBatchDeleteSheetsCommand([s2.id, s3.id]);
@@ -353,7 +362,11 @@ describe("wave4 P1.7 lightweight undo across 2,000-cell sheets", () => {
     setCellValue(sheet, { row: 1, column: 1 }, 5);
     setCellValue(sheet, { row: 2, column: 0 }, "Book");
     setCellValue(sheet, { row: 2, column: 1 }, 8);
-    setCellContent(other, { row: 0, column: 0 }, { kind: "formula", formula: { source: "=SUM(Sales[Amount])" } });
+    setCellContent(
+      other,
+      { row: 0, column: 0 },
+      { kind: "formula", formula: { source: "=SUM(Sales[Amount])" } },
+    );
 
     expectLightweightRoundTrip(
       session,
@@ -445,14 +458,22 @@ describe("wave4 P1.7 lightweight undo across 2,000-cell sheets", () => {
 
     expectLightweightRoundTrip(
       session,
-      createInsertCellsCommand(sheet.id, { start: { row: 1, column: 0 }, end: { row: 1, column: 0 } }, "down"),
+      createInsertCellsCommand(
+        sheet.id,
+        { start: { row: 1, column: 0 }, end: { row: 1, column: 0 } },
+        "down",
+      ),
       "restoreCellShiftDelta",
     );
     expect(getCellValue(sheet, { row: 2, column: 0 })).toBe(20);
 
     expectLightweightRoundTrip(
       session,
-      createDeleteCellsCommand(sheet.id, { start: { row: 0, column: 0 }, end: { row: 0, column: 0 } }, "up"),
+      createDeleteCellsCommand(
+        sheet.id,
+        { start: { row: 0, column: 0 }, end: { row: 0, column: 0 } },
+        "up",
+      ),
       "restoreCellShiftDelta",
     );
     expect(getCellValue(sheet, { row: 1999 + 100, column: 10 })).toBe("unrelated-1999");
@@ -465,11 +486,7 @@ describe("wave4 P1.7 lightweight undo across 2,000-cell sheets", () => {
 
     setCellValue(sheet, { row: 1, column: 0 }, "RowOne");
     setCellValue(sheet, { row: 2, column: 0 }, "RowTwo");
-    setCellContent(
-      sheet,
-      { row: 10, column: 0 },
-      { kind: "formula", formula: { source: "=B2" } },
-    );
+    setCellContent(sheet, { row: 10, column: 0 }, { kind: "formula", formula: { source: "=B2" } });
     sheet.rowHeights.set(1, 36);
     setSheetDimensionHidden(sheet, "row", 1, true);
 
@@ -494,21 +511,30 @@ describe("wave4 P1.7 lightweight undo across 2,000-cell sheets", () => {
     setCellValue(sheet, { row: 1, column: 0 }, "c,d");
     setCellNote(sheet, { row: 1, column: 1 }, { text: "keep-note" });
     setCellHyperlink(sheet, { row: 1, column: 1 }, { target: "https://example.com" });
-    setCellSparkline(sheet, { row: 1, column: 1 }, {
-      type: "line",
-      sourceSheetId: sheet.id,
-      source: { start: { row: 5, column: 5 }, end: { row: 5, column: 6 } },
-      color: "#112233",
-      negativeColor: "#aa0000",
-      markers: false,
-      axis: false,
-      showHidden: false,
-      empty: "gap",
-    });
-    setCellNamedStyle(sheet, { row: 1, column: 1 }, { fillColor: "#ffffff" }, {
-      styleId: "accent",
-      includes: ["fill"],
-    });
+    setCellSparkline(
+      sheet,
+      { row: 1, column: 1 },
+      {
+        type: "line",
+        sourceSheetId: sheet.id,
+        source: { start: { row: 5, column: 5 }, end: { row: 5, column: 6 } },
+        color: "#112233",
+        negativeColor: "#aa0000",
+        markers: false,
+        axis: false,
+        showHidden: false,
+        empty: "gap",
+      },
+    );
+    setCellNamedStyle(
+      sheet,
+      { row: 1, column: 1 },
+      { fillColor: "#ffffff" },
+      {
+        styleId: "accent",
+        includes: ["fill"],
+      },
+    );
 
     expectLightweightRoundTrip(
       session,
@@ -516,7 +542,13 @@ describe("wave4 P1.7 lightweight undo across 2,000-cell sheets", () => {
         sheet.id,
         0,
         { start: { row: 0, column: 0 }, end: { row: 1, column: 0 } },
-        { mode: "delimiter", delimiter: ",", destinationColumn: 0, destinationRow: 1, overwrite: true },
+        {
+          mode: "delimiter",
+          delimiter: ",",
+          destinationColumn: 0,
+          destinationRow: 1,
+          overwrite: true,
+        },
       ),
       "restoreCellContentAndStyle",
     );

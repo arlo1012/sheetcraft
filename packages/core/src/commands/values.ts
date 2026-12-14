@@ -41,16 +41,20 @@ import {
 } from "../style.js";
 import {
   areCellContentsEqual,
+  areCellThreadedCommentsEqual,
   getCellStyle,
   getCellHyperlink,
   getCellNote,
   getCellNamedStyle,
+  getCellThreadedComments,
   cloneCellHyperlink,
   cloneCellNote,
   cloneCellNamedStyleBinding,
+  cloneCellThreadedComments,
   setCellHyperlink,
   setCellNote,
   setCellNamedStyle,
+  setCellThreadedComments,
   getCellContent,
   normalizeCellContent,
   setCellStyle,
@@ -165,6 +169,12 @@ export function createBatchSetCellContentsCommand(
         : {}),
       ...("sparkline" in change ? { sparkline: cloneCellSparkline(change.sparkline) ?? null } : {}),
       ...("note" in change ? { note: cloneCellNote(change.note ?? undefined) ?? null } : {}),
+      ...("threadedComments" in change
+        ? {
+            threadedComments:
+              cloneCellThreadedComments(change.threadedComments ?? undefined) ?? null,
+          }
+        : {}),
     })),
     ...(options?.reconcileBorders ? { reconcileBorders: true } : {}),
   };
@@ -210,6 +220,10 @@ export function createPasteCellContentsCommand(
     namedStyles?: readonly (readonly (import("../workbook.js").CellNamedStyleBinding | null)[])[];
     hyperlinks?: readonly (readonly (import("../workbook.js").CellHyperlink | null)[])[];
     notes?: readonly (readonly (import("../workbook.js").CellNote | null)[])[];
+    threadedComments?: readonly (readonly (
+      | import("../workbook.js").CellThreadedComment[]
+      | null
+    )[])[];
     sparklines?: readonly (readonly (CellSparkline | null)[])[];
   },
 ): SetCellContentsCommand {
@@ -235,6 +249,7 @@ export function createPasteCellContentsCommand(
     ["namedStyles", options?.namedStyles],
     ["hyperlinks", options?.hyperlinks],
     ["notes", options?.notes],
+    ["threadedComments", options?.threadedComments],
     ["sparklines", options?.sparklines],
   ] as const) {
     if (
@@ -258,6 +273,7 @@ export function createPasteCellContentsCommand(
     hyperlink?: import("../workbook.js").CellHyperlink | null,
     note?: import("../workbook.js").CellNote | null,
     sparkline?: CellSparkline | null,
+    threadedComments?: import("../workbook.js").CellThreadedComment[] | null,
   ) => {
     changes.set(`${address.row}:${address.column}`, {
       sheetId,
@@ -270,6 +286,9 @@ export function createPasteCellContentsCommand(
       ...(hyperlink === undefined ? {} : { hyperlink: cloneCellHyperlink(hyperlink) ?? null }),
       ...(sparkline === undefined ? {} : { sparkline: cloneCellSparkline(sparkline) ?? null }),
       ...(note === undefined ? {} : { note: cloneCellNote(note) ?? null }),
+      ...(threadedComments === undefined
+        ? {}
+        : { threadedComments: cloneCellThreadedComments(threadedComments) ?? null }),
     });
   };
 
@@ -287,6 +306,7 @@ export function createPasteCellContentsCommand(
         options?.hyperlinks ? (options.hyperlinks[row]?.[column] ?? null) : undefined,
         options?.notes ? (options.notes[row]?.[column] ?? null) : undefined,
         options?.sparklines ? (options.sparklines[row]?.[column] ?? null) : undefined,
+        options?.threadedComments ? (options.threadedComments[row]?.[column] ?? null) : undefined,
       );
     }
   }
@@ -512,6 +532,16 @@ function applySetCellContentsCommandInner(
               ) ?? null,
           }
         : {}),
+      ...(Object.hasOwn(change, "threadedComments")
+        ? {
+            threadedComments:
+              validateCommandPayload(
+                `changes.${index}.threadedComments`,
+                change.threadedComments,
+                () => cloneCellThreadedComments(change.threadedComments ?? undefined),
+              ) ?? null,
+          }
+        : {}),
     } satisfies CellContentChange;
   });
   const tableMetadataEdit =
@@ -534,9 +564,7 @@ function applySetCellContentsCommandInner(
       tableMetadataEdit.caption,
     );
   const tableEditTx =
-    tableMetadataEdit || calculatedColumnUpdate
-      ? beginTableEditTransaction(workbook)
-      : undefined;
+    tableMetadataEdit || calculatedColumnUpdate ? beginTableEditTransaction(workbook) : undefined;
   if (tableEditTx) {
     if (tableMetadataEdit && normalizedChanges.length > 0) {
       tableEditTx.captureSheetTables(normalizedChanges[0]!.sheetId);
@@ -610,6 +638,7 @@ function applySetCellContentsCommandInner(
       namedStyle: import("../workbook.js").CellNamedStyleBinding | undefined;
       hyperlink: import("../workbook.js").CellHyperlink | undefined;
       note: import("../workbook.js").CellNote | undefined;
+      threadedComments: import("../workbook.js").CellThreadedComment[] | undefined;
       sparkline: CellSparkline | undefined;
     }
   >();
@@ -629,6 +658,7 @@ function applySetCellContentsCommandInner(
       namedStyle: cloneCellNamedStyleBinding(getCellNamedStyle(sheet, change.address)),
       hyperlink: cloneCellHyperlink(getCellHyperlink(sheet, change.address)),
       note: cloneCellNote(getCellNote(sheet, change.address)),
+      threadedComments: cloneCellThreadedComments(getCellThreadedComments(sheet, change.address)),
       sparkline: cloneCellSparkline(getCellSparkline(sheet, change.address)),
     });
   }
@@ -643,6 +673,7 @@ function applySetCellContentsCommandInner(
       namedStyle: import("../workbook.js").CellNamedStyleBinding | undefined;
       hyperlink: import("../workbook.js").CellHyperlink | undefined;
       note: import("../workbook.js").CellNote | undefined;
+      threadedComments: import("../workbook.js").CellThreadedComment[] | undefined;
       sparkline: CellSparkline | undefined;
     },
   ) => {
@@ -674,6 +705,9 @@ function applySetCellContentsCommandInner(
         ? { sparkline: previous.sparkline ?? null }
         : {}),
       ...(originalChange && "note" in originalChange ? { note: previous.note ?? null } : {}),
+      ...(originalChange && "threadedComments" in originalChange
+        ? { threadedComments: previous.threadedComments ?? null }
+        : {}),
     };
     reverseChanges.push(reverseChange);
     reverseChangesByAddress.set(key, reverseChange);
@@ -707,6 +741,14 @@ function applySetCellContentsCommandInner(
       "note" in change
         ? setCellNote(sheet, change.address, (change as CellContentChange).note)
         : false;
+    const threadedCommentsChanged =
+      "threadedComments" in change
+        ? setCellThreadedComments(
+            sheet,
+            change.address,
+            (change as CellContentChange).threadedComments,
+          )
+        : false;
     const sparklineChanged =
       "sparkline" in change ? setCellSparkline(sheet, change.address, change.sparkline) : false;
     if (valueChanged) {
@@ -725,7 +767,14 @@ function applySetCellContentsCommandInner(
         layoutStable = false;
       }
     }
-    if (styleChanged || namedStyleChanged || hyperlinkChanged || noteChanged || sparklineChanged) {
+    if (
+      styleChanged ||
+      namedStyleChanged ||
+      hyperlinkChanged ||
+      noteChanged ||
+      threadedCommentsChanged ||
+      sparklineChanged
+    ) {
       layoutStable = false;
     }
     if (
@@ -734,6 +783,7 @@ function applySetCellContentsCommandInner(
       namedStyleChanged ||
       hyperlinkChanged ||
       noteChanged ||
+      threadedCommentsChanged ||
       sparklineChanged
     ) {
       recordReverseChange(change.sheetId, change.address, "style" in change);
@@ -775,6 +825,9 @@ function applySetCellContentsCommandInner(
           layoutStable = false;
           const prevHyperlink = cloneCellHyperlink(getCellHyperlink(sheet, address));
           const prevNote = cloneCellNote(getCellNote(sheet, address));
+          const prevThreadedComments = cloneCellThreadedComments(
+            getCellThreadedComments(sheet, address),
+          );
           const prevSparkline = cloneCellSparkline(getCellSparkline(sheet, address));
           const prevNamedStyle = cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address));
           if (tableEditTx) {
@@ -786,6 +839,7 @@ function applySetCellContentsCommandInner(
               namedStyle: prevNamedStyle ?? null,
               hyperlink: prevHyperlink ?? null,
               note: prevNote ?? null,
+              threadedComments: prevThreadedComments ?? null,
               sparkline: prevSparkline ?? null,
             });
           }
@@ -795,6 +849,7 @@ function applySetCellContentsCommandInner(
             namedStyle: prevNamedStyle,
             hyperlink: prevHyperlink,
             note: prevNote,
+            threadedComments: prevThreadedComments,
             sparkline: prevSparkline,
           });
         }
@@ -924,6 +979,7 @@ function applySetCellContentsCommandInner(
         namedStyle: state.namedStyle ?? null,
         hyperlink: state.hyperlink ?? null,
         note: state.note ?? null,
+        threadedComments: state.threadedComments ?? null,
         sparkline: state.sparkline ?? null,
       });
     }
@@ -958,6 +1014,7 @@ function applySetCellContentsCommandInner(
         namedStyle: state.namedStyle ?? null,
         hyperlink: state.hyperlink ?? null,
         note: state.note ?? null,
+        threadedComments: state.threadedComments ?? null,
         sparkline: state.sparkline ?? null,
       });
     }
@@ -1065,6 +1122,7 @@ function captureMoveDeltaCell(sheet: Sheet, address: CellAddress): MoveCellRange
     namedStyle: cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address)) ?? null,
     hyperlink: cloneCellHyperlink(getCellHyperlink(sheet, address)) ?? null,
     note: cloneCellNote(getCellNote(sheet, address)) ?? null,
+    threadedComments: cloneCellThreadedComments(getCellThreadedComments(sheet, address)) ?? null,
     sparkline: cloneCellSparkline(getCellSparkline(sheet, address)) ?? null,
   };
 }
@@ -1077,6 +1135,8 @@ function isMoveDeltaCellMatchingSheet(sheet: Sheet, entry: MoveCellRangeDeltaCel
     JSON.stringify(cell?.namedStyle ?? null) === JSON.stringify(entry.namedStyle) &&
     JSON.stringify(cell?.hyperlink ?? null) === JSON.stringify(entry.hyperlink) &&
     JSON.stringify(cell?.note ?? null) === JSON.stringify(entry.note) &&
+    (entry.threadedComments === undefined ||
+      areCellThreadedCommentsEqual(cell?.threadedComments, entry.threadedComments)) &&
     JSON.stringify(cell?.sparkline ?? null) === JSON.stringify(entry.sparkline)
   );
 }
@@ -1087,6 +1147,12 @@ function applyMoveDeltaCell(sheet: Sheet, entry: MoveCellRangeDeltaCell): boolea
   if (setCellNamedStyle(sheet, entry.address, entry.style, entry.namedStyle)) changed = true;
   if (setCellHyperlink(sheet, entry.address, entry.hyperlink)) changed = true;
   if (setCellNote(sheet, entry.address, entry.note)) changed = true;
+  if (
+    "threadedComments" in entry &&
+    setCellThreadedComments(sheet, entry.address, entry.threadedComments)
+  ) {
+    changed = true;
+  }
   if (setCellSparkline(sheet, entry.address, entry.sparkline ?? undefined)) changed = true;
   return changed;
 }
@@ -1167,6 +1233,7 @@ export function applyMoveCellRangeCommand(
             namedStyle: cloneCellNamedStyleBinding(cell.namedStyle),
             hyperlink: cloneCellHyperlink(cell.hyperlink),
             note: cloneCellNote(cell.note),
+            threadedComments: cloneCellThreadedComments(cell.threadedComments),
             sparkline: cloneCellSparkline(cell.sparkline),
           },
         ]
@@ -1229,6 +1296,7 @@ export function applyMoveCellRangeCommand(
     setCellNamedStyle(sheet, address, null, null);
     setCellHyperlink(sheet, address, null);
     setCellNote(sheet, address, null);
+    setCellThreadedComments(sheet, address, null);
     setCellSparkline(sheet, address, null);
   }
   for (const cell of captured) {
@@ -1240,6 +1308,7 @@ export function applyMoveCellRangeCommand(
     setCellNamedStyle(sheet, address, cell.style ?? null, cell.namedStyle ?? null);
     setCellHyperlink(sheet, address, cell.hyperlink ?? null);
     setCellNote(sheet, address, cell.note ?? null);
+    setCellThreadedComments(sheet, address, cell.threadedComments ?? null);
     setCellSparkline(sheet, address, cell.sparkline);
   }
   const formulaSources: Array<{ address: CellAddress; source: string }> = [];

@@ -43,6 +43,7 @@ export * from "./conditional-formatting.js";
 export * from "./cell-styles.js";
 export * from "./hyperlinks.js";
 export * from "./notes.js";
+export * from "./threaded-comments.js";
 export * from "./data-comparison.js";
 
 export * from "./lookup-fill.js";

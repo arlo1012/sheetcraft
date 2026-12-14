@@ -46,8 +46,11 @@ describe("cell text font runs", () => {
     [run(0, 1, " ")],
     [run(0, 1, "a".repeat(257))],
     [{ start: 0, end: 1, fontFamily: 1 }],
-    [{ start: 0, end: 1 }],
-    [{ ...run(0, 1), bold: true }],
+    [{ ...run(0, 1), unknownKey: true }],
+    [{ start: 0, end: 1, fontSize: 0 }],
+    [{ start: 0, end: 1, bold: "true" }],
+    [{ start: 0, end: 1, textColor: "red" }],
+    [{ start: 0, end: 1, fontTheme: "body" }],
   ])("rejects malformed metadata %#", (value) => {
     expect(() => normalizeCellTextFontRuns("ABCD", value)).toThrow();
   });

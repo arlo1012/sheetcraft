@@ -1,6 +1,11 @@
 import { normalizeCommandCellContent } from "./values.js";
 import { areCellImagesEqual } from "../cell-picture-frame.js";
-import type { CellContent } from "../formula/types.js";
+import type { CellContent, CellTextFontRun, CellTextRunStyle } from "../formula/types.js";
+import {
+  CELL_TEXT_RUN_STYLE_KEYS,
+  areCellTextFontRunsEqual,
+  normalizeCellTextFontRuns,
+} from "../text-font-runs.js";
 import {
   MAX_CELL_STYLE_PATCH_CELLS,
   MAX_CELL_INDENT,
@@ -34,6 +39,7 @@ import {
   cloneCellHyperlink,
   cloneCellNamedStyleBinding,
   cloneCellNote,
+  cloneCellThreadedComments,
   createCellKey,
   getCellStyle,
   getCellContent,
@@ -260,6 +266,62 @@ function rollbackStyleChanges(
   }
 }
 
+const FONT_GROUP_RUN_STYLE_KEYS: ReadonlySet<keyof CellTextRunStyle> = new Set(
+  CELL_TEXT_RUN_STYLE_KEYS,
+);
+
+function getStrippedFontRunStyleKeys(patch: CellStylePatch): ReadonlySet<keyof CellTextRunStyle> {
+  const stripped = new Set<keyof CellTextRunStyle>();
+  for (const key of CELL_TEXT_RUN_STYLE_KEYS) {
+    if (key in patch) stripped.add(key);
+  }
+  if ("fontFamily" in patch || "fontTheme" in patch) {
+    stripped.add("fontFamily");
+    stripped.add("fontTheme");
+  }
+  if ("textColor" in patch || "textColorTheme" in patch) {
+    stripped.add("textColor");
+    stripped.add("textColorTheme");
+  }
+  return stripped;
+}
+
+function stripCellContentFontRunKeys(
+  content: CellContent | null,
+  strippedKeys: ReadonlySet<keyof CellTextRunStyle>,
+): CellContent | null {
+  if (
+    strippedKeys.size === 0 ||
+    content?.kind !== "literal" ||
+    typeof content.value !== "string" ||
+    !content.fontRuns?.length
+  ) {
+    return null;
+  }
+  const candidateRuns: CellTextFontRun[] = [];
+  for (const run of content.fontRuns) {
+    const remaining: { start: number; end: number } & {
+      -readonly [K in keyof CellTextRunStyle]?: CellTextRunStyle[K];
+    } = { start: run.start, end: run.end };
+    for (const key of CELL_TEXT_RUN_STYLE_KEYS) {
+      if (strippedKeys.has(key) || run[key] === undefined) continue;
+      if (key === "textColorTheme" && run.textColorTheme) {
+        remaining.textColorTheme = { ...run.textColorTheme };
+      } else {
+        Object.assign(remaining, { [key]: run[key] });
+      }
+    }
+    candidateRuns.push(remaining);
+  }
+  const nextRuns = normalizeCellTextFontRuns(content.value, candidateRuns);
+  if (areCellTextFontRunsEqual(content.fontRuns, nextRuns)) return null;
+  return {
+    kind: "literal",
+    value: content.value,
+    ...(nextRuns ? { fontRuns: nextRuns } : {}),
+  };
+}
+
 function applyStylePatches(
   workbook: Workbook,
   sheetId: string,
@@ -282,17 +344,17 @@ function applyStylePatches(
             ],
           }
         : undefined;
-      const previousContent = getCellContent(sheet, address);
-      const resetRuns =
-        ("fontFamily" in patch || "fontTheme" in patch) &&
-        previousContent?.kind === "literal" &&
-        typeof previousContent.value === "string" &&
-        !!previousContent.fontRuns?.length;
+      const rawPreviousContent = getCellContent(sheet, address);
+      const previousContent = rawPreviousContent ? cloneCellContent(rawPreviousContent) : null;
+      const strippedContent = stripCellContentFontRunKeys(
+        previousContent,
+        getStrippedFontRunStyleKeys(patch),
+      );
       const nextStyle = normalizeCellStyle(mergeCellStyle(previousStyle, patch));
       const styleChanged = setCellNamedStyle(sheet, address, nextStyle, nextNamedStyle);
-      if (resetRuns) {
+      if (strippedContent) {
         try {
-          setCellContent(sheet, address, { kind: "literal", value: previousContent.value });
+          setCellContent(sheet, address, strippedContent);
         } catch (error) {
           if (styleChanged) {
             setCellNamedStyle(sheet, address, previousStyle ?? null, previousNamedStyle ?? null);
@@ -300,12 +362,12 @@ function applyStylePatches(
           throw error;
         }
       }
-      if (!styleChanged && !resetRuns) continue;
+      if (!styleChanged && !strippedContent) continue;
       reverseChanges.push({
         address: { ...address },
         style: previousStyle ?? null,
         namedStyle: previousNamedStyle ?? null,
-        ...(resetRuns ? { content: previousContent } : {}),
+        ...(strippedContent ? { content: previousContent } : {}),
       });
     }
     return reverseChanges.length > 0
@@ -408,20 +470,19 @@ export function applyCellStyleCommand(
       );
       const priorOverrides = new Set(previousNamedStyle?.overrides ?? []);
       for (const key of Object.keys(patch) as Array<keyof CellStyle>) priorOverrides.delete(key);
-      const previousContent = getCellContent(sheet, address);
-      const resetRuns =
-        includes.includes("font") &&
-        previousContent?.kind === "literal" &&
-        typeof previousContent.value === "string" &&
-        !!previousContent.fontRuns?.length;
+      const rawPreviousContent = getCellContent(sheet, address);
+      const previousContent = rawPreviousContent ? cloneCellContent(rawPreviousContent) : null;
+      const strippedContent = includes.includes("font")
+        ? stripCellContentFontRunKeys(previousContent, FONT_GROUP_RUN_STYLE_KEYS)
+        : null;
       const styleChanged = setCellNamedStyle(sheet, address, nextStyle, {
         styleId: command.styleId,
         includes,
         ...(priorOverrides.size ? { overrides: [...priorOverrides] } : {}),
       });
-      if (resetRuns) {
+      if (strippedContent) {
         try {
-          setCellContent(sheet, address, { kind: "literal", value: previousContent.value });
+          setCellContent(sheet, address, strippedContent);
         } catch (error) {
           if (styleChanged) {
             setCellNamedStyle(sheet, address, previousStyle ?? null, previousNamedStyle ?? null);
@@ -429,9 +490,9 @@ export function applyCellStyleCommand(
           throw error;
         }
       }
-      if (styleChanged || resetRuns) {
+      if (styleChanged || strippedContent) {
         sheetReverse.push({
-          ...(resetRuns ? { content: previousContent } : {}),
+          ...(strippedContent ? { content: previousContent } : {}),
           address: { ...address },
           style: previousStyle ?? null,
           namedStyle: previousNamedStyle ?? null,
@@ -872,6 +933,7 @@ export function applyCellFormatCommand(
         namedStyle: cloneCellNamedStyleBinding(styleChange.namedStyle ?? undefined) ?? null,
         hyperlink: cloneCellHyperlink(current?.hyperlink) ?? null,
         note: cloneCellNote(current?.note) ?? null,
+        threadedComments: cloneCellThreadedComments(current?.threadedComments) ?? null,
         sparkline: cloneCellSparkline(current?.sparkline) ?? null,
       });
     }

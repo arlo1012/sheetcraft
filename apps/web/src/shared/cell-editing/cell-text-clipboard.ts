@@ -59,7 +59,7 @@ function boundedFontRuns(document: CellTextDocument) {
   const runs = normalizeCellTextFontRuns(document.text, document.fontRuns);
   if (
     document.fontRuns?.some((run) =>
-      [...run.fontFamily].some((character) => {
+      [...(run.fontFamily ?? "")].some((character) => {
         const code = character.charCodeAt(0);
         return code < 32 || code === 127;
       }),

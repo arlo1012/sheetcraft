@@ -78,7 +78,8 @@ function createLayoutContext(
     const end = start + grapheme.length;
     while (runIndex < runs.length && runs[runIndex]!.end <= start) runIndex++;
     const run = runs[runIndex];
-    const family = run && run.start <= start ? run.fontFamily : baseFont.family;
+    const family =
+      run && run.start <= start && run.fontFamily !== undefined ? run.fontFamily : baseFont.family;
     const previous = intervals.at(-1);
     if (previous?.font.family === family) previous.end = end;
     else intervals.push({ start, end, font: { ...baseFont, family } });

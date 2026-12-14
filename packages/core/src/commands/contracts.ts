@@ -15,7 +15,13 @@ import type {
   CellStyle,
   CellStylePatch,
 } from "../style.js";
-import type { CellHyperlink, CellNamedStyleBinding, CellNote } from "../workbook.js";
+import type {
+  CellHyperlink,
+  CellNamedStyleBinding,
+  CellNote,
+  CellThreadedComment,
+  WorkbookPerson,
+} from "../workbook.js";
 import type {
   CellAddress,
   CellRange,
@@ -64,6 +70,7 @@ export type CellContentChange = {
   namedStyle?: CellNamedStyleBinding | null;
   hyperlink?: CellHyperlink | null;
   note?: CellNote | null;
+  threadedComments?: CellThreadedComment[] | null;
   sparkline?: CellSparkline | null;
 };
 
@@ -162,6 +169,7 @@ export type RestoreTableEditCellDelta = {
   namedStyle: CellNamedStyleBinding | null;
   hyperlink: CellHyperlink | null;
   note: CellNote | null;
+  threadedComments?: CellThreadedComment[] | null;
   sparkline: CellSparkline | null;
 };
 
@@ -214,6 +222,7 @@ export type MoveCellRangeDeltaCell = {
   namedStyle: CellNamedStyleBinding | null;
   hyperlink: CellHyperlink | null;
   note: CellNote | null;
+  threadedComments?: CellThreadedComment[] | null;
   sparkline: CellSparkline | null;
 };
 
@@ -333,6 +342,14 @@ export type SetCellNotesCommand = {
   type: "setCellNotes";
   sheetId: string;
   changes: Array<{ address: CellAddress; note: CellNote | null }>;
+};
+
+export type SetCellThreadedCommentsCommand = {
+  type: "setCellThreadedComments";
+  sheetId: string;
+  changes: Array<{ address: CellAddress; threadedComments: CellThreadedComment[] | null }>;
+  persons?: WorkbookPerson[];
+  removedPersonIds?: string[];
 };
 
 export type MarkCellHyperlinkVisitedCommand = {
@@ -681,7 +698,10 @@ export type SetSheetDrawingsCommand = {
   sheetId: string;
   drawings: SheetDrawing[];
   /** Initializing an option group's new link and editing the options share one history entry. */
-  radioLinkWrite?: SetCellContentsCommand | RestoreTableTransactionCommand | RestoreTableEditCommand;
+  radioLinkWrite?:
+    | SetCellContentsCommand
+    | RestoreTableTransactionCommand
+    | RestoreTableEditCommand;
 };
 
 export type SheetDrawingCollectionReplacement = {
@@ -1168,6 +1188,7 @@ export type WorkbookCommand =
   | SetCellHyperlinkCommand
   | SetCellSparklinesCommand
   | SetCellNotesCommand
+  | SetCellThreadedCommentsCommand
   | MarkCellHyperlinkVisitedCommand
   | ApplyCellBordersCommand
   | ApplyCellFormatCommand
@@ -1258,6 +1279,7 @@ export type WorkbookOperation =
   | "history.restore"
   | "format.cells"
   | "review.note"
+  | "comments.edit"
   | "format.borders"
   | "dimensions.resize"
   | "dimensions.hide"
@@ -1357,6 +1379,8 @@ export function getWorkbookOperation(command: WorkbookCommand): WorkbookOperatio
     case "setCellSparklines":
     case "setCellNotes":
       return "review.note";
+    case "setCellThreadedComments":
+      return "comments.edit";
     case "applyCellBorders":
       return "format.borders";
     case "applyCellFormat":

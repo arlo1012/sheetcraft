@@ -24,10 +24,7 @@ import {
   assertWorkbookStructureProtection,
   allowProtectedCellCommand,
 } from "./protection-guard.js";
-import {
-  applyBatchCommandsCommandDetailed,
-  applyBatchDeleteSheetAxesCommand,
-} from "./batch.js";
+import { applyBatchCommandsCommandDetailed, applyBatchDeleteSheetAxesCommand } from "./batch.js";
 import {
   WorkbookDomainError,
   toWorkbookErrorData,
@@ -154,6 +151,7 @@ import {
   applySetCellHyperlinkCommand,
 } from "./hyperlinks.js";
 import { applySetCellNotesCommand } from "./notes.js";
+import { applySetCellThreadedCommentsCommand } from "./threaded-comments.js";
 import {
   applyDeleteDefinedNameCommand,
   applyUpsertDefinedNameCommand,
@@ -742,6 +740,11 @@ export function applyWorkbookCommandDetailed(
       case "setCellNotes":
         return withMutation(
           applySetCellNotesCommand(workbook, command),
+          NON_CALC_WORKBOOK_MUTATION,
+        );
+      case "setCellThreadedComments":
+        return withMutation(
+          applySetCellThreadedCommentsCommand(workbook, command),
           NON_CALC_WORKBOOK_MUTATION,
         );
       case "markCellHyperlinkVisited":

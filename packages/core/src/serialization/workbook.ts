@@ -18,21 +18,32 @@ import {
 import { normalizeProtectionPassword, type ProtectionPassword } from "../protection-password.js";
 import { cloneTableStyleDefinition, type TableStyleDefinition } from "../table-styles.js";
 import {
+  cloneCellThreadedComments,
+  cloneWorkbookPersons,
+  createCellKey,
   createSheetSparseState,
   DEFAULT_COLUMN_WIDTH,
   DEFAULT_ROW_HEIGHT,
   getWorkbookSheets,
   normalizePivotTableStyleDefinition,
   normalizeTableStyleDefinition,
+  normalizeWorkbookPersons,
+  setCellNote,
+  setCellThreadedComments,
+  type Cell,
+  type CellAddress,
+  type CellThreadedComment,
   type DefinedName,
   type Sheet,
   type Workbook,
+  type WorkbookPerson,
 } from "../workbook.js";
 import {
   cloneWorkbookTheme,
   normalizeWorkbookTheme,
   type WorkbookTheme,
 } from "../workbook-theme.js";
+import { parseCell } from "./cells.js";
 import { parseSheetSnapshot } from "./metadata.js";
 import { migrateWorkbookSnapshot } from "./migrations.js";
 import {
@@ -99,8 +110,137 @@ function parseDefinedNames(value: unknown, sheetIds: Set<string>): Map<string, D
   return names;
 }
 
+function attachThreadedCommentsToCells(
+  sheet: Sheet,
+  sparseCells: SheetSnapshot["cells"],
+): SheetSnapshot["cells"] {
+  let hasThreadedComments = false;
+  for (const cell of sheet.cells.values()) {
+    if (cell.threadedComments?.length) {
+      hasThreadedComments = true;
+      break;
+    }
+  }
+  if (!hasThreadedComments) return sparseCells;
+  const cellsByKey = new Map(sparseCells.map((cell) => [createCellKey(cell.address), cell]));
+  for (const [key, cell] of sheet.cells) {
+    if (!cell.threadedComments?.length) continue;
+    const threadedComments = cloneCellThreadedComments(cell.threadedComments);
+    if (!threadedComments) continue;
+    const existing = cellsByKey.get(key);
+    if (existing) {
+      existing.threadedComments = threadedComments;
+    } else {
+      const separator = key.indexOf(":");
+      cellsByKey.set(key, {
+        address: {
+          row: Number(key.slice(0, separator)),
+          column: Number(key.slice(separator + 1)),
+        },
+        threadedComments,
+      });
+    }
+  }
+  return [...cellsByKey.values()].sort(
+    (left, right) =>
+      left.address.row - right.address.row || left.address.column - right.address.column,
+  );
+}
+
+function deserializeSheetSnapshotWithComments(value: unknown, path: string): Sheet {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return parseSheetSnapshot(value, path);
+  }
+  const source = value as Record<string, unknown>;
+  if (!Array.isArray(source.cells)) {
+    return parseSheetSnapshot(value, path);
+  }
+  const commentEntries: Array<{
+    address: CellAddress;
+    threadedComments: CellThreadedComment[];
+    commentOnly: boolean;
+  }> = [];
+  let needsSanitizedCells = false;
+  const sanitizedCells = source.cells.map((rawCell, index) => {
+    if (
+      typeof rawCell !== "object" ||
+      rawCell === null ||
+      Array.isArray(rawCell) ||
+      !Object.hasOwn(rawCell, "threadedComments")
+    ) {
+      return rawCell;
+    }
+    const parsed = parseCell(rawCell, `${path}.cells[${index}]`);
+    if (!parsed.threadedComments?.length) {
+      return rawCell;
+    }
+    needsSanitizedCells = true;
+    const { threadedComments: _omitted, ...rest } = rawCell as Record<string, unknown>;
+    const commentOnly =
+      parsed.content === undefined &&
+      !parsed.style &&
+      !parsed.namedStyle &&
+      !parsed.hyperlink &&
+      !parsed.note &&
+      !parsed.sparkline;
+    commentEntries.push({
+      address: parsed.address,
+      threadedComments: parsed.threadedComments,
+      commentOnly,
+    });
+    if (commentOnly) {
+      return {
+        address: parsed.address,
+        note: { text: "__threaded_comments__" },
+      };
+    }
+    return rest;
+  });
+
+  if (!needsSanitizedCells) {
+    return parseSheetSnapshot(value, path);
+  }
+  const sheet = parseSheetSnapshot({ ...source, cells: sanitizedCells }, path);
+  for (const entry of commentEntries) {
+    if (entry.commentOnly) {
+      setCellNote(sheet, entry.address, null);
+    }
+    setCellThreadedComments(sheet, entry.address, entry.threadedComments);
+  }
+  return sheet;
+}
+
+function isCommentOnlyCell(cell: Cell): boolean {
+  return (
+    Boolean(cell.threadedComments?.length) &&
+    cell.content === undefined &&
+    !cell.style &&
+    !cell.namedStyle &&
+    !cell.hyperlink &&
+    !cell.note &&
+    !cell.sparkline
+  );
+}
+
+function createSparseStateIncludingThreadedComments(sheet: Sheet) {
+  let hasCommentOnly = false;
+  for (const cell of sheet.cells.values()) {
+    if (isCommentOnlyCell(cell)) {
+      hasCommentOnly = true;
+      break;
+    }
+  }
+  if (!hasCommentOnly) return createSheetSparseState(sheet);
+  const filteredCells = new Map<string, Cell>();
+  for (const [key, cell] of sheet.cells) {
+    if (!isCommentOnlyCell(cell)) filteredCells.set(key, cell);
+  }
+  return createSheetSparseState({ ...sheet, cells: filteredCells });
+}
+
 export function serializeSheet(sheet: Sheet): SheetSnapshot {
-  const { drawings, pivotTables, defaultRowHeight, ...state } = createSheetSparseState(sheet);
+  const { drawings, pivotTables, defaultRowHeight, cells, ...state } =
+    createSparseStateIncludingThreadedComments(sheet);
   return {
     ...(sheet.dashboard ? { dashboard: normalizeDashboard(sheet.dashboard) } : {}),
     ...(drawings?.length ? { drawings } : {}),
@@ -108,6 +248,7 @@ export function serializeSheet(sheet: Sheet): SheetSnapshot {
     id: sheet.id,
     name: sheet.name,
     properties: { ...sheet.properties },
+    cells: attachThreadedCommentsToCells(sheet, cells),
     ...state,
     ...(defaultRowHeight !== undefined && defaultRowHeight !== DEFAULT_ROW_HEIGHT
       ? { defaultRowHeight }
@@ -119,7 +260,7 @@ export function serializeSheet(sheet: Sheet): SheetSnapshot {
 }
 
 export function deserializeSheet(value: unknown): Sheet {
-  return parseSheetSnapshot(value, "$");
+  return deserializeSheetSnapshotWithComments(value, "$");
 }
 
 export function serializeWorkbook(workbook: Workbook): WorkbookSnapshot {
@@ -152,6 +293,7 @@ export function serializeWorkbook(workbook: Workbook): WorkbookSnapshot {
       : {}),
     cellStyles: (workbook.cellStyles ?? []).map(cloneCellStyleDefinition),
     watermarkPresets: cloneWatermarkPresets(workbook.watermarkPresets),
+    ...(workbook.persons?.length ? { persons: cloneWorkbookPersons(workbook.persons) } : {}),
   };
 }
 
@@ -183,7 +325,9 @@ export function deserializeWorkbook(value: unknown): Workbook {
     return failSnapshot("$.dateSystem", "Expected '1900' or '1904'.");
   }
 
-  const sheets = sheetValues.map((sheet, index) => parseSheetSnapshot(sheet, `$.sheets[${index}]`));
+  const sheets = sheetValues.map((sheet, index) =>
+    deserializeSheetSnapshotWithComments(sheet, `$.sheets[${index}]`),
+  );
   const sheetIds = new Set<string>();
   const sheetNames = new Set<string>();
   for (const sheet of sheets) {
@@ -297,6 +441,16 @@ export function deserializeWorkbook(value: unknown): Workbook {
     );
   }
 
+  let persons: WorkbookPerson[] | undefined;
+  try {
+    persons = normalizeWorkbookPersons(migrated.persons);
+  } catch (error) {
+    return failSnapshot(
+      "$.persons",
+      error instanceof Error ? error.message : "Invalid workbook persons.",
+    );
+  }
+
   return {
     id,
     ...(migrated.structureProtected ? { structureProtected: true } : {}),
@@ -311,6 +465,7 @@ export function deserializeWorkbook(value: unknown): Workbook {
     pivotTableStyles,
     cellStyles,
     watermarkPresets,
+    ...(persons?.length ? { persons } : {}),
     ...(typeof migrated.defaultTableStyleId === "string"
       ? { defaultTableStyleId: migrated.defaultTableStyleId }
       : {}),

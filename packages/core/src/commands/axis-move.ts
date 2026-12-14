@@ -35,10 +35,7 @@ import {
   type SheetMetadata,
   type Workbook,
 } from "../workbook.js";
-import type {
-  MoveSheetAxisCommand,
-  RestoreMoveSheetAxisCommand,
-} from "./contracts.js";
+import type { MoveSheetAxisCommand, RestoreMoveSheetAxisCommand } from "./contracts.js";
 import type { TextReferenceTransform } from "./text-references.js";
 import { getSheetOrThrow, invalidCommandPayload, parseCellKey } from "./helpers.js";
 import {
@@ -317,8 +314,7 @@ export function applyMoveSheetAxisCommand(
     const axisVal = addr[command.axis];
     const inBand = axisVal >= bandStart && axisVal <= bandEnd;
     const nextAddr = inBand ? mapAddress(addr) : addr;
-    const moved =
-      inBand && (nextAddr.row !== addr.row || nextAddr.column !== addr.column);
+    const moved = inBand && (nextAddr.row !== addr.row || nextAddr.column !== addr.column);
 
     let nextContent = cell.content;
     if (cell.content?.kind === "formula") {
@@ -548,7 +544,12 @@ export function applyRestoreMoveSheetAxisCommand(
       throw invalidCommandPayload("formulaSources", command.formulaSources);
     }
     for (const entry of command.formulaSources) {
-      if (!entry || !entry.address || !isCellAddressInBounds(entry.address) || typeof entry.source !== "string") {
+      if (
+        !entry ||
+        !entry.address ||
+        !isCellAddressInBounds(entry.address) ||
+        typeof entry.source !== "string"
+      ) {
         throw invalidCommandPayload("formulaSources", entry);
       }
     }
@@ -676,9 +677,7 @@ export function applyRestoreMoveSheetAxisCommand(
     normalizedDrawings !== undefined &&
     JSON.stringify(previousDrawings) !== JSON.stringify(normalizedDrawings);
   const previousFloatingImages =
-    command.floatingImages !== undefined
-      ? sheet.floatingImages.map(cloneFloatingImage)
-      : undefined;
+    command.floatingImages !== undefined ? sheet.floatingImages.map(cloneFloatingImage) : undefined;
   const floatingImagesChanged =
     command.floatingImages !== undefined &&
     JSON.stringify(previousFloatingImages) !== JSON.stringify(command.floatingImages);
@@ -780,8 +779,7 @@ export function applyRestoreMoveSheetAxisCommand(
   const flippedTransform: TextReferenceTransform | undefined = referenceTransform
     ? {
         ...referenceTransform.transform,
-        direction:
-          referenceTransform.transform.direction === "restore" ? "reapply" : "restore",
+        direction: referenceTransform.transform.direction === "restore" ? "reapply" : "restore",
       }
     : undefined;
 

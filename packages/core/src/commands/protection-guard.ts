@@ -9,6 +9,7 @@ import { canEditCell, canEditRange } from "../protection.js";
 import { expandSelectionToMergedCellRanges, MergedCellRangeResolver } from "../merged-cells.js";
 import { areCellStylesEqual } from "../style.js";
 import {
+  areCellThreadedCommentsEqual,
   areFloatingImageCollectionsEqual,
   type Workbook,
   type Sheet,
@@ -126,6 +127,12 @@ export function allowProtectedCellCommand(workbook: Workbook, command: WorkbookC
         JSON.stringify(change.note ?? undefined) !== JSON.stringify(cell?.note)
       )
         reject(sheet.id);
+      if (
+        change.threadedComments !== undefined &&
+        !sheet.protection?.editObjects &&
+        !areCellThreadedCommentsEqual(change.threadedComments, cell?.threadedComments)
+      )
+        reject(sheet.id);
     }
     for (const entry of command.conditionalFormats ?? []) {
       if (workbook.sheets.get(entry.sheetId)?.properties.protected) reject(entry.sheetId);
@@ -192,7 +199,7 @@ export function allowProtectedCellCommand(workbook: Workbook, command: WorkbookC
       reject(sheet.id);
     return true;
   }
-  if (command.type === "setCellNotes") {
+  if (command.type === "setCellNotes" || command.type === "setCellThreadedComments") {
     if (!sheet.protection?.editObjects) reject(sheet.id);
     return true;
   }

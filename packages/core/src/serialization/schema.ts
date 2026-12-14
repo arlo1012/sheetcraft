@@ -21,6 +21,7 @@ import type {
   CellNamedStyleBinding,
   CellNote,
   CellRange,
+  CellThreadedComment,
   DefinedName,
   FloatingImage,
   FreezePanes,
@@ -32,6 +33,7 @@ import type {
   SheetSparseDimension,
   SheetSubtotalMetadata,
   SheetTable,
+  WorkbookPerson,
 } from "../workbook.js";
 import type { WorkbookTheme } from "../workbook-theme.js";
 import { WorkbookDomainError as DomainError } from "../errors.js";
@@ -45,6 +47,7 @@ export type CellSnapshot = {
   namedStyle?: CellNamedStyleBinding;
   hyperlink?: CellHyperlink;
   note?: CellNote;
+  threadedComments?: CellThreadedComment[];
   sparkline?: CellSparkline;
 };
 
@@ -96,6 +99,7 @@ export type WorkbookSnapshot = {
   defaultPivotTableStyleId?: string;
   cellStyles?: CellStyleDefinition[];
   watermarkPresets: WatermarkPreset[];
+  persons?: WorkbookPerson[];
 };
 
 export type UnknownRecord = Record<string, unknown>;

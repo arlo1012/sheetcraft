@@ -42,6 +42,7 @@ import {
   cloneCellHyperlink,
   cloneCellNamedStyleBinding,
   cloneCellNote,
+  cloneCellThreadedComments,
   cloneFloatingImage,
   createCellKey,
   createSheetCellsMap,
@@ -50,6 +51,7 @@ import {
   getSheetMetadata,
   getTableDataRows,
   MAX_SHEET_ROWS,
+  normalizeCellThreadedComments,
   replaceSheetSparseState,
   setCellContent,
   setCellSparkline,
@@ -169,6 +171,9 @@ function cloneAxisSlice(slice: SheetAxisSparseSlice): SheetAxisSparseSlice {
       ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
+      ...(cell.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
       ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
     })),
     dimensions: slice.dimensions.map((dimension) => ({ ...dimension })),
@@ -459,6 +464,9 @@ function captureSheetAxisSlice(
             ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
             ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
             ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
+            ...(cell.threadedComments
+              ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+              : {}),
             ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
           },
         ]
@@ -526,6 +534,7 @@ function restoreSheetAxisSlice(
       JSON.stringify(current?.namedStyle) === JSON.stringify(cell.namedStyle) &&
       JSON.stringify(current?.hyperlink) === JSON.stringify(cell.hyperlink) &&
       JSON.stringify(current?.note) === JSON.stringify(cell.note) &&
+      JSON.stringify(current?.threadedComments) === JSON.stringify(cell.threadedComments) &&
       JSON.stringify(current?.sparkline) === JSON.stringify(cell.sparkline)
     ) {
       continue;
@@ -536,6 +545,9 @@ function restoreSheetAxisSlice(
       ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
+      ...(cell.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
       ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
     });
     changed = true;
@@ -682,9 +694,28 @@ function validateSheetAxisSlice(
     mergedCells: [],
     floatingImages: [],
   };
-  validateCommandPayload("slice", command.slice, () =>
+  validateCommandPayload("slice", command.slice, () => {
+    const validationCells = command.slice.cells.map((cell) => {
+      if (cell && typeof cell === "object" && "threadedComments" in cell) {
+        normalizeCellThreadedComments(cell.threadedComments);
+      }
+      if (
+        cell &&
+        typeof cell === "object" &&
+        cell.threadedComments?.length &&
+        cell.content === undefined &&
+        !cell.style &&
+        !cell.namedStyle &&
+        !cell.hyperlink &&
+        !cell.note &&
+        !cell.sparkline
+      ) {
+        return { address: cell.address, note: { text: "threadedComments" } };
+      }
+      return cell;
+    });
     replaceSheetSparseState(validationSheet, {
-      cells: command.slice.cells,
+      cells: validationCells,
       defaultRowHeight: sheet.defaultRowHeight,
       defaultColumnWidth: sheet.defaultColumnWidth,
       rowHeights: command.axis === "row" ? command.slice.dimensions : [],
@@ -693,8 +724,8 @@ function validateSheetAxisSlice(
       filter: command.slice.metadata.filter,
       mergedCells: command.slice.metadata.mergedCells,
       floatingImages: [],
-    }),
-  );
+    });
+  });
   for (const formula of command.slice.formulaSources ?? []) {
     if (
       !formula ||

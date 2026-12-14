@@ -225,7 +225,8 @@ function rebuildScene(): void {
       for (const family of getCellFontResourceFamilies(cell.content.style?.fontFamily ?? ""))
         families.add(family);
       for (const run of cell.content.fontRuns ?? [])
-        for (const family of getCellFontResourceFamilies(run.fontFamily)) families.add(family);
+        if (run.fontFamily)
+          for (const family of getCellFontResourceFamilies(run.fontFamily)) families.add(family);
     }
   const nextFamilies = [...families];
   const prevFamilies = visibleFontFamilies.value;

@@ -418,14 +418,18 @@ export function applyRemoveDuplicatesCommand(
       const nextContent =
         sourceRow === undefined
           ? null
-          : cloneForRowMove(getCellContent(sheet, { row: sourceRow, column }), {
-              row: sourceRow,
-              column,
-            }, destination);
+          : cloneForRowMove(
+              getCellContent(sheet, { row: sourceRow, column }),
+              {
+                row: sourceRow,
+                column,
+              },
+              destination,
+            );
       const nextStyle =
         sourceRow === undefined
           ? null
-          : cloneCellStyle(getCellStyle(sheet, { row: sourceRow, column })) ?? null;
+          : (cloneCellStyle(getCellStyle(sheet, { row: sourceRow, column })) ?? null);
       const contentChanged = setCellContent(sheet, destination, nextContent);
       const styleChanged = setCellNamedStyle(
         sheet,
@@ -454,11 +458,15 @@ export function applyRestoreCellContentAndStyleCommand(
   }
   const normalized: CellContentAndStyleRestore[] = [];
   for (const entry of command.changes) {
-    if (!entry || typeof entry !== "object" || !entry.address || !isCellAddressInBounds(entry.address)) {
+    if (
+      !entry ||
+      typeof entry !== "object" ||
+      !entry.address ||
+      !isCellAddressInBounds(entry.address)
+    ) {
       throw invalidCommandPayload("changes", entry);
     }
-    const content =
-      entry.content === null ? null : (normalizeCellContent(entry.content) ?? null);
+    const content = entry.content === null ? null : (normalizeCellContent(entry.content) ?? null);
     const style =
       entry.style === null
         ? null

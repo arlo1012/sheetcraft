@@ -361,7 +361,10 @@ class FormulaParser {
         endOffset: this.offset + axisRangeText.length,
       };
       this.offset += axisRangeText.length;
-      return { expression: { kind: "axis-range", range, start, end: this.offset }, parenthesized: false };
+      return {
+        expression: { kind: "axis-range", range, start, end: this.offset },
+        parenthesized: false,
+      };
     }
     if (this.peek() === "{") {
       const array = this.parseArray();
@@ -385,7 +388,10 @@ class FormulaParser {
           parenthesized: false,
         };
       }
-      return { expression: { kind: "number", value, start, end: this.offset }, parenthesized: false };
+      return {
+        expression: { kind: "number", value, start, end: this.offset },
+        parenthesized: false,
+      };
     }
     if (this.peek() === '"') {
       const text = this.parseString();

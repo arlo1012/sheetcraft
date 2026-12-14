@@ -3,11 +3,7 @@ import {
   getConditionalFormatFormulaSources,
   restoreConditionalFormatFormulaSources,
 } from "../formula/workbook-references.js";
-import {
-  capturePivotTables,
-  normalizePivotTables,
-  restorePivotTables,
-} from "../pivot-tables.js";
+import { capturePivotTables, normalizePivotTables, restorePivotTables } from "../pivot-tables.js";
 import { assertShapeObjectsWithConnectorsForSheet } from "../shape-connector-layout.js";
 import { normalizeSheetDrawings, type SheetDrawing } from "../sheet-drawings.js";
 import { cloneCellSparkline } from "../sparklines.js";
@@ -19,10 +15,12 @@ import {
 } from "../table-calculated-column-references.js";
 import {
   areCellContentsEqual,
+  areCellThreadedCommentsEqual,
   cloneCellContent,
   cloneCellHyperlink,
   cloneCellNamedStyleBinding,
   cloneCellNote,
+  cloneCellThreadedComments,
   createCellKey,
   createSheetSparseState,
   getCellContent,
@@ -31,12 +29,14 @@ import {
   getCellNote,
   getCellSparkline,
   getCellStyle,
+  getCellThreadedComments,
   isCellAddressInBounds,
   setCellContent,
   setCellHyperlink,
   setCellNamedStyle,
   setCellNote,
   setCellSparkline,
+  setCellThreadedComments,
   type CellAddress,
   type Sheet,
   type SheetTable,
@@ -59,7 +59,12 @@ import type {
   RestoreTableEditStep,
   RestoreTableTransactionCommand,
 } from "./contracts.js";
-import { assertCellRange, getSheetOrThrow, invalidCommandPayload, normalizeRange } from "./helpers.js";
+import {
+  assertCellRange,
+  getSheetOrThrow,
+  invalidCommandPayload,
+  normalizeRange,
+} from "./helpers.js";
 
 function clone<Value>(value: Value): Value {
   return JSON.parse(JSON.stringify(value)) as Value;
@@ -97,6 +102,7 @@ export function captureTableEditCellDelta(
     namedStyle: cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address)) ?? null,
     hyperlink: cloneCellHyperlink(getCellHyperlink(sheet, address)) ?? null,
     note: cloneCellNote(getCellNote(sheet, address)) ?? null,
+    threadedComments: cloneCellThreadedComments(getCellThreadedComments(sheet, address)) ?? null,
     sparkline: cloneCellSparkline(getCellSparkline(sheet, address)) ?? null,
   };
 }
@@ -111,21 +117,26 @@ function areCellDeltasEqual(
     JSON.stringify(left.namedStyle) === JSON.stringify(right.namedStyle) &&
     JSON.stringify(left.hyperlink) === JSON.stringify(right.hyperlink) &&
     JSON.stringify(left.note) === JSON.stringify(right.note) &&
+    areCellThreadedCommentsEqual(left.threadedComments, right.threadedComments) &&
     JSON.stringify(left.sparkline) === JSON.stringify(right.sparkline)
   );
 }
 
-function applyRestoreTableEditCellDelta(
-  sheet: Sheet,
-  delta: RestoreTableEditCellDelta,
-): boolean {
+function applyRestoreTableEditCellDelta(sheet: Sheet, delta: RestoreTableEditCellDelta): boolean {
   let changed = false;
   changed = setCellContent(sheet, delta.address, delta.content) || changed;
   changed =
-    setCellNamedStyle(sheet, delta.address, delta.style ?? undefined, delta.namedStyle ?? undefined) ||
-    changed;
+    setCellNamedStyle(
+      sheet,
+      delta.address,
+      delta.style ?? undefined,
+      delta.namedStyle ?? undefined,
+    ) || changed;
   changed = setCellHyperlink(sheet, delta.address, delta.hyperlink) || changed;
   changed = setCellNote(sheet, delta.address, delta.note) || changed;
+  if ("threadedComments" in delta) {
+    changed = setCellThreadedComments(sheet, delta.address, delta.threadedComments) || changed;
+  }
   changed = setCellSparkline(sheet, delta.address, delta.sparkline) || changed;
   return changed;
 }
@@ -235,7 +246,10 @@ export function beginTableEditTransaction(workbook: Workbook): TableEditTransact
         const changedCells: RestoreTableEditCellDelta[] = [];
         for (const delta of currentCellMap.values()) {
           const sheet = workbook.sheets.get(delta.sheetId);
-          if (!sheet || !areCellDeltasEqual(delta, captureTableEditCellDelta(sheet, delta.address))) {
+          if (
+            !sheet ||
+            !areCellDeltasEqual(delta, captureTableEditCellDelta(sheet, delta.address))
+          ) {
             changedCells.push(delta);
           }
         }
@@ -289,8 +303,7 @@ export function beginTableEditTransaction(workbook: Workbook): TableEditTransact
       let defaultTableStyleId: string | null | undefined;
       if (initialTableStyles) {
         if (
-          JSON.stringify(workbook.tableStyles ?? []) !==
-          JSON.stringify(initialTableStyles.styles)
+          JSON.stringify(workbook.tableStyles ?? []) !== JSON.stringify(initialTableStyles.styles)
         ) {
           tableStyles = initialTableStyles.styles;
         }
@@ -370,7 +383,9 @@ function applyWorkbookFormulaSources(
     const sheet = getSheetOrThrow(workbook, entry.sheetId);
     const current = getCellContent(sheet, entry.address);
     if (current?.kind !== "formula" || current.formula.source === entry.source) continue;
-    if (setCellContent(sheet, entry.address, { kind: "formula", formula: { source: entry.source } })) {
+    if (
+      setCellContent(sheet, entry.address, { kind: "formula", formula: { source: entry.source } })
+    ) {
       changed = true;
     }
   }
@@ -543,9 +558,7 @@ export function applyRestoreTableEditCommand(
   const redoTableStyles =
     command.tableStyles !== undefined ? clone(workbook.tableStyles ?? []) : undefined;
   const redoDefaultTableStyleId =
-    command.defaultTableStyleId !== undefined
-      ? (workbook.defaultTableStyleId ?? null)
-      : undefined;
+    command.defaultTableStyleId !== undefined ? (workbook.defaultTableStyleId ?? null) : undefined;
   const redoPivotTableStyles =
     command.pivotTableStyles !== undefined ? clone(workbook.pivotTableStyles ?? []) : undefined;
   const redoDefaultPivotTableStyleId =
@@ -666,7 +679,9 @@ export function applyRestoreTableEditCommand(
     if (command.conditionalFormatFormulaSources?.length) {
       const beforeCf = getConditionalFormatFormulaSources(workbook);
       restoreConditionalFormatFormulaSources(workbook, command.conditionalFormatFormulaSources);
-      if (JSON.stringify(beforeCf) !== JSON.stringify(getConditionalFormatFormulaSources(workbook))) {
+      if (
+        JSON.stringify(beforeCf) !== JSON.stringify(getConditionalFormatFormulaSources(workbook))
+      ) {
         changed = true;
         const targetKeys = new Set(
           command.conditionalFormatFormulaSources.map(
@@ -698,11 +713,7 @@ export function applyRestoreTableEditCommand(
           if (stepChanged) changed = true;
           redoSteps.push({ kind: "cells", cells: reverseCells });
         } else {
-          const shiftInverse = applyShiftStep(
-            workbook,
-            step.command,
-            step.tableHeaderAdjustmentId,
-          );
+          const shiftInverse = applyShiftStep(workbook, step.command, step.tableHeaderAdjustmentId);
           if (shiftInverse) {
             changed = true;
             redoSteps.push({
@@ -726,7 +737,8 @@ export function applyRestoreTableEditCommand(
         }
       }
       if (!command.applyFormulasAfterSteps) {
-        if (redoWorkbookFormulaSources) applyWorkbookFormulaSources(workbook, redoWorkbookFormulaSources);
+        if (redoWorkbookFormulaSources)
+          applyWorkbookFormulaSources(workbook, redoWorkbookFormulaSources);
         if (redoCalcSources) restoreTableCalculatedColumnFormulaSources(workbook, redoCalcSources);
         if (redoCfSources) restoreConditionalFormatFormulaSources(workbook, redoCfSources);
       }
@@ -798,7 +810,7 @@ export function applyRestoreTableEditCommand(
     !command.applyFormulasAfterSteps &&
     Boolean(
       redoSteps.length &&
-        (redoWorkbookFormulaSources?.length || redoCalcSources?.length || redoCfSources?.length),
+      (redoWorkbookFormulaSources?.length || redoCalcSources?.length || redoCfSources?.length),
     );
 
   return {
@@ -809,9 +821,7 @@ export function applyRestoreTableEditCommand(
     ...(redoWorkbookFormulaSources?.length
       ? { workbookFormulaSources: redoWorkbookFormulaSources }
       : {}),
-    ...(redoCalcSources?.length
-      ? { tableCalculatedColumnFormulaSources: redoCalcSources }
-      : {}),
+    ...(redoCalcSources?.length ? { tableCalculatedColumnFormulaSources: redoCalcSources } : {}),
     ...(redoCfSources?.length ? { conditionalFormatFormulaSources: redoCfSources } : {}),
     ...(redoDrawings.length ? { drawings: redoDrawings } : {}),
     ...(redoPivotTables?.length ? { pivotTables: redoPivotTables } : {}),

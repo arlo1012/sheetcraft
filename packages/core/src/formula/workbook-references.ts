@@ -615,8 +615,7 @@ function formatSheetName(name: string): string {
 }
 
 function format3DSheetQualifier(startName: string, endName: string): string {
-  const needsQuotes =
-    !/^[\p{L}\p{N}_.]+$/u.test(startName) || !/^[\p{L}\p{N}_.]+$/u.test(endName);
+  const needsQuotes = !/^[\p{L}\p{N}_.]+$/u.test(startName) || !/^[\p{L}\p{N}_.]+$/u.test(endName);
   if (!needsQuotes) return `${startName}:${endName}`;
   return `'${startName.replaceAll("'", "''")}:${endName.replaceAll("'", "''")}'`;
 }

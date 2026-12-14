@@ -80,7 +80,8 @@ export function applyBatchDeleteSheetAxesCommand(
       }
     }
   } catch (error) {
-    for (const inverse of inverses.reverse()) applyWorkbookCommand(workbook, inverse, { fromHistory: true });
+    for (const inverse of inverses.reverse())
+      applyWorkbookCommand(workbook, inverse, { fromHistory: true });
     throw error;
   }
   return inverses.length
@@ -116,10 +117,7 @@ export function applyBatchCommandsCommandDetailed(
     throw invalidCommandPayload("commands", command.commands, "Expected an array of commands.");
   }
   const batchSheetId = "sheetId" in command ? command.sheetId : undefined;
-  if (
-    batchSheetId !== undefined &&
-    (typeof batchSheetId !== "string" || !batchSheetId.trim())
-  ) {
+  if (batchSheetId !== undefined && (typeof batchSheetId !== "string" || !batchSheetId.trim())) {
     throw invalidCommandPayload("sheetId", batchSheetId);
   }
   const inverses: WorkbookCommand[] = [];
