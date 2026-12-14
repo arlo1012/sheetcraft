@@ -17,12 +17,20 @@ export function useWorkbookGoToController(deps: {
   getAddress: () => CellAddress;
   getEvaluator: (sheetId: string) => SheetEvaluator;
   navigate: (sheetId: string, target: SheetGoToResult) => void;
+  navigateToRanges?: (ranges: readonly CellRange[], active?: CellAddress) => void;
 }) {
   const { t } = useAppI18n();
   const results = shallowRef<WorkbookFindResult[]>([]);
+  const foundTargets = shallowRef<SheetGoToResult[]>([]);
+  const foundSheetId = ref<string>();
   const resultCount = ref<number>();
   const failed = ref(false);
   const targets = new Map<string, { sheetId: string; target: SheetGoToResult }>();
+  const canSelectAll = computed(
+    () =>
+      foundTargets.value.length > 0 &&
+      !foundTargets.value.some((target) => target.imageId !== undefined),
+  );
   const status = computed(() =>
     failed.value
       ? t("navigation.goToFailed")
@@ -35,6 +43,8 @@ export function useWorkbookGoToController(deps: {
 
   function reset(): void {
     targets.clear();
+    foundTargets.value = [];
+    foundSheetId.value = undefined;
     results.value = [];
     resultCount.value = undefined;
     failed.value = false;
@@ -43,6 +53,23 @@ export function useWorkbookGoToController(deps: {
     const entry = result.id ? targets.get(result.id) : undefined;
     if (!entry || !deps.getWorkbook().sheets.has(entry.sheetId)) return;
     deps.navigate(entry.sheetId, entry.target);
+  }
+  function selectAllResults(): void {
+    const found = foundTargets.value;
+    const sheetId = foundSheetId.value;
+    if (!found.length || !sheetId || !deps.getWorkbook().sheets.has(sheetId)) return;
+    if (found.some((target) => target.imageId !== undefined)) {
+      if (results.value[0]) selectResult(results.value[0]);
+      return;
+    }
+    if (deps.navigateToRanges) {
+      deps.navigateToRanges(
+        found.map((target) => target.range),
+        found[0]!.range.start,
+      );
+      return;
+    }
+    if (results.value[0]) selectResult(results.value[0]);
   }
   function locate(options: SheetGoToOptions): void {
     reset();
@@ -61,6 +88,8 @@ export function useWorkbookGoToController(deps: {
       failed.value = true;
       return;
     }
+    foundTargets.value = found;
+    foundSheetId.value = sheet.id;
     resultCount.value = found.length;
     results.value = found.slice(0, 200).map((target) => {
       const id = `${sheet.id}:goto:${target.range.start.row}:${target.range.start.column}:${target.range.end.row}:${target.range.end.column}:${target.imageId ?? ""}`;
@@ -84,16 +113,29 @@ export function useWorkbookGoToController(deps: {
         formula: cell?.content?.kind === "formula" ? cell.content.formula.source : "",
       };
     });
+    if (found.length === 0) return;
+    const isObjects =
+      options.kind === "objects" || found.some((target) => target.imageId !== undefined);
+    if (!isObjects && deps.navigateToRanges) {
+      deps.navigateToRanges(
+        found.map((target) => target.range),
+        found[0]!.range.start,
+      );
+      return;
+    }
     if (results.value[0]) selectResult(results.value[0]);
   }
   watch(() => deps.getRevision(), reset);
   watch(() => deps.getWorkbook(), reset);
   return {
     results,
+    foundTargets: computed(() => foundTargets.value),
     resultCount: computed(() => resultCount.value ?? 0),
+    canSelectAll,
     status,
     locate,
     selectResult,
+    selectAllResults,
     reset,
   };
 }

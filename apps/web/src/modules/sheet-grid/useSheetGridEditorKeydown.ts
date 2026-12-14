@@ -10,6 +10,7 @@ import type { FillDirection } from "@sheetcraft/sheet-engine/fill-selection";
 import {
   getSelectionMode,
   getSelectionRange,
+  getSelectionRanges,
   type CellSelection,
 } from "@sheetcraft/sheet-engine/selection";
 import type { SheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
@@ -92,6 +93,8 @@ export type SheetGridEditorKeydownOptions = {
   onUnlockRange: (range: CellRange) => void;
   onFlashFill: () => void;
   onClearCells: (range: CellRange) => void;
+  getSelectionRanges?: () => readonly CellRange[];
+  onClearSelections?: (ranges: readonly CellRange[]) => void;
   onEditNote: (address: CellAddress) => void;
   onFillSelectionRange?: () => void;
   onInsertDateTime?: (kind: "date" | "time") => void;
@@ -99,6 +102,7 @@ export type SheetGridEditorKeydownOptions = {
   onToggleStyle?: (style: "bold" | "italic" | "underline" | "strikethrough") => void;
   onToggleFilter?: () => void;
   onPasteValues?: () => void;
+  onOpenPasteSpecial?: () => void;
   onRecalculate?: () => void;
   onInsertSheet?: () => void;
   onSwitchSheet?: (direction: -1 | 1) => void;
@@ -437,6 +441,13 @@ export function createSheetGridEditorKeydownHandler(options: SheetGridEditorKeyd
           return true;
         }
       }
+      if (!selectionReadOnly && ctrlOrMeta && event.altKey && !event.shiftKey && lowerKey === "v") {
+        if (options.onOpenPasteSpecial) {
+          event.preventDefault();
+          options.onOpenPasteSpecial();
+          return true;
+        }
+      }
 
       if (
         !selectionReadOnly &&
@@ -482,7 +493,20 @@ export function createSheetGridEditorKeydownHandler(options: SheetGridEditorKeyd
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         options.clearPendingClipboard();
-        if (!selectionReadOnly) options.onClearCells(getSelectionRange(selection));
+        if (!selectionReadOnly) {
+          const overrideRanges = options.getSelectionRanges?.();
+          const ranges =
+            overrideRanges && overrideRanges.length > 0
+              ? overrideRanges
+              : getSelectionRanges(selection);
+          if (options.onClearSelections) {
+            options.onClearSelections(ranges);
+          } else {
+            for (const range of ranges) {
+              options.onClearCells(range);
+            }
+          }
+        }
         return true;
       }
 

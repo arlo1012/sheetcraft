@@ -12,14 +12,18 @@ import {
 import type { SheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import {
   areCellAddressesEqual,
+  beginAdditionalAxisSelection,
+  beginAdditionalCellSelection,
   createAxisSelection,
   createCellSelection,
+  createMultiRangeSelection,
   extendAxisSelection,
   extendCellSelection,
   getMergedStepOrigin,
   getSelectionMode,
   getSelectionRange,
   moveCellSelection,
+  normalizeCellRange,
   type CellSelection,
 } from "@sheetcraft/sheet-engine/selection";
 import type { SheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
@@ -115,33 +119,83 @@ export function useSheetGridSelectionAndNavigation(
     isComposing,
   } = options;
 
+  function normalizeAdditionalRange(
+    range: CellRange,
+    mergedCells: readonly CellRange[],
+  ): CellRange {
+    const normalized = normalizeCellRange(range.start, range.end);
+    const isWholeRows =
+      normalized.start.column === 0 && normalized.end.column === MAX_SHEET_COLUMNS - 1;
+    const isWholeColumns = normalized.start.row === 0 && normalized.end.row === MAX_SHEET_ROWS - 1;
+    if (isWholeRows || isWholeColumns) {
+      return normalized;
+    }
+    return expandSelectionToMergedCellRanges(normalized, mergedCells);
+  }
+
+  function ensureRangeGridExtentContains(range: CellRange): void {
+    const normalized = normalizeCellRange(range.start, range.end);
+    const isWholeRows =
+      normalized.start.column === 0 && normalized.end.column === MAX_SHEET_COLUMNS - 1;
+    const isWholeColumns = normalized.start.row === 0 && normalized.end.row === MAX_SHEET_ROWS - 1;
+    if (isWholeRows && isWholeColumns) return;
+    if (isWholeRows) {
+      options.ensureGridExtentContains({ row: normalized.start.row, column: 0 });
+      options.ensureGridExtentContains({ row: normalized.end.row, column: 0 });
+      return;
+    }
+    if (isWholeColumns) {
+      options.ensureGridExtentContains({ row: 0, column: normalized.start.column });
+      options.ensureGridExtentContains({ row: 0, column: normalized.end.column });
+      return;
+    }
+    options.ensureGridExtentContains(normalized.start);
+    options.ensureGridExtentContains(normalized.end);
+  }
+
   function normalizeSelectionForSheet(nextSelection: CellSelection): CellSelection {
+    const mergedCells = options.getSheet().mergedCells;
+    const additionalRanges = nextSelection.additionalRanges?.length
+      ? nextSelection.additionalRanges.map((range) => normalizeAdditionalRange(range, mergedCells))
+      : undefined;
     if (nextSelection.mode !== "cells") {
       return {
         active: { ...nextSelection.active },
         anchor: { ...nextSelection.anchor },
         focus: { ...nextSelection.focus },
         mode: nextSelection.mode,
+        ...(additionalRanges ? { additionalRanges } : {}),
       };
     }
     const range = expandSelectionToMergedCellRanges(
       { start: nextSelection.anchor, end: nextSelection.focus },
-      options.getSheet().mergedCells,
+      mergedCells,
     );
     return {
       active: layout.value.getAnchorForAddress(nextSelection.active),
       anchor: { ...range.start },
       focus: { ...range.end },
       mode: "cells",
+      ...(additionalRanges ? { additionalRanges } : {}),
     };
   }
 
   function areSelectionsEqual(left: CellSelection, right: CellSelection): boolean {
+    const leftAdditional = left.additionalRanges ?? [];
+    const rightAdditional = right.additionalRanges ?? [];
     return (
       left.mode === right.mode &&
       areCellAddressesEqual(left.active, right.active) &&
       areCellAddressesEqual(left.anchor, right.anchor) &&
-      areCellAddressesEqual(left.focus, right.focus)
+      areCellAddressesEqual(left.focus, right.focus) &&
+      leftAdditional.length === rightAdditional.length &&
+      leftAdditional.every((range, index) => {
+        const other = rightAdditional[index]!;
+        return (
+          areCellAddressesEqual(range.start, other.start) &&
+          areCellAddressesEqual(range.end, other.end)
+        );
+      })
     );
   }
 
@@ -159,6 +213,9 @@ export function useSheetGridSelectionAndNavigation(
     options.ensureGridExtentContains(nextSelection.active);
     options.ensureGridExtentContains(nextSelection.anchor);
     options.ensureGridExtentContains(nextSelection.focus);
+    for (const range of nextSelection.additionalRanges ?? []) {
+      ensureRangeGridExtentContains(range);
+    }
     const normalized = normalizeSelectionForSheet(nextSelection);
     if (!areSelectionsEqual(selection.value, normalized)) {
       // Extending a range does not change its active cell or the cell content layer.
@@ -294,6 +351,20 @@ export function useSheetGridSelectionAndNavigation(
     if (isEditing.value && !finishEdit(nextSelection)) return;
     options.ensureGridExtentContains(range.end);
     setSelection(nextSelection, range.start);
+  }
+
+  function navigateToRanges(ranges: readonly CellRange[], active?: CellAddress): boolean {
+    if (ranges.length === 0) return false;
+    const normalizedRanges = ranges.map((range) => normalizeCellRange(range.start, range.end));
+    const nextSelection = createMultiRangeSelection(normalizedRanges, active);
+    if (options.deferSelectionWhileComposing(nextSelection)) return false;
+    if (isEditing.value && !finishEdit(nextSelection)) return false;
+    const sheet = options.getSheet();
+    if (!canSelectCell(sheet, nextSelection.active) || !canSelectCell(sheet, nextSelection.focus)) {
+      return false;
+    }
+    setSelection(nextSelection, nextSelection.active);
+    return true;
   }
 
   function moveSelection(
@@ -564,7 +635,9 @@ export function useSheetGridSelectionAndNavigation(
     const previousSelection = selection.value;
     const nextSelection = event.shiftKey
       ? extendCellSelection(previousSelection, address)
-      : createCellSelection(address);
+      : event.ctrlKey || event.metaKey
+        ? beginAdditionalCellSelection(previousSelection, address)
+        : createCellSelection(address);
 
     if (options.deferSelectionWhileComposing(nextSelection)) {
       return;
@@ -584,11 +657,15 @@ export function useSheetGridSelectionAndNavigation(
     address: CellAddress,
     shiftKey: boolean,
     restoreFocus = true,
+    ctrlKey = false,
   ): void {
+    const index = mode === "rows" ? address.row : mode === "columns" ? address.column : 0;
     const nextSelection =
       shiftKey && mode !== "all"
         ? extendAxisSelection(selection.value, mode, address)
-        : createAxisSelection(mode, address);
+        : ctrlKey && mode !== "all"
+          ? beginAdditionalAxisSelection(selection.value, mode, index)
+          : createAxisSelection(mode, address);
     if (options.deferSelectionWhileComposing(nextSelection)) {
       return;
     }
@@ -628,14 +705,30 @@ export function useSheetGridSelectionAndNavigation(
     return true;
   }
 
-  function onColumnHeaderSelect(payload: { column: number; shiftKey: boolean }): void {
+  function onColumnHeaderSelect(payload: {
+    column: number;
+    shiftKey: boolean;
+    ctrlKey?: boolean;
+  }): void {
     if (pickAxisReference("columns", { row: 0, column: payload.column }, payload.shiftKey)) return;
-    selectAxis("columns", { row: 0, column: payload.column }, payload.shiftKey);
+    selectAxis(
+      "columns",
+      { row: 0, column: payload.column },
+      payload.shiftKey,
+      true,
+      Boolean(payload.ctrlKey),
+    );
   }
 
-  function onRowHeaderSelect(payload: { row: number; shiftKey: boolean }): void {
+  function onRowHeaderSelect(payload: { row: number; shiftKey: boolean; ctrlKey?: boolean }): void {
     if (pickAxisReference("rows", { row: payload.row, column: 0 }, payload.shiftKey)) return;
-    selectAxis("rows", { row: payload.row, column: 0 }, payload.shiftKey);
+    selectAxis(
+      "rows",
+      { row: payload.row, column: 0 },
+      payload.shiftKey,
+      true,
+      Boolean(payload.ctrlKey),
+    );
   }
 
   return {
@@ -651,6 +744,7 @@ export function useSheetGridSelectionAndNavigation(
     getNextVisibleColumn,
     navigateToCell,
     navigateToRange,
+    navigateToRanges,
     moveSelection,
     moveToDataEdge,
     moveToSheetEdge,

@@ -14,14 +14,15 @@ import type {
 import SheetHighlightControl from "../../../shared/sheet-view/SheetHighlightControl.vue";
 import WorkbookDisplaySettings from "./WorkbookDisplaySettings.vue";
 import WorkbookStatusBarSettings from "./WorkbookStatusBarSettings.vue";
-import WorkbookSheetTabs from "./WorkbookSheetTabs.vue";
+import WorkbookSheetTabs, { type SheetTabGroupActions } from "./WorkbookSheetTabs.vue";
 import WorkbookViewControls from "./WorkbookViewControls.vue";
 
 const props = withDefaults(
   defineProps<{
     sheets: readonly Sheet[];
-    sheetActions: SheetTabActions;
+    sheetActions: SheetTabActions & Partial<SheetTabGroupActions>;
     viewActions: WorkbookViewActions;
+    groupedSheetIds?: readonly string[];
     sheetTabsDisabled?: boolean;
     structureProtected?: boolean;
     activeSheetId: string;
@@ -159,6 +160,7 @@ onBeforeUnmount(() => {
           :sheets="sheets"
           :structure-protected="structureProtected"
           :active-sheet-id="activeSheetId"
+          :grouped-sheet-ids="groupedSheetIds"
           @content-width="sheetsContentWidth = $event"
           :actions="sheetActions"
         />

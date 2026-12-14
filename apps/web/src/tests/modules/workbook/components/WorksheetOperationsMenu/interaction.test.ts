@@ -78,8 +78,23 @@ describe("WorksheetOperationsMenu", () => {
       "true",
     );
     await surface.get('[data-worksheet-action="restore"]').trigger("click");
-    await new DOMWrapper(document.body).get('button[aria-label="Show Archive"]').trigger("click");
-    expect(wrapper.emitted("restore")).toEqual([["sheet-2"]]);
+    const checkbox = new DOMWrapper(document.body).get(
+      '[data-worksheet-unhide-checkbox="sheet-2"]',
+    );
+    await checkbox.trigger("click");
+    const confirmButton = new DOMWrapper(document.body)
+      .findAll(".t-dialog button")
+      .find((button) => button.attributes("disabled") === undefined && button.text().includes("1"));
+    expect(confirmButton).toBeTruthy();
+    await confirmButton!.trigger("click");
+    expect(wrapper.emitted("unhideMultiple")).toEqual([[["sheet-2"]]]);
+
+    const secondSurface = await openMenu(wrapper);
+    await secondSurface.get('[data-worksheet-action="restore"]').trigger("click");
+    await new DOMWrapper(document.body)
+      .get('[data-worksheet-unhide-row="sheet-2"]')
+      .trigger("dblclick");
+    expect(wrapper.emitted("restore")).toEqual([["sheet-2"], ["sheet-2"]]);
   });
 
   test("opens rename with its input focused and returns focus to the trigger after confirmation", async () => {

@@ -62,6 +62,23 @@ export function useDragSelection(options: {
     clear();
   }
 
+  function cloneSelection(selection: CellSelection): CellSelection {
+    return {
+      active: { ...selection.active },
+      anchor: { ...selection.anchor },
+      focus: { ...selection.focus },
+      mode: selection.mode,
+      ...(selection.additionalRanges?.length
+        ? {
+            additionalRanges: selection.additionalRanges.map((range) => ({
+              start: { ...range.start },
+              end: { ...range.end },
+            })),
+          }
+        : {}),
+    };
+  }
+
   function updateSelectionAddress(): void {
     if (!dragSelection) {
       return;
@@ -71,7 +88,14 @@ export function useDragSelection(options: {
       return;
     }
     options.onEnsureGridExtentContains(address);
-    options.onSelectionChange(extendCellSelection(dragSelection.baseSelection, address), address);
+    const next = extendCellSelection(dragSelection.baseSelection, address);
+    if (dragSelection.baseSelection.additionalRanges?.length && !next.additionalRanges?.length) {
+      next.additionalRanges = dragSelection.baseSelection.additionalRanges.map((range) => ({
+        start: { ...range.start },
+        end: { ...range.end },
+      }));
+    }
+    options.onSelectionChange(next, address);
   }
 
   function requestAutoScrollFrame(callback: FrameRequestCallback): number {
@@ -157,7 +181,7 @@ export function useDragSelection(options: {
     }
     stop();
     dragSelection = {
-      baseSelection,
+      baseSelection: cloneSelection(baseSelection),
       startX: event.clientX,
       startY: event.clientY,
       pointerX: event.clientX,

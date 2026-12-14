@@ -231,6 +231,8 @@ export function useSheetGridSurfaceInteraction(options: SheetGridSurfaceInteract
       if (
         hyperlink &&
         !event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
         !options.isFormatPainterActive() &&
         !options.getReferenceEditor()
       ) {

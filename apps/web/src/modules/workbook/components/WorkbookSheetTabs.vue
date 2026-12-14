@@ -10,6 +10,7 @@ import {
 } from "lucide-vue-next";
 import {
   computed,
+  getCurrentInstance,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -17,7 +18,7 @@ import {
   watch,
   type ComponentPublicInstance,
 } from "vue";
-import { useAppI18n } from "../../../shared/i18n";
+import { useAppI18n, type MessageKey, type MessageParams } from "../../../shared/i18n";
 import { vIconAction } from "../../../shared/focus/icon-action";
 import type { FloatingReference } from "../../../shared/floating/useFloatingPanel";
 import { createContextMenuPoint } from "../../../shared/menu/useContextMenu";
@@ -28,21 +29,72 @@ import { getSheetTabColorStyles } from "../sheet-tab-color";
 import SheetTabMenu from "./SheetTabMenu.vue";
 import WorkbookSheetNavigator from "./WorkbookSheetNavigator.vue";
 
+export type SheetTabGroupActions = {
+  selectGroup(sheetId: string, modifiers?: { ctrlKey?: boolean; shiftKey?: boolean }): void;
+  selectAll(): void;
+  ungroup(): void;
+  hideMany(sheetIds: readonly string[]): void;
+  deleteMany(sheetIds: readonly string[]): void;
+  colorMany(sheetIds: readonly string[], tabColor: string | null): void;
+};
+
 const { t } = useAppI18n();
+function tr(key: string, params?: MessageParams): string {
+  return t(key as unknown as MessageKey, params);
+}
+const instance = getCurrentInstance();
 
 const props = defineProps<{
   sheets: readonly Sheet[];
   activeSheetId: string;
+  groupedSheetIds?: readonly string[];
   structureProtected?: boolean;
-  actions: SheetTabActions;
+  actions: SheetTabActions & Partial<SheetTabGroupActions>;
 }>();
 
 const emit = defineEmits<{
   contentWidth: [width: number];
+  selectGroup: [payload: { sheetId: string; ctrlKey: boolean; shiftKey: boolean }];
+  selectAll: [];
+  ungroup: [];
+  hideMany: [sheetIds: string[]];
+  deleteMany: [sheetIds: string[]];
+  colorMany: [payload: { sheetIds: string[]; tabColor: string | null }];
 }>();
 
 const visibleSheets = computed(() => getVisibleSheets(props.sheets));
 const hiddenSheets = computed(() => props.sheets.filter((sheet) => sheet.properties.hidden));
+const localGroupedSheetIds = ref<string[]>([]);
+const localGroupAnchorId = ref<string | null>(null);
+const effectiveGroupedIds = computed<string[]>(() => {
+  const visibleIds = new Set(visibleSheets.value.map((sheet) => sheet.id));
+  const raw = props.groupedSheetIds ?? localGroupedSheetIds.value;
+  return raw.filter((id) => visibleIds.has(id));
+});
+const groupedSet = computed(() => new Set(effectiveGroupedIds.value));
+const isMultiGrouped = computed(() => effectiveGroupedIds.value.length > 1);
+
+function isSheetGrouped(sheetId: string): boolean {
+  return isMultiGrouped.value && groupedSet.value.has(sheetId);
+}
+
+watch(
+  () => [visibleSheets.value.map((sheet) => sheet.id).join("|"), props.activeSheetId],
+  () => {
+    if (props.groupedSheetIds !== undefined || localGroupedSheetIds.value.length === 0) {
+      return;
+    }
+    const visibleIds = new Set(visibleSheets.value.map((sheet) => sheet.id));
+    const filtered = localGroupedSheetIds.value.filter((id) => visibleIds.has(id));
+    if (filtered.length === 0 || !filtered.includes(props.activeSheetId)) {
+      localGroupedSheetIds.value = [];
+      localGroupAnchorId.value = null;
+    } else if (filtered.length !== localGroupedSheetIds.value.length) {
+      localGroupedSheetIds.value = filtered;
+    }
+  },
+  { flush: "sync" },
+);
 
 function moveTarget(sheet: Sheet, direction: -1 | 1): Sheet | undefined {
   if (props.structureProtected) return;
@@ -59,7 +111,19 @@ function updatePropertiesFromMenu(sheet: Sheet, patch: Partial<SheetProperties>)
 }
 
 function setTabColor(sheet: Sheet, color: string | null): void {
-  updatePropertiesFromMenu(sheet, { tabColor: color?.toUpperCase() ?? undefined });
+  const normalized = color?.toUpperCase() ?? null;
+  if (menuGroupedSheetIds.value.length > 1) {
+    const ids = [...menuGroupedSheetIds.value];
+    closeMenu();
+    if (props.actions.colorMany) {
+      props.actions.colorMany(ids, normalized);
+    } else {
+      emit("colorMany", { sheetIds: ids, tabColor: normalized });
+    }
+    void nextTick(() => tabButtons.get(sheet.id)?.focus());
+    return;
+  }
+  updatePropertiesFromMenu(sheet, { tabColor: normalized ?? undefined });
 }
 
 const renamingSheetId = ref<string>();
@@ -71,12 +135,20 @@ const tabList = ref<HTMLDivElement>();
 const navigation = ref<HTMLDivElement>();
 const addButton = ref<HTMLElement>();
 const overflowButton = ref<HTMLElement>();
+const groupBadge = ref<HTMLElement>();
 const hasOverflow = ref(false);
 const canScrollLeft = ref(false);
 const canScrollRight = ref(false);
 let resizeObserver: ResizeObserver | undefined;
 const openMenuSheetId = ref<string>();
 const menuSheet = computed(() => props.sheets.find((sheet) => sheet.id === openMenuSheetId.value));
+const menuGroupedSheetIds = computed(() => {
+  const target = menuSheet.value;
+  if (!target) return [];
+  return isMultiGrouped.value && groupedSet.value.has(target.id)
+    ? effectiveGroupedIds.value
+    : [target.id];
+});
 const menuAnchor = ref<FloatingReference | null>(null);
 const draggedSheetId = ref<string>();
 const dropTarget = ref<{ sheetId: string; side: "before" | "after" }>();
@@ -174,11 +246,66 @@ function moveFromMenu(sheet: Sheet, direction: -1 | 1): void {
 }
 
 function deleteFromMenu(sheet: Sheet): void {
-  if (props.structureProtected || visibleSheets.value.length <= 1) {
+  if (props.structureProtected) return;
+  if (menuGroupedSheetIds.value.length > 1) {
+    const ids = [...menuGroupedSheetIds.value];
+    if (visibleSheets.value.length - ids.length < 1) return;
+    closeMenu();
+    if (props.actions.deleteMany) {
+      props.actions.deleteMany(ids);
+    } else {
+      emit("deleteMany", ids);
+    }
+    return;
+  }
+  if (visibleSheets.value.length <= 1) {
     return;
   }
   closeMenu();
   props.actions.delete(sheet.id);
+}
+
+function hideFromMenu(sheet: Sheet): void {
+  if (props.structureProtected) return;
+  if (menuGroupedSheetIds.value.length > 1) {
+    const ids = [...menuGroupedSheetIds.value];
+    if (visibleSheets.value.length - ids.length < 1) return;
+    closeMenu();
+    if (props.actions.hideMany) {
+      props.actions.hideMany(ids);
+    } else {
+      emit("hideMany", ids);
+    }
+    void nextTick(() => tabButtons.get(props.activeSheetId)?.focus());
+    return;
+  }
+  updatePropertiesFromMenu(sheet, { hidden: true });
+}
+
+function ungroupFromMenu(): void {
+  closeMenu(true);
+  if (props.actions.ungroup) {
+    props.actions.ungroup();
+  } else {
+    if (props.groupedSheetIds === undefined) {
+      localGroupedSheetIds.value = [];
+      localGroupAnchorId.value = null;
+    }
+    emit("ungroup");
+  }
+}
+
+function selectAllFromMenu(): void {
+  closeMenu(true);
+  if (props.actions.selectAll) {
+    props.actions.selectAll();
+  } else {
+    if (props.groupedSheetIds === undefined) {
+      localGroupedSheetIds.value = visibleSheets.value.map((sheet) => sheet.id);
+      localGroupAnchorId.value = props.activeSheetId;
+    }
+    emit("selectAll");
+  }
 }
 
 function selectSheet(sheetId: string): void {
@@ -207,7 +334,8 @@ function updateScrollState(): void {
         navigation.value.getBoundingClientRect().width +
           navigationMargin +
           list.scrollWidth +
-          addButton.value.getBoundingClientRect().width,
+          addButton.value.getBoundingClientRect().width +
+          (groupBadge.value?.getBoundingClientRect().width ?? 0),
       ),
     );
   }
@@ -292,12 +420,111 @@ onMounted(() => {
   revealActiveSheet();
 });
 
-function onTabClick(sheetId: string): void {
+function applyLocalGroupSelection(
+  sheetId: string,
+  modifiers: { ctrlKey: boolean; shiftKey: boolean },
+): void {
+  const visible = visibleSheets.value;
+  if (!visible.some((sheet) => sheet.id === sheetId)) return;
+
+  if (!modifiers.ctrlKey && !modifiers.shiftKey) {
+    if (localGroupedSheetIds.value.length > 1 && localGroupedSheetIds.value.includes(sheetId)) {
+      localGroupAnchorId.value = sheetId;
+      selectSheet(sheetId);
+    } else {
+      localGroupedSheetIds.value = [sheetId];
+      localGroupAnchorId.value = sheetId;
+      selectSheet(sheetId);
+    }
+    return;
+  }
+
+  closeMenu();
+  if (modifiers.shiftKey) {
+    const anchorId =
+      localGroupAnchorId.value && visible.some((sheet) => sheet.id === localGroupAnchorId.value)
+        ? localGroupAnchorId.value
+        : props.activeSheetId;
+    localGroupAnchorId.value = anchorId;
+    const anchorIndex = visible.findIndex((sheet) => sheet.id === anchorId);
+    const targetIndex = visible.findIndex((sheet) => sheet.id === sheetId);
+    if (anchorIndex >= 0 && targetIndex >= 0) {
+      const start = Math.min(anchorIndex, targetIndex);
+      const end = Math.max(anchorIndex, targetIndex);
+      const rangeIds = visible.slice(start, end + 1).map((sheet) => sheet.id);
+      let nextIds = rangeIds;
+      if (modifiers.ctrlKey) {
+        const base =
+          localGroupedSheetIds.value.length > 0
+            ? localGroupedSheetIds.value
+            : [props.activeSheetId];
+        const combined = new Set([...base, ...rangeIds]);
+        nextIds = visible.filter((sheet) => combined.has(sheet.id)).map((sheet) => sheet.id);
+      }
+      localGroupedSheetIds.value = nextIds;
+      if (!nextIds.includes(props.activeSheetId)) {
+        props.actions.select(sheetId);
+      }
+    }
+    return;
+  }
+
+  const base =
+    localGroupedSheetIds.value.length > 0
+      ? localGroupedSheetIds.value.filter((id) => visible.some((sheet) => sheet.id === id))
+      : [props.activeSheetId];
+  const baseSet = new Set(base.length > 0 ? base : [props.activeSheetId]);
+  if (baseSet.has(sheetId)) {
+    if (baseSet.size <= 1) {
+      localGroupedSheetIds.value = [sheetId];
+      localGroupAnchorId.value = sheetId;
+      return;
+    }
+    baseSet.delete(sheetId);
+    const nextIds = visible.filter((sheet) => baseSet.has(sheet.id)).map((sheet) => sheet.id);
+    localGroupedSheetIds.value = nextIds;
+    if (localGroupAnchorId.value === sheetId || !baseSet.has(localGroupAnchorId.value ?? "")) {
+      localGroupAnchorId.value = nextIds[0] ?? null;
+    }
+    if (props.activeSheetId === sheetId && nextIds[0]) {
+      props.actions.select(nextIds[0]);
+    }
+  } else {
+    baseSet.add(sheetId);
+    localGroupedSheetIds.value = visible
+      .filter((sheet) => baseSet.has(sheet.id))
+      .map((sheet) => sheet.id);
+    localGroupAnchorId.value = sheetId;
+  }
+}
+
+function onTabClick(sheetId: string, event: MouseEvent): void {
   if (suppressNextTabClick) {
     suppressNextTabClick = false;
     return;
   }
-  selectSheet(sheetId);
+  const ctrlKey = event.ctrlKey || event.metaKey;
+  const shiftKey = event.shiftKey;
+  if (props.actions.selectGroup) {
+    closeMenu();
+    props.actions.selectGroup(sheetId, { ctrlKey, shiftKey });
+    return;
+  }
+  if (instance?.vnode.props?.onSelectGroup) {
+    closeMenu();
+    emit("selectGroup", { sheetId, ctrlKey, shiftKey });
+    return;
+  }
+  if (props.groupedSheetIds !== undefined) {
+    closeMenu();
+    emit("selectGroup", { sheetId, ctrlKey, shiftKey });
+    if (!ctrlKey && !shiftKey) {
+      props.actions.select(sheetId);
+    }
+    return;
+  }
+  applyLocalGroupSelection(sheetId, { ctrlKey, shiftKey });
+  emit("selectGroup", { sheetId, ctrlKey, shiftKey });
 }
 
 function onSheetContextMenu(sheet: Sheet, event: MouseEvent): void {
@@ -508,6 +735,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
           class="workbook-sheet-tabs__item"
           :class="{
             'is-active': sheet.id === props.activeSheetId,
+            'is-grouped': isSheetGrouped(sheet.id),
             'has-tab-color': !!sheet.properties.tabColor,
             'is-menu-open': openMenuSheetId === sheet.id,
             'is-dragging': draggedSheetId === sheet.id,
@@ -539,10 +767,14 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
             v-else
             :ref="(element) => setTabButton(sheet.id, element)"
             class="workbook-sheet-tabs__tab"
-            :class="{ 'is-active': sheet.id === props.activeSheetId }"
+            :class="{
+              'is-active': sheet.id === props.activeSheetId,
+              'is-grouped': isSheetGrouped(sheet.id),
+            }"
             type="button"
             role="tab"
             :aria-selected="sheet.id === props.activeSheetId"
+            :data-sheet-grouped="isSheetGrouped(sheet.id) ? 'true' : undefined"
             aria-haspopup="menu"
             :aria-expanded="openMenuSheetId === sheet.id"
             :aria-controls="
@@ -552,7 +784,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
             :tabindex="sheet.id === props.activeSheetId ? 0 : -1"
             :title="t('sheetTabs.renameHint', { name: sheet.name })"
             :draggable="!structureProtected && renamingSheetId !== sheet.id"
-            @click="onTabClick(sheet.id)"
+            @click="onTabClick(sheet.id, $event)"
             @dblclick="startRename(sheet)"
             @dragstart="onTabDragStart(sheet.id, $event)"
             @dragend="onTabDragEnd"
@@ -596,18 +828,27 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
     >
       <Plus :size="16" aria-hidden="true" />
     </span>
+    <span
+      v-if="isMultiGrouped"
+      ref="groupBadge"
+      class="workbook-sheet-tabs__group-badge"
+      data-sheet-group-badge
+    >
+      {{ tr("sheetTabs.groupBadge", { count: effectiveGroupedIds.length }) }}
+    </span>
     <SheetTabMenu
       v-if="menuSheet"
       :sheet="menuSheet"
       :anchor="menuAnchor"
       :sheet-count="visibleSheets.length"
+      :grouped-count="menuGroupedSheetIds.length"
       :structure-protected="structureProtected"
       :hidden-sheets="hiddenSheets"
       :sheet-index="visibleSheets.indexOf(menuSheet)"
       :can-move-left="!!moveTarget(menuSheet, -1)"
       :can-move-right="!!moveTarget(menuSheet, 1)"
-      :can-hide="!structureProtected && visibleSheets.length > 1"
-      :can-delete="!structureProtected && visibleSheets.length > 1"
+      :can-hide="!structureProtected && visibleSheets.length > menuGroupedSheetIds.length"
+      :can-delete="!structureProtected && visibleSheets.length > menuGroupedSheetIds.length"
       :is-open="true"
       @insert="addSheet"
       @duplicate="duplicateFromMenu(menuSheet)"
@@ -617,9 +858,11 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
       @delete="deleteFromMenu(menuSheet)"
       @protect="updatePropertiesFromMenu(menuSheet, { protected: $event })"
       @pin="updatePropertiesFromMenu(menuSheet, { pinned: $event })"
-      @hide="updatePropertiesFromMenu(menuSheet, { hidden: true })"
+      @hide="hideFromMenu(menuSheet)"
       @restore="restoreSheet"
       @tab-color="setTabColor(menuSheet, $event)"
+      @ungroup="ungroupFromMenu"
+      @select-all="selectAllFromMenu"
       @close="closeMenu"
     />
   </div>
@@ -695,6 +938,15 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
 
       &:hover {
         background: var(--sheetcraft-surface-hover);
+      }
+    }
+
+    &.is-grouped {
+      box-shadow: inset 0 -2px 0 var(--sheetcraft-action-primary);
+
+      &:not(.is-active):not(.has-tab-color) {
+        background: var(--sheetcraft-surface-panel);
+        color: var(--sheetcraft-text-primary);
       }
     }
 
@@ -824,6 +1076,20 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
   &__scroll {
     width: 18px;
     color: var(--sheetcraft-text-muted);
+  }
+
+  &__group-badge {
+    align-self: center;
+    flex: 0 0 auto;
+    margin-left: 4px;
+    padding: 1px 6px;
+    border-radius: var(--sheetcraft-radius-small);
+    background: var(--sheetcraft-action-primary-subtle);
+    color: var(--sheetcraft-action-primary);
+    font-size: var(--sheetcraft-font-size-body-small);
+    line-height: var(--sheetcraft-line-height-body-small);
+    font-weight: var(--sheetcraft-font-weight-medium);
+    white-space: nowrap;
   }
 }
 </style>

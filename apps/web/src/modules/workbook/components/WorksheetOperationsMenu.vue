@@ -12,11 +12,20 @@ import {
   Sheet,
   Trash2,
 } from "lucide-vue-next";
-import { computed, nextTick, ref, useId, watch, type ComponentPublicInstance } from "vue";
+import {
+  computed,
+  getCurrentInstance,
+  nextTick,
+  ref,
+  useId,
+  watch,
+  type ComponentPublicInstance,
+} from "vue";
+import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Input as TInput } from "tdesign-vue-next/es/input";
 import type { Sheet as WorkbookSheet, SheetProperties } from "@sheetcraft/core/workbook";
-import { useAppI18n } from "../../../shared/i18n";
+import { useAppI18n, type MessageKey, type MessageParams } from "../../../shared/i18n";
 import { vNativeControl } from "../../../shared/tdesign/native-control";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
 import MenuSeparator from "../../../shared/menu/MenuSeparator.vue";
@@ -41,9 +50,14 @@ const emit = defineEmits<{
   delete: [sheetId: string];
   updateProperties: [payload: { sheetId: string; patch: Partial<SheetProperties> }];
   restore: [sheetId: string];
+  unhideMultiple: [sheetIds: string[]];
 }>();
 
 const { t } = useAppI18n();
+function tr(key: string, params?: MessageParams): string {
+  return t(key as unknown as MessageKey, params);
+}
+const instance = getCurrentInstance();
 const triggerRef = ref<InstanceType<typeof RibbonMenuButton> | null>(null);
 const menuSurfaceRef = ref<InstanceType<typeof MenuSurface> | null>(null);
 const triggerElement = computed(() => triggerRef.value?.rootElement ?? null);
@@ -56,6 +70,15 @@ const renameDialogOpen = ref(false);
 const renameValue = ref("");
 const renameInputRef = ref<ComponentPublicInstance | null>(null);
 const unhideDialogOpen = ref(false);
+const selectedUnhideIds = ref<string[]>([]);
+const allUnhideSelected = computed(
+  () =>
+    hiddenSheets.value.length > 0 &&
+    hiddenSheets.value.every((sheet) => selectedUnhideIds.value.includes(sheet.id)),
+);
+const someUnhideSelected = computed(
+  () => selectedUnhideIds.value.length > 0 && !allUnhideSelected.value,
+);
 const renameInputId = `worksheet-rename-${useId().replaceAll(":", "")}`;
 const menuId = `worksheet-operations-menu-${useId().replaceAll(":", "")}`;
 
@@ -160,13 +183,47 @@ function applyTabColor(value: string | null): void {
 function openUnhideDialog(): void {
   if (props.disabled || hiddenSheets.value.length === 0) return;
   closeMenu(false);
+  selectedUnhideIds.value = [];
   unhideDialogOpen.value = true;
+}
+
+function toggleUnhideSelection(sheetId: string, checked: boolean): void {
+  if (checked) {
+    if (!selectedUnhideIds.value.includes(sheetId)) {
+      selectedUnhideIds.value = [...selectedUnhideIds.value, sheetId];
+    }
+  } else {
+    selectedUnhideIds.value = selectedUnhideIds.value.filter((id) => id !== sheetId);
+  }
+}
+
+function toggleAllUnhide(checked: boolean): void {
+  selectedUnhideIds.value = checked ? hiddenSheets.value.map((sheet) => sheet.id) : [];
 }
 
 function restoreSheet(sheetId: string): void {
   if (props.disabled || !hiddenSheets.value.some((sheet) => sheet.id === sheetId)) return;
   unhideDialogOpen.value = false;
+  selectedUnhideIds.value = [];
   emit("restore", sheetId);
+  void nextTick(() => triggerElement.value?.focus());
+}
+
+function unhideMultiple(): void {
+  const ids = hiddenSheets.value
+    .filter((sheet) => selectedUnhideIds.value.includes(sheet.id))
+    .map((sheet) => sheet.id);
+  if (props.disabled || ids.length === 0) return;
+  unhideDialogOpen.value = false;
+  selectedUnhideIds.value = [];
+  if (instance?.vnode.props?.onUnhideMultiple) {
+    emit("unhideMultiple", ids);
+  } else {
+    emit("unhideMultiple", ids);
+    for (const id of ids) {
+      emit("restore", id);
+    }
+  }
   void nextTick(() => triggerElement.value?.focus());
 }
 
@@ -178,8 +235,21 @@ function deleteActiveSheet(): void {
 
 function closeUnhideDialog(): void {
   unhideDialogOpen.value = false;
+  selectedUnhideIds.value = [];
   void nextTick(() => triggerElement.value?.focus());
 }
+
+watch(
+  hiddenSheets,
+  (hidden) => {
+    const hiddenSet = new Set(hidden.map((sheet) => sheet.id));
+    const filtered = selectedUnhideIds.value.filter((id) => hiddenSet.has(id));
+    if (filtered.length !== selectedUnhideIds.value.length) {
+      selectedUnhideIds.value = filtered;
+    }
+  },
+  { flush: "sync" },
+);
 
 watch(
   () => [props.activeSheetId, props.disabled],
@@ -187,6 +257,7 @@ watch(
     colorPanelOpen.value = false;
     renameDialogOpen.value = false;
     unhideDialogOpen.value = false;
+    selectedUnhideIds.value = [];
     closeMenu(false);
   },
 );
@@ -343,20 +414,52 @@ watch(
       v-if="unhideDialogOpen"
       :visible="unhideDialogOpen"
       :header="t('sheetTabs.hiddenSheets')"
-      :footer="false"
+      :confirm-btn="{
+        content: tr('sheetTabs.unhideConfirm', { count: selectedUnhideIds.length }),
+        theme: 'primary',
+        variant: 'base',
+        disabled: selectedUnhideIds.length === 0,
+      }"
+      :cancel-btn="{
+        content: t('persistence.cancel'),
+        theme: 'default',
+        variant: 'base',
+      }"
+      :close-on-overlay-click="false"
+      :confirm-on-enter="true"
       width="min(360px, calc(100vw - 32px))"
+      @confirm="unhideMultiple"
       @close="closeUnhideDialog"
     >
-      <div class="worksheet-operations-menu__hidden-sheets">
-        <button
-          v-for="sheet in hiddenSheets"
-          :key="sheet.id"
-          type="button"
-          :aria-label="t('sheetTabs.restoreSheet', { name: sheet.name })"
-          @click="restoreSheet(sheet.id)"
-        >
-          {{ sheet.name }}
-        </button>
+      <div class="worksheet-operations-menu__unhide">
+        <div class="worksheet-operations-menu__unhide-select-all">
+          <TCheckbox
+            :checked="allUnhideSelected"
+            :indeterminate="someUnhideSelected"
+            data-worksheet-unhide-select-all
+            @change="toggleAllUnhide(Boolean($event))"
+          >
+            {{ tr("sheetTabs.unhideSelectAll") }}
+          </TCheckbox>
+        </div>
+        <div class="worksheet-operations-menu__hidden-sheets">
+          <div
+            v-for="sheet in hiddenSheets"
+            :key="sheet.id"
+            class="worksheet-operations-menu__hidden-sheet-row"
+            :data-worksheet-unhide-row="sheet.id"
+            @dblclick="restoreSheet(sheet.id)"
+          >
+            <TCheckbox
+              :checked="selectedUnhideIds.includes(sheet.id)"
+              :aria-label="t('sheetTabs.restoreSheet', { name: sheet.name })"
+              :data-worksheet-unhide-checkbox="sheet.id"
+              @change="toggleUnhideSelection(sheet.id, Boolean($event))"
+            >
+              {{ sheet.name }}
+            </TCheckbox>
+          </div>
+        </div>
       </div>
     </Dialog>
   </div>
@@ -372,21 +475,29 @@ watch(
 .worksheet-operations-menu {
   z-index: var(--sheetcraft-layer-menu);
 }
+.worksheet-operations-menu__unhide {
+  display: grid;
+  gap: 8px;
+}
+.worksheet-operations-menu__unhide-select-all {
+  padding: 2px 4px 6px;
+  border-bottom: 1px solid var(--sheetcraft-border-divider);
+}
 .worksheet-operations-menu__hidden-sheets {
   display: grid;
   gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
 }
-.worksheet-operations-menu__hidden-sheets button {
-  min-height: 32px;
-  padding: 0 10px;
-  color: var(--sheetcraft-text-primary);
-  text-align: left;
-  background: transparent;
-  border: 0;
+.worksheet-operations-menu__hidden-sheet-row {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 4px;
   border-radius: var(--sheetcraft-radius-small);
-}
-.worksheet-operations-menu__hidden-sheets button:hover {
-  background: var(--sheetcraft-surface-hover);
-  outline: none;
+
+  &:hover {
+    background: var(--sheetcraft-surface-hover);
+  }
 }
 </style>

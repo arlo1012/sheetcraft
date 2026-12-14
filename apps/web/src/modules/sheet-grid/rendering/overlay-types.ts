@@ -37,6 +37,7 @@ export type SheetFreezeHandlesOverlay = Readonly<{
  */
 export type SheetOverlayState = Readonly<{
   rangeRects?: readonly SheetViewportRangeFragment[];
+  rangeRectGroups?: readonly (readonly SheetViewportRangeFragment[])[];
   activeRects?: readonly SheetViewportRangeFragment[];
   editing?: boolean;
   referenceGroups?: readonly FormulaReferenceOverlay[];

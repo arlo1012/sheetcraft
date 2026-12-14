@@ -13,6 +13,7 @@ import {
 import {
   getWorkbookSheets,
   type CellAddress,
+  type CellRange,
   type SheetEvaluator,
   type Workbook,
 } from "@sheetcraft/core/workbook";
@@ -77,6 +78,8 @@ export function useWorkbookFindController(deps: {
   getAddress: () => CellAddress;
   getEvaluator: (sheetId: string) => SheetEvaluator;
   navigate: (result: WorkbookFindResult) => void;
+  navigateToRanges?: (ranges: readonly CellRange[], active?: CellAddress) => void;
+  selectSheet?: (sheetId: string) => void;
   feedback: (value?: Feedback) => void;
   applyReplacements: (
     changes: readonly CellContentChange[],
@@ -148,6 +151,7 @@ export function useWorkbookFindController(deps: {
   });
   const results = computed(() => (hasSearchedAll.value ? matches.value.slice(0, 200) : []));
   const resultCount = computed(() => (hasSearchedAll.value ? matches.value.length : 0));
+  const canSelectAll = computed(() => hasSearchedAll.value && matches.value.length > 0);
   function report(value?: Feedback): void {
     feedback.value = value;
     deps.feedback(value);
@@ -206,6 +210,40 @@ export function useWorkbookFindController(deps: {
     recordQuery();
     hasSearchedAll.value = true;
     report(matches.value.length ? undefined : { key: "workspace.noMatches" });
+  }
+  function selectAllMatches(): void {
+    const found = matches.value;
+    if (!found.length) {
+      report({ key: "workspace.noMatches" });
+      return;
+    }
+    const workbook = deps.getWorkbook();
+    const currentSheetMatches = found.filter((match) => match.sheetId === workbook.activeSheetId);
+    const targetSheetId = currentSheetMatches.length ? workbook.activeSheetId : found[0]!.sheetId;
+    const targetSheet = workbook.sheets.get(targetSheetId);
+    if (!targetSheet || targetSheet.properties.hidden) return;
+    const sheetMatches = currentSheetMatches.length
+      ? currentSheetMatches
+      : found.filter((match) => match.sheetId === targetSheetId);
+    const activeMatch = sheetMatches[0]!;
+    if (!deps.navigateToRanges) {
+      selectResult(activeMatch);
+      return;
+    }
+    if (targetSheetId !== workbook.activeSheetId) {
+      if (!deps.selectSheet) {
+        selectResult(activeMatch);
+        return;
+      }
+      deps.selectSheet(targetSheetId);
+    }
+    deps.navigateToRanges(
+      sheetMatches.map((match) => ({
+        start: { ...match.address },
+        end: { ...match.address },
+      })),
+      { ...activeMatch.address },
+    );
   }
   function find(direction: SheetSearchDirection): void {
     if (!canSearch()) return;
@@ -357,6 +395,7 @@ export function useWorkbookFindController(deps: {
     replacementFormat,
     replacementFormatSummary,
     hasSearchedAll,
+    canSelectAll,
     results,
     resultCount,
     status,
@@ -370,6 +409,7 @@ export function useWorkbookFindController(deps: {
     replace: () => replace(false),
     replaceAll: () => replace(true),
     selectResult,
+    selectAllMatches,
     reset,
   };
 }

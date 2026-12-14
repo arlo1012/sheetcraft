@@ -79,6 +79,7 @@ export type SheetGridContextMenusOptions = {
   pasteSelection: () => Promise<unknown>;
   pasteValuesSelection: () => Promise<unknown>;
   pasteFormatsSelection: () => Promise<unknown>;
+  openPasteSpecial?: () => void;
   openImagePreview: (image: CellImage & { frameSource?: PictureSourcePresentation }) => void;
   onInsertAxis: (payload: { axis: SheetDimensionAxis; index: number; count: number }) => void;
   onDeleteAxis: (payload: { axis: SheetDimensionAxis; index: number; count: number }) => void;
@@ -310,6 +311,9 @@ export function useSheetGridContextMenus(options: SheetGridContextMenusOptions) 
     } else if (action === "copy") {
       options.clearFloatingClipboard();
       await options.copySelection();
+    } else if (action === "paste-special") {
+      options.openPasteSpecial?.();
+      return;
     } else if (action === "paste-values") {
       await options.pasteValuesSelection();
     } else if (action === "paste-formats") {
@@ -326,7 +330,10 @@ export function useSheetGridContextMenus(options: SheetGridContextMenusOptions) 
     options.clearFloatingClipboard();
     if (action === "cut") await options.cutSelection();
     else if (action === "copy") await options.copySelection();
-    else if (action === "paste-values") await options.pasteValuesSelection();
+    else if (action === "paste-special") {
+      options.openPasteSpecial?.();
+      return;
+    } else if (action === "paste-values") await options.pasteValuesSelection();
     else if (action === "paste-formats") await options.pasteFormatsSelection();
     else await options.pasteSelection();
     options.focusEditor();

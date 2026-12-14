@@ -80,6 +80,7 @@ export type SheetGridActions = {
   cells: {
     commitCell(payload: CellEditCommit): void;
     clearCells(range: CellRange): void;
+    clearSelections?(ranges: readonly CellRange[]): void;
     resizeDimension(payload: {
       axis: SheetDimensionAxis;
       index: number;

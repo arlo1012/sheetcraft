@@ -1,6 +1,7 @@
 import { computed, type ComputedRef, type Ref } from "vue";
 import { canEditCell, canEditRange, canUseSheetPermission } from "@sheetcraft/core/protection";
 import { canEditPictureRoot, canEditPictureSelection } from "@sheetcraft/core/picture-protection";
+import { getSelectionRanges, type CellSelection } from "@sheetcraft/sheet-engine/selection";
 import type {
   CellAddress,
   CellRange,
@@ -15,6 +16,8 @@ export type UseSheetGridPermissionsOptions = {
   getWorkbookRevision: () => number | undefined;
   activeCell: ComputedRef<CellAddress>;
   selectedRange: ComputedRef<CellRange>;
+  selection?: Ref<CellSelection>;
+  selectedRanges?: ComputedRef<readonly CellRange[]>;
   selectedImageIds: Ref<string[]>;
 };
 
@@ -73,10 +76,15 @@ export function useSheetGridPermissions(options: UseSheetGridPermissionsOptions)
   const selectionReadOnly = computed(() => {
     void options.getWorkbookRevision();
     const sheet = options.getSheet();
-    return (
-      options.getReadOnly() &&
-      (!sheet.properties.protected || !canEditRange(sheet, options.selectedRange.value))
-    );
+    if (!options.getReadOnly()) return false;
+    if (!sheet.properties.protected) return true;
+    const ranges = options.selectedRanges
+      ? options.selectedRanges.value
+      : options.selection
+        ? getSelectionRanges(options.selection.value)
+        : [options.selectedRange.value];
+    const effective = ranges.length > 0 ? ranges : [options.selectedRange.value];
+    return effective.some((range) => !canEditRange(sheet, range));
   });
 
   function axisOperationReadOnly(

@@ -77,7 +77,9 @@ describe("workspace crop draft persistence boundary", () => {
   });
   test("a rejected crop flush blocks save and retains the draft and unload warning", async () => {
     const f = await fixture();
-    const reject = vi.spyOn(history, "executeWorkbookCommand").mockImplementation(() => false);
+    const reject = vi
+      .spyOn(history, "executeWorkbookCommandDetailed")
+      .mockImplementation(() => ({ changed: false }));
     await f.wrapper
       .getComponent(SheetPictureCropOverlay)
       .trigger("keydown", { key: "s", ctrlKey: true });

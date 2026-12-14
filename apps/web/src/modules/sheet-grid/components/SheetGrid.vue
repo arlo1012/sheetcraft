@@ -137,6 +137,10 @@ import { useCellEditing } from "../composables/useCellEditing";
 import { getCellStyle } from "@sheetcraft/core/workbook";
 import { isTextCellNumberFormat } from "@sheetcraft/core/number-format";
 import { useDragSelection } from "../composables/useDragSelection";
+import type { CellFillMode, CellFillPlan } from "@sheetcraft/core/cell-autofill";
+import type { GridPasteSpecialOptions } from "@sheetcraft/core/clipboard";
+import { getSelectionRanges, isMultiRangeSelection } from "@sheetcraft/sheet-engine/selection";
+import { useSheetSplitPanes } from "../composables/useSheetSplitPanes";
 import { useSheetAutoFill } from "../composables/useSheetAutoFill";
 import type { GridFillFeedback, GridFillRequest, GridFillResult } from "../auto-fill-contracts";
 import { useSheetViewport } from "../composables/useSheetViewport";
@@ -164,11 +168,16 @@ import { captureFloatingImageGroup } from "@sheetcraft/sheet-engine/floating-ima
 import CellEditor from "./CellEditor.vue";
 const SheetAxisContextMenu = defineAsyncComponent(() => import("./SheetAxisContextMenu.vue"));
 import SheetFreezeHandles from "./SheetFreezeHandles.vue";
+const SheetSplitHandles = defineAsyncComponent(() => import("./SheetSplitHandles.vue"));
 const SheetCellContextMenu = defineAsyncComponent(() => import("./SheetCellContextMenu.vue"));
 import SheetCellErrorMenu, { type CellErrorDescription } from "./SheetCellErrorMenu.vue";
 import SheetCellNotice from "./SheetCellNotice.vue";
 import SheetSurface from "./SheetSurface.vue";
 const SheetAutoFillOptions = defineAsyncComponent(() => import("./SheetAutoFillOptions.vue"));
+const SheetFillDragContextMenu = defineAsyncComponent(
+  () => import("./SheetFillDragContextMenu.vue"),
+);
+const PasteSpecialDialog = defineAsyncComponent(() => import("./PasteSpecialDialog.vue"));
 import SheetDataControls, {
   type ActiveCellValidationInfo,
   type SheetFilterControl,
@@ -249,6 +258,10 @@ const props = withDefaults(
     applyOwnedPictureDelete?: (paths: readonly PictureGroupPath[], owner: Sheet) => boolean;
     applyPictureUngroup?: (ids: readonly string[], owner: Sheet) => boolean;
     applyFill?: (request: GridFillRequest) => GridFillResult;
+    applyFillMode?: (plan: CellFillPlan, mode: CellFillMode) => GridFillResult;
+    applyFillTrend?: (plan: CellFillPlan, trend: "linear" | "growth") => GridFillResult;
+    applyFillFlash?: (plan: CellFillPlan) => GridFillResult;
+    cancelFillContext?: () => void;
     initialRowCount?: number;
     initialColumnCount?: number;
     rowExpansionStep?: number;
@@ -403,6 +416,7 @@ const emit = defineEmits<{
   selectionDraggingChange: [dragging: boolean];
   fillFeedback: [feedback: GridFillFeedback];
   endFill: [];
+  splitActiveChange: [active: boolean];
   horizontalScrollChange: [state: SheetHorizontalScrollState];
   "update:zoom": [zoom: number];
 }>();
@@ -749,6 +763,7 @@ const {
   }),
   getRowHeights: () => effectiveRowHeights.value,
   getFreezePanes: () => effectiveFreeze.value,
+  getSplit: () => splitPanes.split.value,
   getMergedCells: () => props.sheet.mergedCells,
   getHiddenRowIntervals: () => outlineHiddenRows.value,
   getSelection: () => selection.value,
@@ -1036,6 +1051,14 @@ watch(
   },
 );
 
+const selectedRanges = computed(() =>
+  getSelectionRanges(selection.value, {
+    rowCount: renderExtent.value.rowCount,
+    columnCount: renderExtent.value.columnCount,
+  }),
+);
+const isMultiRange = computed(() => isMultiRangeSelection(selection.value));
+
 const {
   objectsReadOnly,
   pictureLayerReadOnly,
@@ -1052,8 +1075,27 @@ const {
   getWorkbookRevision: () => props.workbookRevision,
   activeCell,
   selectedRange,
+  selection,
+  selectedRanges,
   selectedImageIds,
 });
+const splitDragging = ref(false);
+const splitPanes = useSheetSplitPanes({
+  getSheetId: () => props.sheet.id,
+  getViewMode: () => props.viewMode,
+  getFreezePanes: () => effectiveFreeze.value,
+  getLayout: () => layout.value,
+  getViewportSize: () => viewportSize,
+  getScrollPosition: () => scrollPosition,
+  getCellOffset: (address) => layout.value.getCellRect(address),
+});
+watch(
+  splitPanes.splitActive,
+  (active) => {
+    emit("splitActiveChange", active);
+  },
+  { immediate: true, flush: "sync" },
+);
 const quickToolsAvailable = computed(
   () =>
     props.viewMode === "normal" &&
@@ -1502,7 +1544,9 @@ const activeCellRect = computed(
       height: 0,
     },
 );
-const selectedRangeRects = computed(() => layout.value.getRangeFragments(selectedRange.value));
+const selectedRangeRects = computed(() =>
+  selectedRanges.value.flatMap((range) => layout.value.getRangeFragments(range)),
+);
 
 function fitSelectionToViewport(): void {
   const range = selectedRange.value;
@@ -1630,6 +1674,10 @@ const {
   clipboardMode,
   clipboardRange,
   cutDisabledReason,
+  pasteSpecialDialogOpen,
+  getPasteSpecialContext,
+  requestPasteSpecialDialog,
+  closePasteSpecialDialog,
   clearPendingClipboard,
   copySelection,
   cutSelection,
@@ -1637,6 +1685,7 @@ const {
   onCut,
   onPaste,
   pasteSelection,
+  pasteSpecial,
   pasteCapturedText,
   pasteFormatsSelection,
   pasteValuesSelection,
@@ -1679,6 +1728,8 @@ const {
     ownedClipboard.paste(targetSelection.active) ||
     floatingClipboard.pastePending(targetSelection.active),
   getSheet: () => props.sheet,
+  getWorkbook: () => props.workbook,
+  resolveSheetName: (sheetId) => props.workbook?.sheets.get(sheetId)?.name,
   getEvaluator: () => sheetEvaluator.value,
   getSelection: () => selection.value,
   getRevision: () => props.workbookRevision ?? 0,
@@ -1757,6 +1808,7 @@ const clipboardRangeRects = computed(() =>
 
 const {
   state: fillSession,
+  pendingContextFill,
   handlePoint: fillHandlePoint,
   handleStyle: fillHandleStyle,
   optionsPosition: fillOptionsPosition,
@@ -1764,10 +1816,14 @@ const {
   previewLabel: fillPreviewLabel,
   start: startFillDrag,
   doubleClick: doubleClickFill,
+  clearContextFill,
+  completeContextFill,
   selectMode: selectFillMode,
   fillSelection,
 } = useSheetAutoFill({
   getSheet: () => props.sheet,
+  getWorkbook: () => props.workbook,
+  getLocale: () => locale.value,
   getEvaluator: () => sheetEvaluator.value,
   getRevision: () => props.workbookRevision ?? 0,
   getRange: () => selectedRange.value,
@@ -1782,7 +1838,9 @@ const {
     !selectedImageId.value &&
     !dimensionResize.value &&
     !freezeDragging.value &&
+    !splitDragging.value &&
     !axisMoveDrag.value &&
+    !isMultiRange.value &&
     getSelectionMode(selection.value) === "cells",
   getLayout: () => layout.value,
   getHeaderSize: () => headerSize.value,
@@ -1961,6 +2019,7 @@ const {
   getNextVisibleColumn,
   navigateToCell,
   navigateToRange,
+  navigateToRanges,
   moveSelection,
   moveToDataEdge,
   moveToSheetEdge,
@@ -2080,6 +2139,9 @@ const {
   pasteSelection,
   pasteValuesSelection,
   pasteFormatsSelection,
+  openPasteSpecial: () => {
+    requestPasteSpecialDialog();
+  },
   openImagePreview,
   onInsertAxis: props.actions.cells.insertAxis,
   onDeleteAxis: props.actions.cells.deleteAxis,
@@ -2168,7 +2230,9 @@ const selectionBorderDrag = useSelectionBorderDrag({
     !selectedImageId.value &&
     !dimensionResize.value &&
     !freezeDragging.value &&
+    !splitDragging.value &&
     !axisMoveDrag.value &&
+    !isMultiRange.value &&
     getSelectionMode(selection.value) === "cells",
   hasFillHandle: () => Boolean(fillHandlePoint.value),
   onBeforeStart: () => {
@@ -2206,6 +2270,7 @@ const {
   t,
   selection,
   selectedRange,
+  selectedRanges,
   activeCell,
   layout,
   geometry,
@@ -2296,7 +2361,20 @@ const {
     Boolean(props.shapeTextEditSnapshot && props.shapeTextEditCallbacks?.isActive()),
   commitShapeTextEdit: () => props.shapeTextEditCallbacks?.commit() ?? true,
   flushPendingEquationEdit,
-  onCellMouseDown: (address, event) => onCellMouseDown(address, event),
+  onCellMouseDown: (address, event) => {
+    if (splitPanes.splitActive.value && scrollerRef.value) {
+      const point = clientPointToElementSurface(
+        { x: event.clientX, y: event.clientY },
+        scrollerRef.value,
+        scale.value,
+      );
+      splitPanes.focusPaneAtPoint({
+        x: Math.min(Math.max(point.x, 0), Math.max(0, viewportSize.width - 1)),
+        y: Math.min(Math.max(point.y, 0), Math.max(0, viewportSize.height - 1)),
+      });
+    }
+    onCellMouseDown(address, event);
+  },
   onCellDoubleClick,
   openCellContextMenu: (address, event) => openCellContextMenu(address, event),
   onEditorKeydown: (event) => onEditorKeydown(event),
@@ -2564,6 +2642,7 @@ const onEditorKeydown = createSheetGridEditorKeydownHandler({
   rowHeaderWidth: ROW_HEADER_WIDTH,
   getSheet: () => props.sheet,
   getSelection: () => selection.value,
+  getSelectionRanges: () => selectedRanges.value,
   getSelectedRange: () => selectedRange.value,
   getActiveCell: () => activeCell.value,
   getLayout: () => layout.value,
@@ -2623,6 +2702,7 @@ const onEditorKeydown = createSheetGridEditorKeydownHandler({
   onUnlockRange: props.actions.cells.unlockRange,
   onFlashFill: props.actions.data.flashFill,
   onClearCells: props.actions.cells.clearCells,
+  onClearSelections: props.actions.cells.clearSelections,
   onEditNote: props.actions.notes.edit,
   onFillSelectionRange: () => {
     finishEdit(selection.value, true, {
@@ -2644,6 +2724,9 @@ const onEditorKeydown = createSheetGridEditorKeydownHandler({
   onPasteValues: () => {
     void pasteValuesSelection();
     emit("pasteValues");
+  },
+  onOpenPasteSpecial: () => {
+    requestPasteSpecialDialog();
   },
   onRecalculate: props.actions.data.recalculate,
   onInsertSheet: props.actions.workbook.insertSheet,
@@ -2863,10 +2946,85 @@ defineExpose({
   hasPendingEdit,
   navigateToCell,
   navigateToRange,
+  navigateToRanges,
+  toggleSplit: toggleSplitPanes,
+  clearSplit: splitPanes.clearSplit,
   selectFloatingImage,
   scrollHorizontally,
   fitSelectionToViewport,
 });
+function toggleSplitPanes(): void {
+  splitPanes.toggleSplit(activeCell.value, viewportSize, effectiveFreeze.value, () =>
+    props.actions.cells.freezeChange({ rows: 0, columns: 0 }),
+  );
+}
+function onGridWheel(event: WheelEvent): void {
+  if (splitPanes.splitActive.value && !event.ctrlKey && !event.metaKey && scrollerRef.value) {
+    const horizontalDelta = event.deltaX || (event.shiftKey ? event.deltaY : 0);
+    const verticalDelta = event.shiftKey ? 0 : event.deltaY;
+    if (!horizontalDelta && !verticalDelta) return;
+    event.preventDefault();
+    const horizontalUnit =
+      event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewportSize.width : 1 / scale.value;
+    const verticalUnit =
+      event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewportSize.height : 1 / scale.value;
+    const point = clientPointToElementSurface(
+      { x: event.clientX, y: event.clientY },
+      scrollerRef.value,
+      scale.value,
+    );
+    splitPanes.scrollSplitPaneByPoint(
+      {
+        x: Math.min(Math.max(point.x, 0), Math.max(0, viewportSize.width - 1)),
+        y: Math.min(Math.max(point.y, 0), Math.max(0, viewportSize.height - 1)),
+      },
+      horizontalDelta * horizontalUnit,
+      verticalDelta * verticalUnit,
+      layout.value.getTotalSize(),
+      viewportSize,
+    );
+    return;
+  }
+  onWheel(event);
+}
+function handlePasteSpecialConfirm(specialOptions: GridPasteSpecialOptions): void {
+  closePasteSpecialDialog();
+  void pasteSpecial(specialOptions);
+  focusEditor();
+}
+function handlePasteSpecialCancel(): void {
+  closePasteSpecialDialog();
+  focusEditor();
+}
+function handleFillDragContextMode(mode: CellFillMode): void {
+  const pending = pendingContextFill.value;
+  if (!pending) return;
+  const result = props.applyFillMode?.(pending.plan, mode) ?? {
+    ok: false,
+    reason: "failed" as const,
+  };
+  completeContextFill(pending, result);
+}
+function handleFillDragContextTrend(trend: "linear" | "growth"): void {
+  const pending = pendingContextFill.value;
+  if (!pending) return;
+  const result = props.applyFillTrend?.(pending.plan, trend) ?? {
+    ok: false,
+    reason: "failed" as const,
+  };
+  completeContextFill(pending, result);
+}
+function handleFillDragContextFlashFill(): void {
+  const pending = pendingContextFill.value;
+  if (!pending) return;
+  const result = props.applyFillFlash?.(pending.plan) ?? { ok: false, reason: "failed" as const };
+  completeContextFill(pending, result);
+}
+function handleFillDragContextClose(restoreFocus: boolean): void {
+  clearContextFill();
+  props.cancelFillContext?.();
+  if (restoreFocus) focusEditor();
+}
 const drawingActions = {
   ...props.actions.drawings,
   clipboardCopy: () => emit("clipboardCopy"),
@@ -2932,7 +3090,7 @@ const pageLayoutActions = {
     :aria-rowcount="renderExtent.rowCount"
     :aria-colcount="renderExtent.columnCount"
     aria-multiselectable="true"
-    @wheel="onWheel"
+    @wheel="onGridWheel"
     @keydown.capture="onGridKeydown"
     @copy.capture="onImageCopy"
     @cut.capture="onImageCut"
@@ -2949,6 +3107,25 @@ const pageLayoutActions = {
       @drag-change="freezeDragging = $event"
       @preview-change="freezePreview = $event"
       @visual-state-change="freezeHandleState = $event"
+    />
+    <SheetSplitHandles
+      v-if="splitPanes.split.value && viewMode === 'normal'"
+      :split="splitPanes.split.value"
+      :header-size="headerSize"
+      :viewport-size="viewportSize"
+      :content-size="layout.getTotalSize()"
+      :root-element="rootRef"
+      :disabled="Boolean(axisMoveDrag) || Boolean(freezeDragging)"
+      @split-position-change="splitPanes.setSplitPosition($event, viewportSize)"
+      @clear-axis="splitPanes.clearSplitAxis($event)"
+      @scroll-axis="
+        splitPanes.setSplitAxisScroll({
+          ...$event,
+          contentSize: layout.getTotalSize(),
+          viewportSize,
+        })
+      "
+      @drag-change="splitDragging = $event"
     />
     <div
       ref="scrollerRef"
@@ -3152,6 +3329,28 @@ const pageLayoutActions = {
       :available-modes="fillSession.availableModes"
       :scale="scale"
       @select="selectFillMode"
+    />
+    <SheetFillDragContextMenu
+      v-if="pendingContextFill"
+      :client-x="pendingContextFill.clientX"
+      :client-y="pendingContextFill.clientY"
+      :available-modes="pendingContextFill.plan.availableModes"
+      :linear-trend-available="pendingContextFill.linearTrendAvailable"
+      :growth-trend-available="pendingContextFill.growthTrendAvailable"
+      :flash-fill-available="pendingContextFill.flashFillAvailable"
+      @select-mode="handleFillDragContextMode"
+      @select-trend="handleFillDragContextTrend"
+      @select-flash-fill="handleFillDragContextFlashFill"
+      @close="handleFillDragContextClose"
+    />
+    <PasteSpecialDialog
+      v-if="pasteSpecialDialogOpen"
+      :visible="pasteSpecialDialogOpen"
+      :local-copy="getPasteSpecialContext().localCopy"
+      :cut-mode="getPasteSpecialContext().cutMode"
+      :can-link="getPasteSpecialContext().canLink"
+      @confirm="handlePasteSpecialConfirm"
+      @cancel="handlePasteSpecialCancel"
     />
     <span v-if="fillPreviewLabel" class="ui-visually-hidden" role="status">{{
       fillPreviewLabel

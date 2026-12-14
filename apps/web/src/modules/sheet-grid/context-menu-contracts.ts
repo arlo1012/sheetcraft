@@ -8,7 +8,13 @@ import type {
 import type { SelectionCellStyleState } from "@sheetcraft/core/style-state";
 import type { HomeDataToolState, MergeCellsState } from "../home-tools/components/data-tool-state";
 
-export type SheetClipboardAction = "cut" | "copy" | "paste" | "paste-values" | "paste-formats";
+export type SheetClipboardAction =
+  | "cut"
+  | "copy"
+  | "paste"
+  | "paste-values"
+  | "paste-formats"
+  | "paste-special";
 export type SheetClipboardHandler = (action: SheetClipboardAction) => void | Promise<void>;
 
 export type SheetContextMenuState = {

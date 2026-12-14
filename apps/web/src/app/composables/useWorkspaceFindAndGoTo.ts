@@ -119,6 +119,14 @@ export function useWorkspaceFindAndGoTo(options: WorkspaceFindAndGoToOptions) {
     if (options.cellEditSession.finish()) workbookFind.selectResult(result);
   }
 
+  function selectAllFindResults(): void {
+    if (options.cellEditSession.finish()) workbookFind.selectAllMatches();
+  }
+
+  function selectAllGoToResults(): void {
+    if (options.cellEditSession.finish()) workbookGoTo.selectAllResults();
+  }
+
   function configureFindFormat(target: "find" | "replace" = "find"): void {
     if (!options.cellEditSession.finish()) return;
     findFormatTarget.value = target;
@@ -201,6 +209,8 @@ export function useWorkspaceFindAndGoTo(options: WorkspaceFindAndGoToOptions) {
     runGoTo,
     selectGoToResult,
     selectFindResult,
+    selectAllFindResults,
+    selectAllGoToResults,
     configureFindFormat,
     confirmFindFormat,
     pickFindFormat,

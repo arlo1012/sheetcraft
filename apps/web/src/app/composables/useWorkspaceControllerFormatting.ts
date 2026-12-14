@@ -11,6 +11,7 @@ import {
   createApplyCellBordersCommand,
   createApplyCellFormatCommand,
   createApplyCellStyleCommand,
+  createBatchCommandsCommand,
   createClearSheetConditionalFormatsCommand,
   createConvertCellValueTypeCommand,
   createMergeCellsCommand,
@@ -109,6 +110,7 @@ type WorkspaceControllerFormattingOptions = {
   activeSheet: ComputedRef<Sheet>;
   activeAddress: ComputedRef<CellAddress>;
   activeSelectionRange: ComputedRef<CellRange>;
+  activeSelectionRanges?: ComputedRef<readonly CellRange[]>;
   activeSheetEvaluator: ComputedRef<SheetEvaluator>;
   isFormattingSupported: ComputedRef<boolean>;
   mergeState: ComputedRef<MergeCellsState>;
@@ -144,6 +146,11 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
     formatPainterSource,
     locale,
   } = options;
+
+  function getTargetRanges(): readonly CellRange[] {
+    const ranges = options.activeSelectionRanges?.value;
+    return ranges && ranges.length > 0 ? ranges : [activeSelectionRange.value];
+  }
 
   function mergeSelection(mode: CellMergeMode = "all"): void {
     if (!(mergeState.value.availableModes?.[mode] ?? mergeState.value.canMerge)) {
@@ -188,10 +195,15 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
       options.showWorkspaceStatus({ key: "format.selectionTooLarge" });
       return;
     }
-    options.execute(
-      createApplyCellStyleCommand(activeSheet.value.id, activeSelectionRange.value, patch),
-      "format.cells",
-    );
+    const ranges = getTargetRanges();
+    const sheetId = activeSheet.value.id;
+    const command =
+      ranges.length > 1
+        ? createBatchCommandsCommand(
+            ranges.map((range) => createApplyCellStyleCommand(sheetId, range, patch)),
+          )
+        : createApplyCellStyleCommand(sheetId, ranges[0]!, patch);
+    options.execute(command, "format.cells");
     options.clearWorkspaceStatus();
   }
 
@@ -237,10 +249,15 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
       options.showWorkspaceStatus({ key: "format.selectionTooLarge" });
       return;
     }
-    options.execute(
-      createApplyCellBordersCommand(activeSheet.value.id, activeSelectionRange.value, action),
-      "format.borders",
-    );
+    const ranges = getTargetRanges();
+    const sheetId = activeSheet.value.id;
+    const command =
+      ranges.length > 1
+        ? createBatchCommandsCommand(
+            ranges.map((range) => createApplyCellBordersCommand(sheetId, range, action)),
+          )
+        : createApplyCellBordersCommand(sheetId, ranges[0]!, action);
+    options.execute(command, "format.borders");
     options.clearWorkspaceStatus();
   }
 
@@ -323,11 +340,18 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
   function clearConditionalFormats(scope: "selection" | "sheet"): boolean {
     const sheet = activeSheet.value;
     if (sheet.properties.protected) return false;
+    if (scope === "selection") {
+      const ranges = getTargetRanges();
+      const command =
+        ranges.length > 1
+          ? createBatchCommandsCommand(
+              ranges.map((range) => createClearSheetConditionalFormatsCommand(sheet.id, range)),
+            )
+          : createClearSheetConditionalFormatsCommand(sheet.id, ranges[0]!);
+      return options.execute(command, "format.cells");
+    }
     return options.execute(
-      createClearSheetConditionalFormatsCommand(
-        sheet.id,
-        scope === "selection" ? activeSelectionRange.value : undefined,
-      ),
+      createClearSheetConditionalFormatsCommand(sheet.id, undefined),
       "format.cells",
     );
   }
@@ -375,12 +399,17 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
       options.showWorkspaceStatus({ key: "format.selectionTooLarge" });
       return;
     }
-    options.execute(
-      createApplyCellFormatCommand(activeSheet.value.id, activeSelectionRange.value, {
-        borderFormat: patch,
-      }),
-      "format.borders",
-    );
+    const ranges = getTargetRanges();
+    const sheetId = activeSheet.value.id;
+    const command =
+      ranges.length > 1
+        ? createBatchCommandsCommand(
+            ranges.map((range) =>
+              createApplyCellFormatCommand(sheetId, range, { borderFormat: patch }),
+            ),
+          )
+        : createApplyCellFormatCommand(sheetId, ranges[0]!, { borderFormat: patch });
+    options.execute(command, "format.borders");
     options.clearWorkspaceStatus();
   }
 
@@ -389,14 +418,17 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
       options.showWorkspaceStatus({ key: "format.selectionTooLarge" });
       return;
     }
-    options.execute(
-      createAdjustCellNumberFormatDecimalsCommand(
-        activeSheet.value.id,
-        activeSelectionRange.value,
-        delta,
-      ),
-      "format.cells",
-    );
+    const ranges = getTargetRanges();
+    const sheetId = activeSheet.value.id;
+    const command =
+      ranges.length > 1
+        ? createBatchCommandsCommand(
+            ranges.map((range) =>
+              createAdjustCellNumberFormatDecimalsCommand(sheetId, range, delta),
+            ),
+          )
+        : createAdjustCellNumberFormatDecimalsCommand(sheetId, ranges[0]!, delta);
+    options.execute(command, "format.cells");
     options.clearWorkspaceStatus();
   }
 
@@ -405,10 +437,15 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
       options.showWorkspaceStatus({ key: "format.selectionTooLarge" });
       return;
     }
-    options.execute(
-      createAdjustCellIndentCommand(activeSheet.value.id, activeSelectionRange.value, delta),
-      "format.cells",
-    );
+    const ranges = getTargetRanges();
+    const sheetId = activeSheet.value.id;
+    const command =
+      ranges.length > 1
+        ? createBatchCommandsCommand(
+            ranges.map((range) => createAdjustCellIndentCommand(sheetId, range, delta)),
+          )
+        : createAdjustCellIndentCommand(sheetId, ranges[0]!, delta);
+    options.execute(command, "format.cells");
     options.clearWorkspaceStatus();
   }
 

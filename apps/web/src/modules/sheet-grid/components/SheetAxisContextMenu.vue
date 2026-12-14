@@ -5,6 +5,7 @@ import {
   PanelLeftDashed,
   PanelRightDashed,
   BarChart3,
+  ClipboardList,
   Delete,
   Eraser,
   RemoveFormatting,
@@ -17,7 +18,7 @@ import {
 import { computed, ref } from "vue";
 import type { CellRange, Sheet, SheetDimensionAxis } from "@sheetcraft/core/workbook";
 import type { FloatingReference } from "../../../shared/floating/useFloatingPanel";
-import { useAppI18n } from "../../../shared/i18n";
+import { useAppI18n, type MessageKey, type MessageParams } from "../../../shared/i18n";
 import { useContextMenu } from "../../../shared/menu/useContextMenu";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
 import MenuSeparator from "../../../shared/menu/MenuSeparator.vue";
@@ -65,6 +66,9 @@ const emit = defineEmits<{
   close: [restoreFocus: boolean];
 }>();
 const { t } = useAppI18n();
+function tr(key: string, params?: MessageParams): string {
+  return t(key as unknown as MessageKey, params);
+}
 const panelRef = ref<HTMLElement | null>(null);
 const menuSurfaceRef = ref<InstanceType<typeof MenuSurface> | null>(null);
 const isOpen = ref(true);
@@ -112,6 +116,16 @@ function dispatch(action: SheetContextAction): void {
 function onKeydown(event: KeyboardEvent): void | Promise<void> {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
     return;
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === "v"
+  ) {
+    event.preventDefault();
+    if (!props.readOnly && !props.pasteSpecialDisabled) return props.clipboard("paste-special");
+    return;
+  }
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
   const key = event.key.toLowerCase();
   if (key !== "c" && key !== "x" && key !== "v") return;
@@ -269,6 +283,14 @@ function requestClear(mode: "contents" | "formats" | "all"): void {
         >
         <MenuItem data-axis-action="clear-all" :disabled="readOnly" @select="requestClear('all')"
           ><template #icon><Eraser :size="16" /></template>{{ t("contextMenu.clearAll") }}</MenuItem
+        >
+        <MenuSeparator />
+        <MenuItem
+          data-axis-action="paste-special"
+          :disabled="readOnly || pasteSpecialDisabled"
+          @select="clipboard('paste-special')"
+          ><template #icon><ClipboardList :size="16" /></template>{{ tr("pasteSpecial.menuLabel")
+          }}<template #shortcut>Ctrl+Alt+V</template></MenuItem
         >
         <MenuSeparator />
         <MenuItem

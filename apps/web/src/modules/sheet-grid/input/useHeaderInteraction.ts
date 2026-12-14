@@ -26,7 +26,12 @@ const CONTROL_HIT_RADIUS = 10;
 const KEYBOARD_RESIZE_STEP = 8;
 
 export type HeaderInteractionCallbacks = Readonly<{
-  selectAxis: (axis: SheetDimensionAxis, index: number, shiftKey: boolean) => void;
+  selectAxis: (
+    axis: SheetDimensionAxis,
+    index: number,
+    shiftKey: boolean,
+    ctrlKey?: boolean,
+  ) => void;
   selectAll: () => void;
   resizeStart: (axis: SheetDimensionAxis, index: number, event: PointerEvent) => void;
   resize: (axis: SheetDimensionAxis, index: number, size: number) => void;
@@ -61,6 +66,17 @@ export type HeaderInteractionState = Readonly<{
   focused?: HeaderFocus;
 }>;
 
+function getAxisRanges(
+  axis: SheetDimensionAxis,
+  selection: HeaderSelectionState,
+): readonly { start: number; end: number }[] {
+  const explicit = axis === "row" ? selection.rowRanges : selection.columnRanges;
+  if (explicit) return explicit;
+  return axis === "row"
+    ? [{ start: selection.startRow, end: selection.endRow }]
+    : [{ start: selection.startColumn, end: selection.endColumn }];
+}
+
 function isAxisSelected(
   axis: SheetDimensionAxis,
   index: number,
@@ -68,12 +84,17 @@ function isAxisSelected(
 ): boolean {
   // An all-sheet selection highlights both headers, but it is not an axis drag
   // selection. A pointer on either header must first convert it to that axis.
+  if (selection.mode === "all") {
+    return false;
+  }
+  const explicitAxisRanges = axis === "row" ? selection.axisRowRanges : selection.axisColumnRanges;
+  if (explicitAxisRanges !== undefined) {
+    return explicitAxisRanges.some((range) => index >= range.start && index <= range.end);
+  }
   if (selection.mode !== (axis === "row" ? "rows" : "columns")) {
     return false;
   }
-  const start = axis === "row" ? selection.startRow : selection.startColumn;
-  const end = axis === "row" ? selection.endRow : selection.endColumn;
-  return index >= start && index <= end;
+  return getAxisRanges(axis, selection).some((range) => index >= range.start && index <= range.end);
 }
 
 function shouldShowBoundary(
@@ -83,9 +104,8 @@ function shouldShowBoundary(
   selection: HeaderSelectionState,
 ): boolean {
   if (!isAxisSelected(axis, index, selection)) return true;
-  const start = axis === "row" ? selection.startRow : selection.startColumn;
-  const end = axis === "row" ? selection.endRow : selection.endColumn;
-  return before ? index === start : index === end;
+  const neighbor = before ? index - 1 : index + 1;
+  return neighbor < 0 || !isAxisSelected(axis, neighbor, selection);
 }
 
 function isInControlRadius(point: Point, x: number, y: number): boolean {
@@ -337,15 +357,17 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
       options.callbacks.axisDragStart(axis, index, event);
       return hit;
     }
+    const ctrlKey = Boolean(event.ctrlKey || event.metaKey);
     if (
       options.getQuickTools().enabled &&
       isAxisSelected(axis, index, options.getSelection()) &&
-      !event.shiftKey
+      !event.shiftKey &&
+      !ctrlKey
     ) {
       options.callbacks.axisDragStart(axis, index, event);
       return hit;
     }
-    options.callbacks.selectAxis(axis, index, event.shiftKey);
+    options.callbacks.selectAxis(axis, index, event.shiftKey, ctrlKey);
     startHeaderDragSelection(axis, index, event, trigger);
     return hit;
   }
@@ -493,7 +515,13 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
     if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
       event.preventDefault();
       if (focused.action === "quickInsert") options.callbacks.quickInsert(axis, index);
-      else options.callbacks.selectAxis(axis, index, event.shiftKey);
+      else
+        options.callbacks.selectAxis(
+          axis,
+          index,
+          event.shiftKey,
+          Boolean(event.ctrlKey || event.metaKey),
+        );
       return true;
     }
     return false;

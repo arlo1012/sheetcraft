@@ -18,6 +18,7 @@ import {
   type ComponentPublicInstance,
 } from "vue";
 import {
+  createBatchCommandsCommand,
   createBatchSetCellContentsCommand,
   createFillSelectionContentCommand,
   DataFillError,
@@ -81,6 +82,7 @@ import {
   createCellSelection,
   getSelectionMode,
   getSelectionRange,
+  getSelectionRanges,
   isSingleLogicalCellSelection,
   moveCellSelection,
   type SelectionMode,
@@ -130,6 +132,9 @@ export type SheetGridNavigator = {
   handleReferenceKeydown?(event: KeyboardEvent): boolean;
   navigateToCell(address: CellAddress): void;
   navigateToRange?(range: CellRange): void;
+  navigateToRanges?(ranges: readonly CellRange[], active?: CellAddress): void;
+  toggleSplit?(): void;
+  clearSplit?(): void;
   selectDrawing?(id: string | null): void;
   selectFloatingImage?(id: string | null): void;
   scrollHorizontally?(position: number, allowExpansion?: boolean): void;
@@ -210,6 +215,12 @@ export function useSpreadsheetWorkspaceController(
       ? getSelectionRange(selection)
       : { start: { ...activeAddress.value }, end: { ...activeAddress.value } };
   });
+  const activeSelectionRanges = computed<CellRange[]>(() => {
+    const selection = activeSheetViewState.value?.selection;
+    return selection
+      ? getSelectionRanges(selection)
+      : [{ start: { ...activeAddress.value }, end: { ...activeAddress.value } }];
+  });
   const activeSelectionMode = computed<SelectionMode>(() =>
     activeSheetViewState.value ? getSelectionMode(activeSheetViewState.value.selection) : "cells",
   );
@@ -217,10 +228,11 @@ export function useSpreadsheetWorkspaceController(
     activeAddress,
     isDragging: selectionDragging,
     range: activeSelectionRange,
+    ranges: activeSelectionRanges,
     selectionMode: activeSelectionMode,
   });
   const isFormattingSupported = computed(() =>
-    isCellStyleRangeSupported(activeSelectionRange.value),
+    activeSelectionRanges.value.every((range) => isCellStyleRangeSupported(range)),
   );
   const activeSelectionStyle = computed(() => {
     void workbookVersion.value;
@@ -232,11 +244,9 @@ export function useSpreadsheetWorkspaceController(
   });
   const activeSelectionSummary = computed(() => {
     void workbookVersion.value;
-    return getSelectionSummary(
-      activeSheet.value,
-      toolbarSelection.value.range,
-      activeSheetEvaluator.value,
-    );
+    const snapshot = toolbarSelection.value;
+    const target = snapshot.ranges && snapshot.ranges.length > 1 ? snapshot.ranges : snapshot.range;
+    return getSelectionSummary(activeSheet.value, target, activeSheetEvaluator.value);
   });
   const {
     dataToolState,
@@ -509,6 +519,20 @@ export function useSpreadsheetWorkspaceController(
     execute(createClearCellRangeCommand(activeSheet.value.id, range), "cells.clear");
   }
 
+  function clearSelections(ranges: readonly CellRange[]): void {
+    if (ranges.length <= 1) {
+      clearCells(ranges[0] ?? activeSelectionRange.value);
+      return;
+    }
+    const sheetId = activeSheet.value.id;
+    execute(
+      createBatchCommandsCommand(
+        ranges.map((range) => createClearCellRangeCommand(sheetId, range)),
+      ),
+      "cells.clear",
+    );
+  }
+
   function autoSum(): void {
     const target = activeAddress.value;
     const evaluator = activeSheetEvaluator.value;
@@ -556,6 +580,7 @@ export function useSpreadsheetWorkspaceController(
     activeSheet,
     activeAddress,
     activeSelectionRange,
+    activeSelectionRanges,
     activeSheetEvaluator,
     isFormattingSupported,
     mergeState,
@@ -579,7 +604,17 @@ export function useSpreadsheetWorkspaceController(
     insertAxis,
     deleteAxis,
     moveAxis,
+    groupedSheetIds,
+    sheetGroupAnchorId,
+    isGrouped,
     selectSheet,
+    selectSheetGroup,
+    selectAllVisibleSheets,
+    ungroupSheets,
+    hideGroupedSheets,
+    deleteGroupedSheets,
+    colorGroupedSheets,
+    unhideSelectedSheets,
     updateSheetProperties,
     restoreSheet,
     addSheet,
@@ -604,15 +639,31 @@ export function useSpreadsheetWorkspaceController(
     left: SheetGridViewState["selection"],
     right: SheetGridViewState["selection"],
   ): boolean {
-    return (
-      left.mode === right.mode &&
-      left.active.row === right.active.row &&
-      left.active.column === right.active.column &&
-      left.anchor.row === right.anchor.row &&
-      left.anchor.column === right.anchor.column &&
-      left.focus.row === right.focus.row &&
-      left.focus.column === right.focus.column
-    );
+    if (
+      left.mode !== right.mode ||
+      left.active.row !== right.active.row ||
+      left.active.column !== right.active.column ||
+      left.anchor.row !== right.anchor.row ||
+      left.anchor.column !== right.anchor.column ||
+      left.focus.row !== right.focus.row ||
+      left.focus.column !== right.focus.column
+    ) {
+      return false;
+    }
+    const leftAdditional = left.additionalRanges ?? [];
+    const rightAdditional = right.additionalRanges ?? [];
+    if (leftAdditional.length !== rightAdditional.length) {
+      return false;
+    }
+    return leftAdditional.every((range, index) => {
+      const other = rightAdditional[index]!;
+      return (
+        range.start.row === other.start.row &&
+        range.start.column === other.start.column &&
+        range.end.row === other.end.row &&
+        range.end.column === other.end.column
+      );
+    });
   }
 
   function updateActiveSheetViewState(viewState: SheetGridViewState): void {
@@ -863,6 +914,8 @@ export function useSpreadsheetWorkspaceController(
           gridRef.value?.navigateToCell(result.address);
       });
     },
+    selectSheet,
+    navigateToRanges: (ranges, active) => gridRef.value?.navigateToRanges?.(ranges, active),
     feedback: (feedback) => (feedback ? showWorkspaceStatus(feedback) : clearWorkspaceStatus()),
   });
   const searchQuery = workbookFind.query;
@@ -872,6 +925,7 @@ export function useSpreadsheetWorkspaceController(
     getSelection: () => activeSelectionRange.value,
     getAddress: () => activeAddress.value,
     getEvaluator,
+    navigateToRanges: (ranges, active) => gridRef.value?.navigateToRanges?.(ranges, active),
     navigate: (sheetId, target) => {
       const navigate = () => {
         if (gridRef.value?.navigateToRange) gridRef.value.navigateToRange(target.range);
@@ -905,6 +959,10 @@ export function useSpreadsheetWorkspaceController(
 
   function fitSelectionToViewport(): void {
     gridRef.value?.fitSelectionToViewport?.();
+  }
+
+  function toggleSplit(): void {
+    gridRef.value?.toggleSplit?.();
   }
 
   function setSelectionDragging(dragging: boolean): void {
@@ -947,6 +1005,7 @@ export function useSpreadsheetWorkspaceController(
     activeCellInput,
     activeSheetEvaluator,
     activeSelectionRange,
+    activeSelectionRanges,
     activeSelectionMode,
     selectionDragging: readonly(selectionDragging),
     setSelectionDragging,
@@ -972,6 +1031,7 @@ export function useSpreadsheetWorkspaceController(
     pasteCells,
     showClipboardFeedback,
     clearCells,
+    clearSelections,
     autoSum,
     sortSelection,
     applyFilter,
@@ -1000,7 +1060,17 @@ export function useSpreadsheetWorkspaceController(
     insertAxis,
     deleteAxis,
     moveAxis,
+    groupedSheetIds,
+    sheetGroupAnchorId,
+    isGrouped,
     selectSheet,
+    selectSheetGroup,
+    selectAllVisibleSheets,
+    ungroupSheets,
+    hideGroupedSheets,
+    deleteGroupedSheets,
+    colorGroupedSheets,
+    unhideSelectedSheets,
     updateSheetProperties,
     restoreSheet,
     addSheet,
@@ -1008,6 +1078,7 @@ export function useSpreadsheetWorkspaceController(
     renameSheet,
     deleteSheet,
     moveSheet,
+    toggleSplit,
     updateActiveSheetViewState,
     navigateToAddress,
     traverseFromFormulaBar,

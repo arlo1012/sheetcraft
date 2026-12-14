@@ -1,8 +1,20 @@
 import { computed, ref, shallowRef, type ComputedRef, type Ref } from "vue";
 import { columnIndexToLabel } from "@sheetcraft/core/coordinates";
-import type { CellAddress, CellRange, Sheet, SheetDimensionAxis } from "@sheetcraft/core/workbook";
+import {
+  MAX_SHEET_COLUMNS,
+  MAX_SHEET_ROWS,
+  type CellAddress,
+  type CellRange,
+  type Sheet,
+  type SheetDimensionAxis,
+} from "@sheetcraft/core/workbook";
 import type { Point, SheetGeometry } from "@sheetcraft/sheet-engine/geometry";
-import { getSelectionMode, type CellSelection } from "@sheetcraft/sheet-engine/selection";
+import {
+  getSelectionMode,
+  getSelectionRanges,
+  normalizeCellRange,
+  type CellSelection,
+} from "@sheetcraft/sheet-engine/selection";
 import type {
   SheetViewportLayout,
   SheetViewportRangeFragment,
@@ -18,6 +30,7 @@ import type {
   SheetFreezeHandlesOverlay,
   SheetOverlayState,
 } from "../rendering/overlay-types";
+import type { HeaderSelectionState } from "../rendering/header-painter";
 import type { DimensionResizeState } from "./useDimensionResize";
 
 export type UseSheetGridOverlayStateOptions = {
@@ -25,6 +38,7 @@ export type UseSheetGridOverlayStateOptions = {
   t: (key: MessageKey, params?: Record<string, string | number>) => string;
   selection: Ref<CellSelection>;
   selectedRange: ComputedRef<CellRange>;
+  selectedRanges?: ComputedRef<readonly CellRange[]>;
   activeCell: ComputedRef<CellAddress>;
   layout: ComputedRef<SheetViewportLayout>;
   geometry: ComputedRef<SheetGeometry>;
@@ -54,8 +68,8 @@ export type UseSheetGridOverlayStateOptions = {
   axisOperationPreview: ComputedRef<SheetAxisOperationOverlay | undefined>;
   axisMoveDrag: Ref<unknown>;
   dimensionResize: Ref<DimensionResizeState | undefined>;
-  onRowHeaderSelect: (payload: { row: number; shiftKey: boolean }) => void;
-  onColumnHeaderSelect: (payload: { column: number; shiftKey: boolean }) => void;
+  onRowHeaderSelect: (payload: { row: number; shiftKey: boolean; ctrlKey?: boolean }) => void;
+  onColumnHeaderSelect: (payload: { column: number; shiftKey: boolean; ctrlKey?: boolean }) => void;
   onCornerClick: () => void;
   onDimensionResizeStart: (
     axis: SheetDimensionAxis,
@@ -82,21 +96,67 @@ export type UseSheetGridOverlayStateOptions = {
   getSurfacePoint: (event: MouseEvent) => Point;
 };
 
+function getWholeAxisRanges(
+  selection: CellSelection,
+  axis: SheetDimensionAxis,
+): readonly { start: number; end: number }[] {
+  const mode = getSelectionMode(selection);
+  const ranges: { start: number; end: number }[] = [];
+  for (const range of selection.additionalRanges ?? []) {
+    const normalized = normalizeCellRange(range.start, range.end);
+    const isWholeRows =
+      normalized.start.column === 0 && normalized.end.column === MAX_SHEET_COLUMNS - 1;
+    const isWholeColumns = normalized.start.row === 0 && normalized.end.row === MAX_SHEET_ROWS - 1;
+    if (axis === "row" && isWholeRows && !isWholeColumns) {
+      ranges.push({ start: normalized.start.row, end: normalized.end.row });
+    } else if (axis === "column" && isWholeColumns && !isWholeRows) {
+      ranges.push({ start: normalized.start.column, end: normalized.end.column });
+    }
+  }
+  if (axis === "row" && mode === "rows") {
+    const primary = normalizeCellRange(selection.anchor, selection.focus);
+    ranges.push({ start: primary.start.row, end: primary.end.row });
+  } else if (axis === "column" && mode === "columns") {
+    const primary = normalizeCellRange(selection.anchor, selection.focus);
+    ranges.push({ start: primary.start.column, end: primary.end.column });
+  }
+  return ranges;
+}
+
 /**
  * Owns header interaction state, freeze-handle overlay state, live resize tooltip,
  * and merged grid overlay rects for SheetGrid.
  */
 export function useSheetGridOverlayState(options: UseSheetGridOverlayStateOptions) {
   const headerState = ref<HeaderInteractionState>({});
-  const headerSelection = computed(() => ({
-    startRow: options.selectedRange.value.start.row,
-    endRow: options.selectedRange.value.end.row,
-    startColumn: options.selectedRange.value.start.column,
-    endColumn: options.selectedRange.value.end.column,
-    mode: getSelectionMode(options.selection.value),
-    activeRow: options.activeCell.value.row,
-    activeColumn: options.activeCell.value.column,
-  }));
+  const resolvedSelectedRanges = computed<readonly CellRange[]>(() => {
+    if (options.selectedRanges) return options.selectedRanges.value;
+    return getSelectionRanges(options.selection.value, {
+      rowCount: options.renderExtent.value.rowCount,
+      columnCount: options.renderExtent.value.columnCount,
+    });
+  });
+  const headerSelection = computed<HeaderSelectionState>(() => {
+    const sel = options.selection.value;
+    const primaryRange = options.selectedRange.value;
+    const ranges = resolvedSelectedRanges.value;
+    return {
+      startRow: primaryRange.start.row,
+      endRow: primaryRange.end.row,
+      startColumn: primaryRange.start.column,
+      endColumn: primaryRange.end.column,
+      mode: getSelectionMode(sel),
+      activeRow: options.activeCell.value.row,
+      activeColumn: options.activeCell.value.column,
+      rowRanges: ranges.map((range) => ({ start: range.start.row, end: range.end.row })),
+      columnRanges: ranges.map((range) => ({
+        start: range.start.column,
+        end: range.end.column,
+      })),
+      axisRowRanges: getWholeAxisRanges(sel, "row"),
+      axisColumnRanges: getWholeAxisRanges(sel, "column"),
+    };
+  });
   const headerQuickTools = computed(() => ({
     enabled: options.headerQuickToolsEnabled.value,
     gutter: options.quickToolsGutter.value,
@@ -114,10 +174,10 @@ export function useSheetGridOverlayState(options: UseSheetGridOverlayStateOption
       headerState.value = headerInput.state;
     },
     callbacks: {
-      selectAxis: (axis, index, shiftKey) =>
+      selectAxis: (axis, index, shiftKey, ctrlKey) =>
         axis === "row"
-          ? options.onRowHeaderSelect({ row: index, shiftKey })
-          : options.onColumnHeaderSelect({ column: index, shiftKey }),
+          ? options.onRowHeaderSelect({ row: index, shiftKey, ctrlKey })
+          : options.onColumnHeaderSelect({ column: index, shiftKey, ctrlKey }),
       selectAll: options.onCornerClick,
       resizeStart: (axis, index, event) => options.onDimensionResizeStart(axis, { index, event }),
       resize: (axis, index, size) => options.onDimensionResizeRequest(axis, { index, size }),
@@ -151,8 +211,40 @@ export function useSheetGridOverlayState(options: UseSheetGridOverlayStateOption
   const freezePreview = shallowRef<SheetFreezeDragOverlay>();
   const freezeHandleState = shallowRef<SheetFreezeHandlesOverlay>();
 
+  function getClampedRangeFragments(range: CellRange): SheetViewportRangeFragment[] {
+    const rowCount = options.geometry.value.rowCount;
+    const columnCount = options.geometry.value.columnCount;
+    if (rowCount <= 0 || columnCount <= 0) return [];
+    const normalized = normalizeCellRange(range.start, range.end);
+    if (normalized.start.row >= rowCount || normalized.start.column >= columnCount) return [];
+    if (normalized.end.row < 0 || normalized.end.column < 0) return [];
+    return options.layout.value.getRangeFragments({
+      start: {
+        row: Math.max(0, normalized.start.row),
+        column: Math.max(0, normalized.start.column),
+      },
+      end: {
+        row: Math.min(rowCount - 1, normalized.end.row),
+        column: Math.min(columnCount - 1, normalized.end.column),
+      },
+    });
+  }
+
   const overlayState = computed<SheetOverlayState>(() => {
     const range = options.selectedRange.value;
+    const ranges = resolvedSelectedRanges.value;
+    const rangeRectGroups =
+      ranges.length <= 1 && !options.selectedRanges
+        ? options.selectedRangeRects.value.length
+          ? [options.selectedRangeRects.value]
+          : []
+        : ranges
+            .map((entry, index) =>
+              index === ranges.length - 1 && !options.selectedRanges
+                ? options.selectedRangeRects.value
+                : getClampedRangeFragments(entry),
+            )
+            .filter((group) => group.length > 0);
     const readingRects = !options.highlightEnabled()
       ? []
       : getSelectionMode(options.selection.value) !== "cells"
@@ -184,6 +276,7 @@ export function useSheetGridOverlayState(options: UseSheetGridOverlayStateOption
     return {
       activeRects: options.activeCellOutlineRects.value,
       rangeRects: options.selectedRangeRects.value,
+      rangeRectGroups,
       editing: options.isEditing.value,
       referenceGroups: options.formulaReferenceGroups.value,
       clipboardRects: options.clipboardRangeRects.value,

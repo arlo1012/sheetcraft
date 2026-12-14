@@ -1,6 +1,7 @@
 import { copySparklineGroups } from "@sheetcraft/core/sparklines";
+import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
-import { computed, shallowRef, watch, type ComputedRef } from "vue";
+import { computed, ref, shallowRef, watch, type ComputedRef } from "vue";
 import {
   getCellMatrixSize,
   getCellRangeContents,
@@ -9,10 +10,13 @@ import {
   parseTsvToCellTexts,
   serializeCellValuesToTsv,
   tileCellMatrix,
+  transposeMatrix,
+  type CellComputedValueMatrix,
   type CellContentMatrix,
   type CellNoteMatrix,
   type CellSparklineMatrix,
   type CellValueMatrix,
+  type GridPasteSpecialOptions,
   type PastePlan,
 } from "@sheetcraft/core/clipboard";
 import {
@@ -21,6 +25,7 @@ import {
   getCellContent,
   getCellHyperlink,
   getCellNamedStyle,
+  getDefaultColumnWidth,
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
   cloneCellHyperlink,
@@ -28,10 +33,13 @@ import {
   type CellHyperlink,
   type CellNamedStyleBinding,
   type CellRange,
+  type CellValue,
   type Sheet,
+  type SheetDataValidation,
   type SheetEvaluator,
+  type Workbook,
 } from "@sheetcraft/core/workbook";
-import { isFormulaError } from "@sheetcraft/core/formula";
+import { isFormulaError, type FormulaValue } from "@sheetcraft/core/formula";
 import { formatComputedValueForDisplay, parseCellInput } from "@sheetcraft/core/input";
 import { cloneCellStyle, type CellStyle } from "@sheetcraft/core/style";
 import {
@@ -41,6 +49,7 @@ import {
 import {
   getSelectionMode,
   getSelectionRange,
+  isMultiRangeSelection,
   type CellSelection,
 } from "@sheetcraft/sheet-engine/selection";
 import { createBrowserGridClipboardPort } from "./gridClipboardPort";
@@ -75,6 +84,13 @@ export type GridPastePlan = PastePlan & {
 
 export type GridPasteResult = { ok: true } | { ok: false; reason: GridClipboardFeedback };
 
+export type PasteSpecialContext = {
+  localCopy: boolean;
+  cutMode: boolean;
+  canLink: boolean;
+  canPaste: boolean;
+};
+
 export type GridPastePayload =
   | {
       kind: "all";
@@ -83,6 +99,7 @@ export type GridPastePayload =
       moveSource?: CellRange;
       /** Raw local source, retained to preserve formulas across an internal paste. */
       contents?: CellContentMatrix;
+      computedValues?: CellComputedValueMatrix;
       sourceRange?: CellRange;
       /** Physical source rows before filtered copies compact their value matrix. */
       sourceRows?: number[];
@@ -92,18 +109,34 @@ export type GridPastePayload =
       notes?: CellNoteMatrix;
       sparklines?: CellSparklineMatrix;
       conditionalFormats?: SheetConditionalFormatRule[];
+      dataValidations?: SheetDataValidation[];
+      columnWidths?: number[];
+      sourceSheetId?: string;
+      sourceSheetName?: string;
+      special?: GridPasteSpecialOptions;
       /** Original external TSV fields for Text-number-format targets. */
       rawTextValues?: string[][];
     }
-  | { kind: "values"; plan: GridPastePlan; rawTextValues?: string[][] }
+  | {
+      kind: "values";
+      plan: GridPastePlan;
+      rawTextValues?: string[][];
+      contents?: CellContentMatrix;
+      computedValues?: CellComputedValueMatrix;
+      sourceRange?: CellRange;
+      sourceRows?: number[];
+      special?: GridPasteSpecialOptions;
+    }
   | {
       kind: "formats";
       plan: GridPastePlan;
       styles: CellStyleMatrix;
       namedStyles?: CellNamedStyleMatrix;
       conditionalFormats?: SheetConditionalFormatRule[];
+      contents?: CellContentMatrix;
       sourceRange?: CellRange;
       sourceRows?: number[];
+      special?: GridPasteSpecialOptions;
     };
 
 type GridPasteKind = GridPastePayload["kind"];
@@ -130,22 +163,74 @@ export type GridClipboardFeedback =
 
 type PendingClipboard = {
   sheetId: string;
+  sourceSheetName: string;
   mode: "copy" | "cut";
   range: CellRange;
   token: string;
   text: string;
   contents: CellContentMatrix;
   values: CellValueMatrix;
+  computedValues: CellComputedValueMatrix;
   styles: CellStyleMatrix;
   namedStyles: CellNamedStyleMatrix;
   hyperlinks: CellHyperlinkMatrix;
   notes: CellNoteMatrix;
   sparklines: CellSparklineMatrix;
   conditionalFormats: SheetConditionalFormatRule[];
+  dataValidations: SheetDataValidation[];
+  columnWidths: number[];
   sourceRows?: number[];
   revision: number;
   localTokenWritten: boolean;
 };
+
+function cloneDataValidationRule(rule: SheetDataValidation): SheetDataValidation {
+  return {
+    ...rule,
+    range: normalizeCellRange(rule.range),
+    ...(rule.list ? { list: [...rule.list] } : {}),
+  };
+}
+
+function captureIntersectingDataValidations(
+  sheet: Sheet,
+  range: CellRange,
+  visibleRows: readonly number[],
+): SheetDataValidation[] {
+  return (sheet.dataValidations ?? [])
+    .filter((rule) => {
+      const normalized = normalizeCellRange(rule.range);
+      if (
+        normalized.end.row < range.start.row ||
+        normalized.start.row > range.end.row ||
+        normalized.end.column < range.start.column ||
+        normalized.start.column > range.end.column
+      ) {
+        return false;
+      }
+      return visibleRows.some((row) => row >= normalized.start.row && row <= normalized.end.row);
+    })
+    .map(cloneDataValidationRule);
+}
+
+function isLocalOnlySpecial(special: GridPasteSpecialOptions): boolean {
+  return (
+    Boolean(special.link) ||
+    special.what === "formulas" ||
+    special.what === "formats" ||
+    special.what === "notes" ||
+    special.what === "validations" ||
+    special.what === "column-widths" ||
+    special.what === "all-except-borders"
+  );
+}
+
+function specialToPasteKind(special: GridPasteSpecialOptions): GridPasteKind {
+  if (special.link) return "all";
+  if (special.what === "values") return "values";
+  if (special.what === "formats") return "formats";
+  return "all";
+}
 
 export function getCellRangeStyles(sheet: Sheet, range: CellRange): CellStyleMatrix {
   const startRow = Math.min(range.start.row, range.end.row);
@@ -199,6 +284,8 @@ export function getCellRangeHyperlinks(sheet: Sheet, range: CellRange): CellHype
 
 export function useGridClipboard(options: {
   getSheet: () => Sheet;
+  getWorkbook?: () => Workbook | undefined;
+  resolveSheetName?: (sheetId: string) => string | undefined;
   /** Uses workbook-scoped calculation when the caller owns a workbook. */
   getEvaluator?: () => SheetEvaluator;
   getSelection: () => CellSelection;
@@ -222,6 +309,7 @@ export function useGridClipboard(options: {
 }) {
   const clipboardPort = options.clipboardPort ?? createBrowserGridClipboardPort();
   const pendingClipboard = shallowRef<PendingClipboard | null>(null);
+  const pasteSpecialDialogOpen = ref(false);
   const rowVisibility = computed(() => {
     void options.getRevision?.();
     return createGridClipboardRowVisibility(options.getSheet(), options.getEvaluator?.());
@@ -240,6 +328,7 @@ export function useGridClipboard(options: {
   const cutDisabledReason = computed<GridClipboardFeedback | undefined>(() => {
     void options.getRevision?.();
     const selection = options.getSelection();
+    if (isMultiRangeSelection(selection)) return "rangeMismatch";
     const mode = getSelectionMode(selection);
     if (mode === "all") return "axisCopyUnsupported";
     const range =
@@ -272,6 +361,10 @@ export function useGridClipboard(options: {
     }
 
     const selection = options.getSelection();
+    if (isMultiRangeSelection(selection)) {
+      options.onFeedback("rangeMismatch");
+      return undefined;
+    }
     const selectionMode = getSelectionMode(selection);
     if (selectionMode === "all") {
       options.onFeedback("axisCopyUnsupported");
@@ -307,48 +400,67 @@ export function useGridClipboard(options: {
     const compressed = rows.length !== range.end.row - range.start.row + 1;
     const contents: CellContentMatrix = [];
     const values: CellValueMatrix = [];
+    const computedValues: CellComputedValueMatrix = [];
     const styles: CellStyleMatrix = [];
     const namedStyles: CellNamedStyleMatrix = [];
     const hyperlinks: CellHyperlinkMatrix = [];
     const notes: CellNoteMatrix = [];
     const sparklines: CellSparklineMatrix = [];
     const evaluator = options.getEvaluator?.() ?? createSheetEvaluator(sheet);
+    const columnCount = range.end.column - range.start.column + 1;
     for (const row of rows) {
       const rowRange = {
         start: { row, column: range.start.column },
         end: { row, column: range.end.column },
       };
       contents.push(getCellRangeContents(sheet, rowRange)[0]!);
-      values.push(
-        Array.from({ length: range.end.column - range.start.column + 1 }, (_, offset) => {
-          const address = { row, column: range.start.column + offset };
-          if (getCellContent(sheet, address)?.kind === "image") return null;
+      const rowValues: CellValue[] = [];
+      const rowComputedValues: FormulaValue[] = [];
+      for (let offset = 0; offset < columnCount; offset += 1) {
+        const address = { row, column: range.start.column + offset };
+        if (getCellContent(sheet, address)?.kind === "image") {
+          rowValues.push(null);
+          rowComputedValues.push(null);
+        } else {
           const value = evaluator.getComputedValue(address);
-          return isFormulaError(value) ? formatComputedValueForDisplay(value) : value;
-        }),
-      );
+          rowComputedValues.push(value);
+          rowValues.push(isFormulaError(value) ? formatComputedValueForDisplay(value) : value);
+        }
+      }
+      values.push(rowValues);
+      computedValues.push(rowComputedValues);
       styles.push(getCellRangeStyles(sheet, rowRange)[0]!);
       namedStyles.push(getCellRangeNamedStyles(sheet, rowRange)[0]!);
       hyperlinks.push(getCellRangeHyperlinks(sheet, rowRange)[0]!);
       notes.push(getCellRangeNotes(sheet, rowRange)[0]!);
       sparklines.push(getCellRangeSparklines(sheet, rowRange)[0]!);
     }
+    const defaultWidth = getDefaultColumnWidth(sheet);
+    const columnWidths = Array.from(
+      { length: columnCount },
+      (_, offset) => sheet.columnWidths.get(range.start.column + offset) ?? defaultWidth,
+    );
+    const dataValidations = captureIntersectingDataValidations(sheet, range, rows);
     const text = serializeCellValuesToTsv(values);
     const token = createToken();
     return {
-      sheetId: options.getSheet().id,
+      sheetId: sheet.id,
+      sourceSheetName: sheet.name,
       mode,
       range,
       token,
       text,
       contents,
       values,
+      computedValues,
       styles,
       namedStyles,
       hyperlinks,
       notes,
       sparklines,
       conditionalFormats: (sheet.conditionalFormats ?? []).map(cloneConditionalFormatRule),
+      dataValidations,
+      columnWidths,
       sourceRows: compressed ? rows : undefined,
       revision: getRevision(),
       localTokenWritten: false,
@@ -441,11 +553,46 @@ export function useGridClipboard(options: {
     if (options.isEditing() || options.isComposing()) {
       return false;
     }
-    if (getSelectionMode(options.getSelection()) === "all") {
+    const selection = options.getSelection();
+    if (isMultiRangeSelection(selection)) {
+      options.onFeedback("rangeMismatch");
+      return false;
+    }
+    if (getSelectionMode(selection) === "all") {
       options.onFeedback("axisPasteUnsupported");
       return false;
     }
     return true;
+  }
+
+  function resolvePendingSheetName(pending: PendingClipboard): string | undefined {
+    const activeSheet = options.getSheet();
+    if (pending.sheetId === activeSheet.id) return activeSheet.name;
+    const resolvedFromHook = options.resolveSheetName?.(pending.sheetId);
+    if (resolvedFromHook !== undefined) return resolvedFromHook;
+    const workbook = options.getWorkbook?.();
+    if (workbook) {
+      return workbook.sheets.get(pending.sheetId)?.name;
+    }
+    return pending.sourceSheetName;
+  }
+
+  function getPasteSpecialContext(): PasteSpecialContext {
+    const pending = pendingClipboard.value;
+    const cutMode = Boolean(pending?.mode === "cut");
+    const localCopy = Boolean(pending?.mode === "copy" && pending.localTokenWritten);
+    const selection = options.getSelection();
+    const canPasteTarget =
+      !options.isEditing() &&
+      !options.isComposing() &&
+      getSelectionMode(selection) !== "all" &&
+      !isMultiRangeSelection(selection);
+    return {
+      localCopy,
+      cutMode,
+      canLink: localCopy && !cutMode,
+      canPaste: canPasteTarget,
+    };
   }
 
   function cloneSelection(selection: CellSelection): CellSelection {
@@ -454,6 +601,14 @@ export function useGridClipboard(options: {
       anchor: { ...selection.anchor },
       focus: { ...selection.focus },
       mode: selection.mode,
+      ...(selection.additionalRanges
+        ? {
+            additionalRanges: selection.additionalRanges.map((range) => ({
+              start: { ...range.start },
+              end: { ...range.end },
+            })),
+          }
+        : {}),
     };
   }
 
@@ -583,13 +738,19 @@ export function useGridClipboard(options: {
     transfer: GridClipboardTransfer,
     selection: CellSelection,
     kind: GridPasteKind,
+    special?: GridPasteSpecialOptions,
   ): void {
     if (options.onPasteTransfer?.(transfer, selection, kind)) return;
     if (transfer.invalidFloatingImage) {
       options.onFeedback("pasteRejected");
       return;
     }
-    if (kind === "all" && (transfer.imageFile || transfer.floatingImage) && options.onPasteImage) {
+    if (
+      !special &&
+      kind === "all" &&
+      (transfer.imageFile || transfer.floatingImage) &&
+      options.onPasteImage
+    ) {
       options.onPasteImage(transfer, selection);
       return;
     }
@@ -602,197 +763,376 @@ export function useGridClipboard(options: {
       localToken &&
       localToken === pending.token,
     );
+    if (special && isMatchingLocalClipboard && pending?.mode === "cut") {
+      options.onFeedback("pasteRejected");
+      return;
+    }
     const matchingFormatSource =
       isMatchingLocalClipboard && pending?.mode === "copy" && pending.localTokenWritten
         ? pending
         : undefined;
-    if (kind === "formats" && !matchingFormatSource) {
-      options.onFeedback("formatsUnavailable");
+    if ((kind === "formats" || (special && isLocalOnlySpecial(special))) && !matchingFormatSource) {
+      options.onFeedback(
+        kind === "formats" && !special?.link ? "formatsUnavailable" : "pasteRejected",
+      );
+      return;
+    }
+    if (special?.what === "column-widths" && special.transpose) {
+      options.onFeedback("pasteRejected");
+      return;
+    }
+    const resolvedSourceSheetName = matchingFormatSource
+      ? resolvePendingSheetName(matchingFormatSource)
+      : undefined;
+    if (special?.link && resolvedSourceSheetName === undefined) {
+      options.onFeedback("pasteRejected");
       return;
     }
     const rawTextValues =
       !isMatchingLocalClipboard && text !== undefined ? parseTsvToCellTexts(text) : undefined;
-    const source = isMatchingLocalClipboard ? pending?.values : rawTextValues;
-    if (!source) {
+    const rawSource = isMatchingLocalClipboard ? pending?.values : rawTextValues;
+    if (!rawSource) {
       options.onFeedback("missingText");
       return;
     }
     const isLocalCut = Boolean(
-      kind === "all" && isMatchingLocalClipboard && pending?.mode === "cut",
+      !special && kind === "all" && isMatchingLocalClipboard && pending?.mode === "cut",
     );
     if (isLocalCut && pending?.revision !== getRevision()) {
       options.onFeedback("documentChanged");
       return;
     }
-    const size = getCellMatrixSize(source);
+    const transpose = Boolean(special?.transpose);
+    const decodedValues = rawTextValues
+      ? rawTextValues.map((row) => row.map(parseCellInput))
+      : rawSource;
+    const values = transpose ? transposeMatrix(decodedValues) : decodedValues;
+    const orientedRawTextValues =
+      rawTextValues && transpose ? transposeMatrix(rawTextValues) : rawTextValues;
+    const orientedContents =
+      isMatchingLocalClipboard && pending
+        ? transpose
+          ? transposeMatrix(pending.contents)
+          : pending.contents
+        : undefined;
+    const orientedComputedValues =
+      isMatchingLocalClipboard && pending
+        ? transpose
+          ? transposeMatrix(pending.computedValues)
+          : pending.computedValues
+        : undefined;
+    const orientedStyles =
+      isMatchingLocalClipboard && pending
+        ? transpose
+          ? transposeMatrix(pending.styles)
+          : pending.styles
+        : undefined;
+    const orientedNamedStyles =
+      isMatchingLocalClipboard && pending
+        ? transpose
+          ? transposeMatrix(pending.namedStyles)
+          : pending.namedStyles
+        : undefined;
+    const orientedHyperlinks =
+      isMatchingLocalClipboard && pending
+        ? transpose
+          ? transposeMatrix(pending.hyperlinks)
+          : pending.hyperlinks
+        : undefined;
+    const orientedNotes =
+      isMatchingLocalClipboard && pending
+        ? transpose
+          ? transposeMatrix(pending.notes)
+          : pending.notes
+        : undefined;
+    const orientedSparklines =
+      isMatchingLocalClipboard && pending
+        ? transpose
+          ? transposeMatrix(pending.sparklines)
+          : pending.sparklines
+        : undefined;
+
+    const size = getCellMatrixSize(values);
     if (size.rowCount * size.columnCount > MAX_GRID_CLIPBOARD_CELLS) {
       options.onFeedback("rangeTooLarge");
       return;
     }
-    const target = getAxisPasteTarget(selection, size, isLocalCut);
-    if (!target) {
-      options.onFeedback("rangeMismatch");
-      return;
-    }
-    const targetRange = target.range;
     const selectionMode = getSelectionMode(selection);
-    const axis =
-      selectionMode === "rows" || selectionMode === "columns" ? selectionMode : undefined;
-    // Decode TSV once and keep the original fields for Text-formatted destinations.
-    const values = rawTextValues ? rawTextValues.map((row) => row.map(parseCellInput)) : source;
-    const plannedValues = axis ? extendAxisMatrix(values, axis, targetRange, null) : values;
-    const plannedContents =
-      axis && isMatchingLocalClipboard && pending
-        ? extendAxisMatrix(pending.contents, axis, targetRange, null)
-        : pending?.contents;
-    const plannedStyles =
-      axis && isMatchingLocalClipboard && pending
-        ? extendAxisMatrix(pending.styles, axis, targetRange, null)
-        : pending?.styles;
-    const plannedNamedStyles =
-      axis && isMatchingLocalClipboard && pending
-        ? extendAxisMatrix(pending.namedStyles, axis, targetRange, null)
-        : pending?.namedStyles;
-    const plannedHyperlinks =
-      axis && isMatchingLocalClipboard && pending
-        ? extendAxisMatrix(pending.hyperlinks, axis, targetRange, null)
-        : pending?.hyperlinks;
-    const plannedNotes =
-      axis && isMatchingLocalClipboard && pending
-        ? extendAxisMatrix(pending.notes, axis, targetRange, null)
-        : pending?.notes;
-    const plannedSparklines =
-      axis && isMatchingLocalClipboard && pending
-        ? extendAxisMatrix(pending.sparklines, axis, targetRange, null)
-        : pending?.sparklines;
-    const plannedSourceRange =
-      axis && isMatchingLocalClipboard && pending
-        ? extendAxisRange(pending.range, axis, targetRange)
-        : pending?.range;
-    if (
-      getSelectionMode(selection) !== "cells" &&
-      rangeContainsHiddenClipboardRows(rowVisibility.value, targetRange)
-    ) {
-      options.onFeedback("filteredCutUnsupported");
-      return;
-    }
-    if (!isLocalCut) {
-      const targetRows = getVisibleClipboardRows(rowVisibility.value, targetRange);
-      if (!targetRows || targetRows.length === 0) {
-        options.onFeedback(targetRows ? "noVisibleCells" : "rangeTooLarge");
+    let targetRange: CellRange;
+    let plan: GridPastePlan | null;
+    let targetRawTextValues: string[][] | undefined;
+    let plannedContents = orientedContents;
+    let plannedComputedValues = orientedComputedValues;
+    let plannedStyles = orientedStyles;
+    let plannedNamedStyles = orientedNamedStyles;
+    let plannedHyperlinks = orientedHyperlinks;
+    let plannedNotes = orientedNotes;
+    let plannedSparklines = orientedSparklines;
+    let plannedSourceRange = isMatchingLocalClipboard && pending ? pending.range : undefined;
+
+    if (special?.what === "column-widths" && selectionMode === "columns") {
+      const selected = getSelectionRange(selection);
+      const selectedCount = selected.end.column - selected.start.column + 1;
+      const columnCount = selectedCount === 1 ? size.columnCount : selectedCount;
+      if (
+        (selectedCount > 1 && selectedCount % size.columnCount !== 0) ||
+        columnCount > MAX_GRID_CLIPBOARD_CELLS ||
+        selected.start.column + columnCount > MAX_SHEET_COLUMNS
+      ) {
+        options.onFeedback("rangeMismatch");
         return;
       }
-    }
-    const plan = createVisibleGridPastePlan(
-      plannedValues,
-      targetRange,
-      target.active,
-      rowVisibility.value,
-      { pasteFromActiveCell: isLocalCut },
-    );
-    if (!plan) {
-      options.onFeedback("rangeMismatch");
-      return;
-    }
-    if (rangeIntersectsMergedCells(options.getSheet(), plan.range)) {
-      options.onFeedback("mergedRangeUnsupported");
-      return;
-    }
-    let targetRawTextValues =
-      axis && rawTextValues
-        ? extendAxisMatrix(rawTextValues, axis, targetRange, "")
-        : rawTextValues;
-    if (
-      targetRawTextValues &&
-      (targetRawTextValues.length !== plan.values.length ||
-        targetRawTextValues[0]?.length !== plan.values[0]?.length)
-    ) {
-      targetRawTextValues = tileCellMatrix(targetRawTextValues, getCellMatrixSize(plan.values));
-    }
-    if (isLocalCut && pending) {
+      targetRange = {
+        start: { row: 0, column: selected.start.column },
+        end: { row: 0, column: selected.start.column + columnCount - 1 },
+      };
+      plan = {
+        anchor: { row: 0, column: selected.start.column },
+        range: targetRange,
+        values: [
+          Array.from({ length: columnCount }, (_, col) => values[0]![col % size.columnCount]!),
+        ],
+      };
+    } else {
+      const target = getAxisPasteTarget(selection, size, isLocalCut);
+      if (!target) {
+        options.onFeedback("rangeMismatch");
+        return;
+      }
+      targetRange = target.range;
+      const axis =
+        selectionMode === "rows" || selectionMode === "columns" ? selectionMode : undefined;
+      // Decode TSV once and keep the original fields for Text-formatted destinations.
+      const plannedValues = axis ? extendAxisMatrix(values, axis, targetRange, null) : values;
+      plannedContents =
+        axis && orientedContents
+          ? extendAxisMatrix(orientedContents, axis, targetRange, null)
+          : orientedContents;
+      plannedComputedValues =
+        axis && orientedComputedValues
+          ? extendAxisMatrix(orientedComputedValues, axis, targetRange, null)
+          : orientedComputedValues;
+      plannedStyles =
+        axis && orientedStyles
+          ? extendAxisMatrix(orientedStyles, axis, targetRange, null)
+          : orientedStyles;
+      plannedNamedStyles =
+        axis && orientedNamedStyles
+          ? extendAxisMatrix(orientedNamedStyles, axis, targetRange, null)
+          : orientedNamedStyles;
+      plannedHyperlinks =
+        axis && orientedHyperlinks
+          ? extendAxisMatrix(orientedHyperlinks, axis, targetRange, null)
+          : orientedHyperlinks;
+      plannedNotes =
+        axis && orientedNotes
+          ? extendAxisMatrix(orientedNotes, axis, targetRange, null)
+          : orientedNotes;
+      plannedSparklines =
+        axis && orientedSparklines
+          ? extendAxisMatrix(orientedSparklines, axis, targetRange, null)
+          : orientedSparklines;
+      plannedSourceRange =
+        axis && !transpose && isMatchingLocalClipboard && pending
+          ? extendAxisRange(pending.range, axis, targetRange)
+          : pending?.range;
       if (
-        rangeTouchesHiddenClipboardRows(rowVisibility.value, plannedSourceRange ?? pending.range) ||
-        rangeTouchesHiddenClipboardRows(rowVisibility.value, plan.range)
+        selectionMode !== "cells" &&
+        rangeContainsHiddenClipboardRows(rowVisibility.value, targetRange)
       ) {
         options.onFeedback("filteredCutUnsupported");
         return;
       }
+      if (!isLocalCut && special?.what !== "column-widths") {
+        const targetRows = getVisibleClipboardRows(rowVisibility.value, targetRange);
+        if (!targetRows || targetRows.length === 0) {
+          options.onFeedback(targetRows ? "noVisibleCells" : "rangeTooLarge");
+          return;
+        }
+      }
+      plan = createVisibleGridPastePlan(
+        plannedValues,
+        targetRange,
+        target.active,
+        rowVisibility.value,
+        { pasteFromActiveCell: isLocalCut },
+      );
+      if (!plan) {
+        options.onFeedback("rangeMismatch");
+        return;
+      }
+      if (
+        special?.what !== "column-widths" &&
+        rangeIntersectsMergedCells(options.getSheet(), plan.range)
+      ) {
+        options.onFeedback("mergedRangeUnsupported");
+        return;
+      }
+      targetRawTextValues =
+        axis && orientedRawTextValues
+          ? extendAxisMatrix(orientedRawTextValues, axis, targetRange, "")
+          : orientedRawTextValues;
+      if (
+        targetRawTextValues &&
+        (targetRawTextValues.length !== plan.values.length ||
+          targetRawTextValues[0]?.length !== plan.values[0]?.length)
+      ) {
+        targetRawTextValues = tileCellMatrix(targetRawTextValues, getCellMatrixSize(plan.values));
+      }
+      if (isLocalCut && pending) {
+        if (
+          rangeTouchesHiddenClipboardRows(
+            rowVisibility.value,
+            plannedSourceRange ?? pending.range,
+          ) ||
+          rangeTouchesHiddenClipboardRows(rowVisibility.value, plan.range)
+        ) {
+          options.onFeedback("filteredCutUnsupported");
+          return;
+        }
+      }
     }
 
+    const planSize = getCellMatrixSize(plan.values);
     let payload: GridPastePayload;
     if (kind === "formats" && matchingFormatSource) {
       payload = {
         kind,
         plan,
-        styles: tileCellMatrix(
-          plannedStyles ?? matchingFormatSource.styles,
-          getCellMatrixSize(plan.values),
-        ),
+        styles: tileCellMatrix(plannedStyles ?? matchingFormatSource.styles, planSize),
         namedStyles: tileCellMatrix(
           plannedNamedStyles ?? matchingFormatSource.namedStyles,
-          getCellMatrixSize(plan.values),
+          planSize,
         ),
         conditionalFormats: matchingFormatSource.conditionalFormats,
         sourceRange: plannedSourceRange ?? matchingFormatSource.range,
         sourceRows: matchingFormatSource.sourceRows,
+        ...(special ? { special, contents: plannedContents } : {}),
       };
     } else if (kind === "values") {
       payload = {
         kind,
         plan,
         ...(targetRawTextValues ? { rawTextValues: targetRawTextValues } : {}),
+        ...(special
+          ? {
+              special,
+              ...(matchingFormatSource && plannedContents
+                ? {
+                    contents: plannedContents,
+                    computedValues: tileCellMatrix(
+                      plannedComputedValues ?? matchingFormatSource.computedValues,
+                      planSize,
+                    ),
+                    sourceRange: plannedSourceRange ?? matchingFormatSource.range,
+                    ...(matchingFormatSource.sourceRows
+                      ? { sourceRows: matchingFormatSource.sourceRows }
+                      : {}),
+                  }
+                : {}),
+            }
+          : {}),
+      };
+    } else if (isLocalCut && pending) {
+      payload = {
+        kind: "all",
+        plan,
+        moveSource: plannedSourceRange ?? pending.range,
+      };
+    } else if (special?.link && matchingFormatSource) {
+      payload = {
+        kind: "all",
+        plan,
+        special,
+        contents: plannedContents,
+        sourceRange: plannedSourceRange ?? matchingFormatSource.range,
+        ...(matchingFormatSource.sourceRows ? { sourceRows: matchingFormatSource.sourceRows } : {}),
+        sourceSheetId: matchingFormatSource.sheetId,
+        sourceSheetName: resolvedSourceSheetName,
+      };
+    } else if (special?.what === "column-widths" && matchingFormatSource) {
+      payload = {
+        kind: "all",
+        plan,
+        special,
+        columnWidths: [...matchingFormatSource.columnWidths],
+      };
+    } else if (special?.what === "notes" && matchingFormatSource) {
+      payload = {
+        kind: "all",
+        plan,
+        special,
+        contents: plannedContents,
+        notes: tileCellMatrix(plannedNotes ?? matchingFormatSource.notes, planSize),
+      };
+    } else if (special?.what === "validations" && matchingFormatSource) {
+      payload = {
+        kind: "all",
+        plan,
+        special,
+        contents: plannedContents,
+        sourceRange: plannedSourceRange ?? matchingFormatSource.range,
+        ...(matchingFormatSource.sourceRows ? { sourceRows: matchingFormatSource.sourceRows } : {}),
+        dataValidations: matchingFormatSource.dataValidations.map(cloneDataValidationRule),
+      };
+    } else if (special?.what === "formulas" && matchingFormatSource) {
+      payload = {
+        kind: "all",
+        plan,
+        special,
+        contents: plannedContents,
+        computedValues: tileCellMatrix(
+          plannedComputedValues ?? matchingFormatSource.computedValues,
+          planSize,
+        ),
+        sourceRange: plannedSourceRange ?? matchingFormatSource.range,
+        ...(matchingFormatSource.sourceRows ? { sourceRows: matchingFormatSource.sourceRows } : {}),
+        ...(targetRawTextValues ? { rawTextValues: targetRawTextValues } : {}),
       };
     } else {
-      if (isLocalCut && pending) {
-        payload = {
-          kind: "all",
-          plan,
-          moveSource: plannedSourceRange ?? pending.range,
-        };
-      } else {
-        payload = {
-          kind: "all",
-          plan,
-          contents: isMatchingLocalClipboard && pending ? plannedContents : undefined,
-          sourceRange: isMatchingLocalClipboard && pending ? plannedSourceRange : undefined,
-          ...(isMatchingLocalClipboard && pending?.sourceRows
-            ? { sourceRows: pending.sourceRows }
-            : {}),
-          styles:
-            isMatchingLocalClipboard && pending
-              ? tileCellMatrix(plannedStyles ?? pending.styles, getCellMatrixSize(plan.values))
-              : undefined,
-          namedStyles:
-            isMatchingLocalClipboard && pending
-              ? tileCellMatrix(
-                  plannedNamedStyles ?? pending.namedStyles,
-                  getCellMatrixSize(plan.values),
-                )
-              : undefined,
-          hyperlinks:
-            isMatchingLocalClipboard && pending
-              ? tileCellMatrix(
-                  plannedHyperlinks ?? pending.hyperlinks,
-                  getCellMatrixSize(plan.values),
-                )
-              : undefined,
-          sparklines:
-            isMatchingLocalClipboard && pending
-              ? tileCellMatrix(
-                  plannedSparklines ?? pending.sparklines,
-                  getCellMatrixSize(plan.values),
-                )
-              : undefined,
-          notes:
-            isMatchingLocalClipboard && pending
-              ? tileCellMatrix(plannedNotes ?? pending.notes, getCellMatrixSize(plan.values))
-              : undefined,
-          ...(isMatchingLocalClipboard && pending
-            ? { conditionalFormats: pending.conditionalFormats }
-            : {}),
-          ...(targetRawTextValues ? { rawTextValues: targetRawTextValues } : {}),
-        };
-      }
+      payload = {
+        kind: "all",
+        plan,
+        ...(special ? { special } : {}),
+        contents: isMatchingLocalClipboard && pending ? plannedContents : undefined,
+        computedValues:
+          isMatchingLocalClipboard && pending
+            ? tileCellMatrix(plannedComputedValues ?? pending.computedValues, planSize)
+            : undefined,
+        sourceRange: isMatchingLocalClipboard && pending ? plannedSourceRange : undefined,
+        ...(isMatchingLocalClipboard && pending?.sourceRows
+          ? { sourceRows: pending.sourceRows }
+          : {}),
+        styles:
+          isMatchingLocalClipboard && pending
+            ? tileCellMatrix(plannedStyles ?? pending.styles, planSize)
+            : undefined,
+        namedStyles:
+          isMatchingLocalClipboard && pending
+            ? tileCellMatrix(plannedNamedStyles ?? pending.namedStyles, planSize)
+            : undefined,
+        hyperlinks:
+          isMatchingLocalClipboard && pending
+            ? tileCellMatrix(plannedHyperlinks ?? pending.hyperlinks, planSize)
+            : undefined,
+        sparklines:
+          isMatchingLocalClipboard && pending
+            ? tileCellMatrix(plannedSparklines ?? pending.sparklines, planSize)
+            : undefined,
+        notes:
+          isMatchingLocalClipboard && pending
+            ? tileCellMatrix(plannedNotes ?? pending.notes, planSize)
+            : undefined,
+        ...(isMatchingLocalClipboard && pending
+          ? {
+              conditionalFormats: pending.conditionalFormats,
+              dataValidations: pending.dataValidations.map(cloneDataValidationRule),
+              sourceSheetId: pending.sheetId,
+              sourceSheetName: resolvedSourceSheetName ?? pending.sourceSheetName,
+            }
+          : {}),
+        ...(targetRawTextValues ? { rawTextValues: targetRawTextValues } : {}),
+      };
     }
     if (payload.kind === "all" && payload.sparklines && !payload.moveSource) {
       payload.sparklines = copySparklineGroups(payload.sparklines, createBrowserIdFactory());
@@ -907,8 +1247,15 @@ export function useGridClipboard(options: {
     pasteTransfer(transfer, selection, "all");
   }
 
-  async function pasteSelection(kind: GridPasteKind = "all"): Promise<void> {
+  async function pasteSelection(
+    kind: GridPasteKind = "all",
+    special?: GridPasteSpecialOptions,
+  ): Promise<void> {
     if (!canPaste()) {
+      return;
+    }
+    if (special?.what === "column-widths" && special.transpose) {
+      options.onFeedback("pasteRejected");
       return;
     }
     const operation = ++clipboardOperation;
@@ -930,7 +1277,7 @@ export function useGridClipboard(options: {
         pending &&
         (pending.mode === "copy" || (pending.sheetId === sheetId && pending.revision === revision))
       ) {
-        pasteTransfer({ text: pending.text, localToken: pending.token }, selection, kind);
+        pasteTransfer({ text: pending.text, localToken: pending.token }, selection, kind, special);
       } else if (!options.onReadUnavailable?.(selection)) {
         options.onFeedback("unavailable");
       }
@@ -951,7 +1298,32 @@ export function useGridClipboard(options: {
       pendingClipboard.value = null;
     }
     options.onReadTransfer?.(transfer);
-    pasteTransfer(transfer, selection, kind);
+    pasteTransfer(transfer, selection, kind, special);
+  }
+
+  async function pasteSpecial(special: GridPasteSpecialOptions): Promise<void> {
+    const normalized: GridPasteSpecialOptions = {
+      what: special.what,
+      operation: special.operation ?? "none",
+      skipBlanks: Boolean(special.skipBlanks),
+      transpose: Boolean(special.transpose),
+      link: Boolean(special.link),
+    };
+    await pasteSelection(specialToPasteKind(normalized), normalized);
+  }
+
+  function requestPasteSpecialDialog(): boolean {
+    if (!canPaste()) return false;
+    if (pendingClipboard.value?.mode === "cut") {
+      options.onFeedback("pasteRejected");
+      return false;
+    }
+    pasteSpecialDialogOpen.value = true;
+    return true;
+  }
+
+  function closePasteSpecialDialog(): void {
+    pasteSpecialDialogOpen.value = false;
   }
 
   function clearPendingClipboard(): void {
@@ -963,8 +1335,10 @@ export function useGridClipboard(options: {
     () => options.getSheet().id,
     () => {
       clipboardOperation++;
+      pasteSpecialDialogOpen.value = false;
       if (pendingClipboard.value?.mode === "cut") pendingClipboard.value = null;
     },
+    { flush: "sync" },
   );
 
   return {
@@ -979,9 +1353,13 @@ export function useGridClipboard(options: {
       const pending = pendingClipboard.value;
       return Boolean(pending?.mode === "copy" && pending.localTokenWritten);
     }),
+    pasteSpecialDialogOpen,
     clipboardMode,
     clipboardRange,
     cutDisabledReason,
+    getPasteSpecialContext,
+    requestPasteSpecialDialog,
+    closePasteSpecialDialog,
     clearPendingClipboard,
     copySelection: () => writeSelectionToClipboard("copy"),
     cutSelection: () => writeSelectionToClipboard("cut"),
@@ -995,6 +1373,7 @@ export function useGridClipboard(options: {
       pasteTransfer({ text }, cloneSelection(options.getSelection()), "all");
     },
     pasteSelection,
+    pasteSpecial,
     pasteFormatsSelection: () => pasteSelection("formats"),
     pasteValuesSelection: () => pasteSelection("values"),
   };

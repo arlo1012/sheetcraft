@@ -61,4 +61,6 @@ export type WorkbookFindNavigationActions = {
   locate(options: SheetGoToOptions): void;
   selectFindResult(result: WorkbookFindResult): void;
   selectGoToResult(result: WorkbookFindResult): void;
+  selectAllFindResults?: () => void;
+  selectAllGoToResults?: () => void;
 };

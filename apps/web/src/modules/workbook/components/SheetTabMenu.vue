@@ -6,16 +6,18 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Layers,
   LockKeyhole,
   Palette,
   Pencil,
   Pin,
   Plus,
   Trash2,
+  Ungroup,
 } from "lucide-vue-next";
 import { computed, nextTick, ref, useId, watch, type ComponentPublicInstance } from "vue";
 import type { FloatingReference } from "../../../shared/floating/useFloatingPanel";
-import { useAppI18n } from "../../../shared/i18n";
+import { useAppI18n, type MessageKey, type MessageParams } from "../../../shared/i18n";
 import { useContextMenu } from "../../../shared/menu/useContextMenu";
 import { useSubmenu } from "../../../shared/menu/useSubmenu";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
@@ -25,11 +27,15 @@ import type { Sheet } from "@sheetcraft/core/workbook";
 import SheetTabColorPanel from "./SheetTabColorPanel.vue";
 
 const { t } = useAppI18n();
+function tr(key: string, params?: MessageParams): string {
+  return t(key as unknown as MessageKey, params);
+}
 const props = defineProps<{
   sheet: Sheet;
   anchor: FloatingReference | null;
   sheetCount: number;
   sheetIndex: number;
+  groupedCount?: number;
   isOpen: boolean;
   canMoveLeft?: boolean;
   canMoveRight?: boolean;
@@ -50,6 +56,8 @@ const emit = defineEmits<{
   hide: [];
   restore: [sheetId: string];
   tabColor: [value: string | null];
+  ungroup: [];
+  selectAll: [];
   close: [restoreFocus: boolean];
 }>();
 const anchor = computed(() => props.anchor);
@@ -60,10 +68,16 @@ const colorPanelOpen = ref(false);
 const menuRoot = computed<HTMLElement | null>(() => menuSurfaceRef.value?.rootElement ?? null);
 const menuOpen = computed(() => props.isOpen);
 const dismissibleOpen = computed(() => props.isOpen && !colorPanelOpen.value);
-const canMoveLeft = computed(() => props.canMoveLeft ?? props.sheetIndex > 0);
-const canMoveRight = computed(() => props.canMoveRight ?? props.sheetIndex < props.sheetCount - 1);
-const canHide = computed(() => props.canHide ?? props.sheetCount > 1);
-const canDelete = computed(() => props.canDelete ?? props.sheetCount > 1);
+const groupedCount = computed(() => props.groupedCount ?? 1);
+const isMultiGrouped = computed(() => groupedCount.value > 1);
+const canMoveLeft = computed(
+  () => !isMultiGrouped.value && (props.canMoveLeft ?? props.sheetIndex > 0),
+);
+const canMoveRight = computed(
+  () => !isMultiGrouped.value && (props.canMoveRight ?? props.sheetIndex < props.sheetCount - 1),
+);
+const canHide = computed(() => props.canHide ?? props.sheetCount > groupedCount.value);
+const canDelete = computed(() => props.canDelete ?? props.sheetCount > groupedCount.value);
 const hasHiddenSheets = computed(() => (props.hiddenSheets?.length ?? 0) > 0);
 const submenuId = `workbook-sheet-unhide-${useId().replaceAll(":", "")}`;
 const {
@@ -181,19 +195,20 @@ watch(
       >
       <MenuItem
         data-sheet-tab-action="duplicate"
-        :disabled="structureProtected"
+        :disabled="structureProtected || isMultiGrouped"
         @select="closeAfter(() => emit('duplicate'))"
         ><template #icon><Copy :size="15" /></template
         >{{ t("sheetTabs.duplicateAction") }}</MenuItem
       >
       <MenuItem
         data-sheet-tab-action="rename"
-        :disabled="structureProtected"
+        :disabled="structureProtected || isMultiGrouped"
         @select="closeAfter(() => emit('rename'))"
         ><template #icon><Pencil :size="15" /></template>{{ t("sheetTabs.renameAction") }}</MenuItem
       >
       <MenuItem
         data-sheet-tab-action="protect"
+        :disabled="isMultiGrouped"
         @select="closeAfter(() => emit('protect', !sheet.properties.protected))"
         ><template #icon><LockKeyhole :size="15" /></template
         >{{
@@ -207,6 +222,7 @@ watch(
       <MenuSeparator />
       <MenuItem
         data-sheet-tab-action="pin"
+        :disabled="isMultiGrouped"
         @select="closeAfter(() => emit('pin', !sheet.properties.pinned))"
         ><template #icon><Pin :size="15" /></template
         >{{
@@ -233,7 +249,9 @@ watch(
         @select="closeAfter(() => emit('hide'))"
         ><template #icon><EyeOff :size="15" /></template
         >{{
-          t(sheet.properties.hidden ? "sheetTabs.restoreAction" : "sheetTabs.hideAction")
+          isMultiGrouped
+            ? tr("sheetTabs.hideSelected", { count: groupedCount })
+            : t(sheet.properties.hidden ? "sheetTabs.restoreAction" : "sheetTabs.hideAction")
         }}</MenuItem
       >
       <MenuItem
@@ -247,13 +265,27 @@ watch(
         ><template #icon><Eye :size="15" /></template>{{ t("sheetTabs.restoreAction") }}
         <template #shortcut><ChevronRight :size="14" aria-hidden="true" /></template>
       </MenuItem>
+      <template v-if="isMultiGrouped">
+        <MenuSeparator />
+        <MenuItem data-sheet-tab-action="select-all" @select="closeAfter(() => emit('selectAll'))"
+          ><template #icon><Layers :size="15" /></template>{{ tr("sheetTabs.selectAll") }}</MenuItem
+        >
+        <MenuItem data-sheet-tab-action="ungroup" @select="closeAfter(() => emit('ungroup'))"
+          ><template #icon><Ungroup :size="15" /></template>{{ tr("sheetTabs.ungroup") }}</MenuItem
+        >
+      </template>
       <MenuSeparator />
       <MenuItem
         danger
         data-sheet-tab-action="delete"
         :disabled="!canDelete"
         @select="closeAfter(() => emit('delete'))"
-        ><template #icon><Trash2 :size="15" /></template>{{ t("sheetTabs.deleteAction") }}</MenuItem
+        ><template #icon><Trash2 :size="15" /></template
+        >{{
+          isMultiGrouped
+            ? tr("sheetTabs.deleteSelected", { count: groupedCount })
+            : t("sheetTabs.deleteAction")
+        }}</MenuItem
       >
     </MenuSurface>
     <MenuSurface

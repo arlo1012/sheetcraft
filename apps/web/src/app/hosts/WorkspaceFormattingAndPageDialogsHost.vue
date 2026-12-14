@@ -161,6 +161,7 @@ const props = defineProps<{
     results: readonly WorkbookFindResult[];
     resultCount: number;
     hasSearchedAll: boolean;
+    canSelectAll?: boolean;
     status: string;
     format?: SheetSearchFormat;
     formatSummary: string;
@@ -181,6 +182,8 @@ const props = defineProps<{
     onGoTo: WorkbookFindNavigationActions["locate"];
     onSelectGoToResult: WorkbookFindNavigationActions["selectGoToResult"];
     onSelectResult: WorkbookFindNavigationActions["selectFindResult"];
+    onSelectAll?: () => void;
+    onSelectAllGoTo?: () => void;
     onPickFormat: (mode: WorkbookFindFormatMode, target?: "find" | "replace") => void;
     onConfigureFormat: (target?: "find" | "replace") => void;
     onClearReplacementFormat: () => void;
@@ -416,6 +419,7 @@ export type { WorkbookFindDialogType };
     :replacement-format-summary="find.replacementFormatSummary"
     :go-to-results="find.workbookGoTo.results.value"
     :go-to-result-count="find.workbookGoTo.resultCount.value"
+    :go-to-can-select-all="find.workbookGoTo.canSelectAll.value"
     :go-to-status="find.workbookGoTo.status.value"
     :visible="find.visible"
     :query="find.query"
@@ -423,12 +427,15 @@ export type { WorkbookFindDialogType };
       locate: find.onGoTo,
       selectFindResult: find.onSelectResult,
       selectGoToResult: find.onSelectGoToResult,
+      selectAllFindResults: find.onSelectAll,
+      selectAllGoToResults: find.onSelectAllGoTo,
     }"
     :history="find.history"
     :options="find.options"
     :expanded="find.optionsExpanded"
     :results="find.results"
     :has-searched-all="find.hasSearchedAll"
+    :can-select-all="find.canSelectAll"
     :result-count="find.resultCount"
     :status="find.status"
     :format-summary="find.formatSummary"
@@ -440,6 +447,8 @@ export type { WorkbookFindDialogType };
     @update-expanded="find.onUpdateExpanded"
     @find="find.onFind($event)"
     @find-all="find.onFindAll"
+    @select-all="find.onSelectAll?.()"
+    @select-all-go-to="find.onSelectAllGoTo?.()"
     @replace="find.onReplace"
     @replace-all="find.onReplaceAll"
     @pick-format="find.onPickFormat($event, 'find')"

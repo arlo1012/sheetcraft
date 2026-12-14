@@ -26,6 +26,10 @@ export type HeaderSelectionState = Readonly<{
   mode: SelectionMode;
   activeRow?: number;
   activeColumn?: number;
+  rowRanges?: readonly { start: number; end: number }[];
+  columnRanges?: readonly { start: number; end: number }[];
+  axisRowRanges?: readonly { start: number; end: number }[];
+  axisColumnRanges?: readonly { start: number; end: number }[];
 }>;
 
 export type HeaderQuickToolsState = Readonly<{
@@ -81,17 +85,33 @@ export type HeaderPaintState = Readonly<{
   backdrop?: string;
 }>;
 
+function getAxisRanges(
+  axis: SheetDimensionAxis,
+  selection: HeaderSelectionState,
+): readonly { start: number; end: number }[] {
+  const explicit = axis === "row" ? selection.rowRanges : selection.columnRanges;
+  if (explicit) return explicit;
+  return axis === "row"
+    ? [{ start: selection.startRow, end: selection.endRow }]
+    : [{ start: selection.startColumn, end: selection.endColumn }];
+}
+
 function isAxisSelected(
   axis: SheetDimensionAxis,
   index: number,
   selection: HeaderSelectionState,
 ): boolean {
-  if (selection.mode !== "all" && selection.mode !== (axis === "row" ? "rows" : "columns")) {
+  if (selection.mode === "all") {
+    return isInSelectionRange(axis, index, selection);
+  }
+  const explicitAxisRanges = axis === "row" ? selection.axisRowRanges : selection.axisColumnRanges;
+  if (explicitAxisRanges !== undefined) {
+    return explicitAxisRanges.some((range) => index >= range.start && index <= range.end);
+  }
+  if (selection.mode !== (axis === "row" ? "rows" : "columns")) {
     return false;
   }
-  const start = axis === "row" ? selection.startRow : selection.startColumn;
-  const end = axis === "row" ? selection.endRow : selection.endColumn;
-  return index >= start && index <= end;
+  return isInSelectionRange(axis, index, selection);
 }
 
 function isInSelectionRange(
@@ -99,9 +119,7 @@ function isInSelectionRange(
   index: number,
   selection: HeaderSelectionState,
 ): boolean {
-  const start = axis === "row" ? selection.startRow : selection.startColumn;
-  const end = axis === "row" ? selection.endRow : selection.endColumn;
-  return index >= start && index <= end;
+  return getAxisRanges(axis, selection).some((range) => index >= range.start && index <= range.end);
 }
 
 function isFocusedItem(
@@ -187,11 +205,10 @@ function shouldShowBoundary(
 ): boolean {
   // An all-sheet selection is highlighted in both axes but does not collapse
   // per-item insertion affordances into the sheet's outer boundaries.
-  if (selection.mode !== (axis === "row" ? "rows" : "columns")) return true;
+  if (selection.mode === "all") return true;
   if (!isAxisSelected(axis, index, selection)) return true;
-  const start = axis === "row" ? selection.startRow : selection.startColumn;
-  const end = axis === "row" ? selection.endRow : selection.endColumn;
-  return before ? index === start : index === end;
+  const neighbor = before ? index - 1 : index + 1;
+  return neighbor < 0 || !isAxisSelected(axis, neighbor, selection);
 }
 
 type AxisPaintMetrics = Readonly<{

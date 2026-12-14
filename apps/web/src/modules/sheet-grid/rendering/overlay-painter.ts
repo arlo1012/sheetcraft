@@ -52,6 +52,97 @@ function withBodyFragment(
   context.restore();
 }
 
+function subtractRect(subject: Rect, cutter: Rect): Rect[] {
+  const left = Math.max(subject.x, cutter.x);
+  const right = Math.min(subject.x + subject.width, cutter.x + cutter.width);
+  const top = Math.max(subject.y, cutter.y);
+  const bottom = Math.min(subject.y + subject.height, cutter.y + cutter.height);
+  if (left >= right || top >= bottom) return [subject];
+  const pieces: Rect[] = [];
+  if (subject.y < top) {
+    pieces.push({ x: subject.x, y: subject.y, width: subject.width, height: top - subject.y });
+  }
+  if (bottom < subject.y + subject.height) {
+    pieces.push({
+      x: subject.x,
+      y: bottom,
+      width: subject.width,
+      height: subject.y + subject.height - bottom,
+    });
+  }
+  if (subject.x < left) {
+    pieces.push({ x: subject.x, y: top, width: left - subject.x, height: bottom - top });
+  }
+  if (right < subject.x + subject.width) {
+    pieces.push({
+      x: right,
+      y: top,
+      width: subject.x + subject.width - right,
+      height: bottom - top,
+    });
+  }
+  return pieces;
+}
+
+function unionDisjointRects(rects: readonly Rect[]): Rect[] {
+  if (rects.length <= 1) return [...rects];
+  const sorted = [...rects].sort((left, right) => left.x - right.x || left.y - right.y);
+  const finished: Rect[] = [];
+  let active: Rect[] = [];
+  for (const rect of sorted) {
+    const nextActive: Rect[] = [];
+    for (const candidate of active) {
+      if (candidate.x + candidate.width <= rect.x) finished.push(candidate);
+      else nextActive.push(candidate);
+    }
+    active = nextActive;
+    let pieces: Rect[] = [rect];
+    for (const existing of active) {
+      if (pieces.length === 0) break;
+      pieces = pieces.flatMap((piece) => subtractRect(piece, existing));
+    }
+    active.push(...pieces);
+  }
+  return [...finished, ...active];
+}
+
+function paintRangeGroupsFill(
+  context: CanvasRenderingContext2D,
+  frame: SheetRenderFrame,
+  groups: readonly (readonly SheetViewportRangeFragment[])[],
+  color: string,
+  alpha: number,
+): void {
+  context.save();
+  context.globalAlpha = alpha;
+  context.fillStyle = color;
+  for (const paneId of BODY_PANES) {
+    const clip = frame.panes[paneId].clip;
+    if (clip.width <= 0 || clip.height <= 0) continue;
+    const paneRects: Rect[] = [];
+    for (const group of groups) {
+      for (const fragment of group) {
+        if (fragment.paneId === paneId && fragment.rect.width > 0 && fragment.rect.height > 0) {
+          paneRects.push(fragment.rect);
+        }
+      }
+    }
+    if (paneRects.length === 0) continue;
+    const disjoint = unionDisjointRects(paneRects);
+    context.save();
+    context.translate(frame.body.x, frame.body.y);
+    context.beginPath();
+    const alignedClip = createCanvasPixelGrid(context).snapRect(clip);
+    context.rect(alignedClip.x, alignedClip.y, alignedClip.width, alignedClip.height);
+    context.clip();
+    for (const rect of disjoint) {
+      context.fillRect(rect.x, rect.y, rect.width, rect.height);
+    }
+    context.restore();
+  }
+  context.restore();
+}
+
 function paintRangeFill(
   context: CanvasRenderingContext2D,
   frame: SheetRenderFrame,
@@ -173,8 +264,15 @@ export function paintSheetUnderlay(
       0.12,
     );
   }
-  if (!state.editing && state.rangeRects?.length) {
-    paintRangeFill(context, frame, state.rangeRects, palette.actionPrimary, 0.08);
+  if (!state.editing) {
+    const groups = state.rangeRectGroups?.length
+      ? state.rangeRectGroups
+      : state.rangeRects?.length
+        ? [state.rangeRects]
+        : [];
+    if (groups.length) {
+      paintRangeGroupsFill(context, frame, groups, palette.actionPrimary, 0.08);
+    }
   }
 }
 
@@ -186,23 +284,35 @@ export function paintSheetForeground(
   palette: SheetOverlayPalette,
   time: number,
 ): void {
-  if (!state.editing && state.rangeRects?.length)
-    paintRangeOutline(context, frame, state.rangeRects, palette.actionPrimary, 1);
-  if (!state.editing && state.activeRects?.length) {
-    const matchesRange =
-      state.activeRects.length === state.rangeRects?.length &&
-      state.activeRects.every(({ paneId, rect }) =>
-        state.rangeRects?.some(
-          (range) =>
-            range.paneId === paneId &&
-            range.rect.x === rect.x &&
-            range.rect.y === rect.y &&
-            range.rect.width === rect.width &&
-            range.rect.height === rect.height,
-        ),
+  if (!state.editing) {
+    const groups = state.rangeRectGroups?.length
+      ? state.rangeRectGroups
+      : state.rangeRects?.length
+        ? [state.rangeRects]
+        : [];
+    for (const group of groups) {
+      if (group.length) {
+        paintRangeOutline(context, frame, group, palette.actionPrimary, 1);
+      }
+    }
+    if (state.activeRects?.length) {
+      const matchesGroup = groups.some(
+        (group) =>
+          state.activeRects!.length === group.length &&
+          state.activeRects!.every(({ paneId, rect }) =>
+            group.some(
+              (range) =>
+                range.paneId === paneId &&
+                range.rect.x === rect.x &&
+                range.rect.y === rect.y &&
+                range.rect.width === rect.width &&
+                range.rect.height === rect.height,
+            ),
+          ),
       );
-    if (!matchesRange)
-      paintRangeOutline(context, frame, state.activeRects, palette.actionPrimary, 1);
+      if (!matchesGroup)
+        paintRangeOutline(context, frame, state.activeRects, palette.actionPrimary, 1);
+    }
   }
   for (const group of state.referenceGroups ?? []) {
     const color =

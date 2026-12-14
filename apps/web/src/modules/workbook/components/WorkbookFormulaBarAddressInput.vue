@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from "vue";
+import { computed, nextTick, ref, useId, watch } from "vue";
+import { isDefinedNameValid } from "@sheetcraft/core/commands";
 import { ChevronDown } from "lucide-vue-next";
 import { Input as TInput } from "tdesign-vue-next/es/input";
 import { useAppI18n } from "../../../shared/i18n";
@@ -18,6 +19,7 @@ const props = defineProps<{
   selectionDimensionLabel?: string;
   definedNames?: readonly AddressInputDefinedName[];
   navigate(address: string): void;
+  createDefinedName?(name: string): void;
   cancelEdit(): void;
 }>();
 
@@ -36,7 +38,7 @@ const displayedValue = computed(() =>
   !isFocused.value && props.selectionDimensionLabel ? props.selectionDimensionLabel : draft.value,
 );
 
-useDismissibleFloatingPanel(rootRef, menuRef, namesOpen, {
+const { floatingStyles } = useDismissibleFloatingPanel(rootRef, menuRef, namesOpen, {
   placement: "bottom-start",
   offset: 4,
   onDismiss: () => {
@@ -64,8 +66,11 @@ function normalizeAddressDraft(rawValue: string): string {
     (entry) => entry.name.toLowerCase() === trimmed.toLowerCase(),
   );
   if (definedMatch) return definedMatch.name;
-  // Pure A1 cell or range reference (e.g. b12, a1:c10) -> uppercase
-  if (/^\$?[A-Za-z]+\$?\d+(?::\$?[A-Za-z]+\$?\d+)?$/.test(trimmed)) {
+  // Pure A1 cell or range reference (e.g. b12, a1:c10) -> uppercase, preserving defined names
+  if (
+    !isDefinedNameValid(trimmed) &&
+    /^\$?[A-Za-z]+\$?\d+(?::\$?[A-Za-z]+\$?\d+)?$/.test(trimmed)
+  ) {
     return trimmed.toUpperCase();
   }
   // Cross-sheet reference (e.g. Sheet2!b5 or 'Sheet 2'!a1:c10) -> uppercase ref suffix
@@ -85,6 +90,7 @@ function onUpdate(value: string | number): void {
 }
 
 function onFocus(_value: string | number, context: { e: FocusEvent }): void {
+  namesOpen.value = false;
   isFocused.value = true;
   draft.value = props.addressLabel;
   (context.e.target as HTMLInputElement).select();
@@ -98,12 +104,28 @@ function onBlur(): void {
 
 function submit(): void {
   if (isComposing.value) return;
+  namesOpen.value = false;
   const normalized = normalizeAddressDraft(draft.value);
   if (normalized) {
-    props.navigate(normalized);
+    const isExistingDefinedName = props.definedNames?.some(
+      (entry) => entry.name.toLowerCase() === normalized.toLowerCase(),
+    );
+    if (props.createDefinedName && !isExistingDefinedName && isDefinedNameValid(normalized)) {
+      props.createDefinedName(normalized);
+    } else {
+      props.navigate(normalized);
+    }
   }
+  isFocused.value = false;
   reset();
   input.value?.blur();
+}
+
+function toggleNamesMenu(): void {
+  namesOpen.value = !namesOpen.value;
+  if (namesOpen.value) {
+    void nextTick(() => menuSurfaceRef.value?.focusFirstItem());
+  }
 }
 
 function onEnter(_value: string | number, context: { e: KeyboardEvent }): void {
@@ -181,7 +203,7 @@ function selectDefinedName(name: string): void {
       :aria-expanded="namesOpen"
       data-address-names-trigger
       @mousedown.prevent
-      @click="namesOpen = !namesOpen"
+      @click="toggleNamesMenu"
     >
       <ChevronDown :size="12" aria-hidden="true" />
     </button>
@@ -190,6 +212,7 @@ function selectDefinedName(name: string): void {
         v-if="namesOpen && definedNames?.length"
         ref="menuSurfaceRef"
         class="workbook-formula-bar__address-menu"
+        :style="floatingStyles"
         :label="t('formulaBar.goToCell')"
       >
         <MenuItem

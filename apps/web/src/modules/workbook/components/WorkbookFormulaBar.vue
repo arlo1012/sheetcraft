@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from "vue";
+import { computed, getCurrentInstance, nextTick, ref, useId, watch } from "vue";
 import { ChevronDown, Eye, Pencil, Search } from "lucide-vue-next";
 import { Textarea } from "tdesign-vue-next/es/textarea";
 import { vNativeControl } from "../../../shared/tdesign/native-control";
@@ -42,12 +42,14 @@ const props = defineProps<{
   editTargetSheetName?: string;
   editSession?: CellEditSession;
   handleReferenceKeydown?: (event: KeyboardEvent) => boolean;
+  onCreateDefinedName?: (name: string) => void;
   readOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
   clipboardCopy: [];
   navigate: [address: string];
+  createName: [name: string];
   commitCell: [payload: CellEditCommit];
   fillSelection: [payload: CellEditCommit];
   traverse: [
@@ -65,6 +67,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useAppI18n();
+const instance = getCurrentInstance();
 const formulaInputId = `formula-bar-input-${useId()}`;
 const formulaInput = ref<HTMLTextAreaElement>();
 const richInputRef = ref<InstanceType<typeof CellTextInput>>();
@@ -73,6 +76,15 @@ const expanded = ref(false);
 
 function navigate(address: string): void {
   emit("navigate", address);
+}
+
+function getCreateDefinedNameHandler(): ((name: string) => void) | undefined {
+  const hasCreateNameEmit = Boolean(instance?.vnode.props?.onCreateName);
+  if (!props.onCreateDefinedName && !hasCreateNameEmit) return undefined;
+  return (name: string) => {
+    props.onCreateDefinedName?.(name);
+    if (hasCreateNameEmit) emit("createName", name);
+  };
 }
 
 function cancelAddressEdit(): void {
@@ -511,6 +523,7 @@ defineExpose({
       :selection-dimension-label="selectionDimensionLabel"
       :defined-names="definedNames"
       :navigate="navigate"
+      :create-defined-name="getCreateDefinedNameHandler()"
       :cancel-edit="cancelAddressEdit"
     />
 
@@ -692,7 +705,7 @@ defineExpose({
   --formula-bar-action-gap: var(--sheetcraft-space-2);
 
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr) 1px var(--formula-bar-action-size);
+  grid-template-columns: minmax(96px, 128px) minmax(0, 1fr) 1px var(--formula-bar-action-size);
   gap: var(--formula-bar-action-gap);
   align-items: center;
   min-width: 0;
@@ -793,7 +806,7 @@ defineExpose({
   }
 
   @media (max-width: 520px) {
-    grid-template-columns: 72px minmax(0, 1fr) 1px var(--formula-bar-action-size);
+    grid-template-columns: minmax(84px, 108px) minmax(0, 1fr) 1px var(--formula-bar-action-size);
     padding-inline: var(--sheetcraft-space-2);
   }
 }

@@ -22,6 +22,8 @@ type FillDragState = {
   pointerY: number;
   moved: boolean;
   copy: boolean;
+  triggerButton: 0 | 2;
+  activeButtonsMask: 1 | 2;
 };
 
 /** Owns the fill-handle drag only; grid rendering and commands stay with its caller. */
@@ -36,7 +38,10 @@ export function useFillDrag(options: {
   getFrozenOffset?: () => Point;
   /** Called only after the drag crosses its threshold, so a handle double-click keeps old UI alive. */
   onDragStart?: () => void;
-  onCommit: (fill: FillRange, options: { copy: boolean }) => void;
+  onCommit: (
+    fill: FillRange,
+    options: { copy: boolean; triggerButton?: 0 | 2; clientX?: number; clientY?: number },
+  ) => void;
   onEnsureGridExtentContains: (address: CellAddress) => void;
   onEnsureGridExtentCoversViewport: () => void;
   onPreviewChange?: (fill: FillRange | null, options: { copy: boolean }) => void;
@@ -47,6 +52,42 @@ export function useFillDrag(options: {
   let autoScrollFrame: number | undefined;
   let session: PointerSession | undefined;
   let modifiersAttached = false;
+  let contextMenuSuppressorAttached = false;
+  let contextMenuCleanupTimer: number | undefined;
+
+  function cancelContextMenuCleanup(): void {
+    if (contextMenuCleanupTimer === undefined) return;
+    window.clearTimeout(contextMenuCleanupTimer);
+    contextMenuCleanupTimer = undefined;
+  }
+
+  function detachContextMenuSuppressor(): void {
+    cancelContextMenuCleanup();
+    if (!contextMenuSuppressorAttached) return;
+    window.removeEventListener("contextmenu", onSuppressContextMenu, true);
+    contextMenuSuppressorAttached = false;
+  }
+
+  function onSuppressContextMenu(event: MouseEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!drag) {
+      detachContextMenuSuppressor();
+    }
+  }
+
+  function attachContextMenuSuppressor(): void {
+    cancelContextMenuCleanup();
+    if (contextMenuSuppressorAttached) return;
+    window.addEventListener("contextmenu", onSuppressContextMenu, true);
+    contextMenuSuppressorAttached = true;
+  }
+
+  function scheduleContextMenuCleanup(): void {
+    if (!contextMenuSuppressorAttached) return;
+    cancelContextMenuCleanup();
+    contextMenuCleanupTimer = window.setTimeout(detachContextMenuSuppressor, 0);
+  }
 
   function cancelAutoScroll(): void {
     if (autoScrollFrame === undefined) return;
@@ -87,6 +128,7 @@ export function useFillDrag(options: {
     session?.cancel();
     session = undefined;
     detachModifiers();
+    detachContextMenuSuppressor();
     clear();
   }
 
@@ -160,7 +202,7 @@ export function useFillDrag(options: {
   }
 
   function onMove(event: GestureEvent): void {
-    if ((event.buttons & 1) === 0) {
+    if (!drag || (event.buttons & drag.activeButtonsMask) === 0) {
       stop();
       return;
     }
@@ -171,14 +213,29 @@ export function useFillDrag(options: {
     updateDrag(event);
     const result = preview.value;
     const copy = drag?.copy ?? event.ctrlKey;
+    const triggerButton = drag?.triggerButton ?? 0;
+    const clientX = event.clientX;
+    const clientY = event.clientY;
     session = undefined;
     detachModifiers();
     clear();
-    if (result) options.onCommit(result, { copy });
+    if (triggerButton === 2) {
+      scheduleContextMenuCleanup();
+    }
+    if (result) {
+      if (triggerButton === 2) {
+        options.onCommit(result, { copy, triggerButton: 2, clientX, clientY });
+      } else {
+        options.onCommit(result, { copy });
+      }
+    }
   }
 
   function start(event: GestureEvent): void {
-    if (event.buttons !== 1) return;
+    if (event.button !== 0 && event.button !== 2) return;
+    const triggerButton: 0 | 2 = event.button === 2 ? 2 : 0;
+    const activeButtonsMask: 1 | 2 = triggerButton === 2 ? 2 : 1;
+    if (event.buttons !== activeButtonsMask) return;
     const source = options.getSourceRange();
     if (!source) return;
     // Do not clear a prior fill option here: a first click in a double-click
@@ -190,6 +247,11 @@ export function useFillDrag(options: {
     // gesture crosses its threshold; use the root only as a fallback.
     const target = (event.currentTarget as HTMLElement | null) ?? options.getCaptureTarget();
     if (!target) return;
+    if (triggerButton === 2) {
+      attachContextMenuSuppressor();
+    } else {
+      detachContextMenuSuppressor();
+    }
     drag = {
       source,
       startX: event.clientX,
@@ -198,6 +260,8 @@ export function useFillDrag(options: {
       pointerY: event.clientY,
       moved: false,
       copy: event.ctrlKey,
+      triggerButton,
+      activeButtonsMask,
     };
     window.addEventListener("keydown", onModifierChange, true);
     window.addEventListener("keyup", onModifierChange, true);
@@ -208,9 +272,13 @@ export function useFillDrag(options: {
       onMove,
       onEnd,
       onCancel: () => {
+        const wasRightDrag = drag?.triggerButton === 2;
         session = undefined;
         detachModifiers();
         clear();
+        if (wasRightDrag) {
+          scheduleContextMenuCleanup();
+        }
       },
     });
   }

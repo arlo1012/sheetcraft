@@ -39,6 +39,8 @@ import {
   createSetSheetPageDecorationCommand,
   createSetSheetsWatermarkCommand,
   createSetWorkbookWatermarkPresetsCommand,
+  createUpsertDefinedNameCommand,
+  isDefinedNameValid,
 } from "@sheetcraft/core/commands";
 import { DEFAULT_SHEET_PAGE_SETUP } from "@sheetcraft/core/page-setup";
 import { MessagePlugin } from "tdesign-vue-next/es/message";
@@ -201,9 +203,13 @@ import SheetHorizontalScrollbar from "../modules/sheet-grid/components/SheetHori
 import type { SheetHorizontalScrollState } from "../modules/sheet-grid/horizontal-scroll";
 import WorkbookFormulaBar from "../modules/workbook/components/WorkbookFormulaBar.vue";
 import type { WorkbookFindMode } from "../modules/workbook/workbook-find-types";
-import { resolveRangeReference } from "../shared/range-reference/formatRangeReference";
+import {
+  formatRangeReference,
+  resolveRangeReference,
+} from "../shared/range-reference/formatRangeReference";
 import type WorkbookFindDialogType from "../modules/workbook/components/WorkbookFindDialog.vue";
 import WorkbookStatusBar from "../modules/workbook/components/WorkbookStatusBar.vue";
+import type { SheetTabGroupActions } from "../modules/workbook/components/WorkbookSheetTabs.vue";
 import type {
   SheetTabActions,
   WorkbookViewActions,
@@ -333,6 +339,7 @@ const {
   convertCellImageToFloating,
   pasteCells,
   clearCells,
+  clearSelections,
   sortSelection,
   applyFilter,
   clearFilter,
@@ -360,7 +367,15 @@ const {
   insertAxis,
   deleteAxis,
   moveAxis,
+  groupedSheetIds,
   selectSheet,
+  selectSheetGroup,
+  selectAllVisibleSheets,
+  ungroupSheets,
+  hideGroupedSheets,
+  deleteGroupedSheets,
+  colorGroupedSheets,
+  unhideSelectedSheets,
   updateSheetProperties,
   restoreSheet,
   addSheet,
@@ -368,6 +383,7 @@ const {
   renameSheet,
   deleteSheet,
   moveSheet,
+  toggleSplit,
   updateActiveSheetViewState,
   navigateToAddress,
   traverseFromFormulaBar,
@@ -659,10 +675,61 @@ watch(
   { flush: "sync" },
 );
 const { locale } = useAppI18n();
+const splitActive = ref(false);
+const nameBoxDefinedNames = computed(() => {
+  void workbookRevision.value;
+  const currentSheetId = activeSheet.value.id;
+  return [...session.workbook.definedNames.values()]
+    .filter((entry) => entry.scopeSheetId === undefined || entry.scopeSheetId === currentSheetId)
+    .map((entry) => {
+      const targetSheet = session.workbook.sheets.get(entry.reference.sheetId);
+      return {
+        name: entry.name,
+        reference: targetSheet
+          ? formatRangeReference(targetSheet.name, {
+              start: entry.reference.start,
+              end: entry.reference.end,
+            }).replace(/^=/, "")
+          : undefined,
+      };
+    });
+});
+const selectionDimensionLabel = computed(() => {
+  if (!selectionDragging.value || activeSelectionMode.value !== "cells") return "";
+  const range = activeSelectionRange.value;
+  const rows = Math.abs(range.end.row - range.start.row) + 1;
+  const cols = Math.abs(range.end.column - range.start.column) + 1;
+  return rows > 1 || cols > 1 ? `${rows}R × ${cols}C` : "";
+});
+function createDefinedNameFromNameBox(rawName: string): void {
+  const name = rawName.trim();
+  if (!name || !isDefinedNameValid(name)) {
+    void MessagePlugin.warning(t("nameBox.invalidName"));
+    return;
+  }
+  const sheet = activeSheet.value;
+  const range = activeSelectionRange.value;
+  try {
+    const executed = executeCommand(
+      createUpsertDefinedNameCommand(session.workbook, {
+        name,
+        reference: formatRangeReference(sheet.name, range),
+      }),
+      "formulas.names",
+    );
+    if (executed) {
+      void MessagePlugin.success(t("nameBox.created", { name }));
+    }
+  } catch {
+    void MessagePlugin.warning(t("nameBox.invalidName"));
+  }
+  focusCellEditor();
+}
 const fillActions = createCellFillActions({
   getWorkbook: () => session.workbook,
   getSheetId: () => activeSheet.value.id,
   getRevision: () => workbookRevision.value,
+  getLocale: () => locale.value,
   execute: executeReplaceableCommand,
 });
 const canFillRows = computed(
@@ -1824,6 +1891,8 @@ const {
   runGoTo,
   selectGoToResult,
   selectFindResult,
+  selectAllFindResults,
+  selectAllGoToResults,
   configureFindFormat,
   confirmFindFormat,
   pickFindFormat,
@@ -2132,7 +2201,7 @@ const pageToolbarActions: PageToolbarActions = {
   printPreview: openPrintPreview,
 };
 
-const sheetTabActions: SheetTabActions = {
+const sheetTabActions: SheetTabActions & SheetTabGroupActions = {
   select: onSelectSheet,
   add: () => {
     if (cellEditSession.finish()) addSheet();
@@ -2148,6 +2217,27 @@ const sheetTabActions: SheetTabActions = {
   updateProperties: changeSheetProperties,
   restore: (sheetId) => {
     if (cellEditSession.finish()) restoreSheet(sheetId);
+  },
+  selectGroup: (sheetId, modifiers) => {
+    if (!modifiers?.ctrlKey && !modifiers?.shiftKey) {
+      ungroupSheets();
+      onSelectSheet(sheetId);
+      return;
+    }
+    if (cellEditSession.finish()) selectSheetGroup(sheetId, modifiers);
+  },
+  selectAll: () => {
+    if (cellEditSession.finish()) selectAllVisibleSheets();
+  },
+  ungroup: ungroupSheets,
+  hideMany: (sheetIds) => {
+    if (cellEditSession.finish()) hideGroupedSheets(sheetIds);
+  },
+  deleteMany: (sheetIds) => {
+    if (cellEditSession.finish()) deleteGroupedSheets(sheetIds);
+  },
+  colorMany: (sheetIds, tabColor) => {
+    if (cellEditSession.finish()) colorGroupedSheets(sheetIds, tabColor);
   },
 };
 const workbookViewActions: WorkbookViewActions = {
@@ -2168,6 +2258,9 @@ const viewToolbarActions: ViewToolbarActions = {
   unfreeze,
   toggleFullscreen,
   fitSelection: fitSelectionToViewport,
+  toggleSplit: () => {
+    if (cellEditSession.finish()) toggleSplit();
+  },
 };
 
 const pivotAnalysisActions: PivotAnalysisToolbarActions = {
@@ -2516,6 +2609,7 @@ const gridActions: SheetGridActions = {
   cells: {
     commitCell,
     clearCells,
+    clearSelections,
     resizeDimension,
     insertAxis,
     deleteAxis,
@@ -2657,6 +2751,7 @@ const gridActions: SheetGridActions = {
               @delete="cellEditSession.finish() && deleteSheet($event)"
               @update-properties="changeSheetProperties"
               @restore="cellEditSession.finish() && restoreSheet($event)"
+              @unhide-multiple="cellEditSession.finish() && unhideSelectedSheets($event)"
             />
           </template>
         </HomeFormatToolbar>
@@ -3129,6 +3224,7 @@ const gridActions: SheetGridActions = {
           "
           :active-cell="activeAddress"
           :freeze-panes="activeSheetFreezePanes"
+          :split-active="splitActive"
         />
       </template>
       <template #data-tools>
@@ -3280,6 +3376,7 @@ const gridActions: SheetGridActions = {
         results: findResults,
         resultCount: findResultCount,
         hasSearchedAll: findHasSearchedAll,
+        canSelectAll: workbookFind.canSelectAll.value,
         status: findStatus,
         format: findFormat,
         formatSummary: findFormatSummary,
@@ -3304,6 +3401,8 @@ const gridActions: SheetGridActions = {
         onGoTo: runGoTo,
         onSelectGoToResult: selectGoToResult,
         onSelectResult: selectFindResult,
+        onSelectAll: selectAllFindResults,
+        onSelectAllGoTo: selectAllGoToResults,
         onPickFormat: pickFindFormat,
         onConfigureFormat: (target?: 'find' | 'replace') => configureFindFormat(target),
         onClearReplacementFormat: () => workbookFind.setReplacementFormat(),
@@ -3409,6 +3508,8 @@ const gridActions: SheetGridActions = {
         :sheet-name="activeSheetName"
         :edit-target-sheet-name="editTargetSheet.name"
         :address-label="activeAddressLabel"
+        :selection-dimension-label="selectionDimensionLabel"
+        :defined-names="nameBoxDefinedNames"
         :input-value="activeCellInput"
         :content="activeCellContentValue"
         :as-text="activeCellAsText"
@@ -3419,6 +3520,7 @@ const gridActions: SheetGridActions = {
         :preview-value="formulaPreviewValue"
         :formula-editor-disabled="formulaEditorDisabled"
         @navigate="navigateToAddress"
+        @create-name="createDefinedNameFromNameBox"
         @commit-cell="commitCell"
         @traverse="onTraverseFromFormulaBar"
         @cancel-edit="onCancelFormulaEdit"
@@ -3540,7 +3642,12 @@ const gridActions: SheetGridActions = {
               }
             "
             :apply-fill="fillActions.apply"
+            :apply-fill-mode="fillActions.fillMode"
+            :apply-fill-trend="fillActions.fillTrend"
+            :apply-fill-flash="fillActions.flashFill"
+            :cancel-fill-context="fillActions.cancelContextFill"
             @end-fill="fillActions.clear"
+            @split-active-change="splitActive = $event"
             @fill-feedback="
               MessagePlugin.warning(
                 t(
@@ -3647,6 +3754,7 @@ const gridActions: SheetGridActions = {
       :fullscreen-available="fullscreenAvailable"
       :inert="statusBarInert"
       :sheets="sheets"
+      :grouped-sheet-ids="groupedSheetIds"
       :structure-protected="structureProtected"
       :active-sheet-id="session.workbook.activeSheetId"
       :selection-summary="activeSelectionSummary"

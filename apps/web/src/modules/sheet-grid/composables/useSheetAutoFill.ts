@@ -1,5 +1,11 @@
-import type { CellFillMode } from "@sheetcraft/core/cell-autofill";
+import {
+  captureCellFill,
+  type CellFillMode,
+  type CellFillPlan,
+} from "@sheetcraft/core/cell-autofill";
+import { assertFillDataValidation, createFlashFillCommand } from "@sheetcraft/core/commands";
 import { formatCellAddress } from "@sheetcraft/core/coordinates";
+import { DEFAULT_WORKBOOK_THEME } from "@sheetcraft/core/workbook-theme";
 import {
   getCellContent,
   MAX_SHEET_COLUMNS,
@@ -8,6 +14,7 @@ import {
   type CellRange,
   type Sheet,
   type SheetEvaluator,
+  type Workbook,
 } from "@sheetcraft/core/workbook";
 import {
   getDoubleClickFillRange,
@@ -25,8 +32,20 @@ import type {
   GridFillResult,
   GridFillSession,
 } from "../auto-fill-contracts";
+import { createTrendCommandForFillPlan, mapCellFillFailure } from "../cell-fill-actions";
 import { useFillDrag } from "./useFillDrag";
 import { createSheetHiddenRowIntervals } from "../../sheet-rendering/data-visibility";
+
+export type PendingContextFill = Readonly<{
+  plan: CellFillPlan;
+  clientX: number;
+  clientY: number;
+  anchorCell: CellAddress;
+  direction: FillDirection;
+  linearTrendAvailable: boolean;
+  growthTrendAvailable: boolean;
+  flashFillAvailable: boolean;
+}>;
 
 function sameRange(left: CellRange, right: CellRange): boolean {
   return (
@@ -40,6 +59,8 @@ function sameRange(left: CellRange, right: CellRange): boolean {
 /** Connects a temporary fill gesture and its options to the grid's existing geometry. */
 export function useSheetAutoFill(options: {
   getSheet: () => Sheet;
+  getWorkbook?: () => Workbook | undefined;
+  getLocale?: () => string;
   getEvaluator?: () => SheetEvaluator;
   getRevision: () => number;
   getRange: () => CellRange;
@@ -65,6 +86,7 @@ export function useSheetAutoFill(options: {
 }) {
   const { t } = useAppI18n();
   const state = shallowRef<GridFillSession>();
+  const pendingContextFill = shallowRef<PendingContextFill | null>(null);
   const dragging = ref(false);
   const copyPreview = ref(false);
   let gestureRevision = 0;
@@ -74,6 +96,100 @@ export function useSheetAutoFill(options: {
       state.value = undefined;
       options.onEndSession();
     }
+  }
+
+  function clearContextFill(): void {
+    pendingContextFill.value = null;
+  }
+
+  function resolveWorkbook(): Workbook {
+    const provided = options.getWorkbook?.();
+    if (provided) return provided;
+    const sheet = options.getSheet();
+    return {
+      id: "autofill-context",
+      dateSystem: "1900",
+      calculation: { mode: "automatic", iterative: false, maxIterations: 100, maxChange: 0.001 },
+      theme: DEFAULT_WORKBOOK_THEME,
+      activeSheetId: sheet.id,
+      sheets: new Map([[sheet.id, sheet]]),
+      definedNames: new Map(),
+    };
+  }
+
+  function canRunTrend(
+    workbook: Workbook,
+    plan: CellFillPlan,
+    trendType: "linear" | "growth",
+  ): boolean {
+    if (plan.direction !== 1) return false;
+    try {
+      const command = createTrendCommandForFillPlan(workbook, plan, trendType);
+      if (!command.changes.length) return false;
+      assertFillDataValidation(workbook, command);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function canRunFlashFill(workbook: Workbook, plan: CellFillPlan): boolean {
+    try {
+      const locale = options.getLocale?.();
+      const command = createFlashFillCommand(workbook, plan.sheetId, plan.resultRange, {
+        ...(locale ? { locale } : {}),
+        anchor: plan.sourceRange.start,
+      });
+      if (!command.changes.length) return false;
+      assertFillDataValidation(workbook, command);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function openContextFill(fill: FillRange, clientX: number, clientY: number): void {
+    if (!options.getCanFill()) return;
+    if (gestureRevision !== options.getRevision()) {
+      clearContextFill();
+      options.onFeedback("documentChanged");
+      options.focusGrid();
+      return;
+    }
+    const workbook = resolveWorkbook();
+    const sheet = options.getSheet();
+    try {
+      const plan = captureCellFill(workbook, sheet.id, fill.source, fill.range);
+      const anchorCell =
+        fill.direction === "up" || fill.direction === "left" ? fill.target.start : fill.target.end;
+      pendingContextFill.value = {
+        plan,
+        clientX,
+        clientY,
+        anchorCell,
+        direction: fill.direction,
+        linearTrendAvailable: canRunTrend(workbook, plan, "linear"),
+        growthTrendAvailable: canRunTrend(workbook, plan, "growth"),
+        flashFillAvailable: canRunFlashFill(workbook, plan),
+      };
+    } catch (error) {
+      clearContextFill();
+      options.onFeedback(mapCellFillFailure(error));
+      options.focusGrid();
+    }
+  }
+
+  function completeContextFill(pending: PendingContextFill, result: GridFillResult): void {
+    clearContextFill();
+    if (!result.ok) {
+      clear();
+      options.onFeedback(result.reason);
+      options.focusGrid();
+      return;
+    }
+    state.value = result.session.availableModes.length > 0 ? result.session : undefined;
+    options.onResult(pending.plan.resultRange, pending.plan.sourceRange, pending.anchorCell);
+    if (!state.value) options.onEndSession();
   }
 
   const drag = useFillDrag({
@@ -90,14 +206,20 @@ export function useSheetAutoFill(options: {
     getFrozenOffset: options.getFrozenOffset,
     onDragStart: () => {
       clear();
+      clearContextFill();
       dragging.value = true;
     },
     onPreviewChange: (fill, { copy }) => {
       copyPreview.value = copy;
       if (!fill) dragging.value = false;
     },
-    onCommit: (fill, { copy }) => {
+    onCommit: (fill, { copy, triggerButton, clientX, clientY }) => {
       dragging.value = false;
+      if (triggerButton === 2) {
+        openContextFill(fill, clientX ?? 0, clientY ?? 0);
+        return;
+      }
+      clearContextFill();
       complete(fill, copy, gestureRevision);
     },
     onEnsureGridExtentContains: options.onEnsureGridExtentContains,
@@ -111,7 +233,7 @@ export function useSheetAutoFill(options: {
   }
 
   function start(event: PointerEvent): void {
-    if (!options.getCanFill() || event.button !== 0) return;
+    if (!options.getCanFill() || (event.button !== 0 && event.button !== 2)) return;
     event.preventDefault();
     event.stopPropagation();
     options.onBeforeStart();
@@ -182,6 +304,7 @@ export function useSheetAutoFill(options: {
       return;
     }
     clear();
+    clearContextFill();
     complete(fill, event.ctrlKey, options.getRevision());
   }
 
@@ -252,6 +375,7 @@ export function useSheetAutoFill(options: {
     }
     options.onBeforeStart();
     clear();
+    clearContextFill();
     complete({ direction, source, target, range }, true, options.getRevision());
     return true;
   }
@@ -310,6 +434,7 @@ export function useSheetAutoFill(options: {
   watch(
     () => [options.getSheet().id, options.getRevision()],
     () => {
+      clearContextFill();
       if (
         state.value?.revision === options.getRevision() &&
         state.value.sheetId === options.getSheet().id
@@ -320,6 +445,7 @@ export function useSheetAutoFill(options: {
     },
   );
   watch(options.getRange, (range) => {
+    clearContextFill();
     if (!state.value || sameRange(range, state.value.range)) return;
     clear();
   });
@@ -327,6 +453,7 @@ export function useSheetAutoFill(options: {
     if (available) return;
     stop();
     clear();
+    clearContextFill();
   });
   watch(options.getScale, stop);
 
@@ -335,7 +462,7 @@ export function useSheetAutoFill(options: {
       target instanceof Element &&
       Boolean(
         target.closest(
-          "[data-sheet-fill-handle], [data-sheet-auto-fill-options-trigger], .sheet-auto-fill-options__menu",
+          "[data-sheet-fill-handle], [data-sheet-auto-fill-options-trigger], .sheet-auto-fill-options__menu, [data-fill-drag-context-menu]",
         ),
       )
     );
@@ -362,10 +489,12 @@ export function useSheetAutoFill(options: {
     window.removeEventListener("pointerdown", onOutsidePointerDown, true);
     window.removeEventListener("keydown", onDocumentKeydown, true);
     clear();
+    clearContextFill();
   });
 
   return {
     state,
+    pendingContextFill,
     dragging,
     handlePoint,
     handleStyle,
@@ -375,6 +504,8 @@ export function useSheetAutoFill(options: {
     start,
     stop,
     clear,
+    clearContextFill,
+    completeContextFill,
     doubleClick,
     fillSelection,
     selectMode,

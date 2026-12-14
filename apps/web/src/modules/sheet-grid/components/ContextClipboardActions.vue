@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Clipboard, ClipboardPaste, Copy, Scissors, Stamp } from "lucide-vue-next";
-import { useAppI18n } from "../../../shared/i18n";
+import { Clipboard, ClipboardList, ClipboardPaste, Copy, Scissors, Stamp } from "lucide-vue-next";
+import { useAppI18n, type MessageKey, type MessageParams } from "../../../shared/i18n";
 import RibbonButton from "../../../shared/ribbon/RibbonButton.vue";
 import type { SheetClipboardHandler } from "../context-menu-contracts";
 
@@ -23,6 +23,9 @@ withDefaults(
 );
 
 const { t } = useAppI18n();
+function tr(key: string, params?: MessageParams): string {
+  return t(key as unknown as MessageKey, params);
+}
 </script>
 
 <template>
@@ -75,6 +78,15 @@ const { t } = useAppI18n();
       @activate="execute('paste-formats')"
     >
       <Stamp :size="17" aria-hidden="true" />
+    </RibbonButton>
+    <RibbonButton
+      :label="tr('pasteSpecial.menuLabel')"
+      :disabled="(contentReadOnly ?? readOnly) || pasteSpecialDisabled"
+      :title="`${tr('pasteSpecial.menuLabel')} (Ctrl+Alt+V)`"
+      data-context-clipboard-action="paste-special"
+      @activate="execute('paste-special')"
+    >
+      <ClipboardList :size="17" aria-hidden="true" />
     </RibbonButton>
   </div>
 </template>

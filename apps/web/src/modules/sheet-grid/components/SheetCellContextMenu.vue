@@ -12,6 +12,7 @@ import {
   ArrowUp,
   ArrowUpAZ,
   ChevronRight,
+  ClipboardList,
   Columns3,
   Delete,
   Eraser,
@@ -40,7 +41,7 @@ import {
   type Sheet,
 } from "@sheetcraft/core/workbook";
 import type { FloatingReference } from "../../../shared/floating/useFloatingPanel";
-import { useAppI18n, type MessageKey } from "../../../shared/i18n";
+import { useAppI18n, type MessageKey, type MessageParams } from "../../../shared/i18n";
 import { useContextMenu } from "../../../shared/menu/useContextMenu";
 import { useSubmenu } from "../../../shared/menu/useSubmenu";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
@@ -99,6 +100,9 @@ const emit = defineEmits<{
   close: [restoreFocus: boolean];
 }>();
 const { t } = useAppI18n();
+function tr(key: string, params?: MessageParams): string {
+  return t(key as unknown as MessageKey, params);
+}
 const panelRef = ref<HTMLElement | null>(null);
 const menuSurfaceRef = ref<InstanceType<typeof MenuSurface> | null>(null);
 const submenuSurfaceRef = ref<InstanceType<typeof MenuSurface> | null>(null);
@@ -182,6 +186,18 @@ function openSubmenu(name: Exclude<Submenu, null>): void {
   if (canOpenSubmenu(name)) revealSubmenu(name);
 }
 function onMenuKeydown(event: KeyboardEvent): void | Promise<void> {
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === "v"
+  ) {
+    event.preventDefault();
+    if (!(props.contentReadOnly ?? props.readOnly) && !props.pasteSpecialDisabled) {
+      return props.clipboard("paste-special");
+    }
+    return;
+  }
   if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
     const key = event.key.toLowerCase();
     if (key === "x" || key === "c" || key === "v") {
@@ -290,6 +306,14 @@ function onSubmenuKeydown(event: KeyboardEvent): void {
           ><template #icon><Eraser :size="16" /></template>{{ t("contextMenu.clear")
           }}<template #shortcut><ChevronRight :size="15" /></template
         ></MenuItem>
+        <MenuSeparator />
+        <MenuItem
+          data-cell-action="paste-special"
+          :disabled="(contentReadOnly ?? readOnly) || pasteSpecialDisabled"
+          @select="clipboard('paste-special')"
+          ><template #icon><ClipboardList :size="16" /></template>{{ tr("pasteSpecial.menuLabel")
+          }}<template #shortcut>Ctrl+Alt+V</template></MenuItem
+        >
         <MenuSeparator />
         <MenuItem
           data-cell-action="choose-from-column"

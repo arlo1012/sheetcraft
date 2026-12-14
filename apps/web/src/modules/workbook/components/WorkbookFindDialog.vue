@@ -27,7 +27,10 @@ const props = withDefaults(
   defineProps<{
     visible: boolean;
     query: string;
-    navigationActions: WorkbookFindNavigationActions;
+    navigationActions: WorkbookFindNavigationActions & {
+      selectAllFindResults?: () => void;
+      selectAllGoToResults?: () => void;
+    };
     mode?: WorkbookFindMode;
     replacement?: string;
     replacementFormat?: SheetSearchFormat;
@@ -35,11 +38,13 @@ const props = withDefaults(
     goToStatus?: string;
     goToResults?: readonly WorkbookFindResult[];
     goToResultCount?: number;
+    goToCanSelectAll?: boolean;
     history?: readonly string[];
     options?: WorkbookFindOptions;
     expanded?: boolean;
     results?: readonly WorkbookFindResult[];
     hasSearchedAll?: boolean;
+    canSelectAll?: boolean;
     resultCount?: number;
     status?: string;
     formatSummary?: string;
@@ -78,6 +83,8 @@ const emit = defineEmits<{
   updateOptions: [options: Partial<WorkbookFindOptions>];
   updateExpanded: [expanded: boolean];
   findAll: [];
+  selectAll: [];
+  selectAllGoTo: [];
   pickFormat: [mode: WorkbookFindFormatMode];
   clearFormat: [];
   configureFormat: [];
@@ -129,6 +136,14 @@ function changeMode(value: string | number): void {
 function close(): void {
   if (props.pickingFormat) emit("cancelFormatPick");
   else emit("close");
+}
+function selectAllFindResults(): void {
+  props.navigationActions.selectAllFindResults?.();
+  emit("selectAll");
+}
+function selectAllGoToResults(): void {
+  props.navigationActions.selectAllGoToResults?.();
+  emit("selectAllGoTo");
 }
 defineExpose({ focusQuery });
 </script>
@@ -197,7 +212,9 @@ defineExpose({ focusQuery });
               v-if="hasSearchedAll"
               :results="results"
               :result-count="resultCount"
+              :can-select-all="canSelectAll ?? (hasSearchedAll && resultCount > 0)"
               :select-result="navigationActions.selectFindResult"
+              :select-all="selectAllFindResults"
             />
             <p
               v-else-if="status || pickingFormat"
@@ -274,7 +291,12 @@ defineExpose({ focusQuery });
               <WorkbookFindResults
                 :results="goToResults"
                 :result-count="goToResultCount"
+                :can-select-all="
+                  goToCanSelectAll ??
+                  Boolean(navigationActions.selectAllGoToResults && goToResultCount > 0)
+                "
                 :select-result="navigationActions.selectGoToResult"
+                :select-all="selectAllGoToResults"
               />
             </template>
           </div>
