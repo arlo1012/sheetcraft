@@ -37,7 +37,10 @@ result. Native XLSX support is tracked separately from internal document support
    and Excel source-edit/save/reopen acceptance passed. Other ordinary chart
    configurations remain omissions. See [the ordinary column contract](native-column-charts.md).
    Cell/floating images have a prepared-raster export
-   path; image import remains blocked. Sparklines and hyperlinks have native
+   path; supported floating pictures, worksheet backgrounds, Excel 365
+   `_localImage` in-cell images, and WPS `DISPIMG` in-cell images also import
+   with asset remapping, while unsupported drawing/media parts remain blocked.
+   Sparklines and hyperlinks have native
    export; symbols commit as cell text. Extend WPS parity in small usable slices.
 5. **Drawing and advanced insertion.** Shapes, icons, WordArt, text boxes and
    equations use the drawing editor/layer. The local icon library supports categorized search, favorites, vector insertion and styling.
@@ -50,9 +53,11 @@ The bounded table calculated-column contract is complete; see the
 native drawing/chart importer remains outstanding. Existing text box / WordArt
 lifecycle checks and two renderer/editor corrections are recorded in the
 [text-object acceptance](../acceptance/text-drawings-20261011.md); their native
-XLSX exchange still reports located omissions. Compatibility diagnostics remain internal
-under the current [XLSX policy](../xlsx-io.md); this phase does not silently change
-the export-warning product policy.
+XLSX exchange still reports located omissions. Under the current
+[XLSX policy](../xlsx-io.md), compatibility warnings (`severity: "warning"`)
+surface in import/export confirmation dialogs with grouped details, blocking
+issues (`severity: "block"`) stop in a dismissible error dialog, and clean
+completions show toast feedback.
 
 ## First bounded closure
 

@@ -243,7 +243,10 @@ export function useWorkbookXlsxActions(options: {
 
   function setFailure(error: unknown): void {
     if (error instanceof XlsxWorkerAbortError || disposed) return;
-    report.value = error instanceof XlsxWorkerFailure ? error.report : undefined;
+    report.value =
+      error instanceof XlsxWorkerFailure && error.report && hasBlockingIssue(error.report)
+        ? error.report
+        : undefined;
     if (error instanceof XlsxImportImageError) {
       feedback.value = {
         key:
@@ -281,6 +284,12 @@ export function useWorkbookXlsxActions(options: {
     };
   }
 
+  function startOperation(): void {
+    busy.value = true;
+    feedback.value = undefined;
+    report.value = undefined;
+  }
+
   async function importXlsx(
     file: Pick<File, "arrayBuffer" | "size">,
     password?: string,
@@ -289,6 +298,7 @@ export function useWorkbookXlsxActions(options: {
       options.persistence.error?.value === "unsupported-picture-frame" ||
       options.persistence.error?.value === "unsupported-shape-frame"
     ) {
+      report.value = undefined;
       feedback.value = { key: "xlsx.feedback.blocked", error: true };
       return;
     }
@@ -296,8 +306,7 @@ export function useWorkbookXlsxActions(options: {
     const workbookAtStart = options.getWorkbook();
     const revisionAtStart = options.getRevision();
     const requestId = `xlsx-import-${++requestNumber}`;
-    busy.value = true;
-    feedback.value = undefined;
+    startOperation();
     const controller = new AbortController();
     abortController = controller;
     const startedAt = Date.now();
@@ -342,6 +351,7 @@ export function useWorkbookXlsxActions(options: {
         revisionAtStart,
       } satisfies PendingImport;
       if (!canApplyImport(pending)) {
+        report.value = undefined;
         feedback.value = { key: "xlsx.feedback.stale", error: true };
         return;
       }
@@ -352,6 +362,7 @@ export function useWorkbookXlsxActions(options: {
         error instanceof XlsxWorkerFailure &&
         (error.code === "password-required" || error.code === "incorrect-password")
       ) {
+        report.value = undefined;
         passwordRequired.value = true;
         passwordError.value = error.code === "incorrect-password";
       } else {
@@ -359,6 +370,7 @@ export function useWorkbookXlsxActions(options: {
         passwordRequired.value = false;
         if (timedOut) setFailure(new XlsxWorkerTimeoutError());
         else if (!controller.signal.aborted) setFailure(error);
+        else report.value = undefined;
       }
     } finally {
       clearTimeout(timeout);
@@ -377,6 +389,7 @@ export function useWorkbookXlsxActions(options: {
       options.isBlocked?.()
     ) {
       clearPending();
+      report.value = undefined;
       feedback.value = { key: "xlsx.feedback.stale", error: true };
       return;
     }
@@ -398,8 +411,7 @@ export function useWorkbookXlsxActions(options: {
     const snapshot: WorkbookSnapshot = serializeWorkbook(options.getWorkbook());
     const requestId = `xlsx-export-${++requestNumber}`;
     const filename = password ? "workbook-encrypted.xlsx" : "workbook.xlsx";
-    busy.value = true;
-    feedback.value = undefined;
+    startOperation();
     const controller = new AbortController();
     abortController = controller;
     const startedAt = Date.now();
@@ -463,10 +475,14 @@ export function useWorkbookXlsxActions(options: {
         return;
       }
       await download(bytes, filename);
-      if (!disposed) feedback.value = { key: "xlsx.feedback.exported", error: false };
+      if (!disposed) {
+        report.value = undefined;
+        feedback.value = { key: "xlsx.feedback.exported", error: false };
+      }
     } catch (error) {
       if (timedOut) setFailure(new XlsxWorkerTimeoutError());
       else if (!controller.signal.aborted) setFailure(error);
+      else report.value = undefined;
     } finally {
       clearTimeout(timeout);
       abortController = undefined;
@@ -490,9 +506,13 @@ export function useWorkbookXlsxActions(options: {
       const pending = pendingExport.value;
       try {
         await download(pending.bytes, pending.filename);
-        if (!disposed) feedback.value = { key: "xlsx.feedback.exported", error: false };
+        if (!disposed) {
+          report.value = undefined;
+          feedback.value = { key: "xlsx.feedback.exported", error: false };
+        }
       } catch (error) {
-        setFailure(error);
+        if (error instanceof XlsxWorkerAbortError) report.value = undefined;
+        else setFailure(error);
       } finally {
         busy.value = false;
         clearPending();
@@ -506,6 +526,7 @@ export function useWorkbookXlsxActions(options: {
     abortController = controller;
     try {
       if (!canApplyImport(pending)) {
+        report.value = undefined;
         feedback.value = { key: "xlsx.feedback.stale", error: true };
         return;
       }
@@ -513,16 +534,20 @@ export function useWorkbookXlsxActions(options: {
       if (controller.signal.aborted) throw new XlsxWorkerAbortError();
       // Resource reads/writes yield; recheck edits and document identity before replacement.
       if (!canApplyImport(pending)) {
+        report.value = undefined;
         feedback.value = { key: "xlsx.feedback.stale", error: true };
         return;
       }
       await options.persistence.replaceDocument(pending.workbook);
-      if (!disposed)
+      if (!disposed) {
+        report.value = undefined;
         feedback.value = options.persistence.error?.value
           ? { key: "xlsx.feedback.importedUnsaved", error: true }
           : { key: "xlsx.feedback.imported", error: false };
+      }
     } catch (error) {
-      setFailure(error);
+      if (error instanceof XlsxWorkerAbortError) report.value = undefined;
+      else setFailure(error);
     } finally {
       abortController = undefined;
       busy.value = false;
@@ -549,6 +574,7 @@ export function useWorkbookXlsxActions(options: {
     abortController?.abort();
     workerRunner.dispose();
     clearPending();
+    report.value = undefined;
   });
 
   return {

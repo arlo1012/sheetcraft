@@ -160,13 +160,16 @@ describe("useWorkbookXlsxActions", () => {
           ok: true,
           type: "decode",
           snapshot,
-          report: emptyReport(),
+          report: {
+            issues: [{ code: "style-omitted", severity: "warning", count: 1, locations: ["A1"] }],
+          },
         });
       }),
     );
 
     await fixture.actions.importXlsx(file());
     expect(fixture.actions.confirmation.value).toBeUndefined();
+    expect(fixture.actions.report.value).toBeUndefined();
     expect(fixture.actions.feedback.value).toEqual({
       key: "xlsx.feedback.stale",
       error: true,
@@ -263,6 +266,11 @@ describe("useWorkbookXlsxActions", () => {
       expect(fixture.download).not.toHaveBeenCalled();
       await fixture.actions.confirm();
       expect(fixture.actions.confirmation.value).toBeUndefined();
+      expect(fixture.actions.report.value).toBeUndefined();
+      expect(fixture.actions.feedback.value).toEqual({
+        key: "xlsx.feedback.exported",
+        error: false,
+      });
       expect(fixture.download).toHaveBeenCalledWith(new Uint8Array([1, 2]), "workbook.xlsx");
       expect(fixture.download).toHaveBeenCalledOnce();
       expect(fixture.replaceDocument).not.toHaveBeenCalled();
@@ -309,7 +317,9 @@ describe("useWorkbookXlsxActions", () => {
           ok: true,
           type: "decode",
           snapshot: serializeWorkbook(createTestWorkbook()),
-          report: emptyReport(),
+          report: {
+            issues: [{ code: "style-omitted", severity: "warning", count: 1, locations: ["A1"] }],
+          },
         }),
       ),
     );
@@ -317,7 +327,9 @@ describe("useWorkbookXlsxActions", () => {
       fixture.persistence.error.value = "quota";
     });
     await fixture.actions.importXlsx(file());
+    expect(fixture.actions.report.value?.issues).toHaveLength(1);
     await fixture.actions.confirm();
+    expect(fixture.actions.report.value).toBeUndefined();
     expect(fixture.actions.feedback.value).toEqual({
       key: "xlsx.feedback.importedUnsaved",
       error: true,
@@ -350,8 +362,104 @@ describe("useWorkbookXlsxActions", () => {
     expect(fixture.actions.confirmation.value).toBe("import");
     await fixture.actions.confirm();
     expect(fixture.actions.confirmation.value).toBeUndefined();
+    expect(fixture.actions.report.value).toBeUndefined();
+    expect(fixture.actions.feedback.value).toEqual({
+      key: "xlsx.feedback.imported",
+      error: false,
+    });
     expect(fixture.replaceDocument).toHaveBeenCalledOnce();
     expect(fixture.download).not.toHaveBeenCalled();
+    fixture.scope.stop();
+  });
+
+  test("clears warning reports on stale confirmation and across subsequent clean or failed operations", async () => {
+    const snapshot = serializeWorkbook(createTestWorkbook());
+    let mode: "decode-warning" | "encode-block" | "encode-clean" | "worker-fail" = "decode-warning";
+    const fixture = mountActions(
+      createWorkerFactory((request, worker) => {
+        if (mode === "decode-warning" && request.type === "decode") {
+          response(worker, {
+            id: request.id,
+            ok: true,
+            type: "decode",
+            snapshot,
+            report: {
+              issues: [{ code: "style-omitted", severity: "warning", count: 2, locations: ["B2"] }],
+            },
+          });
+          return;
+        }
+        if (mode === "encode-block" && request.type === "encode") {
+          response(worker, {
+            id: request.id,
+            ok: true,
+            type: "encode",
+            bytes: new ArrayBuffer(0),
+            report: {
+              issues: [{ code: "archive-limit", severity: "block", count: 1, locations: [] }],
+            },
+          });
+          return;
+        }
+        if (mode === "encode-clean" && request.type === "encode") {
+          response(worker, {
+            id: request.id,
+            ok: true,
+            type: "encode",
+            bytes: new Uint8Array([1]).buffer,
+            report: emptyReport(),
+          });
+          return;
+        }
+        response(worker, {
+          id: request.id,
+          ok: false,
+          error: {
+            message: "bad archive",
+            report: {
+              issues: [{ code: "style-omitted", severity: "warning", count: 1, locations: ["A1"] }],
+            },
+          },
+        });
+      }),
+    );
+
+    await fixture.actions.importXlsx(file());
+    expect(fixture.actions.report.value?.issues).toHaveLength(1);
+    fixture.setRevision(2);
+    await fixture.actions.confirm();
+    expect(fixture.actions.feedback.value).toEqual({ key: "xlsx.feedback.stale", error: true });
+    expect(fixture.actions.report.value).toBeUndefined();
+    expect(fixture.actions.confirmation.value).toBeUndefined();
+
+    mode = "encode-block";
+    await fixture.actions.exportXlsx();
+    expect(fixture.actions.report.value?.issues[0]?.code).toBe("archive-limit");
+
+    mode = "encode-clean";
+    await fixture.actions.exportXlsx();
+    expect(fixture.actions.report.value).toBeUndefined();
+    expect(fixture.actions.feedback.value).toEqual({
+      key: "xlsx.feedback.exported",
+      error: false,
+    });
+
+    mode = "encode-block";
+    await fixture.actions.exportXlsx();
+    expect(fixture.actions.report.value?.issues[0]?.code).toBe("archive-limit");
+
+    mode = "worker-fail";
+    await fixture.actions.importXlsx(file());
+    expect(fixture.actions.feedback.value).toEqual({ key: "xlsx.feedback.failed", error: true });
+    expect(fixture.actions.report.value).toBeUndefined();
+
+    mode = "encode-block";
+    await fixture.actions.exportXlsx();
+    expect(fixture.actions.report.value?.issues[0]?.code).toBe("archive-limit");
+    fixture.persistence.error.value = "unsupported-picture-frame";
+    await fixture.actions.importXlsx(file());
+    expect(fixture.actions.feedback.value).toEqual({ key: "xlsx.feedback.blocked", error: true });
+    expect(fixture.actions.report.value).toBeUndefined();
     fixture.scope.stop();
   });
 
