@@ -13,6 +13,7 @@ import {
 } from "@sheetcraft/core/picture-object";
 import {
   DEFAULT_COLUMN_WIDTH,
+  forEachSheetImageCell,
   getDefaultRowHeight,
   type FloatingImage,
   type LegacyFloatingImage,
@@ -60,8 +61,10 @@ export class UnsupportedPictureDocumentError extends Error {
 /** Internal editing/recovery supports genuine owned trees; legacy-only endpoints remain separate. */
 export function assertWorkbookPictureSupport(workbook: Workbook): void {
   const effects = getDrawingThemeEffects(workbook.theme);
+  assertPicturePaintSupport([], effects);
   for (const sheet of workbook.sheets.values()) {
-    for (const cell of sheet.cells.values()) assertCellPictureSupport(cell.content, workbook.theme);
+    forEachSheetImageCell(sheet, (cell) => assertCellPictureSupport(cell.content, workbook.theme));
+    if (Array.isArray(sheet.floatingImages) && sheet.floatingImages.length === 0) continue;
     const roots = normalizePictureObjectCollection(sheet.floatingImages);
     assertPictureObjectsForSheet(roots, sheet);
     assertPicturePaintSupport(
@@ -140,8 +143,11 @@ export function assertPictureCommandSupport(command: WorkbookCommand, workbook: 
       for (const change of command.changes) assertCellPictureSupport(change.content, theme);
       break;
     case "setWorkbookTheme":
+      assertPicturePaintSupport([], effects);
       for (const candidate of workbook.sheets.values()) {
-        for (const cell of candidate.cells.values()) assertCellPictureSupport(cell.content, theme);
+        forEachSheetImageCell(candidate, (cell) => assertCellPictureSupport(cell.content, theme));
+        if (Array.isArray(candidate.floatingImages) && candidate.floatingImages.length === 0)
+          continue;
         check(candidate.floatingImages, candidate);
       }
       break;
@@ -193,6 +199,24 @@ export function assertPictureCommandSupport(command: WorkbookCommand, workbook: 
     case "restoreSheetState":
       if ("state" in command) checkState(command.sheetId, command.state);
       else checkProjectedWorkbook();
+      break;
+    case "restoreMergedCells":
+      for (const cell of command.cells ?? []) assertCellPictureSupport(cell.content, theme);
+      break;
+    case "restoreSheetOutlineState":
+      if (
+        sheet &&
+        (command.hiddenRows !== undefined || command.hiddenColumns !== undefined) &&
+        sheet.floatingImages.length > 0
+      ) {
+        check(sheet.floatingImages, {
+          ...sheet,
+          ...(command.hiddenRows !== undefined ? { hiddenRows: new Set(command.hiddenRows) } : {}),
+          ...(command.hiddenColumns !== undefined
+            ? { hiddenColumns: new Set(command.hiddenColumns) }
+            : {}),
+        });
+      }
       break;
     case "restoreTableTransaction":
       for (const state of command.states) checkState(state.sheetId, state.state);

@@ -1,4 +1,4 @@
-import { defineComponent, h, ref } from "vue";
+import { defineComponent, h, ref, toRaw } from "vue";
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
@@ -103,6 +103,68 @@ describe("owned picture controller atomic outcomes", () => {
     setCellContent(sheet, picture, null);
     expect(controller.executeCommand(input(4))).toBe(true);
     expect(getCellValue(sheet, address)).toBe(4);
+  });
+
+  test("numeric edits on a sheet with many plain cells do not iterate sheet.cells.values()", () => {
+    const { controller } = fixture();
+    const sheet = controller.activeSheet.value;
+    const rawCells = toRaw(sheet).cells;
+    for (let row = 0; row < 2_000; row++) {
+      setCellContent(sheet, { row, column: 0 }, { kind: "literal", value: row });
+    }
+    const rawValuesSpy = vi.spyOn(rawCells, "values");
+    const rawEntriesSpy = vi.spyOn(rawCells, "entries");
+    const rawIteratorSpy = vi.spyOn(rawCells, Symbol.iterator);
+
+    expect(
+      controller.executeCommand(
+        createSetCellContentCommand(
+          sheet.id,
+          { row: 2, column: 2 },
+          { kind: "literal", value: 42 },
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      controller.executeReplaceableCommand(
+        createSetCellContentCommand(
+          sheet.id,
+          { row: 2, column: 2 },
+          { kind: "literal", value: 43 },
+        ),
+      ),
+    ).toMatchObject({ changed: true, accepted: true });
+    expect(rawValuesSpy).not.toHaveBeenCalled();
+    expect(rawEntriesSpy).not.toHaveBeenCalled();
+    expect(rawIteratorSpy).not.toHaveBeenCalled();
+    expect(getCellValue(sheet, { row: 2, column: 2 })).toBe(43);
+
+    const image = framedCellPicture();
+    image.transform = { appearance: { reflection: true } };
+    const picture = { row: 90, column: 18 };
+    setCellContent(sheet, picture, { kind: "image", image });
+    expect(
+      controller.executeCommand(
+        createSetCellContentCommand(
+          sheet.id,
+          { row: 2, column: 2 },
+          { kind: "literal", value: 44 },
+        ),
+      ),
+    ).toBe(false);
+    setCellContent(sheet, picture, null);
+    expect(
+      controller.executeCommand(
+        createSetCellContentCommand(
+          sheet.id,
+          { row: 2, column: 2 },
+          { kind: "literal", value: 45 },
+        ),
+      ),
+    ).toBe(true);
+    expect(rawValuesSpy).not.toHaveBeenCalled();
+    expect(rawEntriesSpy).not.toHaveBeenCalled();
+    expect(rawIteratorSpy).not.toHaveBeenCalled();
   });
 
   test("supported group ingress, undo, and redo preserve snapshot48 ownership", () => {

@@ -511,6 +511,81 @@ export type RemovedSheet = {
   index: number;
 };
 
+const SHEET_IMAGE_CELL_KEYS = Symbol("sheetcraft.workbook.imageCellKeys");
+
+type TrackedCellMap = Map<string, Cell> & {
+  readonly [SHEET_IMAGE_CELL_KEYS]?: Set<string>;
+};
+
+function isImageCellValue(value: Cell | undefined): value is Cell {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const contentDescriptor = Object.getOwnPropertyDescriptor(value, "content");
+  if (!contentDescriptor || !("value" in contentDescriptor)) return false;
+  const content: unknown = contentDescriptor.value;
+  if (!content || typeof content !== "object" || Array.isArray(content)) return false;
+  const kindDescriptor = Object.getOwnPropertyDescriptor(content, "kind");
+  return Boolean(kindDescriptor && "value" in kindDescriptor && kindDescriptor.value === "image");
+}
+
+/** Create a cell map that tracks keys of image-bearing cells without scanning on read. */
+export function createSheetCellsMap(): Map<string, Cell> {
+  const cells = new Map<string, Cell>();
+  const imageKeys = new Set<string>();
+  Object.defineProperties(cells, {
+    [SHEET_IMAGE_CELL_KEYS]: {
+      value: imageKeys,
+      enumerable: false,
+    },
+    set: {
+      value(this: Map<string, Cell>, key: string, value: Cell) {
+        if (isImageCellValue(value)) imageKeys.add(key);
+        else imageKeys.delete(key);
+        return Map.prototype.set.call(this, key, value);
+      },
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    },
+    delete: {
+      value(this: Map<string, Cell>, key: string) {
+        imageKeys.delete(key);
+        return Map.prototype.delete.call(this, key);
+      },
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    },
+    clear: {
+      value(this: Map<string, Cell>) {
+        imageKeys.clear();
+        Map.prototype.clear.call(this);
+      },
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    },
+  });
+  return cells;
+}
+
+/** Visit each image-bearing cell on a sheet using the tracked key index when available. */
+export function forEachSheetImageCell(
+  sheet: Sheet,
+  visitor: (cell: Cell, key: string) => void,
+): void {
+  const imageKeys = (sheet.cells as TrackedCellMap)[SHEET_IMAGE_CELL_KEYS];
+  if (imageKeys !== undefined) {
+    for (const key of imageKeys) {
+      const cell = sheet.cells.get(key);
+      if (isImageCellValue(cell)) visitor(cell, key);
+    }
+    return;
+  }
+  for (const [key, cell] of sheet.cells) {
+    if (isImageCellValue(cell)) visitor(cell, key);
+  }
+}
+
 export function createCellKey(address: CellAddress): string {
   return `${address.row}:${address.column}`;
 }
@@ -520,7 +595,7 @@ export function createSheet(name = "Sheet1", id?: string, idFactory?: IdFactory)
     id: id ?? createRequiredId("sheet", idFactory),
     name: normalizeSheetName(name),
     properties: { pinned: false, hidden: false, protected: false },
-    cells: new Map(),
+    cells: createSheetCellsMap(),
     rowHeights: new Map(),
     columnWidths: new Map(),
     hiddenRows: new Set(),

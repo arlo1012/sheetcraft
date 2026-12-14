@@ -143,6 +143,11 @@ function checkDrawings(sheetId: string, drawings: readonly SheetDrawing[] | unde
 }
 export function assertWorkbookShapeSupport(workbook: Workbook): void {
   for (const sheet of workbook.sheets.values()) {
+    if (
+      sheet.drawings === undefined ||
+      (Array.isArray(sheet.drawings) && sheet.drawings.length === 0)
+    )
+      continue;
     checkDrawings(sheet.id, sheet.drawings);
     assertShapeObjectsForSheet(sheet.drawings, sheet);
   }

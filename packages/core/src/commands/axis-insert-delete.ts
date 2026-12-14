@@ -44,6 +44,7 @@ import {
   cloneCellNote,
   cloneFloatingImage,
   createCellKey,
+  createSheetCellsMap,
   createSheetSparseState,
   getCellSparkline,
   getSheetMetadata,
@@ -1462,7 +1463,7 @@ export function applyBatchInsertSheetRows(
   });
   assertPictureObjectsForSheet(plannedPictures, nextMetricSheet);
 
-  const nextCells = new Map<string, typeof sheet.cells extends Map<string, infer V> ? V : never>();
+  const nextCells = createSheetCellsMap();
   for (const [key, cell] of sheet.cells) {
     const address = parseCellKey(key);
     const nextRow = mapRow(address.row);
