@@ -6,12 +6,14 @@ import {
 } from "./collaborationJournal";
 
 type Session = Readonly<{ actorId: string; tenantId: string }>;
+type Role = "reader" | "writer" | "owner";
 type Checkpoint = Readonly<{
   baseline: CollaborationBaseline;
   checkpointCursor: number;
   revision: number;
   actorId: string;
-  role: "reader" | "writer" | "owner";
+  role: Role;
+  previousCheckpoint?: Readonly<{ baselineId: string; confirmedOperationIds: readonly string[] }>;
 }>;
 export type CollaborationPresence = Readonly<{
   actorId: string;
@@ -20,6 +22,7 @@ export type CollaborationPresence = Readonly<{
 }>;
 type Increment = Readonly<{
   baselineId: string;
+  role: Role;
   operations: readonly CollaborationOperation[];
   nextCursor: number;
   hasMore: boolean;
@@ -64,11 +67,16 @@ function isCursor(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
+function isRole(value: unknown): value is Role {
+  return value === "reader" || value === "writer" || value === "owner";
+}
+
 export function createCollaborationTransport(
   options: Readonly<{
     baseUrl: string;
     getToken: () => string | Promise<string>;
     fetch?: typeof globalThis.fetch;
+    timeoutMs?: number;
   }>,
 ) {
   const base = new URL(options.baseUrl);
@@ -91,6 +99,9 @@ export function createCollaborationTransport(
   ): Promise<Record<string, unknown>> {
     const token = await options.getToken();
     if (!token) throw new CollaborationTransportError("unauthenticated", 401);
+    if (signal?.aborted) throw new CollaborationTransportError("aborted");
+    const timeout = AbortSignal.timeout(options.timeoutMs ?? 10_000);
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const url = new URL(base);
     const [pathname, query] = path.split("?", 2);
     url.pathname = base.pathname.replace(/\/$/, "") + pathname;
@@ -102,7 +113,7 @@ export function createCollaborationTransport(
         redirect: "error",
         credentials: "omit",
         cache: "no-store",
-        signal,
+        signal: requestSignal,
         headers: {
           authorization: `Bearer ${token}`,
           ...(body === undefined ? {} : { "content-type": "application/json" }),
@@ -117,6 +128,8 @@ export function createCollaborationTransport(
     try {
       value = recordOf(await response.json());
     } catch (error) {
+      if (signal?.aborted) throw new CollaborationTransportError("aborted", undefined, error);
+      if (timeout.aborted) throw new CollaborationTransportError("network", undefined, error);
       throw new CollaborationTransportError("invalid-response", response.status, error);
     }
     if (!response.ok)
@@ -138,9 +151,20 @@ export function createCollaborationTransport(
       !isCursor(value.checkpointCursor) ||
       !isCursor(value.revision) ||
       !isId(value.actorId) ||
-      (value.role !== "owner" && value.role !== "writer" && value.role !== "reader")
+      !isRole(value.role)
     ) {
       throw new CollaborationTransportError("invalid-response");
+    }
+    if (value.previousCheckpoint !== undefined) {
+      const previous = recordOf(value.previousCheckpoint);
+      if (
+        !isId(previous.baselineId) ||
+        !Array.isArray(previous.confirmedOperationIds) ||
+        !previous.confirmedOperationIds.every(isId) ||
+        new Set(previous.confirmedOperationIds).size !== previous.confirmedOperationIds.length
+      ) {
+        throw new CollaborationTransportError("invalid-response");
+      }
     }
     return value as Checkpoint;
   }
@@ -169,11 +193,7 @@ export function createCollaborationTransport(
       Readonly<{ role: Checkpoint["role"]; positions: readonly CollaborationPresence[] }>
     > {
       const value = await request(documentPath(documentId, "presence"), "PUT", signal, input);
-      if (
-        !Array.isArray(value.positions) ||
-        value.positions.length > 128 ||
-        (value.role !== "reader" && value.role !== "writer" && value.role !== "owner")
-      )
+      if (!Array.isArray(value.positions) || value.positions.length > 128 || !isRole(value.role))
         throw new CollaborationTransportError("invalid-response");
       const positions = value.positions.map((candidate: unknown) => {
         const position = recordOf(candidate);
@@ -228,6 +248,7 @@ export function createCollaborationTransport(
       );
       if (
         value.baselineId !== baselineId ||
+        !isRole(value.role) ||
         !Array.isArray(value.operations) ||
         !isCursor(value.nextCursor) ||
         value.nextCursor !== after + value.operations.length ||
@@ -266,7 +287,7 @@ export function createCollaborationTransport(
 }
 
 type Transport = ReturnType<typeof createCollaborationTransport>;
-type SyncResult = Readonly<{ state: CollaborationJournalState; cursor: number }>;
+type SyncResult = Readonly<{ state: CollaborationJournalState; cursor: number; role: Role }>;
 
 /** Run after reconnecting. A failed or repeated round leaves unconfirmed operations in the journal. */
 export async function syncCollaborationJournal(
@@ -283,8 +304,10 @@ export async function syncCollaborationJournal(
   if (!state) throw new CollaborationTransportError("journal-missing");
   const baselineId = state.baseline.id;
   let cursor = input.cursor;
+  let role: Role;
   while (true) {
     const delta = await transport.pull(key.documentId, baselineId, cursor, signal);
+    role = delta.role;
     if (delta.operations.length) {
       state = await journal.save(key, {
         expectedRevision: state.revision,
@@ -300,6 +323,7 @@ export async function syncCollaborationJournal(
     cursor = delta.nextCursor;
     if (!delta.hasMore) break;
   }
+  if (role === "reader") return { state, cursor, role };
   const pending = new Set(state.pendingOperationIds);
   const outgoing = state.operations.filter(({ id }) => pending.has(id));
   for (let start = 0; start < outgoing.length; start += 256) {
@@ -315,5 +339,5 @@ export async function syncCollaborationJournal(
       operationIds: sent.confirmedOperationIds,
     });
   }
-  return { state, cursor };
+  return { state, cursor, role };
 }

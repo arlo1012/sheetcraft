@@ -4,7 +4,7 @@ import { Button } from "tdesign-vue-next/es/button";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Input } from "tdesign-vue-next/es/input";
 import type { Workbook } from "@sheetcraft/core/workbook";
-import { downloadRecoverySnapshot } from "../workbookJsonTransfer";
+import { downloadRecoverySnapshot, downloadWorkbookJson } from "../workbookJsonTransfer";
 import CollaborationSheet from "./CollaborationSheet.vue";
 import { useCollaborationMessages } from "./messages";
 import { useCollaborationSession } from "./useCollaborationSession";
@@ -62,6 +62,15 @@ async function download(): Promise<void> {
   }
 }
 
+function downloadWorkbook(): void {
+  downloadFailed.value = false;
+  try {
+    if (projection.value) downloadWorkbookJson(projection.value.workbook);
+  } catch {
+    downloadFailed.value = true;
+  }
+}
+
 watch(
   () => props.visible,
   (visible) => {
@@ -111,7 +120,7 @@ watch(
           <Button theme="primary" type="submit" :disabled="!configured || connecting">{{
             messages.open
           }}</Button>
-          <Button variant="outline" :disabled="!configured || connecting" @click="connect(true)">{{
+          <Button variant="base" :disabled="!configured || connecting" @click="connect(true)">{{
             messages.create
           }}</Button>
           <Button variant="text" @click="close">{{ messages.close }}</Button>
@@ -125,14 +134,12 @@ watch(
           <span v-if="!canEdit">{{ messages.blocked }}</span>
           <Button
             size="small"
-            variant="outline"
+            variant="base"
             :disabled="remoteStatus === 'paused'"
             @click="session.synchronize"
             >{{ messages.retry }}</Button
           >
-          <Button size="small" variant="outline" @click="disconnect">{{
-            messages.disconnect
-          }}</Button>
+          <Button size="small" variant="base" @click="disconnect">{{ messages.disconnect }}</Button>
         </div>
         <div role="status" class="collaboration-dialog__tools collaboration-dialog__secondary">
           <span>{{ messages[localSaving ? "saving" : "saved"] }}</span>
@@ -161,6 +168,9 @@ watch(
         {{ messages[downloadFailed ? "storage" : (issue ?? "storage")] }}
       </p>
       <div v-if="recoveryKey && (active || issue)" class="collaboration-dialog__tools">
+        <Button v-if="projection" variant="text" @click="downloadWorkbook">{{
+          messages.recoverWorkbook
+        }}</Button>
         <Button variant="text" @click="download">{{ messages.recover }}</Button>
       </div>
     </div>
@@ -193,9 +203,9 @@ watch(
   align-items: center;
 }
 .collaboration-dialog__secondary {
-  color: var(--sheetcraft-text-secondary, var(--td-text-color-secondary));
+  color: var(--sheetcraft-text-secondary);
 }
 .collaboration-dialog__error {
-  color: var(--sheetcraft-status-error, var(--td-error-color));
+  color: var(--sheetcraft-status-error);
 }
 </style>

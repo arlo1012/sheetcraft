@@ -137,6 +137,22 @@ test("two Web replicas recover a lost submission response over the local service
     expect(secondSync.cursor).toBe(2);
     expect(rightSync.state.pendingOperationIds).toEqual([]);
 
+    const localDraft = await right.save(bobKey, {
+      expectedRevision: rightSync.state.revision,
+      baseline,
+      operations: [write(baseline, "bob", "right", "reader-draft", 5)],
+    });
+    roles.bob = "reader";
+    const readOnly = await syncCollaborationJournal({
+      key: bobKey,
+      journal: right,
+      transport: bob,
+      cursor: 2,
+    });
+    expect(readOnly.role).toBe("reader");
+    expect(readOnly.state).toEqual(localDraft);
+    expect((await alice.pull(documentId, baseline.id, 2)).operations).toEqual([]);
+
     const previousCheckpoint = await alice.getSnapshot(documentId);
     const checkpoint = await alice.putSnapshot(documentId, {
       baseline: { id: "base-2", snapshot: secondSync.state.snapshot },
@@ -153,7 +169,7 @@ test("two Web replicas recover a lost submission response over the local service
     expect(compacted.snapshot).toEqual(secondSync.state.snapshot);
 
     const retained = await right.save(bobKey, {
-      expectedRevision: rightSync.state.revision,
+      expectedRevision: readOnly.state.revision,
       baseline,
       operations: [write(baseline, "bob", "right", "offline-later", 7)],
     });
@@ -167,7 +183,7 @@ test("two Web replicas recover a lost submission response over the local service
       }),
     ).rejects.toMatchObject({ status: 403, code: "forbidden", retryable: false });
     expect(await right.load(bobKey)).toEqual(retained);
-    expect(retained.pendingOperationIds).toEqual(["offline-later"]);
+    expect(retained.pendingOperationIds).toEqual(["reader-draft", "offline-later"]);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

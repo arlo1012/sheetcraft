@@ -1,4 +1,5 @@
 import { effectScope } from "vue";
+import { createCollaborationOperation } from "@sheetcraft/core/collaboration";
 import { expect, test, vi } from "vitest";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { createWorkbook, getActiveSheet, setCellContent } from "@sheetcraft/core/workbook";
@@ -26,7 +27,10 @@ function fixture(role: "owner" | "writer" | "reader" = "writer") {
   const checkpoint = { baseline, revision: 1, checkpointCursor: 0, actorId: "alice", role };
   const transport = {
     getSession: vi.fn(async () => ({ actorId: "alice", tenantId: "team" })),
-    getSnapshot: vi.fn(async () => checkpoint),
+    getSnapshot: vi.fn(
+      async (): ReturnType<ReturnType<typeof createCollaborationTransport>["getSnapshot"]> =>
+        checkpoint,
+    ),
     putSnapshot: vi.fn(async () => checkpoint),
     publishSelection: vi.fn(async () => ({ role, positions: [] })),
     pull: vi.fn(),
@@ -39,7 +43,7 @@ function fixture(role: "owner" | "writer" | "reader" = "writer") {
     .mockImplementation(async ({ cursor }) => {
       const state = await journal.load(key);
       if (!state) throw new Error("No local journal.");
-      return { state, cursor };
+      return { state, cursor, role };
     });
   const scope = effectScope();
   let id = 0;
@@ -116,6 +120,7 @@ test("durably saves an offline edit, resumes on reconnect and preserves it when 
     synchronize.mockImplementation(async ({ cursor }) => ({
       state: (await journal.load(key))!,
       cursor,
+      role: "writer",
     }));
     window.dispatchEvent(new Event("online"));
     await vi.waitFor(() => expect(session.remoteStatus.value).toBe("synced"));
@@ -171,3 +176,46 @@ test("stops a pending connection on close before loading or creating any shared 
     close();
   }
 });
+
+test.each([true, false])(
+  "adopts a covering checkpoint only after local confirmation (%s)",
+  async (confirmed) => {
+    const { session, baseline, journal, transport, synchronize, close } = fixture();
+    try {
+      const operation = createCollaborationOperation(
+        baseline,
+        [],
+        { actorId: "alice", replicaId: key.replicaId },
+        "old-write",
+        edit,
+      );
+      const saved = await journal.save(key, { baseline, operations: [operation] });
+      if (confirmed)
+        await journal.acknowledge(key, {
+          expectedRevision: saved.revision,
+          baselineId: baseline.id,
+          operationIds: [operation.id],
+        });
+      transport.getSnapshot.mockResolvedValueOnce({
+        baseline: { id: "new-base", snapshot: saved.snapshot },
+        revision: 3,
+        checkpointCursor: 1,
+        actorId: "alice",
+        role: "writer",
+        previousCheckpoint: { baselineId: baseline.id, confirmedOperationIds: [operation.id] },
+      });
+      expect(await session.connect(credentials)).toBe(true);
+      const stored = await journal.load(key);
+      expect(stored?.baseline.id).toBe(confirmed ? "new-base" : baseline.id);
+      expect(stored?.snapshot).toEqual(saved.snapshot);
+      if (!confirmed) {
+        expect(stored?.pendingOperationIds).toEqual([operation.id]);
+        expect(session.remoteStatus.value).toBe("paused");
+        expect(session.canEdit.value).toBe(false);
+        expect(synchronize).not.toHaveBeenCalled();
+      }
+    } finally {
+      close();
+    }
+  },
+);

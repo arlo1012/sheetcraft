@@ -191,6 +191,7 @@ selectCell(selected.value);
   <div class="collaboration-sheet">
     <div class="collaboration-sheet__tools">
       <Select
+        class="collaboration-sheet__field"
         :value="sheetId"
         :options="sheetItems"
         :disabled="hasDraft || saving"
@@ -198,14 +199,13 @@ selectCell(selected.value);
         @change="(value) => selectCell({ row: 0, column: 0 }, String(value))"
       />
       <Input
+        class="collaboration-sheet__field"
         v-model="addressText"
         :aria-label="messages.cell"
         :disabled="hasDraft || saving"
         @enter="jump"
       />
-      <Button variant="outline" :disabled="hasDraft || saving" @click="jump">{{
-        messages.go
-      }}</Button>
+      <Button variant="base" :disabled="hasDraft || saving" @click="jump">{{ messages.go }}</Button>
     </div>
     <div class="collaboration-sheet__table">
       <table :aria-label="sheet.name">
@@ -260,6 +260,7 @@ selectCell(selected.value);
     </div>
     <div v-if="editable || dirty" class="collaboration-sheet__tools">
       <Input
+        class="collaboration-sheet__field"
         :value="draft"
         :label="messages.value"
         :disabled="saving || !editable"
@@ -280,7 +281,7 @@ selectCell(selected.value);
       >
       <Button
         v-if="editable"
-        variant="outline"
+        variant="base"
         :disabled="saving || hasDraft"
         @click="applyEdit({ kind: 'write-cell', sheetId, address: selected, value: null })"
         >{{ messages.clear }}</Button
@@ -296,13 +297,13 @@ selectCell(selected.value);
     </div>
     <div v-if="editable" class="collaboration-sheet__tools">
       <Button
-        variant="outline"
+        variant="base"
         :disabled="saving || hasDraft"
         @click="applyEdit({ kind: 'insert-rows', sheetId, index: selected.row, count: 1 })"
         >{{ messages.insert }}</Button
       >
       <Button
-        variant="outline"
+        variant="base"
         theme="danger"
         :disabled="saving || hasDraft"
         @click="applyEdit({ kind: 'delete-rows', sheetId, index: selected.row, count: 1 })"
@@ -329,14 +330,20 @@ selectCell(selected.value);
       </ul>
       <div v-if="editable" class="collaboration-sheet__tools">
         <Select
+          class="collaboration-sheet__field"
           v-model="parentId"
           :placeholder="messages.thread"
           :aria-label="messages.thread"
           :options="roots.map(({ id, text }) => ({ value: id, label: text }))"
         />
-        <Input v-model="reply" :aria-label="messages.reply" @enter="sendReply" />
+        <Input
+          class="collaboration-sheet__field"
+          v-model="reply"
+          :aria-label="messages.reply"
+          @enter="sendReply"
+        />
         <Button
-          variant="outline"
+          variant="base"
           :disabled="!parentId || !reply.trim() || saving"
           @click="sendReply"
           >{{ messages.reply }}</Button
@@ -399,8 +406,7 @@ selectCell(selected.value);
   flex-wrap: wrap;
   gap: 8px;
 }
-.collaboration-sheet__tools :deep(.t-input__wrap),
-.collaboration-sheet__tools :deep(.t-select__wrap) {
+.collaboration-sheet__field {
   width: auto;
   min-width: 100px;
   flex: 1 1 120px;
@@ -415,12 +421,12 @@ table {
 }
 th,
 td {
-  border: 1px solid var(--td-border-level-1-color);
+  border: 1px solid var(--sheetcraft-border-subtle);
 }
 th {
-  font-size: 12px;
-  color: var(--td-text-color-secondary);
-  background: var(--td-bg-color-container-hover);
+  font-size: var(--sheetcraft-font-size-body-small);
+  color: var(--sheetcraft-text-secondary);
+  background: var(--sheetcraft-surface-hover);
 }
 th:first-child {
   width: 58px;
@@ -438,13 +444,13 @@ td button {
   text-align: start;
 }
 td button[aria-pressed="true"] {
-  outline: 2px solid var(--td-brand-color);
+  outline: 2px solid var(--sheetcraft-action-primary);
   outline-offset: -2px;
 }
 .collaboration-sheet__peers {
   margin-inline-start: 4px;
-  color: var(--td-brand-color);
-  font-size: 11px;
+  color: var(--sheetcraft-action-primary);
+  font-size: var(--sheetcraft-font-size-body-small);
 }
 .collaboration-sheet__section {
   display: grid;

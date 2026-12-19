@@ -22,6 +22,7 @@ import {
 
 type Credentials = Readonly<{ baseUrl: string; token: string; documentId: string }>;
 type Transport = ReturnType<typeof createCollaborationTransport>;
+type Checkpoint = Awaited<ReturnType<Transport["getSnapshot"]>>;
 type Selection = CollaborationPresence["selection"];
 type Active = {
   key: CollaborationJournalKey;
@@ -146,6 +147,42 @@ export function useCollaborationSession(
     recoveryKey.value = undefined;
   }
 
+  function validateCheckpoint(checkpoint: Checkpoint, documentId: string, actorId: string): void {
+    if (checkpoint.actorId !== actorId || checkpoint.baseline.snapshot.id !== documentId) {
+      throw new CollaborationTransportError("invalid-response");
+    }
+  }
+
+  async function advanceCheckpoint(
+    key: CollaborationJournalKey,
+    record: CollaborationJournalState,
+    checkpoint: Checkpoint,
+  ): Promise<CollaborationJournalState | undefined> {
+    if (record.baseline.id === checkpoint.baseline.id) return record;
+    const previous = checkpoint.previousCheckpoint;
+    if (
+      previous?.baselineId !== record.baseline.id ||
+      record.pendingOperationIds.length ||
+      record.confirmedOperationIds.length !== record.operations.length
+    )
+      return undefined;
+    try {
+      return await journal.compact(key, {
+        expectedRevision: record.revision,
+        baselineId: record.baseline.id,
+        checkpoint: checkpoint.baseline,
+        confirmedOperationIds: previous.confirmedOperationIds,
+      });
+    } catch (error) {
+      if (
+        error instanceof CollaborationJournalError &&
+        ["conflict", "unconfirmed", "unresolved-conflicts"].includes(error.code)
+      )
+        return undefined;
+      throw error;
+    }
+  }
+
   async function connect(credentials: Credentials, source?: Workbook): Promise<boolean> {
     disconnect();
     if (source && hasUnsupportedAssets(source)) {
@@ -184,19 +221,17 @@ export function useCollaborationSession(
           )
         : await transport.getSnapshot(documentId, abort.signal);
       if (abort.signal.aborted) return false;
-      if (
-        checkpoint.actorId !== identity.actorId ||
-        checkpoint.baseline.snapshot.id !== documentId
-      ) {
-        throw new CollaborationTransportError("invalid-response");
-      }
+      validateCheckpoint(checkpoint, documentId, identity.actorId);
       if (hasUnsupportedAssets(deserializeWorkbook(checkpoint.baseline.snapshot))) {
         issue.value = "pictures";
         return false;
       }
-      const previousCheckpoint = Boolean(stored && stored.baseline.id !== checkpoint.baseline.id);
+      const advanced = stored && (await advanceCheckpoint(key, stored, checkpoint));
+      const previousCheckpoint = Boolean(stored && !advanced);
       const record =
-        stored ?? (await journal.save(key, { baseline: checkpoint.baseline, operations: [] }));
+        advanced ??
+        stored ??
+        (await journal.save(key, { baseline: checkpoint.baseline, operations: [] }));
       if (abort.signal.aborted) return false;
       accept(record);
       active.value = {
@@ -253,6 +288,8 @@ export function useCollaborationSession(
       if (active.value !== context) return;
       accept(result.state);
       context.cursor = result.cursor;
+      context.role = result.role;
+      triggerRef(active);
       remoteStatus.value = "synced";
       if (issue.value === "connection") issue.value = undefined;
       const selection = selected.value;
@@ -277,6 +314,32 @@ export function useCollaborationSession(
     } catch (error) {
       if (active.value !== context) return;
       let cause = error;
+      if (error instanceof CollaborationTransportError && error.code === "checkpoint-required") {
+        try {
+          const checkpoint = await context.transport.getSnapshot(
+            context.key.documentId,
+            context.abort.signal,
+          );
+          if (active.value !== context) return;
+          validateCheckpoint(checkpoint, context.key.documentId, context.actorId);
+          const latest = await journal.load(context.key);
+          if (active.value !== context) return;
+          const advanced = latest && (await advanceCheckpoint(context.key, latest, checkpoint));
+          if (active.value !== context) return;
+          if (advanced) {
+            accept(advanced);
+            context.cursor = checkpoint.checkpointCursor;
+            context.role = checkpoint.role;
+            triggerRef(active);
+            remoteStatus.value = "synced";
+            refreshAfterSync = true;
+            return;
+          }
+        } catch (readError) {
+          if (active.value !== context) return;
+          cause = readError;
+        }
+      }
       if (error instanceof CollaborationJournalError && error.code === "conflict") {
         try {
           const latest = await journal.load(context.key);

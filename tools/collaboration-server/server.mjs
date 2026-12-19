@@ -122,6 +122,7 @@ function snapshotOf(state, actorId, role) {
     revision: state.revision,
     actorId,
     role,
+    ...(state.previousCheckpoint ? { previousCheckpoint: state.previousCheckpoint } : {}),
   };
 }
 
@@ -167,6 +168,10 @@ function checkpoint(current, body, documentId, actorId) {
     baseline,
     revision: current.revision + 1,
     checkpointCursor: current.cursor,
+    previousCheckpoint: {
+      baselineId: current.baseline.id,
+      confirmedOperationIds: [...covered].sort(),
+    },
     entries: [],
   };
   return { state, response: snapshotOf(state, actorId, "owner") };
@@ -223,7 +228,7 @@ function submit(current, body, documentId, actorId) {
   };
 }
 
-function pull(current, url) {
+function pull(current, url, role) {
   hasKnownState(current);
   const afterText = url.searchParams.get("after") ?? "0";
   const after = Number(afterText);
@@ -239,6 +244,7 @@ function pull(current, url) {
   const nextCursor = entries.at(-1)?.cursor ?? after;
   return {
     baselineId: current.baseline.id,
+    role,
     operations: entries.map(({ operation }) => operation),
     nextCursor,
     hasMore: nextCursor < current.cursor,
@@ -361,7 +367,7 @@ export function createCollaborationServer({
         result =
           resource === "snapshot"
             ? snapshotOf(hasKnownState(current), actorId, role)
-            : pull(current, url);
+            : pull(current, url, role);
       } else {
         const body = await bodyOf(request, maxBodyBytes);
         result = await storage.update(tenantId, documentId, (current) =>
