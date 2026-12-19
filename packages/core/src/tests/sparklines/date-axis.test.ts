@@ -1,4 +1,3 @@
-// 未执行：按用户要求仅编写测试，不运行检查。
 import { describe, expect, test } from "vitest";
 import {
   createSparklineSeriesResolver,
@@ -110,16 +109,27 @@ describe("sparkline date axis", () => {
       };
       setCellSparkline(f.sheet, position, sparkline);
       const before = structuredClone(sparkline);
+      // A fill handle extends along one axis at a time. Move down, then right,
+      // so both relative axes and each individual history entry are exercised.
+      const below = { row: 11, column: 10 };
       const target = { row: 11, column: 11 };
-      const plan = captureCellFill(
-        f.session.workbook,
-        f.sheet.id,
-        { start: position, end: position },
-        { start: position, end: target },
-      );
-      expect(
-        executeWorkbookCommand(f.session, createCellFillCommand(f.session.workbook, plan, "copy")),
-      ).toBe(true);
+      for (const [start, end] of [
+        [position, below],
+        [below, target],
+      ] as const) {
+        const plan = captureCellFill(
+          f.session.workbook,
+          f.sheet.id,
+          { start, end: start },
+          { start, end },
+        );
+        expect(
+          executeWorkbookCommand(
+            f.session,
+            createCellFillCommand(f.session.workbook, plan, "copy"),
+          ),
+        ).toBe(true);
+      }
       const copied = getCellSparkline(f.sheet, target)!;
       expect(copied.dateRange).toEqual({
         start: { row, column: startColumn, ...flags },
@@ -129,7 +139,15 @@ describe("sparkline date axis", () => {
       expect(getCellSparkline(f.sheet, position)).toEqual(before);
       expect(undoWorkbookCommand(f.session)).toBe(true);
       expect(getCellSparkline(f.sheet, target)).toBeUndefined();
+      expect(getCellSparkline(f.sheet, below)?.dateRange?.start).toEqual({
+        row,
+        column: 0,
+        ...flags,
+      });
+      expect(undoWorkbookCommand(f.session)).toBe(true);
+      expect(getCellSparkline(f.sheet, below)).toBeUndefined();
       expect(getCellSparkline(f.sheet, position)).toEqual(before);
+      expect(redoWorkbookCommand(f.session)).toBe(true);
       expect(redoWorkbookCommand(f.session)).toBe(true);
       expect(getCellSparkline(f.sheet, target)?.dateRange).toEqual(copied.dateRange);
     },
