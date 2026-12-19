@@ -42,7 +42,7 @@ export class ModelClientError extends Error {
 
 export const MAX_MODEL_RESPONSE_BYTES = 512 * 1024;
 
-function completionUrl(address: string): URL {
+export function completionUrl(address: string): URL {
   let url: URL;
   try {
     url = new URL(address.trim());

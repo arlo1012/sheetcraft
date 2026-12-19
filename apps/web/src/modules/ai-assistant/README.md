@@ -13,6 +13,14 @@ Import the client from model-client.ts. The workspace host owns model settings, 
 
 Resolve the selection in the host and pass its values explicitly. For explanations, pass formula source strings without reading the referenced cells for the request. Recheck the original selection before handling an asynchronous result. Render reply strings as text. Apply accepted cleaning values through the workbook command boundary as literal cell contents, including strings beginning with an equals sign. Use the original selection for any later chart or report action.
 
+## Dialog integration
+
+Mount `AssistantDialog.vue` with `visible` and `openSelection`. Handle `update:visible` in the workspace. The host returns an `AssistantSelection` for the chosen task after checking permissions and the original selection. Only the host implements workbook edits through `previewClean` and `approve`.
+
+The English and Chinese dialog previews the same 1–100 cells, endpoint, and model before making a request. Cleaning requires a second confirmation with the reviewed text differences. Explanation, chart and report results are read-only. The key is cleared on close. The endpoint and model name live in component memory.
+
+Closing, cancellation, or a changed selection disposes its snapshot and invalidates pending work. The dialog checks the snapshot again before sending, after a model reply, and before approving a clean edit.
+
 The built-in transport uses fetch to post to the supplied OpenAI-compatible Chat Completions URL. A full URL ending in /chat/completions is used as provided. For a base such as http://localhost:1234/v1, the transport appends /chat/completions. The bare server origin uses /v1/chat/completions. A temporary key is passed in the Authorization header for that request. The module keeps configuration in memory for the client's lifetime. Keep client creation and key lifetime tied to the host connection settings. Browser CORS and mixed-content policy apply.
 
 ## Custom adapter
