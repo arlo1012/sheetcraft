@@ -92,6 +92,7 @@ const props = withDefaults(
     activeCell: CellAddress;
     editing: boolean;
     draftText?: string;
+    composing?: boolean;
     draftSelection?: { start: number; end: number };
     draftRuns?: readonly CellTextFontRun[];
     sourceRuns?: readonly CellTextFontRun[];
@@ -127,6 +128,7 @@ defineSlots<{
     cellRect: Rect;
     gridLineWidth: number;
     draftLayout?: CellTextLayout;
+    nativeDraft?: boolean;
   }) => unknown;
 }>();
 const { t } = useAppI18n();
@@ -222,7 +224,16 @@ const activeEditor = computed(() => {
 });
 // Reuse the display painter for inline drafts. Native editing still owns the
 // caret, text selection, composition and any draft requiring scrolling.
-const draftGeometry = computed(() => {
+const availableTextWidth = computed(() => {
+  void sceneRevision.value;
+  const editor = activeEditor.value;
+  const address = props.activeCell;
+  const pane = scene?.panes.find((p) => p.id === editor?.paneId);
+  return pane?.cells.find(
+    (c) => c.address.row === address.row && c.address.column === address.column,
+  )?.availableTextWidth;
+});
+const inlineDraft = computed(() => {
   const text = props.draftText;
   const editor = activeEditor.value;
   if (!editor || !text || text.length > 1024 || text.startsWith("=")) return;
@@ -258,21 +269,20 @@ const draftGeometry = computed(() => {
     ? rect.width
     : Math.ceil(layout.x + layout.width + 6);
   const neededHeight = Math.ceil(layout.y + layout.height + 3);
-  const expanded = neededWidth > rect.width || neededHeight > rect.height;
+  const expanded = neededHeight > rect.height;
+  const maxWidth = Math.min(availableTextWidth.value ?? rect.width, clip.x + clip.width - rect.x);
+  const visibleWidth = Math.max(rect.width, Math.min(neededWidth, maxWidth));
   if (layout.x < 0 || (neededWidth > rect.width && layout.horizontal !== "left")) return;
-  const bounds = expanded
-    ? {
-        ...rect,
-        width: Math.max(rect.width, neededWidth),
-        height: Math.max(rect.height, neededHeight),
-      }
-    : rect;
-  const needsScroll =
-    expanded &&
-    (bounds.x + bounds.width > clip.x + clip.width ||
-      bounds.y + bounds.height > clip.y + clip.height);
+  const bounds =
+    expanded || visibleWidth > rect.width
+      ? {
+          ...rect,
+          width: visibleWidth,
+          height: Math.max(rect.height, neededHeight),
+        }
+      : rect;
   return {
-    needsScroll,
+    needsScroll: neededWidth > visibleWidth || bounds.y + bounds.height > clip.y + clip.height,
     layout,
     style,
     rect: bounds,
@@ -286,9 +296,10 @@ const draftGeometry = computed(() => {
 // Keep unchanged glyphs on the original opaque canvas so their antialiasing
 // and subpixel position survive the transition into edit mode.
 const keepCellText = computed(() => {
-  const draft = draftGeometry.value;
+  const draft = inlineDraft.value;
   if (
     !draft ||
+    nativeDraft.value ||
     !props.draftText ||
     props.draftText !== props.displayText ||
     !areCellTextFontRunsEqual(props.draftRuns, props.sourceRuns)
@@ -297,7 +308,7 @@ const keepCellText = computed(() => {
   if (!draft.expanded) return true;
   // A double click in the visible portion should not uncover neighbouring cells.
   // Reveal the extra text when the caret moves past the clipped edge.
-  return caretFits(draft.layout, draft.original.width, draft.original.height);
+  return caretFits(draft.layout, draft.rect.width, draft.original.height);
 });
 function caretFits(layout: CellTextLayout, width: number, height: number) {
   const selection = props.draftSelection;
@@ -315,20 +326,23 @@ function caretFits(layout: CellTextLayout, width: number, height: number) {
     ),
   );
 }
-const inlineDraft = computed(() => {
-  const draft = draftGeometry.value;
-  if (!draft?.needsScroll || keepCellText.value) return draft;
+
+const nativeDraft = computed(() => {
+  const draft = inlineDraft.value;
+  if (!draft) return false;
   const { clip, rect, layout } = draft;
-  return caretFits(layout, clip.x + clip.width - rect.x, clip.y + clip.height - rect.y)
-    ? draft
-    : undefined;
+  return (
+    props.composing ||
+    (draft.needsScroll &&
+      !caretFits(layout, rect.width, Math.min(rect.height, clip.y + clip.height - rect.y)))
+  );
 });
 const editorAnchorStyle = computed(() => {
   const editor = activeEditor.value;
   if (!editor || !inlineDraft.value?.expanded || !keepCellText.value) return editor?.anchorStyle;
   return {
     ...editor.anchorStyle,
-    width: editor.cellRect.width + "px",
+    width: inlineDraft.value.rect.width + "px",
     height: editor.cellRect.height + "px",
     overflow: "hidden",
   };
@@ -336,7 +350,12 @@ const editorAnchorStyle = computed(() => {
 const editingOverlays = computed(() => {
   const draft = inlineDraft.value;
   return draft?.expanded && !keepCellText.value
-    ? { ...props.overlays, activeRects: [{ paneId: draft.paneId, rect: draft.rect }] }
+    ? {
+        ...props.overlays,
+        activeRects: [
+          { paneId: draft.paneId, rect: { ...draft.rect, width: draft.original.width } },
+        ],
+      }
     : props.overlays;
 });
 
@@ -446,6 +465,7 @@ function paint(): void {
         screenScale: frame.scale,
         skipBackground: Boolean(props.pageView) || Boolean(backgroundUrl),
         editingCell: props.editing && !keepCellText.value ? props.activeCell : undefined,
+        editingTextWidth: inlineDraft.value?.rect.width,
         errorCells: props.errorCells,
         imageUrls: props.imageAssetUrls,
         imageTheme: props.imageTheme,
@@ -457,7 +477,7 @@ function paint(): void {
       });
       // Use the same opaque backing surface as committed text for identical font rasterization.
       const draft = inlineDraft.value;
-      if (draft && !keepCellText.value) {
+      if (draft && !keepCellText.value && !nativeDraft.value) {
         const { rect, clip, layout, style } = draft;
         context!.save();
 
@@ -664,6 +684,7 @@ watch(
     () => props.paintImages,
     () => props.editing,
     keepCellText,
+    nativeDraft,
     inlineDraft,
     () => (props.editing ? `${props.activeCell.row}:${props.activeCell.column}` : ""),
   ],
@@ -786,6 +807,7 @@ defineExpose({ invalidate });
           :cell-rect="inlineDraft?.rect ?? activeEditor.cellRect"
           :gridLineWidth="activeEditor.gridLineWidth"
           :draftLayout="inlineDraft?.layout"
+          :nativeDraft="nativeDraft"
         />
       </div>
     </div>

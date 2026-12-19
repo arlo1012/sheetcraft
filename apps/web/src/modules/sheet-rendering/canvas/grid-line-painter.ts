@@ -35,11 +35,12 @@ function hasCellFill(style: Pick<CanvasCell, "style">["style"]): boolean {
 /** Default gridlines disappear when either adjacent cell has a fill.
  * Explicit workbook borders are painted separately, after the cell scene.
  */
-export function paintGridLines(
+export function paintGridLines<T extends Pick<CanvasCell, "rect" | "style">>(
   context: CanvasRenderingContext2D,
-  cells: readonly Pick<CanvasCell, "rect" | "style">[],
+  cells: readonly T[],
   color: string,
   screenScale = 1,
+  textWidth?: (cell: T) => number | undefined,
 ): void {
   if (!cells.length) return;
   const pixels = createCanvasPixelGrid(context, screenScale);
@@ -67,6 +68,20 @@ export function paintGridLines(
   context.strokeStyle = color;
   context.lineWidth = lineWidth;
 
+  // Keep horizontal lines intact when text crosses a column boundary.
+  let rowY = -Infinity;
+  let textEnd = -Infinity;
+  function crossesRightEdge(cell: T) {
+    if (!textWidth) return false;
+    const { x, y, width } = cell.rect;
+    if (y !== rowY) {
+      rowY = y;
+      textEnd = -Infinity;
+    }
+    const clipWidth = textWidth(cell);
+    if (clipWidth) textEnd = x + clipWidth;
+    return textEnd > x + width + 0.000001;
+  }
   if (!filledCells) {
     for (let index = 0; index < cells.length; index += 1) {
       const { x, y, width, height } = cells[index]!.rect;
@@ -75,6 +90,7 @@ export function paintGridLines(
       const snappedBottom = pixels.snapY(bottom) - halfLine;
       context.moveTo(pixels.snapX(x), snappedBottom);
       context.lineTo(pixels.snapX(right), snappedBottom);
+      if (crossesRightEdge(cells[index]!)) continue;
       const snappedRight = pixels.snapX(right) - halfLine;
       context.moveTo(snappedRight, pixels.snapY(y));
       context.lineTo(snappedRight, pixels.snapY(bottom));
@@ -113,6 +129,7 @@ export function paintGridLines(
         context.lineTo(pixels.snapX(right), snappedBottom);
       }
     }
+    if (crossesRightEdge(cell)) continue;
     const rightMasks = leftEdges!.get(edgeKey(right));
     const snappedRight = pixels.snapX(right) - halfLine;
     if (!rightMasks) {

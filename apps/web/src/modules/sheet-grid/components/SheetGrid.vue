@@ -1184,7 +1184,8 @@ defineExpose(exposed.exposedApi);
       :active-cell="activeCell"
       :editing="isEditing"
       :display-text="isEditing ? adapters.activeCellDisplayValue.value : undefined"
-      :draft-text="isEditing && !isComposing ? editingValue : undefined"
+      :draft-text="isEditing ? editingValue : undefined"
+      :composing="isComposing"
       :draft-selection="isEditing ? editSession.state.selection : undefined"
       :draft-runs="editSession.state.draftFontRuns"
       :source-runs="editSession.state.sourceFontRuns"
@@ -1208,7 +1209,7 @@ defineExpose(exposed.exposedApi);
       @contextmenu="onSurfaceContextMenu"
       @keydown="onSurfaceKeydown"
     >
-      <template #active-cell="{ cellRect, gridLineWidth, draftLayout }">
+      <template #active-cell="{ cellRect, gridLineWidth, draftLayout, nativeDraft }">
         <CellEditor
           @clipboard-copy="emit('clipboardCopy')"
           :scale="scale"
@@ -1223,6 +1224,7 @@ defineExpose(exposed.exposedApi);
           :cell-rect="cellRect"
           :grid-line-width="gridLineWidth"
           :draft-layout="draftLayout"
+          :native-draft="nativeDraft"
           :viewport-size="viewportSize"
           :style="adapters.activeCellEditorStyle.value"
           :frame-style="adapters.activeCellEditorFrameStyle.value"

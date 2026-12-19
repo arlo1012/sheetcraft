@@ -76,6 +76,35 @@ function fixture() {
 }
 
 describe("Canvas cell presentation cache", () => {
+  test("clips overflowing multiline text at the next value and releases the space when cleared", () => {
+    const { sheet, render, refreshDisplay } = fixture();
+    const origin = { row: 0, column: 0 };
+    const blocker = { row: 0, column: 2 };
+    setCellValue(sheet, origin, "first\n\n" + "W".repeat(50));
+    setCellStyle(sheet, origin, { bold: true, italic: true, underline: true, strikethrough: true });
+    setCellValue(sheet, blocker, "occupied");
+    refreshDisplay();
+    const first = cell(render(), 0, 0);
+    expect(first.textClipWidth).toBe(first.rect.width * 2);
+    expect(first.contentRect.width).toBe(first.rect.width);
+    setCellValue(sheet, blocker, null);
+    refreshDisplay();
+    expect(cell(render(), 0, 0).textClipWidth).toBeGreaterThan(first.rect.width * 2);
+    setCellStyle(sheet, origin, { wrapText: true });
+    refreshDisplay();
+    expect(cell(render(), 0, 0).textClipWidth).toBeUndefined();
+  });
+
+  test("does not cross a merged neighbour or a formula displaying an empty string", () => {
+    const { sheet, render, refreshDisplay } = fixture();
+    for (const row of [0, 1]) setCellValue(sheet, { row, column: 0 }, "W".repeat(50));
+    sheet.mergedCells = [{ start: { row: 0, column: 1 }, end: { row: 0, column: 2 } }];
+    setCellContent(sheet, { row: 1, column: 1 }, { kind: "formula", formula: { source: '=""' } });
+    refreshDisplay();
+    const scene = render();
+    for (const row of [0, 1]) expect(cell(scene, row, 0).textClipWidth).toBeUndefined();
+  });
+
   test("exposes notes for normal and merged-cell corner indicators", () => {
     const { sheet, render, refreshDisplay } = fixture();
     setCellNote(sheet, { row: 0, column: 0 }, { text: "normal" });

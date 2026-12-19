@@ -9,7 +9,7 @@ function cell(x: number, y: number, style?: CellStyle, width = 20, height = 20):
   return { rect: { x, y, width, height }, style };
 }
 
-function drawing(cells: Cell[], zoom = 1, dpr = 1) {
+function drawing(cells: Cell[], zoom = 1, dpr = 1, textWidth?: (cell: Cell) => number | undefined) {
   const segments: Segment[] = [];
   let start = [0, 0];
   const context = {
@@ -28,7 +28,7 @@ function drawing(cells: Cell[], zoom = 1, dpr = 1) {
     },
     stroke() {},
   } as unknown as CanvasRenderingContext2D;
-  paintGridLines(context, cells, "#ddd", zoom);
+  paintGridLines(context, cells, "#ddd", zoom, textWidth);
   return { segments, width: context.lineWidth };
 }
 
@@ -37,6 +37,18 @@ function lines(cells: Cell[]): Segment[] {
 }
 
 describe("filled cell gridlines", () => {
+  test("hides only the vertical dividers crossed by overflowing text", () => {
+    const cells = [cell(0, 0), cell(20, 0), cell(40, 0), cell(0, 20)];
+    const { segments } = drawing(cells, 1, 1, (c) => (c === cells[0] ? 49 : undefined));
+    expect(segments).toEqual([
+      [0, 19.5, 20, 19.5],
+      [20, 19.5, 40, 19.5],
+      [40, 19.5, 60, 19.5],
+      [59.5, 0, 59.5, 20],
+      [0, 39.5, 20, 39.5],
+      [19.5, 20, 19.5, 40],
+    ]);
+  });
   test("keeps default gridlines for cells with only text or border formatting", () => {
     expect(
       lines([cell(0, 0, { textColor: "#f00", borderBottom: { style: "thin", color: "#000" } })]),

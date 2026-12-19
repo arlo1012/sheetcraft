@@ -13,7 +13,11 @@ import type { FrozenPaneId } from "@sheetcraft/sheet-engine/frozen-layout";
 import type { Rect } from "@sheetcraft/sheet-engine/geometry";
 import type { SheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
 import type { TextMeasurer } from "@sheetcraft/sheet-engine/text-layout";
-import { layoutCellText, type CellTextLayout } from "../../../shared/cell-text/text-presentation";
+import {
+  isCellTextWrapped,
+  layoutCellText,
+  type CellTextLayout,
+} from "../../../shared/cell-text/text-presentation";
 import {
   getCellValuePresentationForGrid,
   type GridCellValuePresentation,
@@ -49,6 +53,10 @@ export type CanvasCell = {
   /** Sheet coordinates, before a pane's scroll transform. */
   rect: Rect;
   contentRect: Rect;
+  /** Distance to the first occupied cell, without changing column geometry. */
+  availableTextWidth?: number;
+  textClipWidth?: number;
+  blocksOverflow?: boolean;
   content: CanvasCellContent;
   style: Readonly<CellStyle> | undefined;
   span?: CellTextSpan;
@@ -334,6 +342,7 @@ export function createSheetCanvasScene(
     const visited = hasMergedCells ? new Set<string>() : undefined;
     const pane = layout.panes[id];
     for (const row of pane.rows) {
+      const rowStart = cells.length;
       for (const column of pane.columns) {
         const address = { row: row.index, column: column.index };
         const merged = hasMergedCells ? layout.getMergedRangeAt(address) : undefined;
@@ -366,17 +375,61 @@ export function createSheetCanvasScene(
         const rawCell = options.display.sheet.cells.get(key);
         const comments = rawCell?.threadedComments;
         const rootComment = comments?.find((comment) => !comment.parentId) ?? comments?.[0];
+        const content = cache.getContent(source, contentRect, span, style);
         cells.push({
+          blocksOverflow: Boolean(
+            merged ||
+            span ||
+            rawCell?.content ||
+            content.text ||
+            content.image ||
+            content.sparkline ||
+            content.conditionalFormatVisual ||
+            options.display.getSpill(anchor) ||
+            style?.fillColor ||
+            style?.fillPattern ||
+            style?.fillGradient,
+          ),
           address: anchor,
           hasNote: Boolean(rawCell?.note),
           hasComment: Boolean(comments?.length),
           commentResolved: Boolean(rootComment?.done),
           rect,
           contentRect,
-          content: cache.getContent(source, contentRect, span, style),
+          content,
           style,
           span,
         });
+      }
+      // Only traverse adjacent cells in this pane. A gap can be a covered merge.
+      let blankWidth = 0;
+      let nextColumn = -1;
+      for (let index = cells.length - 1; index >= rowStart; index--) {
+        const cell = cells[index]!;
+        if (cell.address.column + 1 !== nextColumn) blankWidth = 0;
+        const { rect, content, style, address } = cell;
+        if (blankWidth && !cell.span && !(hasMergedCells && layout.getMergedRangeAt(address))) {
+          cell.availableTextWidth = rect.width + blankWidth;
+          const text = content.textLayout;
+          if (
+            text &&
+            text.horizontal === "left" &&
+            text.direction !== "rtl" &&
+            !text.canvasBidiRequired &&
+            !style?.textRotation &&
+            !style?.shrinkToFit &&
+            !isCellTextWrapped(style) &&
+            text.x + text.width > rect.width - 1 &&
+            typeof options.display.getComputedValue(address) === "string"
+          ) {
+            cell.textClipWidth = Math.min(
+              cell.availableTextWidth,
+              Math.ceil(text.x + text.width + 6),
+            );
+          }
+        }
+        blankWidth = cell.blocksOverflow ? 0 : blankWidth + rect.width;
+        nextColumn = address.column;
       }
     }
     return { id, cells };

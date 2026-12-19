@@ -171,6 +171,7 @@ export function paintSheetScene(
     screenScale?: number;
     skipBackground?: boolean;
     editingCell?: CellAddress;
+    editingTextWidth?: number;
     errorCells?: ReadonlySet<string>;
     imageUrls?: ReadonlyMap<string, string>;
     imageTheme?: WorkbookTheme;
@@ -208,8 +209,19 @@ export function paintSheetScene(
     for (const cell of paneScene.cells) paintCellFill(context, cell.rect, cell.style);
     for (const cell of paneScene.cells)
       paintConditionalFormatVisual(context, cell.rect, cell.content.conditionalFormatVisual);
+    const editing = options.editingCell;
+    const editColumn = editing && pane.columns.find((column) => column.index === editing.column);
+    const textWidth = (cell: CanvasCell) => {
+      if (editing && editColumn && cell.address.row === editing.row) {
+        if (cell.address.column === editing.column) return options.editingTextWidth;
+        // An empty neighbour becomes occupied as soon as its editor opens.
+        if (cell.textClipWidth && cell.address.column < editing.column)
+          return Math.min(cell.textClipWidth, editColumn.offset - cell.rect.x);
+      }
+      return cell.textClipWidth;
+    };
     if (options.showGridLines)
-      paintGridLines(context, paneScene.cells, palette.gridLine, options.screenScale);
+      paintGridLines(context, paneScene.cells, palette.gridLine, options.screenScale, textWidth);
     for (const cell of paneScene.cells)
       if (cell.content.sparkline)
         paintSparkline(
@@ -240,7 +252,7 @@ export function paintSheetScene(
         pixels.snapRect({
           x: contentRect.x,
           y: contentRect.y,
-          width: Math.max(0, contentRect.width - 1),
+          width: Math.max(0, (textWidth(cell) ?? contentRect.width) - 1),
           height: Math.max(0, contentRect.height - 1),
         }),
       );

@@ -36,6 +36,7 @@ const props = defineProps<{
   scale?: number;
   gridLineWidth?: number;
   draftLayout?: CellTextLayout;
+  nativeDraft?: boolean;
   definedNames?: readonly string[];
   tableNames?: readonly string[];
 }>();
@@ -88,6 +89,7 @@ const maximumFrameSize = computed(() => ({
     props.viewportSize.height - props.cellRect.y + edge.value,
   ),
 }));
+const canvasText = computed(() => Boolean(props.draftLayout && !props.nativeDraft));
 const expanded = computed(
   () =>
     props.editing &&
@@ -540,7 +542,7 @@ defineExpose({
       v-if="useRichText && editSession"
       ref="richInputRef"
       class="cell-editor is-editing"
-      :class="{ 'is-wrapped': wrapText, 'has-canvas-text': draftLayout && !expanded }"
+      :class="{ 'is-wrapped': wrapText, 'has-canvas-text': canvasText }"
       :model-value="modelValue"
       :font-runs="editSession.state.draftFontRuns"
       :base-style="baseStyle"
@@ -549,7 +551,7 @@ defineExpose({
       surface="grid"
       :label="accessibleLabel"
       :wrap="wrapText"
-      :hide-decorations="Boolean(draftLayout)"
+      :hide-decorations="canvasText"
       :style="{ ...style, textDecoration: undefined }"
       :data-cell-editor="addressLabel"
       @update:model-value="emit('update:modelValue', $event)"
@@ -569,7 +571,7 @@ defineExpose({
         'is-editing': editing,
         'is-wrapped': wrapText,
         'has-formula-colors': showFormulaColors,
-        'has-canvas-text': draftLayout && !expanded,
+        'has-canvas-text': canvasText,
       }"
       :value="modelValue"
       rows="1"
@@ -582,7 +584,7 @@ defineExpose({
       :data-cell-editor="addressLabel"
       :data-cell-edit-session="editSession?.id"
       data-cell-edit-surface="grid"
-      :style="editing ? (draftLayout ? { ...style, textDecoration: undefined } : style) : undefined"
+      :style="editing ? (canvasText ? { ...style, textDecoration: undefined } : style) : undefined"
       @input="onInput"
       @beforeinput="onBeforeInput"
       @focus="onFocus"
