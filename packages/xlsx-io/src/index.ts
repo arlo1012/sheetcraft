@@ -67,3 +67,5 @@ export {
   OfficeEncryptionError,
   type OfficeEncryptionCode,
 } from "./encryption.js";
+
+export { inspectXlsm, type XlsmInspection } from "./xlsm-inspection.js";

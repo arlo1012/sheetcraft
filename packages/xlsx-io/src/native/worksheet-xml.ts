@@ -52,8 +52,12 @@ export function worksheetXmlAttribute(
   return typeof value === "string" ? value : undefined;
 }
 
+export function parseXmlRoots(xml: string): readonly WorksheetXmlElement[] {
+  return elements(parser.parse(xml) as XmlNode, new Map());
+}
+
 export function parseWorksheetXml(xml: string): WorksheetXmlElement | undefined {
-  return elements(parser.parse(xml) as XmlNode, new Map()).find(
+  return parseXmlRoots(xml).find(
     ({ name, namespace }) =>
       name === "worksheet" &&
       namespace !== undefined &&

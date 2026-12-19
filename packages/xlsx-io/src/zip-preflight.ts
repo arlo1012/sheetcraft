@@ -24,10 +24,13 @@ const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
 const MAX_ENTRIES = 10_000;
 const MAX_ENTRY_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+const MAX_METADATA_ENTRY_BYTES = 2 * 1024 * 1024;
+const MAX_METADATA_TOTAL_BYTES = 8 * 1024 * 1024;
 
 type ZipEntry = Readonly<{
   name: string;
   compression: number;
+  localOffset: number;
   compressedOffset: number;
   compressedSize: number;
   uncompressedSize: number;
@@ -355,17 +358,11 @@ async function verifyActualUncompressedSize(
   return result;
 }
 
-async function runZipPreflight(
+function readZipDirectory(
   bytes: Uint8Array,
   signal: AbortSignalLike | undefined,
-  captureAll: boolean,
-): Promise<{
-  report: XlsxCompatibilityReport;
-  entries: ArchiveEntries;
-  nativeCharts: NativeChartPackage;
-  decodedTexts: Map<string, string>;
-}> {
-  const report = new CompatibilityReportBuilder();
+  report: CompatibilityReportBuilder,
+): readonly ZipEntry[] {
   assertNotAborted(signal);
   if (bytes.byteLength < 22 || bytes.byteLength > MAX_ARCHIVE_BYTES) fail("archive-limit", report);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -556,6 +553,7 @@ async function runZipPreflight(
     archiveEntries.push({
       name,
       compression,
+      localOffset,
       compressedOffset,
       compressedSize,
       uncompressedSize,
@@ -564,6 +562,66 @@ async function runZipPreflight(
     cursor = recordEnd;
   }
   if (cursor !== directoryEnd) fail("archive-invalid", report);
+  return archiveEntries;
+}
+
+function materialZipEntries(entries: readonly ZipEntry[]): ZipEntry[] {
+  return entries.filter(
+    (entry) =>
+      !(entry.name.endsWith("/") && entry.compressedSize === 0 && entry.uncompressedSize === 0),
+  );
+}
+
+/** Bounds the same ZIP headers as XLSX import while leaving non-metadata part data opaque. */
+export function openZipMetadata(bytes: Uint8Array, signal?: AbortSignalLike) {
+  const report = new CompatibilityReportBuilder();
+  const directory = readZipDirectory(bytes, signal, report);
+  const parts = new Map(materialZipEntries(directory).map((entry) => [entry.name, entry]));
+  let priorEnd = 0;
+  for (const entry of [...directory].sort((left, right) => left.localOffset - right.localOffset)) {
+    if (entry.localOffset < priorEnd) fail("archive-invalid", report, entry.name);
+    priorEnd = entry.compressedOffset + entry.compressedSize;
+  }
+  let totalRead = 0;
+  return {
+    parts: [...parts.keys()],
+    hasPart: (name: string) => parts.has(name),
+    async readXmlPart(name: string): Promise<string | undefined> {
+      assertNotAborted(signal);
+      if (!/\.(?:xml|rels)$/i.test(name)) fail("archive-invalid", report, name);
+      const entry = parts.get(name);
+      if (!entry) return undefined;
+      if (
+        entry.uncompressedSize > MAX_METADATA_ENTRY_BYTES ||
+        totalRead + entry.uncompressedSize > MAX_METADATA_TOTAL_BYTES
+      )
+        fail("archive-limit", report, name);
+      totalRead += entry.uncompressedSize;
+      try {
+        const content = await verifyActualUncompressedSize(entry, bytes, signal, true);
+        const xml = content && decodeXml(content);
+        if (xml === undefined || xml === null) fail("archive-invalid", report, name);
+        return xml;
+      } catch (error) {
+        if (error instanceof XlsxAbortError || error instanceof XlsxCompatibilityError) throw error;
+        fail("archive-invalid", report, name);
+      }
+    },
+  };
+}
+
+async function runZipPreflight(
+  bytes: Uint8Array,
+  signal: AbortSignalLike | undefined,
+  captureAll: boolean,
+): Promise<{
+  report: XlsxCompatibilityReport;
+  entries: ArchiveEntries;
+  nativeCharts: NativeChartPackage;
+  decodedTexts: Map<string, string>;
+}> {
+  const report = new CompatibilityReportBuilder();
+  const archiveEntries = readZipDirectory(bytes, signal, report);
   const extractedEntries: ArchiveEntries = {};
   const decodedTexts = new Map<string, string>();
   const inspectedContents: Array<{ name: string; lowerName: string; content: Uint8Array }> = [];
@@ -610,10 +668,7 @@ async function runZipPreflight(
       fail("archive-invalid", report, entry.name);
     }
   }
-  const materialEntries = archiveEntries.filter(
-    (entry) =>
-      !(entry.name.endsWith("/") && entry.compressedSize === 0 && entry.uncompressedSize === 0),
-  );
+  const materialEntries = materialZipEntries(archiveEntries);
   const names = new Set(materialEntries.map((entry) => entry.name.toLowerCase()));
   if ([...names].some((name) => name === "xl/vbaproject.bin" || name.endsWith(".xlsm")))
     fail("macro-content", report);
