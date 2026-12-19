@@ -148,6 +148,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
   const priorIterativeValues = new Map<string, { source: string; value: FormulaValue }>();
   const evaluators = new Map<string, SheetEvaluator>();
   const dependencyGraph = new DependencyGraph();
+  let spillFreeSheets = new Set<string>();
   let requiresFullCycle = false;
 
   const sourceAt = (sheetId: string, address: CellAddress) => {
@@ -165,6 +166,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
     const evaluator: SheetEvaluator =
       shared?.forSheet?.(sheetId) ??
       createWorkbookEvaluator(workbook, sheetId, {
+        spillFreeSheets,
         onCircularReference: () => {
           if (isCurrent()) requiresFullCycle = true;
         },
@@ -230,6 +232,8 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
   }
 
   function clearCycle(): void {
+    // A view retained by an earlier cycle must not populate a new cycle's index.
+    spillFreeSheets = new Set();
     requiresFullCycle = false;
     cached.clear();
     dependencyGraph.clear();
@@ -273,6 +277,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
     evaluators.clear();
     prunePriorIterativeValues();
     if (workbook.calculation.mode === "manual") {
+      spillFreeSheets = new Set();
       // Keep frozen values until explicit recalculation unless the formula itself was edited.
       for (const { sheetId, address } of target?.cells ?? []) {
         const key = keyFor(sheetId, address);

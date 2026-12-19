@@ -94,6 +94,8 @@ export type WorkbookEvaluatorOptions = Readonly<{
   now?: () => ExcelDateParts;
   /** Internal shared guard for shadow-evaluated What-If Data Table formulas. */
   simulationTableComputing?: Set<string>;
+  /** Session-owned negative index. Invalidated on structural and potential spill edits. */
+  spillFreeSheets?: Set<string>;
   /** A traversal was cut short, even if IFERROR later hides the circular reference. */
   onCircularReference?: () => void;
   /** Reports resolved dependencies and volatile status for incremental calculation sessions. */
@@ -563,12 +565,17 @@ export function createWorkbookEvaluator(
     const existing = possibleSpillRoots.get(targetSheetId);
     if (existing) return existing;
     const roots: CellAddress[] = [];
+    if (options?.spillFreeSheets?.has(targetSheetId)) {
+      possibleSpillRoots.set(targetSheetId, roots);
+      return roots;
+    }
     for (const [key, cell] of workbook.sheets.get(targetSheetId)?.cells ?? []) {
       if (cell.content?.kind !== "formula") continue;
       const ast = getFormulaAst(cell.content.formula.source);
       if (ast && canSpill(ast.expression)) roots.push(parseCellKey(key));
     }
     roots.sort((a, b) => a.row - b.row || a.column - b.column);
+    if (!roots.length) options?.spillFreeSheets?.add(targetSheetId);
     possibleSpillRoots.set(targetSheetId, roots);
     return roots;
   };

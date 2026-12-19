@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { createWorkbookCalculationSession } from "../../../formula/calculation-session.js";
 import {
   createSheet,
@@ -39,6 +39,26 @@ describe("targeted formula invalidation", () => {
     expect(read(2)).toEqual([13]);
     formula(0, "=SEQUENCE(2)");
     expect(session.invalidateCells([change(0)], 99)).toBeUndefined();
+  });
+
+  test("avoids rediscovering spill roots on scalar edits but discovers a newly inserted array", () => {
+    const { sheet, session, formula, read } = fixture();
+    setCellValue(sheet, at(0), 2);
+    formula(1, "=A1*2");
+    expect(read(1, 2)).toEqual([4, null]);
+    const scan = vi.spyOn(sheet.cells, Symbol.iterator);
+    try {
+      setCellValue(sheet, at(0), 5);
+      session.invalidateCells([{ sheetId: sheet.id, address: at(0) }]);
+      expect(read(1, 2)).toEqual([10, null]);
+      expect(scan).not.toHaveBeenCalled();
+      formula(1, "=SEQUENCE(1,2)");
+      session.invalidateCells([{ sheetId: sheet.id, address: at(1) }]);
+      // Read the projection first. A stale negative index would give a blank.
+      expect(read(2, 1)).toEqual([2, 1]);
+    } finally {
+      scan.mockRestore();
+    }
   });
 
   test("budgets large edits using the current cache and tracked ranges", () => {
