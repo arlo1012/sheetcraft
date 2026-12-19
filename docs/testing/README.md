@@ -25,12 +25,12 @@
 
 ## 专项结果
 
-| 核对目标         | 验收材料                                                                                                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 编辑、文件和模板 | [编辑、数据与打印](editing-data-print-verification.md) · [原生 XLSX 和 XLSM](xlsx-compatibility-verification.md) · [本地目录与模板](local-documents.md)                         |
-| 大表和插件成本   | [生产浏览器交互与包体](office-interaction.md) · [Core 运算与样本](office-scale.md) · [观察者](office-observers.md) · [词典对照](review-dictionary-bundle.md)                    |
-| 保存、容量和内存 | [保存分段](office-storage.md) · [密集容量和分块试验](office-capacity.md) · [稀疏表长会话](browser-heap.md)                                                                      |
-| 权限、重连和回退 | [浏览器场景](../../scripts/regression/browser.md) · [选区隔离](../development/selection-plugin-sandbox.md) · [协作、冷备与后台执行](../../tools/collaboration-server/README.md) |
+| 核对目标         | 验收材料                                                                                                                                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 编辑、文件和模板 | [编辑、数据与打印](editing-data-print-verification.md) · [原生 XLSX 和 XLSM](xlsx-compatibility-verification.md) · [本地目录与模板](local-documents.md)                                                  |
+| 大表和插件成本   | [生产浏览器交互与包体](office-interaction.md) · [粘贴、排序、筛选与撤销](office-batch.md) · [Core 运算与样本](office-scale.md) · [观察者](office-observers.md) · [词典对照](review-dictionary-bundle.md) |
+| 保存、容量和内存 | [保存分段](office-storage.md) · [密集容量和分块试验](office-capacity.md) · [稀疏表长会话](browser-heap.md)                                                                                               |
+| 权限、重连和回退 | [浏览器场景](../../scripts/regression/browser.md) · [选区隔离](../development/selection-plugin-sandbox.md) · [协作、冷备与后台执行](../../tools/collaboration-server/README.md)                          |
 
 ## 手工验收
 
