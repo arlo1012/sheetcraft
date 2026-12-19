@@ -14,6 +14,7 @@ import {
 } from "@sheetcraft/core/workbook";
 import { isCellInRange } from "@sheetcraft/sheet-engine/selection";
 import type { CellContent } from "@sheetcraft/core/formula";
+import { cloneCellStyle, areCellStylesEqual, type CellStyle } from "@sheetcraft/core/style";
 import type { createBrowserIdFactory } from "../shared/runtime/browser-id-factory";
 import type { WorkspaceRuntime } from "../shared/runtime/workspace-runtime";
 
@@ -49,10 +50,40 @@ export function requirePlainSheet(sheet: Sheet) {
   );
 }
 
+export type SelectionReader<T> = Readonly<{
+  readValue: (content: CellContent) => T;
+  allowPresentation?: true;
+}>;
+
+// These direct settings do not hide or replace text. Never forward them to a tool.
+const presentationKeys = new Set<keyof CellStyle>([
+  "bold",
+  "italic",
+  "underline",
+  "strikethrough",
+  "fontSize",
+  "wrapText",
+  "horizontalAlign",
+  "verticalAlign",
+  "indent",
+  "numberFormat",
+  "borderTop",
+  "borderBottom",
+  "borderLeft",
+  "borderRight",
+]);
+function supportsPresentation(style: CellStyle) {
+  const kind = style.numberFormat?.kind;
+  return (
+    (!kind || kind === "currency" || kind === "accounting" || kind === "number") &&
+    Object.keys(style).every((key) => presentationKeys.has(key as keyof CellStyle))
+  );
+}
+
 function readPlainCells<T extends Value>(
   sheet: Sheet,
   { start, end }: CellRange,
-  readValue: (content: CellContent) => T,
+  reader: SelectionReader<T>,
 ) {
   const height = end.row - start.row + 1;
   const width = end.column - start.column + 1;
@@ -69,6 +100,7 @@ function readPlainCells<T extends Value>(
   );
   requirePlainSheet(sheet);
   const cells = [];
+  const styles: (CellStyle | undefined)[] = [];
   for (let row = start.row; row <= end.row; row++) {
     requireCondition(getRowHeight(sheet, row) > 0, "hidden-row");
     for (let column = start.column; column <= end.column; column++) {
@@ -76,7 +108,7 @@ function readPlainCells<T extends Value>(
       const cell = getCell(sheet, { row, column });
       requireCondition(
         cell?.content &&
-          !cell.style &&
+          (!cell.style || (reader.allowPresentation && supportsPresentation(cell.style))) &&
           !cell.namedStyle &&
           !cell.hyperlink &&
           !cell.note &&
@@ -84,10 +116,11 @@ function readPlainCells<T extends Value>(
           !cell.sparkline,
         "unsupported-cell",
       );
-      cells.push(Object.freeze({ row, column, value: readValue(cell.content) }));
+      cells.push(Object.freeze({ row, column, value: reader.readValue(cell.content) }));
+      styles.push(cloneCellStyle(cell.style));
     }
   }
-  return Object.freeze(cells);
+  return { cells: Object.freeze(cells), styles };
 }
 
 export function requireReady(runtime: WorkspaceRuntime, actions: HostActions) {
@@ -98,13 +131,13 @@ export function requireReady(runtime: WorkspaceRuntime, actions: HostActions) {
 function captureSelection<T extends Value>(
   runtime: WorkspaceRuntime,
   actions: HostActions,
-  readValue: (content: CellContent) => T,
+  reader: SelectionReader<T>,
 ) {
   requireReady(runtime, actions);
   const sheet = runtime.getActiveSheet();
   const range = runtime.getSelectionRange();
   requireCondition(isCellInRange(runtime.getActiveAddress(), range), "invalid-selection");
-  const cells = readPlainCells(sheet, range, readValue);
+  const { cells, styles } = readPlainCells(sheet, range, reader);
   const size = Object.freeze({
     rowCount: range.end.row - range.start.row + 1,
     columnCount: range.end.column - range.start.column + 1,
@@ -114,7 +147,7 @@ function captureSelection<T extends Value>(
   const revision = runtime.workbookRevision.value;
   const snapshot = Object.freeze({ generation, revision, sheetId, cells });
   const expiresAt = Date.now() + 60_000;
-  return { runtime, actions, sheet, snapshot, size, expiresAt, readValue };
+  return { runtime, actions, sheet, snapshot, size, expiresAt, reader, styles };
 }
 
 type Value = string | number;
@@ -136,12 +169,12 @@ type Plan<T extends Value> = Readonly<{
 export function createSelectionGrant<T extends Value>(
   runtime: WorkspaceRuntime,
   actions: HostActions,
-  readValue: (content: CellContent) => T,
+  reader: SelectionReader<T>,
   permissions: ReadonlySet<SelectionPermission>,
   nextId: ReturnType<typeof createBrowserIdFactory>,
   cleanup: () => void,
 ) {
-  return bindSelection(captureSelection(runtime, actions, readValue), permissions, nextId, cleanup);
+  return bindSelection(captureSelection(runtime, actions, reader), permissions, nextId, cleanup);
 }
 
 // When revoked, even a retained handle must release the host, worksheet and snapshot together.
@@ -218,9 +251,13 @@ function bindSelection<T extends Value>(
         isCellInRange(runtime.getActiveAddress(), selection),
       "selection-changed",
     );
-    const live = readPlainCells(sheet, selection, selectionState.readValue);
+    const live = readPlainCells(sheet, selection, selectionState.reader);
     requireCondition(
-      live.every((cell, index) => cell.value === cells[index]!.value),
+      live.cells.every(
+        (cell, index) =>
+          cell.value === cells[index]!.value &&
+          areCellStylesEqual(live.styles[index], selectionState.styles[index]),
+      ),
       "stale",
     );
     return selectionState;
