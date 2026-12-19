@@ -220,6 +220,56 @@ describe("workspace extensions", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  test("bounds each slow observer to one pending summary without dropping transactions", async () => {
+    const { c, runtime, extensions } = workspace();
+    const transactions = vi.fn();
+    runtime.events.on("command:executed", transactions);
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow = vi.fn(async () => {
+      await blocked;
+    });
+    const failed = vi.fn(async () => {
+      throw new Error("unavailable");
+    });
+    const quick = vi.fn();
+    extensions.watchChanges(slow);
+    extensions.watchChanges(failed);
+    extensions.watchChanges(quick);
+    c.commitCell({ address: first, input: "1" });
+    await flushPromises();
+    for (let i = 2; i <= 50; i++) c.commitCell({ address: first, input: String(i) });
+    await flushPromises();
+    expect(transactions).toHaveBeenCalledTimes(50);
+    expect(c.session.history.undoStack).toHaveLength(50);
+    expect(slow).toHaveBeenCalledOnce();
+    expect(quick).toHaveBeenCalledTimes(2);
+    expect(failed).toHaveBeenCalledTimes(2);
+    expect(quick).toHaveBeenLastCalledWith({ generation: 0, revision: 50 });
+    release();
+    await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(2));
+    expect(slow).toHaveBeenLastCalledWith({ generation: 0, revision: 50 });
+  });
+
+  test("unsubscribing during an awaited callback discards its queued summary", async () => {
+    const { c, extensions } = workspace();
+    let resolve!: () => void;
+    const firstCall = new Promise<void>((done) => {
+      resolve = done;
+    });
+    const listener = vi.fn(() => firstCall);
+    const stop = extensions.watchChanges(listener);
+    c.commitCell({ address: first, input: "5" });
+    await flushPromises();
+    c.undo();
+    stop();
+    resolve();
+    await flushPromises();
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
   test("revokes existing tools and drops pending notifications on unmount", async () => {
     const { c, extensions, unmount } = workspace();
     const listener = vi.fn();

@@ -54,7 +54,19 @@ A trusted parent accesses `extensions` through its `SpreadsheetWorkspace`
 component ref. A built-in observer can register with `watchChanges` and must
 call the returned unsubscribe function when it closes. Each callback receives
 only generation and revision after the command stack unwinds. Pending callbacks
-are dropped on unsubscribe, workbook replacement or unmount.
+are dropped on unsubscribe, workbook replacement or unmount. A slow callback
+receives the latest pending revision when it finishes. The queue holds at most
+one pending summary per subscriber. Durable logging and synchronization consume
+committed operations separately.
+
+For concurrent tasks the trusted host calls
+`extensions.authorize(subject, ["read", "preview", "commit"])` with only the
+permissions accepted for that instance. Its `openNumberSelection(taskId)`
+returns an independent grant. Starting another task with the same ID on that
+instance expires the old handle. `revoke()` disables all of its tasks. Host
+approval is still required when commit permission is present. Share the
+restricted message handler only. The instance, grant, plan ID and approval
+method stay inside the host.
 
 A host can grant one short-lived capability for the current selection after an
 explicit user action. Here is the full write path for the initial operation.

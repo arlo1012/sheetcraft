@@ -260,6 +260,40 @@ function unsubscribeOnce(cleanup: (() => void) | undefined) {
   };
 }
 
+// Only view refreshes can skip revisions. Keep the last refresh while the
+// previous one is in flight, without holding a stopped listener or workspace.
+function latestRevision(deliver: ((change: Revision) => unknown) | undefined) {
+  let pending: Revision | undefined;
+  let running = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  async function drain() {
+    const latest = pending;
+    pending = undefined;
+    if (latest && deliver) {
+      try {
+        await deliver(latest);
+      } catch {
+        // A failed observer cannot block its peers or expose its payload in logs.
+      }
+    }
+    if (pending) timer = setTimeout(drain, 0);
+    else running = false;
+  }
+  return {
+    offer({ generation, revision }: Revision) {
+      if (!deliver) return;
+      pending = Object.freeze({ generation, revision });
+      if (running) return;
+      running = true;
+      queueMicrotask(drain);
+    },
+    close() {
+      clearTimeout(timer);
+      pending = deliver = undefined;
+    },
+  };
+}
+
 /** Created by SpreadsheetWorkspace. Only the two tools of an explicit grant may cross an agent bridge. */
 export function createWorkspaceExtensions(runtime: WorkspaceRuntime, actions: HostActions) {
   const nextId = createBrowserIdFactory();
@@ -279,14 +313,12 @@ export function createWorkspaceExtensions(runtime: WorkspaceRuntime, actions: Ho
 
   function watchChanges(listener: (change: Revision) => unknown) {
     requireCondition(!closed, "closed");
-    const off = runtime.events.on("command:executed", async ({ generation, revision }) => {
-      // Deliver after the command stack unwinds. The bus isolates rejected observers.
-      await Promise.resolve();
-      if (subscriptions.has(stop) && generation === runtime.workbookGeneration.value) {
-        await listener(Object.freeze({ generation, revision }));
-      }
+    const queue = latestRevision((change) => {
+      if (change.generation === runtime.workbookGeneration.value) return listener(change);
     });
+    const off = runtime.events.on("command:executed", queue.offer);
     const stop = unsubscribeOnce(() => {
+      queue.close();
       subscriptions.delete(stop);
       off();
     });
