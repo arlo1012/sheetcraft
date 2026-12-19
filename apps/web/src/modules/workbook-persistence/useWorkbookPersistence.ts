@@ -490,6 +490,18 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     });
   }
 
+  // Imports, local copies and recovery all share the same comparison at commit time.
+  function persistReplacement(
+    snapshot: SaveRequest["snapshot"],
+    metadata?: WorkbookLocalMetadata,
+    recovery?: "discard-invalid",
+  ) {
+    const { store } = options;
+    if (store.replaceIfUnchanged)
+      return store.replaceIfUnchanged(snapshot, expectedRevision, metadata, recovery);
+    return metadata ? store.replace(snapshot, metadata) : store.replace(snapshot);
+  }
+
   async function replaceDocument(
     workbook: Workbook,
     { prepare, localMetadata, preserveCurrent }: WorkbookReplacementOptions = {},
@@ -507,8 +519,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       loading.value = true;
       cancelQueuedSave();
       try {
-        const checkedReplace = preserveCurrent ? options.store.replaceIfUnchanged : undefined;
-        if (preserveCurrent && (!history || !checkedReplace)) {
+        if (preserveCurrent && (!history || !options.store.replaceIfUnchanged)) {
           throw new WorkbookStoreError("unavailable");
         }
         if ((preserveCurrent && error.value) || (history && !(await saveBeforeSwitch()))) {
@@ -530,25 +541,13 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
         }
         let receipt: WorkbookSaveReceipt;
         try {
-          if (checkedReplace) {
-            receipt = await checkedReplace.call(
-              options.store,
-              snapshot,
-              expectedRevision,
-              metadata,
-            );
-          } else {
-            receipt = metadata
-              ? await options.store.replace(snapshot, metadata)
-              : await options.store.replace(snapshot);
-          }
+          receipt = await persistReplacement(
+            snapshot,
+            metadata,
+            error.value === "invalid-record" ? "discard-invalid" : undefined,
+          );
         } catch (cause) {
-          if (
-            preserveCurrent &&
-            !disposed &&
-            cause instanceof WorkbookStoreError &&
-            cause.code === "conflict"
-          ) {
+          if (!disposed && cause instanceof WorkbookStoreError && cause.code === "conflict") {
             blockAutomaticSaving("conflict");
           }
           throw cause;
@@ -586,7 +585,11 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       try {
         if (disposed) return false;
         const workbook = createWorkbook({ idFactory: createBrowserIdFactory() });
-        const receipt = await options.store.replace(serializeWorkbook(workbook));
+        const receipt = await persistReplacement(
+          serializeWorkbook(workbook),
+          undefined,
+          "discard-invalid",
+        );
         if (disposed) return false;
         acceptStoredWorkbook(workbook, receipt);
         return true;

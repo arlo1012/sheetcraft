@@ -74,11 +74,12 @@ export type WorkbookStore = {
     snapshot: WorkbookSnapshot,
     localMetadata?: WorkbookLocalMetadata,
   ) => Promise<WorkbookSaveReceipt>;
-  /** Check the current revision and archive it in the same transaction as the replacement. */
+  /** Recovery can discard a damaged record, but must still reject a different valid revision. */
   replaceIfUnchanged?: (
     snapshot: WorkbookSnapshot,
     expectedRevision: number | undefined,
     localMetadata?: WorkbookLocalMetadata,
+    recovery?: "discard-invalid",
   ) => Promise<WorkbookSaveReceipt>;
 };
 

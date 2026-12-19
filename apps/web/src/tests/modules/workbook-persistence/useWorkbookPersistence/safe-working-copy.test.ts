@@ -78,3 +78,70 @@ test("the checked replacement refuses to discard an unarchivable raw record", as
   expect(rows.get("current")).toEqual(raw);
   expect(await store.history!.list()).toEqual([]);
 });
+
+test("import cannot demote a newer tab to history even if the current tab has no local edits", async () => {
+  const f = await fixture();
+  try {
+    const updated = serializeWorkbook(createWorkbookWithValue("other edit during staging"));
+    const otherTab = createIndexedDbWorkbookStore();
+    const prepare = async () => {
+      await otherTab.save(updated, 1);
+    };
+    await expect(
+      f.persistence.replaceDocument(createWorkbookWithValue("imported"), { prepare }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(f.value()).toBe("opened document");
+    expect(f.persistence.error.value).toBe("conflict");
+    expect((await otherTab.load())?.snapshot).toEqual(updated);
+    expect(await f.store.history!.list()).toMatchObject([{ reason: "auto", revision: 1 }]);
+  } finally {
+    f.wrapper.unmount();
+  }
+});
+
+test.each(["import", "reset"] as const)(
+  "%s cannot overwrite an invalid copy repaired in a different tab",
+  async (mode) => {
+    const { rows } = installDatabase();
+    rows.set("current", { snapshot: "broken" });
+    const store = createIndexedDbWorkbookStore();
+    const f = mountPersistence({ store });
+    try {
+      await f.persistence.ready;
+      expect(f.persistence.error.value).toBe("invalid-record");
+      const recovered = serializeWorkbook(createWorkbookWithValue("recovered elsewhere"));
+      await createIndexedDbWorkbookStore().replace(recovered);
+      if (mode === "reset") expect(await f.persistence.resetDocument()).toBe(false);
+      else
+        await expect(
+          f.persistence.replaceDocument(createWorkbookWithValue("imported")),
+        ).rejects.toMatchObject({ code: "conflict" });
+      expect(f.persistence.error.value).toBe("conflict");
+      expect((await store.load())?.snapshot).toEqual(recovered);
+      expect(await store.history!.list()).toEqual([]);
+    } finally {
+      f.wrapper.unmount();
+    }
+  },
+);
+
+test.each(["import", "reset"] as const)(
+  "explicit %s still recovers an unreadable local copy",
+  async (mode) => {
+    const { rows } = installDatabase();
+    rows.set("current", { snapshot: "broken" });
+    const store = createIndexedDbWorkbookStore();
+    const f = mountPersistence({ store });
+    try {
+      await f.persistence.ready;
+      expect(f.persistence.error.value).toBe("invalid-record");
+      if (mode === "reset") expect(await f.persistence.resetDocument()).toBe(true);
+      else await f.persistence.replaceDocument(createWorkbookWithValue("imported"));
+      expect(f.value()).toBe(mode === "reset" ? undefined : "imported");
+      expect(f.persistence.error.value).toBeUndefined();
+      expect((await store.load())?.snapshot).toEqual(serializeWorkbook(f.getWorkbook()));
+    } finally {
+      f.wrapper.unmount();
+    }
+  },
+);
