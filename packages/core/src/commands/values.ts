@@ -42,6 +42,7 @@ import {
 import {
   areCellContentsEqual,
   areCellThreadedCommentsEqual,
+  getCell,
   getCellStyle,
   getCellHyperlink,
   getCellNote,
@@ -59,6 +60,7 @@ import {
   normalizeCellContent,
   setCellStyle,
   setCellContent,
+  type Cell,
   type CellAddress,
   type CellRange,
   type Sheet,
@@ -576,11 +578,11 @@ function applySetCellContentsCommandInner(
 
   const getChangeKey = (sheetId: string, address: CellAddress) =>
     `${sheetId}:${address.row}:${address.column}`;
-  const explicitTargetKeys = new Set(
-    normalizedChanges.map((change) => getChangeKey(change.sheetId, change.address)),
-  );
   const clearChanges: CellContentChange[] = [];
   if (command.clearRange) {
+    const explicitTargetKeys = new Set(
+      normalizedChanges.map((change) => getChangeKey(change.sheetId, change.address)),
+    );
     const clearRange = validateCommandPayload("clearRange.range", command.clearRange.range, () => {
       const normalized = normalizeRange(command.clearRange!.range);
       assertCellRange(normalized);
@@ -627,100 +629,48 @@ function applySetCellContentsCommandInner(
     : normalizedChanges;
 
   const reverseChanges: CellContentChange[] = [];
-  const reverseChangesByAddress = new Map<string, CellContentChange>();
-  const initialStates = new Map<
-    string,
-    {
-      sheetId: string;
-      address: CellAddress;
-      content: CellContent | null;
-      style: CellStyle | undefined;
-      namedStyle: import("../workbook.js").CellNamedStyleBinding | undefined;
-      hyperlink: import("../workbook.js").CellHyperlink | undefined;
-      note: import("../workbook.js").CellNote | undefined;
-      threadedComments: import("../workbook.js").CellThreadedComment[] | undefined;
-      sparkline: CellSparkline | undefined;
-    }
-  >();
-  const normalizedChangesByAddress = new Map(
-    effectiveChanges.map((change) => [getChangeKey(change.sheetId, change.address), change]),
-  );
-
-  for (const change of effectiveChanges) {
-    const sheet = getSheetOrThrow(workbook, change.sheetId);
-    const key = getChangeKey(change.sheetId, change.address);
-    if (initialStates.has(key)) continue;
-    initialStates.set(key, {
-      sheetId: change.sheetId,
-      address: { ...change.address },
-      content: getCellContent(sheet, change.address),
-      style: cloneCellStyle(getCellStyle(sheet, change.address) as CellStyle | undefined),
-      namedStyle: cloneCellNamedStyleBinding(getCellNamedStyle(sheet, change.address)),
-      hyperlink: cloneCellHyperlink(getCellHyperlink(sheet, change.address)),
-      note: cloneCellNote(getCellNote(sheet, change.address)),
-      threadedComments: cloneCellThreadedComments(getCellThreadedComments(sheet, change.address)),
-      sparkline: cloneCellSparkline(getCellSparkline(sheet, change.address)),
-    });
-  }
-
-  const recordReverseChange = (
+  // Explicit targets are unique and the clear pass excludes them. Only a shared
+  // edge can revisit a cell, so ordinary batches need no per-address history map.
+  const edgeChanges = command.reconcileBorders ? new Map<string, CellContentChange>() : undefined;
+  function recordReverseChange(
     sheetId: string,
     address: CellAddress,
-    includeStyle: boolean,
-    fallback?: {
-      content: CellContent | null;
-      style: CellStyle | undefined;
-      namedStyle: import("../workbook.js").CellNamedStyleBinding | undefined;
-      hyperlink: import("../workbook.js").CellHyperlink | undefined;
-      note: import("../workbook.js").CellNote | undefined;
-      threadedComments: import("../workbook.js").CellThreadedComment[] | undefined;
-      sparkline: CellSparkline | undefined;
-    },
-  ) => {
-    const key = getChangeKey(sheetId, address);
-    const previous =
-      initialStates.get(key) ??
-      (fallback ? { sheetId, address: { ...address }, ...fallback } : undefined);
-    if (!previous)
-      throw new Error(`Missing previous state for cell ${address.row}:${address.column}.`);
-    const originalChange = normalizedChangesByAddress.get(key);
-    const existing = reverseChangesByAddress.get(key);
-    if (existing) {
-      if (includeStyle && !("style" in existing))
-        Object.assign(existing, { style: previous.style ?? null });
-      return;
-    }
-    const reverseChange: CellContentChange = {
+    previous: Cell | undefined,
+    change?: CellContentChange,
+  ) {
+    if (tableEditTx) return;
+    const key = edgeChanges && getChangeKey(sheetId, address);
+    const existing = key ? edgeChanges?.get(key) : undefined;
+    const reverse: CellContentChange = existing ?? {
       sheetId,
-      address: { ...address },
-      content: previous.content,
-      ...(includeStyle ? { style: previous.style ?? null } : {}),
-      ...(originalChange && "namedStyle" in originalChange
-        ? { namedStyle: previous.namedStyle ?? null }
-        : {}),
-      ...(originalChange && "hyperlink" in originalChange
-        ? { hyperlink: previous.hyperlink ?? null }
-        : {}),
-      ...(originalChange && "sparkline" in originalChange
-        ? { sparkline: previous.sparkline ?? null }
-        : {}),
-      ...(originalChange && "note" in originalChange ? { note: previous.note ?? null } : {}),
-      ...(originalChange && "threadedComments" in originalChange
-        ? { threadedComments: previous.threadedComments ?? null }
-        : {}),
+      address,
+      content: previous?.content ?? null,
     };
-    reverseChanges.push(reverseChange);
-    reverseChangesByAddress.set(key, reverseChange);
-  };
+    // Applying a direct style removes the named-style binding too. If an edge
+    // touches an earlier value edit, extend that undo entry without replacing it.
+    if ((!change || "style" in change || "namedStyle" in change) && !("style" in reverse)) {
+      reverse.style = previous?.style ?? null;
+      if (previous?.namedStyle || (change && "namedStyle" in change))
+        reverse.namedStyle = previous?.namedStyle ?? null;
+    }
+    if (existing) return;
+    if (change && "hyperlink" in change) reverse.hyperlink = previous?.hyperlink ?? null;
+    if (change && "sparkline" in change) reverse.sparkline = previous?.sparkline ?? null;
+    if (change && "note" in change) reverse.note = previous?.note ?? null;
+    if (change && "threadedComments" in change)
+      reverse.threadedComments = previous?.threadedComments ?? null;
+    reverseChanges.push(reverse);
+    if (key) edgeChanges?.set(key, reverse);
+  }
 
   const changedContentCells: CellCoordinateRef[] = [];
-  const changedContentCellKeys = new Set<string>();
   let layoutStable = true;
 
   for (const change of effectiveChanges) {
     const sheet = getSheetOrThrow(workbook, change.sheetId);
-    const key = getChangeKey(change.sheetId, change.address);
-    const previous = initialStates.get(key)!;
+    // Setters replace the cell record. The batch factory detaches its values once.
+    const previous = getCell(sheet, change.address);
+    tableEditTx?.captureCell(sheet, change.address);
     const valueChanged = setCellContent(sheet, change.address, change.content);
     const styleChanged =
       "style" in change ? setCellStyle(sheet, change.address, change.style) : false;
@@ -752,42 +702,26 @@ function applySetCellContentsCommandInner(
     const sparklineChanged =
       "sparkline" in change ? setCellSparkline(sheet, change.address, change.sparkline) : false;
     if (valueChanged) {
-      if (!changedContentCellKeys.has(key)) {
-        changedContentCellKeys.add(key);
-        changedContentCells.push({
-          sheetId: change.sheetId,
-          address: { ...change.address },
-        });
-      }
+      changedContentCells.push({ sheetId: change.sheetId, address: { ...change.address } });
       if (
-        !isSingleLineLiteralContent(previous.content) ||
+        !isSingleLineLiteralContent(previous?.content) ||
         !isSingleLineLiteralContent(change.content) ||
-        Boolean(previous.style || previous.namedStyle)
+        previous?.style ||
+        previous?.namedStyle
       ) {
         layoutStable = false;
       }
     }
-    if (
+    const metadataChanged =
       styleChanged ||
       namedStyleChanged ||
       hyperlinkChanged ||
       noteChanged ||
       threadedCommentsChanged ||
-      sparklineChanged
-    ) {
-      layoutStable = false;
-    }
-    if (
-      valueChanged ||
-      styleChanged ||
-      namedStyleChanged ||
-      hyperlinkChanged ||
-      noteChanged ||
-      threadedCommentsChanged ||
-      sparklineChanged
-    ) {
-      recordReverseChange(change.sheetId, change.address, "style" in change);
-    }
+      sparklineChanged;
+    if (metadataChanged) layoutStable = false;
+    if (valueChanged || metadataChanged)
+      recordReverseChange(change.sheetId, change.address, previous, change);
   }
 
   if (command.reconcileBorders) {
@@ -819,39 +753,11 @@ function applySetCellContentsCommandInner(
       });
       const sheet = getSheetOrThrow(workbook, sheetId);
       for (const { address, patch } of cleanupPatches.values()) {
-        const previousContent = getCellContent(sheet, address);
-        const previousStyle = cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined);
-        if (setCellStyle(sheet, address, mergeCellStyle(previousStyle, patch))) {
+        const previous = getCell(sheet, address);
+        tableEditTx?.captureCell(sheet, address);
+        if (setCellStyle(sheet, address, mergeCellStyle(previous?.style, patch))) {
           layoutStable = false;
-          const prevHyperlink = cloneCellHyperlink(getCellHyperlink(sheet, address));
-          const prevNote = cloneCellNote(getCellNote(sheet, address));
-          const prevThreadedComments = cloneCellThreadedComments(
-            getCellThreadedComments(sheet, address),
-          );
-          const prevSparkline = cloneCellSparkline(getCellSparkline(sheet, address));
-          const prevNamedStyle = cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address));
-          if (tableEditTx) {
-            tableEditTx.recordCellDelta({
-              sheetId,
-              address: { row: address.row, column: address.column },
-              content: previousContent ? cloneCellContent(previousContent) : null,
-              style: previousStyle ?? null,
-              namedStyle: prevNamedStyle ?? null,
-              hyperlink: prevHyperlink ?? null,
-              note: prevNote ?? null,
-              threadedComments: prevThreadedComments ?? null,
-              sparkline: prevSparkline ?? null,
-            });
-          }
-          recordReverseChange(sheetId, address, true, {
-            content: previousContent,
-            style: previousStyle,
-            namedStyle: prevNamedStyle,
-            hyperlink: prevHyperlink,
-            note: prevNote,
-            threadedComments: prevThreadedComments,
-            sparkline: prevSparkline,
-          });
+          recordReverseChange(sheetId, address, previous);
         }
       }
     }
@@ -968,21 +874,6 @@ function applySetCellContentsCommandInner(
         ),
       );
     }
-    for (const rev of reverseChanges) {
-      const state = initialStates.get(getChangeKey(rev.sheetId, rev.address));
-      if (!state) continue;
-      tableEditTx!.recordCellDelta({
-        sheetId: state.sheetId,
-        address: { row: state.address.row, column: state.address.column },
-        content: state.content ? cloneCellContent(state.content) : null,
-        style: state.style ?? null,
-        namedStyle: state.namedStyle ?? null,
-        hyperlink: state.hyperlink ?? null,
-        note: state.note ?? null,
-        threadedComments: state.threadedComments ?? null,
-        sparkline: state.sparkline ?? null,
-      });
-    }
     return tableEditTx!.finish();
   }
 
@@ -1003,21 +894,6 @@ function applySetCellContentsCommandInner(
             ),
           },
     );
-    for (const rev of reverseChanges) {
-      const state = initialStates.get(getChangeKey(rev.sheetId, rev.address));
-      if (!state) continue;
-      tableEditTx!.recordCellDelta({
-        sheetId: state.sheetId,
-        address: { row: state.address.row, column: state.address.column },
-        content: state.content ? cloneCellContent(state.content) : null,
-        style: state.style ?? null,
-        namedStyle: state.namedStyle ?? null,
-        hyperlink: state.hyperlink ?? null,
-        note: state.note ?? null,
-        threadedComments: state.threadedComments ?? null,
-        sparkline: state.sparkline ?? null,
-      });
-    }
     return tableEditTx!.finish();
   }
   if (!reverseChanges.length && !previousRules.length) return null;

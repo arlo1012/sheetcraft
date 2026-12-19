@@ -148,7 +148,6 @@ function deltaKey(sheetId: string, address: CellAddress): string {
 export type TableEditTransaction = {
   captureSheetTables(sheetId: string): void;
   captureCell(sheet: Sheet, address: CellAddress): void;
-  recordCellDelta(delta: RestoreTableEditCellDelta): void;
   recordFormulaEdit(sheetId: string, address: CellAddress, previousSource: string): void;
   trackCalculatedColumnFormulas(): void;
   captureSheetDrawings(sheet: Sheet): void;
@@ -187,11 +186,6 @@ export function beginTableEditTransaction(workbook: Workbook): TableEditTransact
       const key = deltaKey(sheet.id, address);
       if (currentCellMap.has(key)) return;
       currentCellMap.set(key, captureTableEditCellDelta(sheet, address));
-    },
-    recordCellDelta(delta: RestoreTableEditCellDelta) {
-      const key = deltaKey(delta.sheetId, delta.address);
-      if (currentCellMap.has(key)) return;
-      currentCellMap.set(key, clone(delta));
     },
     recordFormulaEdit(sheetId: string, address: CellAddress, previousSource: string) {
       const key = deltaKey(sheetId, address);
