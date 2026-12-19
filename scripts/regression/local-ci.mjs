@@ -50,7 +50,7 @@ export function plan({ full, browser }, directory) {
           "formula/calculation-session/targeted",
         ),
         suite("sheet-engine", "selection/selection", "geometry/geometry"),
-        suite("xlsx-io", "native/workbook", "formula-cache-workbook"),
+        suite("xlsx-io", "native/reader", "native/writer", "formula-cache-workbook"),
         suite(
           "web",
           "app/SpreadsheetWorkspace/formula-editing",
