@@ -6,6 +6,7 @@ import {
   reconcileChartRangeSeriesForRange,
 } from "../../chart-range-series.js";
 import { createChartSourceFromRange } from "../../chart-source.js";
+import { resolveChartSeriesColors } from "../../chart-presentation.js";
 import { mapChartSourceVectorCells } from "../../chart-source-references.js";
 import type { RestoreSheetAxisSliceCommand } from "../../commands/contracts.js";
 import { getSheetChartData, normalizeSheetChart, type SheetChart } from "../../sheet-charts.js";
@@ -278,13 +279,28 @@ describe("read and explicit source lifecycles preserve rectangle authority", () 
     expect(next.format).toEqual(input.format);
   });
 
-  test("explicit promotion reuses active bound IDs, preserves styles and avoids dormant generated-ID collisions", () => {
+  test("explicit promotion preserves active IDs, effective paints and dormant IDs", () => {
     const chart = boundChart();
     chart.rectangleSeries!.columns = [{ index: 1, id: "col-one" }];
     chart.format!.series!.push({ id: "series-1", color: "#fff" });
     const source = createChartSourceFromRange("source", chart);
     expect(source.series.map((entry) => entry.id)).toEqual(["col-one", "series-2"]);
-    expect(source.series.map((entry) => entry.colorIndex)).toEqual([0, 1]);
+    const palette = ["#abcdef", "#fedcba"];
+    const before = resolveChartSeriesColors(
+      [{ name: "Custom", color: chart.format!.series![0]!.color }, { name: "Automatic" }],
+      palette,
+    );
+    const after = resolveChartSeriesColors(
+      source.series.map(({ id, colorIndex }, index) => ({
+        name: index === 0 ? "Custom" : "Automatic",
+        color: chart.format!.series!.find((entry) => entry.id === id)?.color ?? palette[colorIndex],
+      })),
+      palette,
+    );
+    // An explicit paint does not consume the first automatic palette color.
+    expect(before).toEqual(["#123456", "#abcdef"]);
+    expect(after).toEqual(before);
+    expect(source.series[1]!.colorIndex).toBe(0);
     expect(chart.rectangleSeries!.columns[0]!.id).toBe("col-one");
     expect(chart.source).toBeUndefined();
     const { rectangleSeries: _bindings, ...promoted } = chart;
