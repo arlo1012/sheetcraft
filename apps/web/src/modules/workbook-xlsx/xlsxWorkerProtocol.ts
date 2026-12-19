@@ -1,5 +1,5 @@
 import type { WorkbookSnapshot } from "@sheetcraft/core/serialization";
-import type { XlsxImageAsset } from "@sheetcraft/xlsx-io";
+import type { XlsmInspection, XlsxImageAsset } from "@sheetcraft/xlsx-io";
 
 export type XlsxCompatibilitySeverity = "warning" | "block";
 
@@ -22,6 +22,7 @@ export type XlsxWorkerImportedImage = Pick<XlsxWorkerImage, "assetId" | "bytes" 
 
 export type XlsxWorkerRequest =
   | { id: string; type: "decode"; bytes: ArrayBuffer; password?: string }
+  | { id: string; type: "inspect-xlsm"; bytes: ArrayBuffer }
   | {
       id: string;
       type: "encode";
@@ -32,6 +33,7 @@ export type XlsxWorkerRequest =
     };
 
 export type XlsxWorkerResponse =
+  | { id: string; ok: true; type: "inspect-xlsm"; inspection: XlsmInspection }
   | {
       id: string;
       ok: true;

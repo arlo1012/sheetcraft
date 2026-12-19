@@ -17,6 +17,11 @@ async function handleRequest(request: XlsxWorkerRequest): Promise<void> {
   try {
     // The native OOXML codec stays behind this worker-only dynamic import so it never enters the initial app bundle.
     const codec = await import("@sheetcraft/xlsx-io");
+    if (request.type === "inspect-xlsm") {
+      const inspection = await codec.inspectXlsm(new Uint8Array(request.bytes));
+      respond({ id: request.id, ok: true, type: "inspect-xlsm", inspection });
+      return;
+    }
     if (request.type === "decode") {
       const input = new Uint8Array(request.bytes);
       const plaintext = codec.isOfficeEncryptedFile(input)

@@ -79,6 +79,27 @@ describe("runXlsxWorker", () => {
     expect(port.terminate).toHaveBeenCalledOnce();
   });
 
+  test("rejects malformed XLSM metadata and releases the isolated worker", async () => {
+    const bytes = new ArrayBuffer(4);
+    const request = { id: "metadata", type: "inspect-xlsm" as const, bytes };
+    const postMessage = vi.fn<XlsxWorkerPort["postMessage"]>((message) => {
+      port.onmessage?.({
+        data: {
+          id: message.id,
+          type: "inspect-xlsm",
+          ok: true,
+          inspection: { canSaveMacroEnabled: true },
+        },
+      } as MessageEvent);
+    });
+    const port = worker(postMessage);
+    await expect(runXlsxWorker(() => port, request, { timeoutMs: 100 })).rejects.toBeInstanceOf(
+      XlsxWorkerFailure,
+    );
+    expect(postMessage).toHaveBeenCalledWith(request, [bytes]);
+    expect(port.terminate).toHaveBeenCalledOnce();
+  });
+
   test("cleans up when postMessage throws synchronously", async () => {
     const port = worker(() => {
       throw new Error("clone failed");

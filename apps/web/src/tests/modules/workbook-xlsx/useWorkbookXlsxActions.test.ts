@@ -736,11 +736,10 @@ describe("encrypted XLSX actions", () => {
   test("passes an export password only to the worker and names the encrypted download", async () => {
     const fixture = mountActions(
       createWorkerFactory((request, worker) => {
-        expect(request.type).toBe("encode");
+        if (request.type !== "encode") throw new Error("Expected an XLSX encode request.");
         expect(request.password).toBe("private");
-        if (request.type === "encode")
-          expect(JSON.stringify(request.snapshot)).not.toContain("private");
-        expect(request.type === "encode" && request.filename).toBe("workbook-encrypted.xlsx");
+        expect(JSON.stringify(request.snapshot)).not.toContain("private");
+        expect(request.filename).toBe("workbook-encrypted.xlsx");
         response(worker, {
           id: request.id,
           ok: true,

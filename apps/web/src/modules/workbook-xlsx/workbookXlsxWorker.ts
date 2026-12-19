@@ -3,6 +3,7 @@ import type {
   XlsxWorkerRequest,
   XlsxWorkerResponse,
 } from "./xlsxWorkerProtocol";
+import type { XlsmInspection } from "@sheetcraft/xlsx-io";
 
 export type XlsxWorkerPort = {
   onerror: ((event: ErrorEvent) => void) | null;
@@ -62,6 +63,29 @@ function isCompatibilityReport(value: unknown): value is XlsxCompatibilityReport
       issue.count > 0 &&
       Array.isArray(issue.locations) &&
       issue.locations.every((location) => typeof location === "string"),
+  );
+}
+
+function isXlsmInspection(value: unknown): value is XlsmInspection {
+  if (!value || typeof value !== "object") return false;
+  const inspection = value as XlsmInspection;
+  return (
+    inspection.canSaveMacroEnabled === false &&
+    ["present", "absent", "incomplete"].includes(inspection.macroProject) &&
+    ["present", "absent", "unknown"].includes(inspection.signaturePart) &&
+    Number.isSafeInteger(inspection.macroSheetCount) &&
+    inspection.macroSheetCount >= 0 &&
+    Array.isArray(inspection.worksheets) &&
+    inspection.worksheets.length >= 1 &&
+    inspection.worksheets.length <= 10_000 &&
+    inspection.macroSheetCount <= inspection.worksheets.length &&
+    inspection.worksheets.every(
+      (sheet) =>
+        typeof sheet?.name === "string" &&
+        sheet.name.trim().length > 0 &&
+        sheet.name.length <= 31 &&
+        ["visible", "hidden", "veryHidden"].includes(sheet.visibility),
+    )
   );
 }
 
@@ -138,23 +162,27 @@ function executeWorkerRequest(
         );
         return;
       }
-      if (!isCompatibilityReport(response.report)) {
+      if (response.type !== request.type) {
+        settle("failure", new XlsxWorkerFailure("XLSX worker returned an unexpected response."));
+        return;
+      }
+      if (response.type === "inspect-xlsm" && !isXlsmInspection(response.inspection)) {
+        settle("failure", new XlsxWorkerFailure("The worker returned invalid XLSM metadata."));
+        return;
+      }
+      if (response.type !== "inspect-xlsm" && !isCompatibilityReport(response.report)) {
         settle(
           "failure",
           new XlsxWorkerFailure("XLSX worker returned an invalid compatibility report."),
         );
         return;
       }
-      if (response.type !== request.type) {
-        settle("failure", new XlsxWorkerFailure("XLSX worker returned an unexpected response."));
-        return;
-      }
       settle("success", undefined, response);
     };
     const transfer =
-      request.type === "decode"
-        ? [request.bytes]
-        : [...new Set(request.images?.map((image) => image.bytes) ?? [])];
+      request.type === "encode"
+        ? [...new Set(request.images?.map((image) => image.bytes) ?? [])]
+        : [request.bytes];
     try {
       worker.postMessage(request, transfer);
     } catch (cause) {

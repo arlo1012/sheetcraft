@@ -1,4 +1,4 @@
-import { DOMWrapper, mount } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { h, nextTick } from "vue";
 import WorkbookFileActions from "../../../../../modules/workbook-persistence/components/WorkbookFileActions.vue";
@@ -39,10 +39,26 @@ describe("XLSX file menu actions", () => {
 
     const menu = new DOMWrapper(document.body).get('[role="menu"]');
     expect(menu.get("[data-xlsx-import]").text()).toContain("Import XLSX");
+    expect(menu.get("[data-xlsm-inspect]").text()).toContain("Inspect XLSM");
     expect(menu.get("[data-xlsx-export]").text()).toContain("Export XLSX");
     expect(menu.get("[data-xlsx-file-input]").attributes("aria-label")).toBe(
       "Select an XLSX workbook",
     );
+  });
+
+  test("opens an independent read-only XLSM inspection dialog and closes the menu", async () => {
+    const wrapper = mountFileMenu();
+    await wrapper.get('[data-workbook-file="menu"]').trigger("click");
+    const body = new DOMWrapper(document.body);
+    const menu = body.get('[role="menu"]');
+    await menu.get("[data-xlsm-inspect]").trigger("click");
+    await flushPromises();
+    await vi.waitFor(
+      () => expect(body.get("[data-xlsm-file-input]").attributes("accept")).toContain(".xlsm"),
+      { timeout: 10_000 },
+    );
+    expect(menu.attributes("aria-hidden")).toBe("true");
+    expect(wrapper.findComponent(XlsxFileActions).emitted("importXlsx")).toBeUndefined();
   });
 
   test("keeps the XLSX input mounted after selecting import from the file menu", async () => {
@@ -97,10 +113,12 @@ describe("XLSX file menu actions", () => {
       });
       mounted.push(unavailableActions);
       await unavailableActions.get("[data-xlsx-import]").trigger("click");
+      await unavailableActions.get("[data-xlsm-inspect]").trigger("click");
       await unavailableActions.get("[data-xlsx-export]").trigger("click");
       expect(unavailableActions.emitted("close")).toBeUndefined();
       expect(unavailableActions.emitted("importXlsx")).toBeUndefined();
       expect(unavailableActions.emitted("exportXlsx")).toBeUndefined();
+      expect(unavailableActions.find("[data-xlsm-file-input]").exists()).toBe(false);
     }
   });
 });
