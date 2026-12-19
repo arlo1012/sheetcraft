@@ -10,6 +10,7 @@
 bun run build:core
 node tools/collaboration-server/server.mjs C:\path\sync-config.json C:\path\sync-data 7358
 node --test tools/collaboration-server/server.test.mjs
+node tools/collaboration-server/browser-smoke.mjs
 ```
 
 ```json
@@ -41,6 +42,10 @@ node --test tools/collaboration-server/server.test.mjs
 | `PUT /v1/documents/{id}/presence`                        | 接受基线 ID、副本 ID 和临时单元格坐标，返回同租户、同文档、同基线的在线位置及当前角色。位置十二秒后过期，只保存在进程内存。            |
 
 游标只表示接收进度，因果排序由 Core 决定。断线后可重复提交，无依赖操作先保存在日志中，收到前置操作后才进入投影。旧基线返回 `checkpoint-required`，客户端需另外获取服务检查点并处理原日志。服务会拒绝与凭据身份不匹配的写入、未知版本、因果环、当前投影不完整的检查点，以及与当前工作簿不同的检查点内容。
+
+增量读取携带当前文档角色。Web 发现只读权限后保留本地待发，将增量持久化后结束本轮同步。服务提供紧邻的上一基线及其检查点涵盖的操作 ID。客户端仅在本地操作全部已持久化确认、服务检查点涵盖同一批操作、投影一致且无冲突时升级基线。其他情形可分别下载普通工作簿 JSON 和原始协作日志。
+
+浏览器脚本使用已安装的 Chrome、Edge 或 Chromium。可用 `SHEETCRAFT_BROWSER_PATH` 指定路径。脚本以回环端口启动独立 Vite 和同步服务，不构建或替换应用发行目录。两个页面通过协作界面创建、编辑并同步工作簿，验证选区传递、真实浏览器断网后重连，以及启用前与断开后没有同步请求。
 
 按租户和文档划分文件，单个进程维护该目录，每份文档写入先刷入临时文件，再替换当前文件。服务重启后可继续增量拉取。多进程并行写同一目录、操作日志压缩后的旧基线合并、服务端容量管理、身份生命周期和灾难恢复都需要进一步验证。
 
