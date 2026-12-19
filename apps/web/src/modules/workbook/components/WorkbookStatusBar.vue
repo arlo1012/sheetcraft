@@ -16,6 +16,7 @@ import WorkbookDisplaySettings from "./WorkbookDisplaySettings.vue";
 import WorkbookStatusBarSettings from "./WorkbookStatusBarSettings.vue";
 import WorkbookSheetTabs, { type SheetTabGroupActions } from "./WorkbookSheetTabs.vue";
 import WorkbookViewControls from "./WorkbookViewControls.vue";
+import CompactSelectionStatistics from "./CompactSelectionStatistics.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -76,48 +77,21 @@ const visibleStats = computed(() => {
   const items: Array<{ key: string; label: string; value: string }> = [];
   const summary = props.selectionSummary;
   if (summary.selectedCellCount <= 1 || summary.count <= 0) return items;
-  const hasNumericCells = summary.numericCount > 0;
-  if (settings.value.count) {
-    items.push({
-      key: "count",
-      label: t("statusBar.count"),
-      value: formatNumber(summary.count),
-    });
+  function append(key: "count" | "average" | "numericCount" | "minimum" | "maximum" | "sum") {
+    if (settings.value[key])
+      items.push({
+        key,
+        label: t(`statusBar.${key}`),
+        value: formatNumber(summary[key]),
+      });
   }
-  if (settings.value.average && hasNumericCells) {
-    items.push({
-      key: "average",
-      label: t("statusBar.average"),
-      value: formatNumber(summary.average),
-    });
-  }
-  if (settings.value.numericCount) {
-    items.push({
-      key: "numericCount",
-      label: t("statusBar.numericCount"),
-      value: formatNumber(summary.numericCount),
-    });
-  }
-  if (settings.value.minimum && hasNumericCells) {
-    items.push({
-      key: "minimum",
-      label: t("statusBar.minimum"),
-      value: formatNumber(summary.minimum),
-    });
-  }
-  if (settings.value.maximum && hasNumericCells) {
-    items.push({
-      key: "maximum",
-      label: t("statusBar.maximum"),
-      value: formatNumber(summary.maximum),
-    });
-  }
-  if (settings.value.sum && hasNumericCells) {
-    items.push({
-      key: "sum",
-      label: t("statusBar.sum"),
-      value: formatNumber(summary.sum),
-    });
+  append("count");
+  if (summary.numericCount > 0) append("average");
+  append("numericCount");
+  if (summary.numericCount > 0) {
+    append("minimum");
+    append("maximum");
+    append("sum");
   }
   return items;
 });
@@ -192,30 +166,44 @@ onBeforeUnmount(() => {
     <div class="workbook-status-bar__bottom-row">
       <WorkbookStatusBarSettings v-model="settings" />
       <div class="workbook-status-bar__metrics">
-        <dl
+        <slot
           v-if="visibleStats.length"
-          class="workbook-status-bar__summary"
-          :aria-label="t('statusBar.selectionSummary')"
-          data-selection-summary
+          name="selection-summary"
+          :statistics="visibleStats"
+          :copied-key="copiedStatKey"
+          :copy="copyStat"
         >
-          <div
-            v-for="stat in visibleStats"
-            :key="stat.key"
-            class="workbook-status-bar__stat"
-            :class="{ 'is-copied': copiedStatKey === stat.key }"
-            :data-stat-key="stat.key"
-            :data-copied="copiedStatKey === stat.key ? 'true' : undefined"
-            role="button"
-            tabindex="0"
-            :title="stat.value"
-            @click="copyStat(stat.key, stat.value)"
-            @keydown.enter.prevent="copyStat(stat.key, stat.value)"
-            @keydown.space.prevent="copyStat(stat.key, stat.value)"
+          <CompactSelectionStatistics
+            v-if="settings.compact"
+            :statistics="visibleStats"
+            :copied-key="copiedStatKey"
+            @copy="copyStat"
+          />
+          <dl
+            v-else
+            class="workbook-status-bar__summary"
+            :aria-label="t('statusBar.selectionSummary')"
+            data-selection-summary
           >
-            <dt>{{ stat.label }}</dt>
-            <dd>{{ stat.value }}</dd>
-          </div>
-        </dl>
+            <div
+              v-for="stat in visibleStats"
+              :key="stat.key"
+              class="workbook-status-bar__stat"
+              :class="{ 'is-copied': copiedStatKey === stat.key }"
+              :data-stat-key="stat.key"
+              :data-copied="copiedStatKey === stat.key ? 'true' : undefined"
+              role="button"
+              tabindex="0"
+              :title="stat.value"
+              @click="copyStat(stat.key, stat.value)"
+              @keydown.enter.prevent="copyStat(stat.key, stat.value)"
+              @keydown.space.prevent="copyStat(stat.key, stat.value)"
+            >
+              <dt>{{ stat.label }}</dt>
+              <dd>{{ stat.value }}</dd>
+            </div>
+          </dl>
+        </slot>
         <WorkbookViewControls
           class="workbook-status-bar__view-controls"
           :zoom="zoom"

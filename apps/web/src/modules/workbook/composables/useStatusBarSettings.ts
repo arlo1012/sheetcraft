@@ -3,6 +3,7 @@ import { ref, watch, type Ref } from "vue";
 export type StatusBarNumberFormat = "chinese-unit" | "thousands" | "ten-thousands" | "none";
 
 export type StatusBarSettings = {
+  compact: boolean;
   average: boolean;
   count: boolean;
   maximum: boolean;
@@ -15,6 +16,7 @@ export type StatusBarSettings = {
 export const STATUS_BAR_SETTINGS_STORAGE_KEY = "sheetcraft.status-bar.settings";
 
 const DEFAULT_SETTINGS: StatusBarSettings = {
+  compact: false,
   average: true,
   count: true,
   maximum: false,
@@ -34,6 +36,7 @@ function resolveStoredSettings(): StatusBarSettings {
     const stored = JSON.parse(localStorage.getItem(STATUS_BAR_SETTINGS_STORAGE_KEY) ?? "null");
     if (!isSettings(stored)) return { ...DEFAULT_SETTINGS };
     return {
+      compact: stored.compact === true,
       average: typeof stored.average === "boolean" ? stored.average : DEFAULT_SETTINGS.average,
       count: typeof stored.count === "boolean" ? stored.count : DEFAULT_SETTINGS.count,
       maximum: typeof stored.maximum === "boolean" ? stored.maximum : DEFAULT_SETTINGS.maximum,

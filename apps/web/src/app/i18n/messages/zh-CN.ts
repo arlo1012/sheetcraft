@@ -1514,6 +1514,7 @@ export const zhCN = {
     numericCount: "数值计数=",
     sum: "求和=",
     statisticsSettings: "选区统计设置",
+    compactStatistics: "紧凑显示统计值",
     statisticsOptions: "选区统计选项",
     useChineseUnitGrouping: "带中文单位分隔",
     useThousandsSeparator: "使用千位分隔符",

@@ -22,9 +22,7 @@ const { open, floatingStyles, toggleMenu, onTriggerKeydown } = useMenu({
   placement: "top-start",
 });
 
-function toggleStatistic(
-  statistic: "average" | "count" | "numericCount" | "minimum" | "maximum" | "sum",
-): void {
+function toggleStatistic(statistic: Exclude<keyof StatusBarSettings, "numberFormat">): void {
   emit("update:modelValue", { ...props.modelValue, [statistic]: !props.modelValue[statistic] });
 }
 
@@ -135,6 +133,15 @@ function selectNumberFormat(numberFormat: StatusBarNumberFormat): void {
         @select="selectNumberFormat('ten-thousands')"
       >
         {{ t("statusBar.useTenThousandsGrouping") }}
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem
+        role="menuitemcheckbox"
+        :checked="modelValue.compact"
+        data-status-bar-compact
+        @select="toggleStatistic('compact')"
+      >
+        {{ t("statusBar.compactStatistics") }}
       </MenuItem>
     </MenuSurface>
   </Teleport>

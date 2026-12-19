@@ -1570,6 +1570,7 @@ export const enUS = {
     numericCount: "Numeric count=",
     sum: "Sum=",
     statisticsSettings: "Selection statistics settings",
+    compactStatistics: "Compact statistics",
     statisticsOptions: "Selection statistics options",
     useChineseUnitGrouping: "Chinese unit grouping",
     useThousandsSeparator: "Thousands separator",

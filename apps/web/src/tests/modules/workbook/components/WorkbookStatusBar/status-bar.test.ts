@@ -31,6 +31,37 @@ async function mountStatusBar(locale: "en-US" | "zh-CN" = "en-US") {
 }
 
 describe("WorkbookStatusBar", () => {
+  test.each(["zh-CN", "en-US"] as const)(
+    "switches statistics without remounting tabs or controls in %s",
+    async (locale) => {
+      const wrapper = await mountStatusBar(locale);
+      const statsForSummary = (bar: typeof wrapper) =>
+        bar
+          .findAll("[data-stat-key]")
+          .map((node) => [node.attributes("data-stat-key"), node.text()]);
+      const standard = statsForSummary(wrapper);
+      expect(standard).toHaveLength(3);
+      const tab = wrapper.get('[role="tab"]').element;
+      const scrollbar = wrapper.get(".workbook-status-bar__horizontal-scrollbar").element;
+      await wrapper.get("[data-status-bar-settings-trigger]").trigger("click");
+      const toggle = new DOMWrapper(document.body).get("[data-status-bar-compact]");
+      await toggle.trigger("click");
+      expect(statsForSummary(wrapper)).toEqual(standard);
+      expect(wrapper.get('[role="tab"]').element).toBe(tab);
+      expect(wrapper.get(".workbook-status-bar__horizontal-scrollbar").element).toBe(scrollbar);
+      const sum = wrapper.get('button[data-stat-key="sum"]');
+      await sum.trigger("click");
+      expect(sum.attributes("data-copied")).toBe("true");
+      wrapper.unmount();
+      const restored = await mountStatusBar(locale);
+      expect(restored.find('button[data-stat-key="sum"]').exists()).toBe(true);
+      expect(statsForSummary(restored)).toEqual(standard);
+      await restored.get("[data-status-bar-settings-trigger]").trigger("click");
+      await new DOMWrapper(document.body).get("[data-status-bar-compact]").trigger("click");
+      expect(restored.find("dl[data-selection-summary]").exists()).toBe(true);
+      restored.unmount();
+    },
+  );
   test("shows zero numeric count for a text-only selection when configured", async () => {
     localStorage.setItem(
       STATUS_BAR_SETTINGS_STORAGE_KEY,
