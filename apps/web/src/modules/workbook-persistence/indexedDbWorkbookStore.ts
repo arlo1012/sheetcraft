@@ -1,9 +1,11 @@
 import type { WorkbookSnapshot } from "@sheetcraft/core/serialization";
 import {
+  readWorkbookLocalMetadata,
   WorkbookStoreError,
   type PersistedWorkbook,
   type WorkbookHistoryEntry,
   type WorkbookHistoryStore,
+  type WorkbookLocalMetadata,
   type WorkbookSaveReceipt,
   type WorkbookStore,
 } from "./workbookStore";
@@ -51,6 +53,13 @@ function isPersistedWorkbook(value: unknown): value is PersistedWorkbook {
   );
 }
 
+function readLocalEnvelope(record: PersistedWorkbook): PersistedWorkbook {
+  if (!Object.hasOwn(record, "localMetadata")) return record;
+  const { localMetadata: unvalidated, ...envelope } = record;
+  const localMetadata = readWorkbookLocalMetadata(unvalidated);
+  return localMetadata ? { ...envelope, localMetadata } : envelope;
+}
+
 function read(store: IDBObjectStore, key: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const request = store.get(key);
@@ -63,7 +72,7 @@ async function readCurrent(store: IDBObjectStore): Promise<PersistedWorkbook | u
   const record = await read(store, CURRENT_WORKBOOK_KEY);
   if (record === undefined) return undefined;
   if (!isPersistedWorkbook(record)) throw new WorkbookStoreError("invalid-record");
-  return record;
+  return readLocalEnvelope(record);
 }
 
 function isHistoryEntry(value: unknown): value is WorkbookHistoryEntry {
@@ -110,7 +119,7 @@ async function readVersion(
   ) {
     throw new WorkbookStoreError("invalid-record");
   }
-  return record;
+  return readLocalEnvelope(record);
 }
 
 function backUp(
@@ -134,11 +143,16 @@ function writeCurrent(
   snapshot: unknown,
   previousRevision: number,
   savedAt: number,
-  historyCheckedAt?: number,
+  historyCheckedAt: number | undefined,
+  metadata?: WorkbookLocalMetadata,
 ): WorkbookSaveReceipt {
   const revision = previousRevision === Number.MAX_SAFE_INTEGER ? 1 : previousRevision + 1;
   const receipt = { revision, savedAt };
-  store.put({ ...receipt, snapshot }, CURRENT_WORKBOOK_KEY);
+  const localMetadata = readWorkbookLocalMetadata(metadata);
+  store.put(
+    { ...receipt, snapshot, ...(localMetadata && { localMetadata }) },
+    CURRENT_WORKBOOK_KEY,
+  );
   store.put({ ...receipt, historyCheckedAt }, CURRENT_WORKBOOK_META_KEY);
   return receipt;
 }
@@ -239,6 +253,7 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
   async function save(
     snapshot: WorkbookSnapshot,
     expectedRevision: number | undefined,
+    localMetadata?: WorkbookLocalMetadata,
   ): Promise<WorkbookSaveReceipt> {
     let backingUp = false;
     const attempt = (skipBackup: boolean) =>
@@ -270,7 +285,7 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
           }
           checkedAt = savedAt;
         }
-        return writeCurrent(store, snapshot, revision ?? 0, savedAt, checkedAt);
+        return writeCurrent(store, snapshot, revision ?? 0, savedAt, checkedAt, localMetadata);
       });
 
     try {
@@ -290,12 +305,12 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
 
   function replace(
     change:
-      | { reason: "replace"; snapshot: WorkbookSnapshot }
+      | { reason: "replace"; snapshot: WorkbookSnapshot; localMetadata?: WorkbookLocalMetadata }
       | { reason: "restore"; id: string; expectedRevision?: number },
   ): Promise<WorkbookSaveReceipt> {
     return transact("readwrite", async (store) => {
       const record = await read(store, CURRENT_WORKBOOK_KEY);
-      const current = isPersistedWorkbook(record) ? record : undefined;
+      const current = isPersistedWorkbook(record) ? readLocalEnvelope(record) : undefined;
       if (change.reason === "restore" && current?.revision !== change.expectedRevision) {
         throw new WorkbookStoreError("conflict");
       }
@@ -303,13 +318,16 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
       const meta = await read(store, CURRENT_WORKBOOK_META_KEY);
       const index = await readIndex(store);
       let snapshot: unknown;
+      let localMetadata: WorkbookLocalMetadata | undefined;
       if (change.reason === "restore") {
         // Read first in case adding the current workbook will evict the selected version.
         const selected = await readVersion(store, index, change.id);
         if (!selected) throw new WorkbookStoreError("conflict");
         snapshot = selected.snapshot;
+        localMetadata = selected.localMetadata;
       } else {
         snapshot = change.snapshot;
+        localMetadata = change.localMetadata;
       }
 
       const savedAt = Date.now();
@@ -318,7 +336,14 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
       const revision =
         current?.revision ??
         (isPersistedWorkbookMeta(meta) ? meta.revision : (index[0]?.revision ?? 0));
-      return writeCurrent(store, snapshot, revision, savedAt, current ? savedAt : undefined);
+      return writeCurrent(
+        store,
+        snapshot,
+        revision,
+        savedAt,
+        current ? savedAt : undefined,
+        localMetadata,
+      );
     });
   }
 
@@ -342,7 +367,7 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
           : record;
       }),
     save,
-    replace: (snapshot) => replace({ reason: "replace", snapshot }),
+    replace: (snapshot, localMetadata) => replace({ reason: "replace", snapshot, localMetadata }),
     history,
   };
 }

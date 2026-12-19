@@ -1,58 +1,44 @@
 import { effectScope, ref } from "vue";
 import { describe, expect, test, vi } from "vitest";
-import { createWorkbook } from "@sheetcraft/core/workbook";
+import { createWorkbook, type Workbook } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { useWorkbookXlsxActions } from "../../../modules/workbook-xlsx/useWorkbookXlsxActions";
+import type { WorkbookLocalMetadata } from "../../../modules/workbook-persistence/workbookStore";
 import type {
   XlsxWorkerFactory,
   XlsxWorkerPort,
 } from "../../../modules/workbook-xlsx/workbookXlsxWorker";
-import type {
-  XlsxWorkerRequest,
-  XlsxWorkerResponse,
-} from "../../../modules/workbook-xlsx/xlsxWorkerProtocol";
-
-function emptyReport() {
-  return { issues: [] };
-}
+import type { XlsxWorkerRequest } from "../../../modules/workbook-xlsx/xlsxWorkerProtocol";
+import {
+  createWorkerFactory,
+  emptyReport,
+  file,
+  response,
+} from "./useWorkbookXlsxActions/worker-fixture";
 
 function createTestWorkbook() {
   return createWorkbook({ idFactory: createSequentialIdFactory() });
-}
-
-function createWorkerFactory(
-  respond: (request: XlsxWorkerRequest, worker: XlsxWorkerPort) => void,
-): XlsxWorkerFactory {
-  return () => {
-    const worker: XlsxWorkerPort = {
-      onerror: null,
-      onmessage: null,
-      onmessageerror: null,
-      postMessage: (request) => respond(request, worker),
-      terminate: vi.fn(),
-    };
-    return worker;
-  };
-}
-
-function response(worker: XlsxWorkerPort, value: XlsxWorkerResponse): void {
-  queueMicrotask(() => worker.onmessage?.({ data: value } as MessageEvent<XlsxWorkerResponse>));
-}
-
-function file(size = 3): Pick<File, "arrayBuffer" | "size"> {
-  return { size, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
 }
 
 function mountActions(factory: XlsxWorkerFactory, options: { timeoutMs?: number } = {}) {
   const scope = effectScope();
   let workbook = createTestWorkbook();
   let revision = 1;
-  const replaceDocument = vi.fn(async (next) => {
-    workbook = next;
-    revision += 1;
-  });
-  const persistence = { loading: ref(false), error: ref<string>(), replaceDocument };
+  let localMetadata: WorkbookLocalMetadata | undefined;
+  const replaceDocument = vi.fn(
+    async (next: Workbook, replacement?: { localMetadata?: WorkbookLocalMetadata }) => {
+      workbook = next;
+      localMetadata = replacement?.localMetadata;
+      revision += 1;
+    },
+  );
+  const persistence = {
+    loading: ref(false),
+    error: ref<string>(),
+    replaceDocument,
+    getLocalMetadata: (current: Workbook) => (current === workbook ? localMetadata : undefined),
+  };
   const download = vi.fn();
   const actions = scope.run(() =>
     useWorkbookXlsxActions({
@@ -206,7 +192,7 @@ describe("useWorkbookXlsxActions", () => {
       "workbook-copy.xlsx",
     );
 
-    const another = createWorkbook({ id: "unrelated", sheetId: "data" });
+    const another = createWorkbook({ id: imported.id, sheetId: "unrelated" });
     await fixture.replaceDocument(another);
     await fixture.actions.exportXlsx();
     expect(fixture.actions.confirmation.value).toBeUndefined();

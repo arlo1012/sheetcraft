@@ -67,7 +67,11 @@ function mountActions(assetStore?: ImageAssetStore, timeoutMs?: number) {
   const workerFactory = vi.fn(() => port);
   const actions = scope.run(() =>
     useWorkbookXlsxActions({
-      persistence: { loading: ref(false), replaceDocument: vi.fn() } as never,
+      persistence: {
+        loading: ref(false),
+        replaceDocument: vi.fn(),
+        getLocalMetadata: () => undefined,
+      } as never,
       getWorkbook: () => workbook,
       getRevision: () => 1,
       flushPendingEdits,

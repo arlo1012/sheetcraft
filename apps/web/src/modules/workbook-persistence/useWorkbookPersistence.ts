@@ -15,9 +15,11 @@ import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory"
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
 import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls";
 import {
+  readWorkbookLocalMetadata,
   WorkbookStoreError,
   type PersistedWorkbook,
   type WorkbookHistoryEntry,
+  type WorkbookLocalMetadata,
   type WorkbookSaveReceipt,
   type WorkbookStore,
 } from "./workbookStore";
@@ -51,6 +53,12 @@ export type UseWorkbookPersistenceOptions = {
 type SaveRequest = {
   revision: number;
   snapshot: ReturnType<typeof serializeWorkbook>;
+  localMetadata?: WorkbookLocalMetadata;
+};
+
+type WorkbookReplacementOptions = {
+  prepare?: () => Promise<void>;
+  localMetadata?: WorkbookLocalMetadata;
 };
 
 type LoadResult = "loaded" | "empty" | "failed";
@@ -109,9 +117,10 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   error: Ref<WorkbookPersistenceError | undefined>;
   savedAt: Ref<number | undefined>;
   saveNow: () => Promise<boolean>;
+  getLocalMetadata: (workbook: Workbook) => WorkbookLocalMetadata | undefined;
   readRecoverySnapshot: () => Promise<unknown>;
   reload: () => Promise<boolean>;
-  replaceDocument: (workbook: Workbook, prepare?: () => Promise<void>) => Promise<void>;
+  replaceDocument: (workbook: Workbook, replacement?: WorkbookReplacementOptions) => Promise<void>;
   resetDocument: () => Promise<boolean>;
   history?: {
     list: () => Promise<WorkbookHistoryEntry[]>;
@@ -138,6 +147,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     | "unsupported-shape-frame"
     | undefined;
   let expectedRevision: number | undefined;
+  let localDocument: { workbook: Workbook; metadata: WorkbookLocalMetadata } | undefined;
   let saveRequest: SaveRequest | undefined;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let drainPromise: Promise<boolean> | undefined;
@@ -169,11 +179,20 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     saveRequest = undefined;
   }
 
+  function getLocalMetadata(workbook: Workbook): WorkbookLocalMetadata | undefined {
+    return localDocument?.workbook === workbook ? localDocument.metadata : undefined;
+  }
+
   function queueCurrentSnapshot(): void {
     const revision = options.getRevision();
     if (revision === savingRevision.value) return;
     try {
-      saveRequest = { revision, snapshot: serializeWorkbook(options.getWorkbook()) };
+      const workbook = options.getWorkbook();
+      saveRequest = {
+        revision,
+        snapshot: serializeWorkbook(workbook),
+        localMetadata: getLocalMetadata(workbook),
+      };
     } catch (cause) {
       blockAutomaticSaving(toPersistenceError(cause, "unavailable"));
     }
@@ -213,7 +232,9 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
         saveRequest = undefined;
         savingRevision.value = request.revision;
         try {
-          const receipt = await options.store.save(request.snapshot, expectedRevision);
+          const receipt = request.localMetadata
+            ? await options.store.save(request.snapshot, expectedRevision, request.localMetadata)
+            : await options.store.save(request.snapshot, expectedRevision);
           expectedRevision = receipt.revision;
           // After disposal only the already captured final snapshot may follow this receipt.
           if (disposed) continue;
@@ -303,7 +324,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       expectedRevision = record.revision;
       const workbook = readSupportedWorkbook(record);
       knownUnsupportedPictureRecovery = undefined;
-      acceptStoredWorkbook(workbook, record);
+      acceptStoredWorkbook(workbook, record, record.localMetadata);
       return "loaded";
     } catch (cause) {
       if (disposed) {
@@ -394,8 +415,16 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       throw new UnsupportedPictureDocumentError("saved-recovery", []);
   }
 
-  function acceptStoredWorkbook(workbook: Workbook, receipt: WorkbookSaveReceipt): void {
+  function acceptStoredWorkbook(
+    workbook: Workbook,
+    receipt: WorkbookSaveReceipt,
+    metadata?: WorkbookLocalMetadata,
+  ): void {
     replaceFromPersistence(workbook);
+    const localMetadata = readWorkbookLocalMetadata(metadata);
+    localDocument = localMetadata
+      ? { workbook: options.getWorkbook(), metadata: localMetadata }
+      : undefined;
     expectedRevision = receipt.revision;
     savedAt.value = receipt.savedAt;
     error.value = undefined;
@@ -436,7 +465,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
           blockAutomaticSaving("conflict");
           return "conflict";
         }
-        acceptStoredWorkbook(workbook, receipt);
+        acceptStoredWorkbook(workbook, receipt, candidate.localMetadata);
         return "restored";
       } catch (cause) {
         if (cause instanceof WorkbookStoreError && cause.code === "conflict") {
@@ -454,7 +483,11 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     });
   }
 
-  async function replaceDocument(workbook: Workbook, prepare?: () => Promise<void>): Promise<void> {
+  async function replaceDocument(
+    workbook: Workbook,
+    { prepare, localMetadata }: WorkbookReplacementOptions = {},
+  ): Promise<void> {
+    const metadata = readWorkbookLocalMetadata(localMetadata);
     assertStoredPictureRecoveryCanBeReplaced();
     assertWorkbookShapeSupport(workbook);
     assertWorkbookPictureSupport(workbook);
@@ -476,14 +509,16 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
           if (disposed) throw new DOMException("Document replacement was cancelled.", "AbortError");
           if (start !== options.getRevision()) throw new WorkbookStoreError("conflict");
         }
-        const receipt = await options.store.replace(snapshot);
+        const receipt = metadata
+          ? await options.store.replace(snapshot, metadata)
+          : await options.store.replace(snapshot);
         if (disposed) return;
         if (start !== options.getRevision()) {
           // The new snapshot committed, but the user has since made edits to the open document.
           blockAutomaticSaving("conflict");
           throw new WorkbookStoreError("conflict");
         }
-        acceptStoredWorkbook(workbook, receipt);
+        acceptStoredWorkbook(workbook, receipt, metadata);
       } finally {
         if (!disposed) {
           loading.value = false;
@@ -540,6 +575,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     error,
     savedAt,
     saveNow,
+    getLocalMetadata,
     async readRecoverySnapshot() {
       if (disposed || loading.value) throw new WorkbookStoreError("unavailable");
       if (options.store.readRecoverySnapshot) return options.store.readRecoverySnapshot();

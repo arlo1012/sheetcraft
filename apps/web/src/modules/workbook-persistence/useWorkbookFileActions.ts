@@ -257,9 +257,10 @@ export function useWorkbookFileActions(options: {
       if (confirmation.value === "import" && pendingImport.value) {
         const { workbook, assets } = pendingImport.value;
         try {
-          await persistence.replaceDocument(workbook, () =>
-            stageWorkbookBundleImages(assets, options.assetStore, importController.signal),
-          );
+          await persistence.replaceDocument(workbook, {
+            prepare: () =>
+              stageWorkbookBundleImages(assets, options.assetStore, importController.signal),
+          });
         } catch {
           if (!disposed) feedback.value = { key: "persistence.importNotSaved", error: true };
           return;

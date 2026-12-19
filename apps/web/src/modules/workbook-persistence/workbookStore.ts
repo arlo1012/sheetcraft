@@ -1,9 +1,39 @@
 import type { WorkbookSnapshot } from "@sheetcraft/core/serialization";
 
+/** Advisory local provenance. It never grants permission or proves native fidelity. */
+export type WorkbookLocalMetadata = Readonly<{
+  xlsxWorksheetExtensionLoss: Readonly<{ count: number; locations: readonly string[] }>;
+}>;
+
+const MAX_LOSS_LOCATIONS = 10;
+const MAX_LOSS_LOCATION_LENGTH = 768;
+
+export function readWorkbookLocalMetadata(value: unknown): WorkbookLocalMetadata | undefined {
+  if (!value || typeof value !== "object" || !Object.hasOwn(value, "xlsxWorksheetExtensionLoss"))
+    return undefined;
+  const loss = (value as { xlsxWorksheetExtensionLoss?: unknown }).xlsxWorksheetExtensionLoss;
+  if (!loss || typeof loss !== "object" || !Object.hasOwn(loss, "count")) return undefined;
+  const { count, locations } = loss as { count?: unknown; locations?: unknown };
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 1) return undefined;
+  return {
+    xlsxWorksheetExtensionLoss: {
+      count,
+      locations: Array.isArray(locations)
+        ? locations
+            .slice(0, Math.min(count, MAX_LOSS_LOCATIONS))
+            .flatMap((location) =>
+              typeof location === "string" ? [location.slice(0, MAX_LOSS_LOCATION_LENGTH)] : [],
+            )
+        : [],
+    },
+  };
+}
+
 export type PersistedWorkbook = {
   revision: number;
   savedAt: number;
   snapshot: unknown;
+  localMetadata?: WorkbookLocalMetadata;
 };
 
 export type WorkbookSaveReceipt = {
@@ -33,13 +63,17 @@ export type WorkbookStore = {
   save: (
     snapshot: WorkbookSnapshot,
     expectedRevision: number | undefined,
+    localMetadata?: WorkbookLocalMetadata,
   ) => Promise<WorkbookSaveReceipt>;
   /**
    * Replaces the browser recovery record after the UI has explicitly confirmed
    * importing a document or discarding the old copy to start blank.
    * Normal automatic and manual saves must use `save`.
    */
-  replace: (snapshot: WorkbookSnapshot) => Promise<WorkbookSaveReceipt>;
+  replace: (
+    snapshot: WorkbookSnapshot,
+    localMetadata?: WorkbookLocalMetadata,
+  ) => Promise<WorkbookSaveReceipt>;
 };
 
 export type WorkbookStoreErrorCode = "unavailable" | "invalid-record" | "conflict" | "quota";
