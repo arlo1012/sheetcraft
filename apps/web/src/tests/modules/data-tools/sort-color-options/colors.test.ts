@@ -11,6 +11,23 @@ import { DEFAULT_CELL_TEXT_COLOR } from "@sheetcraft/core/style";
 import { getSortColorColumns } from "../../../../modules/data-tools/sort-color-options";
 
 describe("getSortColorColumns", () => {
+  test("keeps discovery order for a single double-digit column and excludes other cells", () => {
+    const sheet = getActiveSheet(
+      createWorkbookSession({ idFactory: createSequentialIdFactory() }).workbook,
+    );
+    setCellStyle(sheet, { row: 11, column: 2 }, { fillColor: "#AA0000" });
+    setCellStyle(sheet, { row: 9, column: 12 }, { fillColor: "#0000AA" });
+    setCellContent(sheet, { row: 11, column: 12 }, { kind: "literal", value: 1 });
+    setCellStyle(sheet, { row: 12, column: 12 }, { fillColor: "#00CC00" });
+    setCellStyle(sheet, { row: 13, column: 12 }, { fillColor: "#888888" });
+    const [column] = getSortColorColumns(sheet, {
+      start: { row: 10, column: 12 },
+      end: { row: 12, column: 12 },
+    });
+    expect(column?.cellColors).toEqual([null, "#00cc00"]);
+    expect(column?.fontColors).toEqual([DEFAULT_CELL_TEXT_COLOR]);
+  });
+
   test("collects styled blanks and sparse defaults, with header colors separate", () => {
     const sheet = getActiveSheet(
       createWorkbookSession({ idFactory: createSequentialIdFactory() }).workbook,

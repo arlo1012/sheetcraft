@@ -62,17 +62,14 @@ export function getSortColorColumns(
         if (typeof font === "string") entry.fontColors.add(font);
       }
   } else {
-    for (const [key] of sheet.cells) {
-      const [row, column] = key.split(":").map(Number);
-      if (
-        row === undefined ||
-        column === undefined ||
-        row <= range.start.row ||
-        row > range.end.row
-      )
-        continue;
+    for (const key of sheet.cells.keys()) {
+      // Filter menus typically query one column of a much wider sheet.
+      const separator = key.indexOf(":");
+      const column = Number(key.slice(separator + 1));
       const entry = columns.get(column);
       if (!entry) continue;
+      const row = Number(key.slice(0, separator));
+      if (row <= range.start.row || row > range.end.row) continue;
       entry.count++;
       const address = { row, column };
       const fill = resolve(address, "cellColor");
