@@ -62,6 +62,7 @@ export type SheetOverlayState = Readonly<{
   rangeRectGroups?: readonly (readonly SheetViewportRangeFragment[])[];
   activeRects?: readonly SheetViewportRangeFragment[];
   editing?: boolean;
+  editingOverflowRight?: boolean;
   referenceGroups?: readonly FormulaReferenceOverlay[];
   clipboardRects?: readonly SheetViewportRangeFragment[];
   clipboardMode?: "copy" | "cut" | null;

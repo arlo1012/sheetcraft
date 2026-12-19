@@ -53,8 +53,6 @@ export type CanvasCell = {
   /** Sheet coordinates, before a pane's scroll transform. */
   rect: Rect;
   contentRect: Rect;
-  /** Distance to the first occupied cell, without changing column geometry. */
-  availableTextWidth?: number;
   textClipWidth?: number;
   blocksOverflow?: boolean;
   content: CanvasCellContent;
@@ -409,7 +407,6 @@ export function createSheetCanvasScene(
         if (cell.address.column + 1 !== nextColumn) blankWidth = 0;
         const { rect, content, style, address } = cell;
         if (blankWidth && !cell.span && !(hasMergedCells && layout.getMergedRangeAt(address))) {
-          cell.availableTextWidth = rect.width + blankWidth;
           const text = content.textLayout;
           if (
             text &&
@@ -423,7 +420,7 @@ export function createSheetCanvasScene(
             typeof options.display.getComputedValue(address) === "string"
           ) {
             cell.textClipWidth = Math.min(
-              cell.availableTextWidth,
+              rect.width + blankWidth,
               Math.ceil(text.x + text.width + 6),
             );
           }

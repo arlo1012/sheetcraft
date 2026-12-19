@@ -302,7 +302,7 @@ describe("cell editor", () => {
     expect([...sheet.rowHeights]).toEqual(heights);
   });
 
-  test("keeps the input inside the original column when its neighbour is occupied, including IME", async () => {
+  test("temporarily covers an occupied neighbour during editing and IME without changing its value", async () => {
     const { wrapper, sheet } = mountSheetGrid();
     setCellValue(sheet, { row: 0, column: 1 }, "occupied");
     await nextTick();
@@ -310,13 +310,15 @@ describe("cell editor", () => {
     const frame = wrapper.get<HTMLElement>("[data-cell-editor-frame]");
     const width = frame.element.style.width;
     await editor.trigger("keydown", { key: "F2" });
-    await editor.setValue("a long draft that cannot cross the occupied cell");
+    await editor.setValue("a long draft reaching into the next column");
     await nextTick();
-    expect(frame.element.style.width).toBe(width);
+    expect(parseFloat(frame.element.style.width)).toBeGreaterThan(parseFloat(width));
+    expect(getCellValue(sheet, { row: 0, column: 1 })).toBe("occupied");
     await editor.trigger("compositionstart");
-    await editor.setValue("a long draft that cannot cross the occupied cell ni");
+    await editor.setValue("a long draft reaching into the next column ni");
     await nextTick();
-    expect(frame.element.style.width).toBe(width);
+    expect(parseFloat(frame.element.style.width)).toBeGreaterThan(parseFloat(width));
+    expect(getCellValue(sheet, { row: 0, column: 1 })).toBe("occupied");
     expect(frame.classes()).not.toContain("is-expanded");
     expect(editor.classes()).not.toContain("has-canvas-text");
   });

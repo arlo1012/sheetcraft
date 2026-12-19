@@ -224,15 +224,6 @@ const activeEditor = computed(() => {
 });
 // Reuse the display painter for inline drafts. Native editing still owns the
 // caret, text selection, composition and any draft requiring scrolling.
-const availableTextWidth = computed(() => {
-  void sceneRevision.value;
-  const editor = activeEditor.value;
-  const address = props.activeCell;
-  const pane = scene?.panes.find((p) => p.id === editor?.paneId);
-  return pane?.cells.find(
-    (c) => c.address.row === address.row && c.address.column === address.column,
-  )?.availableTextWidth;
-});
 const inlineDraft = computed(() => {
   const text = props.draftText;
   const editor = activeEditor.value;
@@ -270,8 +261,24 @@ const inlineDraft = computed(() => {
     : Math.ceil(layout.x + layout.width + 6);
   const neededHeight = Math.ceil(layout.y + layout.height + 3);
   const expanded = neededHeight > rect.height;
-  const maxWidth = Math.min(availableTextWidth.value ?? rect.width, clip.x + clip.width - rect.x);
-  const visibleWidth = Math.max(rect.width, Math.min(neededWidth, maxWidth));
+  const maxWidth = clip.x + clip.width - rect.x;
+  // Cover whole columns so an occupied neighbour cannot leave a partial
+  // glyph at the trailing edge of the temporary editor.
+  let visibleWidth = rect.width;
+  if (neededWidth > rect.width) {
+    const viewport = props.frame.layout;
+    const pane = viewport.panes[editor.paneId];
+    for (const column of pane.columns) {
+      if (column.index <= props.activeCell.column) continue;
+      const next = viewport.getCellViewportRect(
+        { row: props.activeCell.row, column: column.index },
+        editor.paneId,
+      );
+      if (!next) continue;
+      visibleWidth = Math.max(visibleWidth, Math.min(maxWidth, next.x + next.width - rect.x));
+      if (visibleWidth >= neededWidth || visibleWidth >= maxWidth) break;
+    }
+  }
   if (layout.x < 0 || (neededWidth > rect.width && layout.horizontal !== "left")) return;
   const bounds =
     expanded || visibleWidth > rect.width
@@ -282,6 +289,7 @@ const inlineDraft = computed(() => {
         }
       : rect;
   return {
+    overflowRight: visibleWidth > rect.width,
     needsScroll: neededWidth > visibleWidth || bounds.y + bounds.height > clip.y + clip.height,
     layout,
     style,
@@ -289,7 +297,6 @@ const inlineDraft = computed(() => {
     original: rect,
     expanded,
     clip,
-    paneId: editor.paneId,
   };
 });
 
@@ -299,6 +306,7 @@ const keepCellText = computed(() => {
   const draft = inlineDraft.value;
   if (
     !draft ||
+    draft.overflowRight ||
     nativeDraft.value ||
     !props.draftText ||
     props.draftText !== props.displayText ||
@@ -349,14 +357,7 @@ const editorAnchorStyle = computed(() => {
 });
 const editingOverlays = computed(() => {
   const draft = inlineDraft.value;
-  return draft?.expanded && !keepCellText.value
-    ? {
-        ...props.overlays,
-        activeRects: [
-          { paneId: draft.paneId, rect: { ...draft.rect, width: draft.original.width } },
-        ],
-      }
-    : props.overlays;
+  return draft?.overflowRight ? { ...props.overlays, editingOverflowRight: true } : props.overlays;
 });
 
 function invalidate(): void {
@@ -477,7 +478,7 @@ function paint(): void {
       });
       // Use the same opaque backing surface as committed text for identical font rasterization.
       const draft = inlineDraft.value;
-      if (draft && !keepCellText.value && !nativeDraft.value) {
+      if (draft && !keepCellText.value) {
         const { rect, clip, layout, style } = draft;
         context!.save();
 
@@ -487,13 +488,17 @@ function paint(): void {
         context!.beginPath();
         context!.rect(rect.x, rect.y, rect.width - 1, rect.height - 1);
         context!.clip();
-        if (draft.expanded) {
+        // The in-cell editor can temporarily cover occupied neighbours. The
+        // original sheet is repainted on commit or cancel.
+        if (draft.expanded || draft.overflowRight) {
           context!.fillStyle = props.environment.cells.background;
           context!.fillRect(rect.x, rect.y, rect.width, rect.height);
           paintCellFill(context!, rect, style);
         }
-        context!.translate(rect.x, rect.y);
-        paintCellText(context!, layout, style, props.environment.cells.text);
+        if (!nativeDraft.value) {
+          context!.translate(rect.x, rect.y);
+          paintCellText(context!, layout, style, props.environment.cells.text);
+        }
         context!.restore();
       }
     };

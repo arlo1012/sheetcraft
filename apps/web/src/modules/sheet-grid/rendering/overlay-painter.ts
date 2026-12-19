@@ -175,6 +175,7 @@ function paintRangeOutline(
   width: number,
   dash?: readonly number[],
   dashOffset = 0,
+  openRight = false,
 ): void {
   context.save();
   context.strokeStyle = color;
@@ -209,7 +210,7 @@ function paintRangeOutline(
           context.moveTo(left, top);
           context.lineTo(right, top);
         }
-        if (!hasRight) {
+        if (!hasRight && !openRight) {
           context.moveTo(right, top);
           context.lineTo(right, bottom);
         }
@@ -253,6 +254,25 @@ function paintRangeOutline(
   context.restore();
 }
 
+function matchesActiveRange(
+  group: readonly SheetViewportRangeFragment[],
+  active: readonly SheetViewportRangeFragment[],
+) {
+  return (
+    active.length === group.length &&
+    active.every(({ paneId, rect }) =>
+      group.some(
+        (range) =>
+          range.paneId === paneId &&
+          range.rect.x === rect.x &&
+          range.rect.y === rect.y &&
+          range.rect.width === rect.width &&
+          range.rect.height === rect.height,
+      ),
+    )
+  );
+}
+
 /** Paint below explicit cell borders. */
 export function paintSheetUnderlay(
   context: CanvasRenderingContext2D,
@@ -269,14 +289,18 @@ export function paintSheetUnderlay(
       0.12,
     );
   }
-  if (state.editing && state.activeRects?.length) {
-    paintRangeFill(context, frame, state.activeRects, palette.actionPrimary, 0.08);
-  } else if (!state.editing) {
+  if (!state.editing) {
     const groups = state.rangeRectGroups?.length
       ? state.rangeRectGroups
       : state.rangeRects?.length
         ? [state.rangeRects]
         : [];
+    if (
+      groups.length === 1 &&
+      state.activeRects &&
+      matchesActiveRange(groups[0]!, state.activeRects)
+    )
+      return;
     if (groups.length) {
       paintRangeGroupsFill(context, frame, groups, palette.actionPrimary, 0.08);
     }
@@ -438,7 +462,16 @@ export function paintSheetForeground(
   time: number,
 ): void {
   if (state.editing && state.activeRects?.length) {
-    paintRangeOutline(context, frame, state.activeRects, palette.actionPrimary, 1);
+    paintRangeOutline(
+      context,
+      frame,
+      state.activeRects,
+      palette.actionPrimary,
+      1,
+      undefined,
+      0,
+      state.editingOverflowRight,
+    );
   } else if (!state.editing) {
     const groups = state.rangeRectGroups?.length
       ? state.rangeRectGroups
@@ -451,21 +484,7 @@ export function paintSheetForeground(
       }
     }
     if (state.activeRects?.length) {
-      const matchesGroup = groups.some(
-        (group) =>
-          state.activeRects!.length === group.length &&
-          state.activeRects!.every(({ paneId, rect }) =>
-            group.some(
-              (range) =>
-                range.paneId === paneId &&
-                range.rect.x === rect.x &&
-                range.rect.y === rect.y &&
-                range.rect.width === rect.width &&
-                range.rect.height === rect.height,
-            ),
-          ),
-      );
-      if (!matchesGroup)
+      if (!groups.some((group) => matchesActiveRange(group, state.activeRects!)))
         paintRangeOutline(context, frame, state.activeRects, palette.actionPrimary, 1);
     }
   }

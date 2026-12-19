@@ -83,19 +83,19 @@ describe("overlay painter", () => {
     expect(context.lineTo).toHaveBeenNthCalledWith(2, 119.5, 59.5);
   });
 
-  test("keeps the active cell fill and outline identical during in-place editing", () => {
+  test("preserves the unshaded single cell and opens only the right edge for overflow", () => {
     const frame = createFrame();
     const activeRects = frame.layout.getRangeFragments({
       start: { row: 2, column: 2 },
       end: { row: 2, column: 2 },
     });
-    function draw(editing: boolean) {
+    function draw(editing: boolean, editingOverflowRight = false) {
       const ctx = createContext();
-      const state = { activeRects, rangeRects: activeRects, editing };
+      const state = { activeRects, rangeRects: activeRects, editing, editingOverflowRight };
       paintSheetUnderlay(ctx, frame, state, palette);
       paintSheetForeground(ctx, frame, state, palette, 0);
       expect(ctx.stroke).toHaveBeenCalledTimes(1);
-      expect(ctx.fillRect).toHaveBeenCalledTimes(1);
+      expect(ctx.fillRect).not.toHaveBeenCalled();
       return [
         vi.mocked(ctx.fillRect).mock.calls,
         vi.mocked(ctx.moveTo).mock.calls,
@@ -103,6 +103,11 @@ describe("overlay painter", () => {
       ];
     }
     expect(draw(true)).toEqual(draw(false));
+    expect(draw(true, true)[2]).toEqual([
+      [119.5, 39.5],
+      [79.5, 59.5],
+      [79.5, 39.5],
+    ]);
   });
 
   test.each([0.9, 1.25, 1.5, 2])(
