@@ -94,7 +94,10 @@ describe("workspace formula authoring", () => {
       const wrapped = zoom === 125;
       sheet.freezePanes = { rows: 1, columns: 1 };
       sheet.rowHeights.set(0, wrapped ? 68 : 28);
-      setCellStyle(sheet, address, { verticalAlign: "top", wrapText: wrapped });
+      setCellStyle(sheet, address, {
+        verticalAlign: "top",
+        ...(wrapped ? { wrapText: true } : {}),
+      });
       setCellContent(sheet, address, { kind: "literal", value: text, fontRuns });
       const wrapper = await mountWorkspace(createMemoryStore(serializeWorkbook(workbook)).store);
       await wrapper.get<HTMLInputElement>('input[type="range"]').setValue(String(zoom));
