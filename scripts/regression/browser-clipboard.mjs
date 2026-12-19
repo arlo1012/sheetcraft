@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { checkCell, press, readGrid, waitForGrid } from "./browser-grid.mjs";
 
-function isolateClipboard() {
+export function isolateClipboard() {
   const execCommand = document.execCommand.bind(document);
   document.execCommand = (command, ...args) =>
     /^(copy|cut|paste)$/i.test(command) ? false : execCommand(command, ...args);
   Object.defineProperty(navigator, "clipboard", { value: undefined });
 }
 
-function dispatchClipboard(type, entries = []) {
+export function dispatchClipboard(type, entries = []) {
   const editor = document.querySelector("[data-cell-editor]");
   const clipboardData = new DataTransfer();
   for (const [mime, value] of entries) clipboardData.setData(mime, value);

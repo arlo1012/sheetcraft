@@ -33,6 +33,8 @@ node scripts/regression/browser.mjs --benchmark formula --plugin off
 node scripts/regression/browser.mjs --benchmark formula --plugin active
 node scripts/regression/browser.mjs --benchmark formula --plugin stopped
 node scripts/regression/browser.mjs --benchmark formula --long
+node scripts/regression/browser.mjs --benchmark ledger --batch
+node scripts/regression/browser.mjs --benchmark formula --batch
 ```
 
 剪贴板场景在临时页面中用 `ClipboardEvent` 和 `DataTransfer` 检查公式、TSV 和撤销重做。脚本禁用系统剪贴板访问。Excel 和 WPS 的跨应用粘贴另行验收。
@@ -42,6 +44,10 @@ node scripts/regression/browser.mjs --benchmark formula --long
 预热时核对 H1 的联动计算和撤销。每轮 100 次原生按键，共 5 轮。每次都核对上一次提交值。每轮结束等待本地保存，核对 H1。最后滚动并重开验证。编辑从捕获 Enter 到第二次动画帧回调，近似上一次绘制完成的上限。保存等待包含剩余防抖和轮询时间。滚动长帧按超过 33.34 毫秒统计。堆内存每 10 次编辑及每轮结束采样，另记轮间主动回收后的值，不能代表进程真实内存峰值。
 
 需要核对长会话时加 `--long`。脚本改为 15 轮，共 1,500 次输入，逐轮记录主动回收后的堆用量、文档数、节点数与事件监听器数，默认存到 `test-results/performance/long/` 下。常规五轮报告保持独立。
+
+使用 `--batch` 可在 10 万行台账或公式表上单独测批量操作。它使用隔离的 DOM 剪贴板，依次粘贴 128 行、撤销、按 A 列降序排序、撤销、开启筛选、打开值菜单、仅保留 20，最后刷新页面。检查粘贴边界、首尾记录、H1 计算结果、撤销后的原值和重开后前两条可见记录。
+
+批量报告默认位于 `test-results/performance/batch/<样本>/report.json`。每项记录从事件捕获到第二次动画帧的耗时，筛选菜单另等到候选值出现。保存等待从绘制计时结束后开始，可能和前一阶段的后台工作重叠。每次启动各测一次，不能作为连续输入 P95。对比构建时传入不同的 `--out-dir`，分别记录资源入口和构建提交。该模式独立运行，不与长会话或插件状态组合。
 
 脚本通过表示场景和结果校验成功。对比相同样本摘要、相同机器上各轮 p95、长帧比例、保存时间和堆内存趋势。若 `retainedHeapGrewEveryRound` 为真，先检查历史栈和资源释放。四核、8 GB、集显机器上的目标仍须单独测试。
 

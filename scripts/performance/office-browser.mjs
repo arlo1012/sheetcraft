@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { cpus, totalmem } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { checkCell, press, readGrid, waitForGrid } from "../regression/browser-grid.mjs";
+import { isolateClipboard } from "../regression/browser-clipboard.mjs";
+import { measureOfficeBatch } from "./office-batch.mjs";
 import { createOfficeFixture } from "./office-fixture.mjs";
 import { countWorkers, prepareBenchmarkPlugin } from "../regression/browser-extensions.mjs";
 
@@ -49,7 +51,7 @@ function observeScroll() {
   requestAnimationFrame(tick);
 }
 
-export function prepareBenchmark(workload, report, pluginState, outDir, long = false) {
+export function prepareBenchmark(workload, report, pluginState, outDir, options = {}) {
   const release =
     pluginState &&
     JSON.parse(readFileSync(join(outDir, "extensions/proofreading/release.json"), "utf8"));
@@ -68,11 +70,11 @@ export function prepareBenchmark(workload, report, pluginState, outDir, long = f
   report.fixture = description;
   return {
     plugin: serveFixture(json),
-    run: (send, url, info) => runBenchmark(send, url, info, pluginState, release, long),
+    run: (send, url, info) => runBenchmark(send, url, info, pluginState, release, options),
   };
 }
 
-async function runBenchmark(send, url, report, pluginState, release, long) {
+async function runBenchmark(send, url, report, pluginState, release, { long, batch }) {
   async function evaluate(expression) {
     const { result, exceptionDetails } = await send("Runtime.evaluate", {
       expression,
@@ -93,6 +95,8 @@ async function runBenchmark(send, url, report, pluginState, release, long) {
   report.steps.push("Seed isolated profile");
   await seedFixture(send, url, evaluate);
   report.steps.push("Open seeded workbook");
+  if (batch)
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${isolateClipboard})()` });
   if (pluginState) {
     await send("Page.enable");
     await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${countWorkers})()` });
@@ -115,12 +119,12 @@ async function runBenchmark(send, url, report, pluginState, release, long) {
   };
   await sampleMemory();
   const { x, y, w, h } = ready.grid;
-  const click = async (column) => {
+  const click = async (column, row = 0) => {
     for (const type of ["mousePressed", "mouseReleased"]) {
       await send("Input.dispatchMouseEvent", {
         type,
         x: x + (column + 0.5) * w,
-        y: y + h / 2,
+        y: y + (row + 0.5) * h,
         button: "left",
         clickCount: 1,
       });
@@ -133,6 +137,8 @@ async function runBenchmark(send, url, report, pluginState, release, long) {
     await press(send, "Enter");
   };
   const saved = async () => waitForGrid(read, "saved", false, 120_000);
+  if (batch)
+    return measureOfficeBatch({ send, evaluate, read, report, click, saved, sampleMemory });
   report.steps.push("Check recalculation and undo");
   await edit("8", "1");
   checkCell(await read(), "A2", report.fixture.workload === "sparse" ? "" : "2");
