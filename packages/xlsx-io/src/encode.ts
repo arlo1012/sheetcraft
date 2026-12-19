@@ -43,6 +43,7 @@ import {
 } from "./codec-shared.js";
 import { pixelsToExcelColumnWidth } from "./column-width.js";
 import type { XlsxDataMetadata } from "./data-tools-metadata.js";
+import { hasXlsxDataValidationExportLoss } from "./data-validations.js";
 import { collectDefinedNames } from "./defined-names.js";
 import { finalizeXlsxExport } from "./export-finalizer.js";
 import {
@@ -542,6 +543,8 @@ export async function encodeWithNativeXlsx(
       report,
       sheet.name,
     );
+    if (hasXlsxDataValidationExportLoss(sheet.dataValidations ?? [], sheet.name))
+      addWarning(report, "feature-omitted", `${sheet.name}.dataValidations`);
     dataMetadata.push({
       // Advanced Filter has different criteria semantics. Do not serialize its
       // list range as an ordinary AutoFilter and imply that it is equivalent.

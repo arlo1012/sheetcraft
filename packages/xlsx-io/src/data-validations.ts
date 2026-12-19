@@ -175,13 +175,8 @@ function readRule(element: Element, extended: boolean): ReadResult {
       result.unsupported = true;
       continue;
     }
-    const { start, end } = reference.target.range;
-    const range = {
-      start: { row: Math.min(start.row, end.row), column: Math.min(start.column, end.column) },
-      end: { row: Math.max(start.row, end.row), column: Math.max(start.column, end.column) },
-    };
     result.values.push({
-      range,
+      range: normalizedRange(reference.target.range),
       type,
       ...(operator ? { operator } : {}),
       ...(list ? { list } : formula1 !== undefined ? { formula1 } : {}),
@@ -248,13 +243,26 @@ function comparableRule(rule: XlsxDataValidation): string {
     rule.allowBlank,
     rule.showInput ?? false,
     rule.showDropdown ?? true,
-    rule.showError,
-    rule.promptTitle,
-    rule.prompt,
+    rule.showError ?? true,
+    rule.promptTitle || undefined,
+    rule.prompt || undefined,
     rule.errorStyle ?? "stop",
-    rule.errorTitle,
-    rule.error,
+    rule.errorTitle || undefined,
+    rule.error || undefined,
   ]);
+}
+
+function conflictingOverlap(left: XlsxDataValidation, right: XlsxDataValidation): boolean {
+  return rangesIntersect(left.range, right.range) && comparableRule(left) !== comparableRule(right);
+}
+
+function firstRuleByRange(rules: readonly XlsxDataValidation[]): Map<string, XlsxDataValidation> {
+  const byRange = new Map<string, XlsxDataValidation>();
+  for (const rule of rules) {
+    const range = rangeReference(rule.range, true);
+    if (!byRange.has(range)) byRange.set(range, rule);
+  }
+  return byRange;
 }
 
 export function readXlsxDataValidations(xml: string): ReadResult {
@@ -291,11 +299,7 @@ export function readXlsxDataValidations(xml: string): ReadResult {
   const values = [...ordinary.values];
   let unsupported = ordinary.unsupported || extended.unsupported;
   if (!extended.values.length) return { values, unsupported };
-  const byRange = new Map<string, XlsxDataValidation>();
-  for (const rule of values) {
-    const range = rangeReference(rule.range, true);
-    if (!byRange.has(range)) byRange.set(range, rule);
-  }
+  const byRange = firstRuleByRange(values);
   for (const rule of extended.values) {
     const range = rangeReference(rule.range, true);
     const fallback = byRange.get(range);
@@ -305,14 +309,7 @@ export function readXlsxDataValidations(xml: string): ReadResult {
     }
     // Keep the original ranges when only part of the extended rule overlaps.
     // Core applies the earlier ordinary rule to the shared cells.
-    if (
-      !unsupported &&
-      ordinary.values.some(
-        (candidate) =>
-          rangesIntersect(candidate.range, rule.range) &&
-          comparableRule(candidate) !== comparableRule(rule),
-      )
-    )
+    if (!unsupported && ordinary.values.some((candidate) => conflictingOverlap(candidate, rule)))
       unsupported = true;
     values.push(rule);
     byRange.set(range, rule);
@@ -320,10 +317,57 @@ export function readXlsxDataValidations(xml: string): ReadResult {
   return { values, unsupported };
 }
 
+function normalizedRange(range: CellRange): CellRange {
+  const { start, end } = range;
+  if (start.row <= end.row && start.column <= end.column) return range;
+  return {
+    start: { row: Math.min(start.row, end.row), column: Math.min(start.column, end.column) },
+    end: { row: Math.max(start.row, end.row), column: Math.max(start.column, end.column) },
+  };
+}
+
 function rangeReference(range: CellRange, extended: boolean): string {
   const start = cellAddressLabel(range.start.row, range.start.column);
   const end = cellAddressLabel(range.end.row, range.end.column);
   return extended && start === end ? start : `${start}:${end}`;
+}
+
+function usesValidationExtension(rule: XlsxDataValidation, sheetName: string | undefined): boolean {
+  if (rule.type !== "list" || rule.list || !rule.formula1 || rule.formula2 !== undefined)
+    return false;
+  const source = validationReference(rule.formula1)?.source.sheetName;
+  return Boolean(source && source.toLowerCase() !== sheetName?.toLowerCase());
+}
+
+export function hasXlsxDataValidationExportLoss(
+  rules: readonly XlsxDataValidation[],
+  sheetName: string,
+): boolean {
+  const ordinary: XlsxDataValidation[] = [];
+  const extended: { rule: XlsxDataValidation; ordinaryBefore: number }[] = [];
+  for (const rule of rules) {
+    if (rule.type === "list" && rule.list?.some((item) => item.includes(","))) return true;
+    const range = normalizedRange(rule.range);
+    const normalized = range === rule.range ? rule : { ...rule, range };
+    if (usesValidationExtension(rule, sheetName))
+      extended.push({ rule: normalized, ordinaryBefore: ordinary.length });
+    else ordinary.push(normalized);
+  }
+  if (!extended.length) return false;
+
+  const byRange = firstRuleByRange(ordinary);
+  for (const { rule, ordinaryBefore } of extended) {
+    const range = rangeReference(rule.range, true);
+    const fallback = byRange.get(range);
+    if (fallback && comparableRule(fallback) !== comparableRule(rule)) return true;
+    if (!fallback) byRange.set(range, rule);
+    // The reader puts ordinary rules first. A later ordinary rule can overtake
+    // an extended rule on the part of their targets they share.
+    for (let index = ordinaryBefore; index < ordinary.length; index++) {
+      if (conflictingOverlap(ordinary[index]!, rule)) return true;
+    }
+  }
+  return false;
 }
 
 function validationXml(validation: XlsxDataValidation, extended: boolean): string {
@@ -375,15 +419,7 @@ export function writeXlsxDataValidations(
   const ordinary: string[] = [];
   const extended: string[] = [];
   for (const validation of validations) {
-    const source =
-      validation.type === "list" && !validation.list && validation.formula1
-        ? validationReference(validation.formula1)?.source.sheetName
-        : undefined;
-    const crossSheet = Boolean(
-      source &&
-      validation.formula2 === undefined &&
-      source.toLowerCase() !== sheetName?.toLowerCase(),
-    );
+    const crossSheet = usesValidationExtension(validation, sheetName);
     (crossSheet ? extended : ordinary).push(validationXml(validation, crossSheet));
   }
   if (ordinary.length) {
