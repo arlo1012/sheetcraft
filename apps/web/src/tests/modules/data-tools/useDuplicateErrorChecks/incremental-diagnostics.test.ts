@@ -127,6 +127,34 @@ describe("incremental background error checks", () => {
     expect(f.checks.errorKinds.value.get("0:3")).toBe("formula-omitting-cells");
   });
 
+  test.each([0, 1, 2])("finds the outlier at position %i along each axis", (outlier) => {
+    const f = fixture();
+    for (let i = 0; i < 3; i++) {
+      const column = String.fromCharCode(65 + i);
+      setCellValue(f.sheet, at(i, 0), 12);
+      setCellValue(f.sheet, at(5, i), 10);
+      f.formula(i, 4, `=Targets!$A${i + 1}*${i === outlier ? 3 : 2}`);
+      f.formula(6, i, `=${column}$6+${i === outlier ? 2 : 1}`);
+    }
+    const outliers = [...f.checks.errorKinds.value]
+      .filter(([, kind]) => kind === "inconsistent-formula")
+      .map(([key]) => key)
+      .sort();
+    expect(outliers).toEqual([`${outlier}:4`, `6:${outlier}`]);
+  });
+
+  test("ignores disconnected pairs and compares each side of a mixed run", () => {
+    const f = fixture();
+    for (const [row, source] of ["=1", "=2", null, "=1", "=1", "=2", "=2"].entries()) {
+      if (source) f.formula(row, 0, source);
+    }
+    const issues = f.checks.errorKinds.value;
+    expect(issues.has("0:0")).toBe(false);
+    expect(issues.has("1:0")).toBe(false);
+    expect(issues.get("4:0")).toBe("inconsistent-formula");
+    expect(issues.get("5:0")).toBe("inconsistent-formula");
+  });
+
   test("refreshes source consistency for a formula two rows from a changed formula", () => {
     const f = fixture();
     f.formula(0, 0, "=1");

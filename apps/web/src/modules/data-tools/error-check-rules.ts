@@ -441,33 +441,32 @@ function detectInconsistentFormula(
   const checkAxis = (dr: number, dc: number): boolean => {
     const prev1 = formulaAt(row - dr, column - dc);
     const next1 = formulaAt(row + dr, column + dc);
-    if (
-      prev1 &&
-      next1 &&
-      formulasMatchRelatively(prev1.source, prev1.address, next1.source, next1.address) &&
-      !formulasMatchRelatively(prev1.source, prev1.address, source, address)
-    ) {
-      return true;
+    // A matching predecessor rules out both the middle and trailing outlier.
+    if (prev1) {
+      const prev2 = formulaAt(row - dr * 2, column - dc * 2);
+      if (
+        (prev2 || next1) &&
+        !formulasMatchRelatively(prev1.source, prev1.address, source, address)
+      ) {
+        if (
+          next1 &&
+          formulasMatchRelatively(prev1.source, prev1.address, next1.source, next1.address)
+        )
+          return true;
+        if (
+          prev2 &&
+          formulasMatchRelatively(prev2.source, prev2.address, prev1.source, prev1.address)
+        )
+          return true;
+      }
     }
-    const prev2 = prev1 ? formulaAt(row - dr * 2, column - dc * 2) : undefined;
-    if (
-      prev1 &&
-      prev2 &&
-      formulasMatchRelatively(prev2.source, prev2.address, prev1.source, prev1.address) &&
-      !formulasMatchRelatively(prev1.source, prev1.address, source, address)
-    ) {
-      return true;
-    }
-    const next2 = next1 ? formulaAt(row + dr * 2, column + dc * 2) : undefined;
-    if (
-      next1 &&
+    if (!next1) return false;
+    const next2 = formulaAt(row + dr * 2, column + dc * 2);
+    return Boolean(
       next2 &&
-      formulasMatchRelatively(next1.source, next1.address, next2.source, next2.address) &&
-      !formulasMatchRelatively(next1.source, next1.address, source, address)
-    ) {
-      return true;
-    }
-    return false;
+      !formulasMatchRelatively(next1.source, next1.address, source, address) &&
+      formulasMatchRelatively(next1.source, next1.address, next2.source, next2.address),
+    );
   };
 
   if (!checkAxis(1, 0) && !checkAxis(0, 1)) return undefined;
