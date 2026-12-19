@@ -50,7 +50,7 @@ describe("WorkbookStatusBar", () => {
     try {
       await nextTick();
       expect(wrapper.get("dl[data-selection-summary]").text()).toContain("Sum=30");
-      expect(wrapper.get('[role="tablist"]').exists()).toBe(true);
+      expect(wrapper.find('[role="tablist"]').exists()).toBe(true);
       expect(localStorage.getItem(STATUS_BAR_SETTINGS_STORAGE_KEY)).toBe(preferences);
     } finally {
       wrapper.unmount();
