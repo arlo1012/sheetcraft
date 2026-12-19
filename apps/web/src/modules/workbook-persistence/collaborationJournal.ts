@@ -116,12 +116,21 @@ function project(
 function equalData(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (typeof left !== "object" || typeof right !== "object" || !left || !right) return false;
-  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index += 1) {
+      if (!equalData(left[index], right[index])) return false;
+    }
+    return true;
+  }
   const leftRecord = left as Record<string, unknown>;
   const rightRecord = right as Record<string, unknown>;
-  const keys = Object.keys(leftRecord);
+  // The service's JSON snapshots omit optional fields that Core may store as undefined in IDB.
+  const presentKeys = (record: Record<string, unknown>) =>
+    Object.keys(record).filter((key) => record[key] !== undefined);
+  const keys = presentKeys(leftRecord);
   return (
-    keys.length === Object.keys(rightRecord).length &&
+    keys.length === presentKeys(rightRecord).length &&
     keys.every(
       (key) => Object.hasOwn(rightRecord, key) && equalData(leftRecord[key], rightRecord[key]),
     )
