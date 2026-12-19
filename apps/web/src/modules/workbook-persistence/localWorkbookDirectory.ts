@@ -46,6 +46,7 @@ export class LocalDirectoryError extends Error {
 
 export type LocalWorkbookDirectory = {
   list(): Promise<LocalDocumentEntry[]>;
+  inspectEntries(): Promise<{ entries: LocalDocumentEntry[]; invalidCount: number }>;
   create(
     name: string,
     kind: LocalDocumentKind,
@@ -179,18 +180,19 @@ function readSnapshot(value: unknown): LocalDocumentSnapshot {
 
 export function createIndexedDbLocalWorkbookDirectory(): LocalWorkbookDirectory {
   const nextId = createBrowserIdFactory();
+  const inspectEntries = () =>
+    transact("readonly", async (entries) => {
+      const records: unknown[] = await readRequest(entries.getAll());
+      const valid = records.filter(isEntry);
+      valid.sort(
+        (a, b) =>
+          (b.lastOpenedAt ?? b.savedAt) - (a.lastOpenedAt ?? a.savedAt) || a.id.localeCompare(b.id),
+      );
+      return { entries: valid, invalidCount: records.length - valid.length };
+    });
   return {
-    list: () =>
-      transact("readonly", async (entries) => {
-        const records: unknown[] = await readRequest(entries.getAll());
-        return records
-          .filter(isEntry)
-          .sort(
-            (a, b) =>
-              (b.lastOpenedAt ?? b.savedAt) - (a.lastOpenedAt ?? a.savedAt) ||
-              a.id.localeCompare(b.id),
-          );
-      }),
+    list: async () => (await inspectEntries()).entries,
+    inspectEntries,
     create: (input, kind, value) =>
       transact("readwrite", async (entries, snapshots) => {
         const name = input.trim();

@@ -23,7 +23,13 @@ function fixture() {
     .mockResolvedValue(undefined);
   const assetStore = createMemoryImageAssetStore();
   const options = {
-    persistence: { loading: ref(false), getLocalMetadata: () => localMetadata, replaceDocument },
+    persistence: {
+      loading: ref(false),
+      getLocalMetadata: () => localMetadata,
+      inspectPendingImages:
+        vi.fn<ReturnType<typeof useWorkbookPersistence>["inspectPendingImages"]>(),
+      replaceDocument,
+    },
     getWorkbook,
     directory,
     assetStore,
@@ -163,6 +169,7 @@ test("dialog requires confirmation for a named update and closes when opening th
   try {
     await vi.waitFor(() => expect(wrapper.find("[data-local-overwrite]").exists()).toBe(true));
     expect(wrapper.text()).toContain("On this device");
+    expect(f.options.persistence.inspectPendingImages).not.toHaveBeenCalled();
     await wrapper.get("[data-local-overwrite]").trigger("click");
     expect(wrapper.get("[data-local-workbook-confirmation]").text()).toContain("new version");
     expect((await f.directory.list())[0]?.revision).toBe(saved.revision);
@@ -177,5 +184,55 @@ test("dialog requires confirmation for a named update and closes when opening th
     expect(wrapper.emitted("close")).toHaveLength(1);
   } finally {
     wrapper.unmount();
+  }
+});
+
+test("downloads a local image report only after the user requests it", async () => {
+  const f = fixture();
+  const createObjectURL = vi.fn(() => "blob:pending-images");
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+  const downloaded: string[] = [];
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(function (this: HTMLAnchorElement) {
+      downloaded.push(this.download);
+    });
+  f.options.persistence.inspectPendingImages.mockResolvedValue({
+    version: 1,
+    observedAt: "2026-01-01T00:00:00.000Z",
+    coverage: "observed-references-only",
+    unobserved: [],
+    markers: "read",
+    omittedMarkers: 0,
+    omittedDirectoryVersions: 0,
+    invalidDirectoryEntries: 0,
+    unreadable: [],
+    images: [],
+  });
+  const wrapper = mount(LocalWorkbookDocumentsDialog, {
+    props: { options: f.options },
+    global: {
+      plugins: [createAppI18n("en-US")],
+      stubs: {
+        Dialog: { template: '<section><slot /><slot name="footer" /></section>' },
+      },
+    },
+  });
+  try {
+    await vi.waitFor(() =>
+      expect(wrapper.get("[data-local-image-report]").attributes("disabled")).toBeUndefined(),
+    );
+    expect(f.options.persistence.inspectPendingImages).not.toHaveBeenCalled();
+    await wrapper.get("[data-local-image-report]").trigger("click");
+    await vi.waitFor(() => expect(downloaded).toEqual(["sheetcraft-pending-images.json"]));
+    await vi.waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:pending-images"));
+    expect(f.options.persistence.inspectPendingImages).toHaveBeenCalledWith(
+      f.directory,
+      expect.any(AbortSignal),
+    );
+  } finally {
+    wrapper.unmount();
+    click.mockRestore();
   }
 });

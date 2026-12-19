@@ -14,6 +14,8 @@ import { createWorkbook, type Workbook } from "@sheetcraft/core/workbook";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
 import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls";
+import type { LocalWorkbookDirectory } from "./localWorkbookDirectory";
+import type { inspectPendingWorkbookImages } from "./pendingWorkbookImageReport";
 import {
   readWorkbookLocalMetadata,
   WorkbookStoreError,
@@ -118,6 +120,10 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   savedAt: Ref<number | undefined>;
   saveNow: () => Promise<boolean>;
   getLocalMetadata: (workbook: Workbook) => WorkbookLocalMetadata | undefined;
+  inspectPendingImages: (
+    directory: LocalWorkbookDirectory,
+    signal: AbortSignal,
+  ) => ReturnType<typeof inspectPendingWorkbookImages>;
   readRecoverySnapshot: () => Promise<unknown>;
   reload: () => Promise<boolean>;
   replaceDocument: (workbook: Workbook, replacement?: WorkbookReplacementOptions) => Promise<void>;
@@ -576,6 +582,17 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     savedAt,
     saveNow,
     getLocalMetadata,
+    inspectPendingImages: async (directory, signal) => {
+      const { inspectPendingWorkbookImages } = await import("./pendingWorkbookImageReport");
+      signal.throwIfAborted();
+      return inspectPendingWorkbookImages({
+        getWorkbook: options.getWorkbook,
+        store: options.store,
+        directory,
+        assets: options.assetStore,
+        signal,
+      });
+    },
     async readRecoverySnapshot() {
       if (disposed || loading.value) throw new WorkbookStoreError("unavailable");
       if (options.store.readRecoverySnapshot) return options.store.readRecoverySnapshot();

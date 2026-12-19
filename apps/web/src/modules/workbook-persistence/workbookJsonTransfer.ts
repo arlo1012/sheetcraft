@@ -15,6 +15,7 @@ import { isShapeGroupDrawing, traverseShapeGroup } from "@sheetcraft/core/shape-
 import { prepareImageAsset, MAX_IMAGE_BYTES } from "../image-assets/prepareImageAsset";
 import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls";
 import type { ImageAsset, ImageAssetStore } from "../image-assets/imageAssetStore";
+import type { inspectPendingWorkbookImages } from "./pendingWorkbookImageReport";
 
 export type WorkbookFileErrorCode =
   | "invalid-json"
@@ -287,6 +288,13 @@ export function downloadRecoverySnapshot(snapshot: unknown): void {
   const raw = typeof snapshot === "string" ? snapshot : JSON.stringify(snapshot);
   if (raw === undefined) throw new WorkbookFileError("invalid-snapshot");
   downloadJsonBlob(new Blob([raw], { type: "application/json" }), "sheetcraft-recovery.json");
+}
+
+export function downloadPendingImageReport(
+  report: Awaited<ReturnType<typeof inspectPendingWorkbookImages>>,
+): void {
+  const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+  downloadJsonBlob(blob, "sheetcraft-pending-images.json");
 }
 
 export function downloadWorkbookJson(workbook: Workbook): void {

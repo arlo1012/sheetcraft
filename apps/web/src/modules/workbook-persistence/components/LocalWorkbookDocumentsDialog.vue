@@ -187,6 +187,13 @@ function openCurrentHistory(): void {
           <Button variant="text" :disabled="busy" @click="openCurrentHistory">{{
             labels.history
           }}</Button>
+          <Button
+            variant="text"
+            :disabled="busy"
+            data-local-image-report
+            @click="documents.exportImageReport()"
+            >{{ labels.imageReport }}</Button
+          >
         </template>
         <template v-if="pending">
           <Button

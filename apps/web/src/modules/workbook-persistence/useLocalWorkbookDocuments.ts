@@ -17,6 +17,7 @@ import {
   type LocalWorkbookDirectory,
 } from "./localWorkbookDirectory";
 import type { useWorkbookPersistence } from "./useWorkbookPersistence";
+import { downloadPendingImageReport } from "./workbookJsonTransfer";
 import { WorkbookStoreError } from "./workbookStore";
 
 export type DirectoryFailure =
@@ -36,7 +37,7 @@ class DirectoryActionError extends Error {
 
 type Persistence = Pick<
   ReturnType<typeof useWorkbookPersistence>,
-  "getLocalMetadata" | "loading" | "replaceDocument"
+  "getLocalMetadata" | "inspectPendingImages" | "loading" | "replaceDocument"
 >;
 
 export function useLocalWorkbookDocuments(options: {
@@ -56,6 +57,7 @@ export function useLocalWorkbookDocuments(options: {
   const error = ref<DirectoryFailure>();
   const savedCopy = ref(false);
   let disposed = false;
+  let diagnosticController: AbortController | undefined;
 
   function blocked(): boolean {
     return (
@@ -133,6 +135,21 @@ export function useLocalWorkbookDocuments(options: {
     });
   }
 
+  function exportImageReport(): Promise<void> {
+    return run(async () => {
+      diagnosticController = new AbortController();
+      try {
+        const report = await options.persistence.inspectPendingImages(
+          directory,
+          diagnosticController.signal,
+        );
+        if (!disposed) downloadPendingImageReport(report);
+      } finally {
+        diagnosticController = undefined;
+      }
+    });
+  }
+
   function requestOpen(entry: LocalDocumentEntry, version: LocalDocumentVersion = entry): void {
     if (!blocked() && visible.value) pending.value = { kind: "open", entry, version };
   }
@@ -204,6 +221,7 @@ export function useLocalWorkbookDocuments(options: {
 
   onScopeDispose(() => {
     disposed = true;
+    diagnosticController?.abort();
   });
 
   return {
@@ -217,6 +235,7 @@ export function useLocalWorkbookDocuments(options: {
     close,
     refresh: () => run(refreshEntries),
     saveAs,
+    exportImageReport,
     requestOpen,
     requestOverwrite,
     cancelConfirmation,
