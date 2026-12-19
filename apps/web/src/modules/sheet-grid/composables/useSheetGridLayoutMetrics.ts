@@ -119,7 +119,20 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
   const defaultFontFamily = computed(() => environment.value.fontFamily);
   const autoRowHeightCalculator = markRaw(createAutoRowHeightCalculator(browserCellTextMeasurer));
 
+  // Vue applies props one at a time. The viewport watches geometry synchronously,
+  // so consume a shared revision and its evaluator as a single unit.
+  const sharedDisplay = computed(() => {
+    const current = props.displaySnapshot;
+    if (current?.sheet !== props.sheet) return;
+    if (
+      props.workbookRevision !== undefined &&
+      (current.revision === undefined || current.revision < props.workbookRevision)
+    )
+      return;
+    return current;
+  });
   const sheetEvaluator = computed<SheetEvaluator>(() => {
+    if (sharedDisplay.value) return sharedDisplay.value.evaluator;
     if (props.evaluator) return props.evaluator;
     if (props.workbookRevision !== undefined) {
       void props.workbookRevision;
@@ -142,14 +155,7 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
     getTheme: () => props.theme,
   });
 
-  const display = computed(() => {
-    const shared = props.displaySnapshot;
-    return shared?.sheet === props.sheet &&
-      shared.evaluator === sheetEvaluator.value &&
-      shared.revision === props.workbookRevision
-      ? shared
-      : localDisplay.value;
-  });
+  const display = computed(() => sharedDisplay.value ?? localDisplay.value);
   const contentExtent = computed(() => display.value.contentExtent);
 
   const quickToolsGutter = computed(() =>
@@ -429,6 +435,7 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
   let lastAutoRowHeightSheetId: string | undefined;
   let lastAutoRowHeightLocale: string | undefined;
   let lastAutoRowHeightDateSystem: ExcelDateSystem | undefined;
+  let lastHeightEvaluator: SheetDisplaySnapshot["evaluator"] | undefined;
 
   const automaticRowHeights = computed(() => {
     if (dimensionResize.value) {
@@ -436,7 +443,7 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
     }
     const snapshot = display.value;
     const sheet = props.sheet;
-    const currentRevision = props.workbookRevision;
+    const currentRevision = snapshot.revision;
     const currentLocale = locale.value;
     const currentDateSystem = props.dateSystem;
 
@@ -449,7 +456,7 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
       lastAutoRowHeightDateSystem === currentDateSystem
     ) {
       if (currentRevision === lastAutoRowHeightRevision) {
-        delta = { changedCells: [] };
+        if (lastHeightEvaluator === snapshot.evaluator) delta = { changedCells: [] };
       } else {
         const sheetDelta = props.getSheetMutationDelta?.(
           sheet.id,
@@ -463,11 +470,17 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
             (sheetDelta.changedHeightRows.length === 0 &&
               (sheetDelta.changedWidthColumns.length > 0 || sheetDelta.changedCells.length > 0)))
         ) {
+          // Conditional-format formulas are evaluated outside the cell dependency graph.
+          // A fill-only change cannot resize a row, but font and number formats can.
+          const changesText = sheet.conditionalFormats?.some(({ style }) =>
+            Object.keys(style).some(
+              (key) => !key.startsWith("fill") && !key.startsWith("border") && key !== "textColor",
+            ),
+          );
           const formulaAddresses =
-            sheetDelta.changedCells.length > 0 ? getSnapshotFormulaAddresses(snapshot) : [];
-          if (formulaAddresses === undefined || formulaAddresses.length > 512) {
-            delta = { full: true };
-          } else {
+            sheetDelta.changedFormulaCells ??
+            (sheetDelta.changedCells.length ? getSnapshotFormulaAddresses(snapshot, 512) : []);
+          if (formulaAddresses && !changesText) {
             delta = {
               changedCells: formulaAddresses.length
                 ? [...sheetDelta.changedCells, ...formulaAddresses]
@@ -507,6 +520,7 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
         ? autoRowHeightCalculator.reconcileIncremental(autoHeightInput, delta)
         : autoRowHeightCalculator.reconcile(autoHeightInput);
     lastAutoRowHeightSheetId = sheet.id;
+    lastHeightEvaluator = snapshot.evaluator;
     lastAutoRowHeightRevision = currentRevision;
     lastAutoRowHeightLocale = currentLocale;
     lastAutoRowHeightDateSystem = currentDateSystem;

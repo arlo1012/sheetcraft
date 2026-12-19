@@ -65,6 +65,52 @@ afterEach(() => {
 });
 
 describe("spreadsheet workspace controller", () => {
+  test("limits display work to invalidated scalar formulas across coalesced edits and undo", () => {
+    const c = mountController();
+    const sheet = c.activeSheet.value;
+    const at = (row: number, column: number) => ({ row, column });
+    for (let row = 0; row < 600; row++) {
+      setCellValue(sheet, at(row, 0), row + 1);
+      setCellContent(sheet, at(row, 1), {
+        kind: "formula",
+        formula: { source: `=A${row + 1}*2` },
+      });
+    }
+    sheet.conditionalFormats = [
+      {
+        id: "fill",
+        anchor: at(0, 1),
+        ranges: [{ start: at(0, 1), end: at(599, 1) }],
+        condition: { kind: "formula", formula: "=B1>100" },
+        style: { fillColor: "#FF0000" },
+      },
+    ];
+    const display = useSheetDisplaySnapshot({
+      getSheet: () => c.activeSheet.value,
+      getEvaluator: () => c.activeSheetEvaluator.value,
+      getRevision: () => c.workbookRevision.value,
+      getStructureRevision: () => c.structureRevision.value,
+      getMutationDelta: c.getSheetMutationDelta,
+    });
+    const first = display.value;
+    const before = c.workbookRevision.value;
+    expect(first.getComputedValue(at(0, 1))).toBe(2);
+    expect(c.commitCell({ address: at(0, 0), input: "120" })).toBe(true);
+    expect(c.commitCell({ address: at(2, 0), input: "7" })).toBe(true);
+    const delta = c.getSheetMutationDelta(sheet.id, before, c.workbookRevision.value);
+    expect(delta?.changedFormulaCells).toEqual([at(0, 0), at(0, 1), at(2, 0), at(2, 1)]);
+    const read = vi.spyOn(c.activeSheetEvaluator.value, "getComputedValue");
+    const second = display.value;
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(second.getComputedValue(at(0, 1))).toBe(240);
+    expect(second.getComputedValue(at(2, 1))).toBe(14);
+    expect(second.getComputedValue(at(599, 1))).toBe(1200);
+    expect(second.getCellStyle(at(0, 1))?.fillColor).toBe("#ff0000");
+    expect(first.getComputedValue(at(0, 1))).toBe(2);
+    expect(c.undo()).toBe(true);
+    expect(display.value.getComputedValue(at(2, 1))).toBe(6);
+  });
+
   test("plain overwrites reuse the display index across coalesced edits without a formula cache", () => {
     const c = mountController();
     const sheet = c.activeSheet.value;

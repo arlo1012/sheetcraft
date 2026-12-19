@@ -39,7 +39,8 @@ export type SpillProjection = Readonly<{
 /**
  * Document-derived data used by the sheet surface.
  *
- * Building a snapshot is deliberately the only place that walks every formula.
+ * The first snapshot evaluates all formulas to discover dependencies and spills.
+ * Later revisions can reuse the calculation session's unaffected scalar results.
  * Viewport changes consume this immutable result, so scrolling and zooming never
  * turn into document-wide calculation work.
  */
@@ -84,6 +85,8 @@ export type SheetMutationDelta = {
   full: boolean;
   nonCellChanged: boolean;
   changedCells: readonly CellAddress[];
+  /** Missing for full calculation cycles and edits exceeding the reporting budget. */
+  changedFormulaCells?: readonly CellAddress[];
   changedWidthColumns: readonly number[];
   changedHeightRows: readonly number[];
 };
@@ -166,11 +169,6 @@ function buildDisplay(
     baseContentExtent = { ...prevCache.baseContentExtent };
     nonCellExtent = prevCache.nonCellExtent;
     formulaKeys = prevCache.formulaKeys;
-    for (const [key, cell] of previous.autoRowHeightCells) {
-      if (cell.content?.kind !== "formula") continue;
-      const address = parseAddress(key);
-      if (address) computedValues.set(key, options.evaluator.getComputedValue(address));
-    }
   } else if (incrementalDelta && prevCache) {
     const updatedExtent = updateSheetContentExtent({
       sheet: options.sheet,
@@ -181,7 +179,7 @@ function buildDisplay(
     });
     baseContentExtent = updatedExtent.extent;
     nonCellExtent = updatedExtent.nonCellExtent;
-    formulaKeys = new Set(prevCache.formulaKeys);
+    formulaKeys = prevCache.formulaKeys;
     heightCells =
       supportsSparseHeightCells && prevCache.autoRowHeightBaseCells
         ? new Map(prevCache.autoRowHeightBaseCells)
@@ -192,10 +190,11 @@ function buildDisplay(
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
       const cell = rawCells.get(key);
-      if (cell?.content?.kind === "formula") {
-        formulaKeys.add(key);
-      } else {
-        formulaKeys.delete(key);
+      const isFormula = cell?.content?.kind === "formula";
+      if (isFormula !== formulaKeys.has(key)) {
+        if (formulaKeys === prevCache.formulaKeys) formulaKeys = new Set(formulaKeys);
+        if (isFormula) formulaKeys.add(key);
+        else formulaKeys.delete(key);
       }
       if (!heightCells) continue;
       if (!cell || (!cell.style && !cell.namedStyle && isSingleLineLiteral(cell.content))) {
@@ -206,10 +205,6 @@ function buildDisplay(
     }
     if (heightCells && heightCells.size * 2 > cellCount) {
       heightCells = undefined;
-    }
-    for (const key of formulaKeys) {
-      const address = parseAddress(key);
-      if (address) computedValues.set(key, options.evaluator.getComputedValue(address));
     }
   } else {
     nonCellExtent = measureSheetNonCellExtent(options.sheet);
@@ -228,6 +223,18 @@ function buildDisplay(
       }
       if (content?.kind !== "formula") continue;
       formulaKeys.add(key);
+    }
+  }
+
+  const changed = isReuse || incrementalDelta ? options.delta?.changedFormulaCells : undefined;
+  if (changed) {
+    for (const address of changed) {
+      const key = addressKey(address);
+      if (formulaKeys.has(key))
+        computedValues.set(key, options.evaluator.getComputedValue(address));
+    }
+  } else {
+    for (const key of formulaKeys) {
       const address = parseAddress(key);
       if (address) computedValues.set(key, options.evaluator.getComputedValue(address));
     }
@@ -336,9 +343,10 @@ function buildDisplay(
 
 export function getSnapshotFormulaAddresses(
   snapshot: SheetDisplaySnapshot,
+  limit = Infinity,
 ): readonly CellAddress[] | undefined {
   const cached = snapshotCache.get(snapshot);
-  if (!cached) return undefined;
+  if (!cached || cached.formulaKeys.size > limit) return undefined;
   if (cached.formulaKeys.size === 0) return [];
   const addresses: CellAddress[] = [];
   for (const key of cached.formulaKeys) {
@@ -419,6 +427,14 @@ export function useSheetDisplaySnapshot(
     const structure = options.getStructureRevision?.();
     // A skipped render may include several edits. The last structural revision
     // rules out a missed insert, format, deletion, history step or replacement.
+    const delta =
+      previous?.sheet === sheet &&
+      previous.theme === currentTheme &&
+      previous.revision !== undefined &&
+      revision !== undefined &&
+      previous.revision < revision
+        ? options.getMutationDelta?.(sheet.id, previous.revision, revision)
+        : undefined;
     const reuse =
       previous?.sheet === sheet &&
       previous.theme === currentTheme &&
@@ -427,16 +443,7 @@ export function useSheetDisplaySnapshot(
       structure !== undefined &&
       previous.revision >= structure &&
       previous.revision < revision &&
-      previous.autoRowHeightCells !== sheet.cells;
-    const delta =
-      !reuse &&
-      previous?.sheet === sheet &&
-      previous.theme === currentTheme &&
-      previous.revision !== undefined &&
-      revision !== undefined &&
-      previous.revision < revision
-        ? options.getMutationDelta?.(sheet.id, previous.revision, revision)
-        : undefined;
+      (previous.autoRowHeightCells !== sheet.cells || delta?.changedFormulaCells !== undefined);
     return buildDisplay(
       {
         sheet,

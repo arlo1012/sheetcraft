@@ -524,6 +524,7 @@ export class SheetMutationDeltaBuffer {
     toRevision: number;
     command: WorkbookCommand;
     mutation: WorkbookCommandMutation;
+    changedFormulaCells?: readonly { sheetId: string; address: CellAddress }[];
     replaced?: WorkbookCommand;
     dimensionBaselines?: Map<string, DimensionBaseline>;
   }): void {
@@ -551,8 +552,17 @@ export class SheetMutationDeltaBuffer {
       }
     }
 
+    const formulas = new Map<string, CellAddress[]>();
+    for (const { sheetId, address } of options.changedFormulaCells ?? []) {
+      getOrCreateDelta(perSheet, sheetId);
+      const addresses = formulas.get(sheetId);
+      if (addresses) addresses.push(address);
+      else formulas.set(sheetId, [address]);
+    }
     for (const [sheetId, raw] of perSheet) {
       const entry = finalizeSheetDelta(options.fromRevision, options.toRevision, raw);
+      if (options.changedFormulaCells && !raw.full)
+        entry.changedFormulaCells = formulas.get(sheetId) ?? [];
       let list = this.deltasBySheet.get(sheetId);
       if (!list) {
         list = [];
@@ -579,6 +589,7 @@ export class SheetMutationDeltaBuffer {
     let full = false;
     let nonCellChanged = false;
     const cells = new Map<string, CellAddress>();
+    let formulas: Map<string, CellAddress> | undefined = new Map();
     const widthColumns = new Set<number>();
     const heightRows = new Set<number>();
 
@@ -597,6 +608,11 @@ export class SheetMutationDeltaBuffer {
         nonCellChanged = true;
       } else if (!full) {
         if (entry.nonCellChanged) nonCellChanged = true;
+        if (!entry.changedFormulaCells) formulas = undefined;
+        else if (formulas) {
+          for (const cell of entry.changedFormulaCells) formulas.set(addressKey(cell), cell);
+          if (formulas.size > MAX_INCREMENTAL_DELTA_CELLS) formulas = undefined;
+        }
         for (const cell of entry.changedCells) {
           cells.set(addressKey(cell), cell);
           if (cells.size > MAX_INCREMENTAL_DELTA_CELLS) {
@@ -628,6 +644,7 @@ export class SheetMutationDeltaBuffer {
               full: false,
               nonCellChanged,
               changedCells: Array.from(cells.values()),
+              ...(formulas && { changedFormulaCells: Array.from(formulas.values()) }),
               changedWidthColumns: Array.from(widthColumns),
               changedHeightRows: Array.from(heightRows),
             };

@@ -1,8 +1,9 @@
 import { defineComponent, h, markRaw, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   DEFAULT_ROW_HEIGHT,
+  setCellContent,
   setCellStyle,
   setCellValue,
   setColumnWidth,
@@ -15,6 +16,7 @@ import SheetGrid from "../../../../../modules/sheet-grid/components/SheetGrid.vu
 import { createGridTestActions } from "./grid-actions";
 import { mountSheetGrid, triggerAxisResize } from "./fixture";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
+import { useSheetDisplaySnapshot } from "../../../../../modules/sheet-rendering/canvas/sheet-display-snapshot";
 
 function renderedRowHeight(
   wrapper: ReturnType<typeof mountSheetGrid>["wrapper"],
@@ -29,6 +31,71 @@ function renderedRowHeight(
 }
 
 describe("SheetGrid automatic row height", () => {
+  test("consumes a shared display revision atomically during synchronous geometry updates", async () => {
+    let controller!: ReturnType<typeof useSpreadsheetWorkspaceController>;
+    const source = { row: 0, column: 0 };
+    const host = defineComponent({
+      setup() {
+        const c = (controller = useSpreadsheetWorkspaceController({
+          idFactory: createSequentialIdFactory(),
+        }));
+        const sheet = c.activeSheet.value;
+        for (let row = 0; row < 600; row++) {
+          setCellValue(sheet, { row, column: 0 }, row + 1);
+          setCellContent(
+            sheet,
+            { row, column: 1 },
+            {
+              kind: "formula",
+              formula: { source: `=A${row + 1}` },
+            },
+          );
+        }
+        setCellStyle(sheet, { row: 0, column: 1 }, { wrapText: true });
+        const display = useSheetDisplaySnapshot({
+          getSheet: () => sheet,
+          getEvaluator: () => c.activeSheetEvaluator.value,
+          getRevision: () => c.workbookRevision.value,
+          getStructureRevision: () => c.structureRevision.value,
+          getMutationDelta: c.getSheetMutationDelta,
+        });
+        const actions = createGridTestActions();
+        return () =>
+          h(SheetGrid, {
+            sheet,
+            workbook: c.session.workbook,
+            evaluator: c.activeSheetEvaluator.value,
+            displaySnapshot: display.value,
+            workbookRevision: c.workbookRevision.value,
+            structureRevision: c.structureRevision.value,
+            getSheetMutationDelta: c.getSheetMutationDelta,
+            viewState: c.activeSheetViewState.value,
+            actions,
+            onViewStateChange: (state) => c.updateActiveSheetViewState(state),
+          });
+      },
+    });
+    const wrapper = mount(host, {
+      attachTo: document.body,
+      global: { plugins: [createAppI18n()] },
+    });
+    try {
+      const grid = wrapper.getComponent(SheetGrid);
+      const height = () => renderedRowHeight(grid as never, 0);
+      expect(height()).toBe(DEFAULT_ROW_HEIGHT);
+      expect(controller.commitCell({ address: source, input: "wrapped ".repeat(12) })).toBe(true);
+      const read = vi.spyOn(controller.activeSheetEvaluator.value, "getComputedValue");
+      await nextTick();
+      expect(height()).toBeGreaterThan(DEFAULT_ROW_HEIGHT);
+      expect(read.mock.calls.some(([cell]) => cell.row === 599)).toBe(false);
+      controller.undo();
+      await nextTick();
+      expect(height()).toBe(DEFAULT_ROW_HEIGHT);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   test("reflows wrapped rows for content, column width, and font changes", async () => {
     const { sheet, wrapper } = mountSheetGrid();
     const text = "A long sentence with enough words to wrap in the default spreadsheet column.";

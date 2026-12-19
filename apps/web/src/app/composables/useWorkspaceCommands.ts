@@ -43,6 +43,7 @@ import type { SheetMutationDelta } from "../../modules/sheet-rendering/canvas/sh
 import {
   captureCommandDimensionBaselines,
   collectCommandSheetIds,
+  MAX_INCREMENTAL_DELTA_CELLS,
   SheetMutationDeltaBuffer,
   type DimensionBaseline,
 } from "./workspace-mutation-delta";
@@ -94,6 +95,7 @@ export function useWorkspaceCommands(options: CommandOptions) {
     replaced?: WorkbookCommand,
     dimensionBaselines?: Map<string, DimensionBaseline>,
   ): void {
+    let changedFormulaCells: ReturnType<typeof calculation.invalidateCells>;
     if (mutation.calculationInvalidation === "none") {
       calculation.invalidateCells([]);
     } else if (
@@ -101,7 +103,10 @@ export function useWorkspaceCommands(options: CommandOptions) {
       mutation.changedContentCells &&
       calculation.shouldTargetCells(mutation.changedContentCells.length)
     ) {
-      calculation.invalidateCells(mutation.changedContentCells);
+      changedFormulaCells = calculation.invalidateCells(
+        mutation.changedContentCells,
+        MAX_INCREMENTAL_DELTA_CELLS,
+      );
     } else {
       calculation.invalidate();
     }
@@ -114,6 +119,7 @@ export function useWorkspaceCommands(options: CommandOptions) {
       toRevision,
       command,
       mutation,
+      changedFormulaCells,
       replaced,
       dimensionBaselines,
     });
