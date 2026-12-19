@@ -22,7 +22,7 @@ import { usePageDecorationActions } from "../modules/page-decorations/usePageDec
 import { usePageThemeController } from "../modules/page-layout/usePageThemeController";
 import { useProtectionController } from "../modules/review-tools/useProtectionController";
 import { useReviewController } from "../modules/review-tools/useReviewController";
-import { useTextReviewController } from "../modules/review-tools/useTextReviewController";
+import { useTextReviewExtension } from "../modules/review-tools/useTextReviewExtension";
 import SheetGrid from "../modules/sheet-grid/components/SheetGrid.vue";
 import SheetHorizontalScrollbar from "../modules/sheet-grid/components/SheetHorizontalScrollbar.vue";
 import { usePictureAssetTools } from "../modules/sheet-images/usePictureAssetTools";
@@ -210,7 +210,10 @@ const reviewActions = useReviewController({
   focus: focusCellEditor,
 });
 
-const textReview = useTextReviewController({
+const textReview = useTextReviewExtension({
+  t,
+  notifyError: (message) => workspaceRuntime.notify("error", message),
+  focus: focusCellEditor,
   getWorkbook: () => session.workbook,
   getSheet: () => activeSheet.value,
   getSelection: () => activeSelectionRange.value,
@@ -1555,7 +1558,7 @@ defineExpose({ extensions });
       "
       :xlsx-actions="xlsxActions"
       :word-proofreading="wordProofreading"
-      :text-review="textReview"
+      :text-review="textReview.active.value"
       :active-sheet="activeSheet"
       :workbook-revision="workbookRevision"
       :has-structure-password="inertState.hasWorkbookStructurePassword.value"

@@ -53,7 +53,7 @@ type WorkspaceInertStateOptions = {
   formulaInsertVisible: Ref<boolean>;
   namesVisible: Ref<boolean>;
   imageActions: ReturnType<typeof useSheetImageActions>;
-  textReview: ReturnType<typeof useTextReviewController>;
+  textReview: Pick<ReturnType<typeof useTextReviewController>, "mode">;
   wordProofreading: ReturnType<typeof useWordProofreading>;
   xlsxActions: ReturnType<typeof useWorkbookXlsxActions>;
   csvActions: ReturnType<typeof useWorkbookCsvActions>;

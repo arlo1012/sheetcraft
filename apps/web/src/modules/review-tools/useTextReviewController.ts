@@ -1,8 +1,7 @@
-import { MessagePlugin } from "tdesign-vue-next/es/message";
 import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
 import type { CellRange, Sheet, Workbook } from "@sheetcraft/core/workbook";
 import type { WorkbookCommand } from "@sheetcraft/core/commands";
-import { useAppI18n } from "../../shared/i18n";
+import type { MessageKey } from "../../shared/i18n";
 import {
   collectReviewText,
   createReviewTextCommand,
@@ -14,7 +13,9 @@ import {
   type TextReviewScope,
 } from "./text-review";
 
-export function useTextReviewController(options: {
+export type TextReviewOptions = {
+  t: (key: MessageKey) => string;
+  notifyError: (message: string) => void;
   getWorkbook: () => Workbook;
   getSheet: () => Sheet;
   getSelection: () => CellRange;
@@ -23,8 +24,10 @@ export function useTextReviewController(options: {
   isBusy: () => boolean;
   finishEditing: () => boolean;
   execute: (command: WorkbookCommand) => boolean;
-}) {
-  const { t } = useAppI18n();
+};
+
+export function useTextReviewController(options: TextReviewOptions) {
+  const { t } = options;
   const mode = ref<TextReviewMode>();
   const scope = ref<TextReviewScope>("sheet");
   const language = ref<SpellingLanguage>("en-US");
@@ -37,9 +40,17 @@ export function useTextReviewController(options: {
   const current = computed(() => result.value?.issues[0]);
   let revision = 0;
   let worker: Worker | undefined;
+  let request = 0;
+  let disposed = false;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   function stop(dispose = true) {
+    request++;
     clearTimeout(timeout);
+    if (worker) {
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.onmessageerror = null;
+    }
     if (dispose) {
       worker?.terminate();
       worker = undefined;
@@ -56,11 +67,12 @@ export function useTextReviewController(options: {
   }
   watch([options.getGeneration, () => options.getSheet().id], close, { flush: "sync" });
   onScopeDispose(() => {
+    disposed = true;
     close();
     stop();
   });
   watch(error, (message) => {
-    if (message && mode.value !== "spelling") void MessagePlugin.error(message);
+    if (message && mode.value !== "spelling") options.notifyError(message);
   });
   watch(
     [scope, language],
@@ -74,7 +86,7 @@ export function useTextReviewController(options: {
     { flush: "sync" },
   );
   function open(value: TextReviewMode, conversionScope: "sheet" | "workbook" = "sheet") {
-    if (busy.value || options.isBusy() || !options.finishEditing()) return;
+    if (disposed || busy.value || options.isBusy() || !options.finishEditing()) return;
     close();
     mode.value = value;
     const range = options.getSelection();
@@ -88,7 +100,7 @@ export function useTextReviewController(options: {
     run();
   }
   function run() {
-    if (!mode.value || options.isBusy()) return;
+    if (disposed || !mode.value || options.isBusy()) return;
     stop(busy.value);
     error.value = "";
     result.value = undefined;
@@ -106,14 +118,22 @@ export function useTextReviewController(options: {
       return;
     }
     busy.value = true;
-    worker ??= new Worker(new URL("./textReview.worker.ts", import.meta.url), { type: "module" });
+    const currentRequest = request;
     const failed = () => {
+      if (request !== currentRequest) return;
       stop();
       error.value = t("review.textReviewFailed");
     };
+    try {
+      worker ??= new Worker(new URL("./textReview.worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      failed();
+      return;
+    }
     worker.onerror = failed;
     worker.onmessageerror = failed;
     worker.onmessage = (event: MessageEvent<{ ok: boolean; result?: TextReviewResult }>) => {
+      if (request !== currentRequest) return;
       if (!event.data.ok || !event.data.result) {
         failed();
         return;

@@ -39,7 +39,7 @@ const props = defineProps<{
   onCloseEncryptDocument: () => void;
   xlsxActions: ReturnType<typeof useWorkbookXlsxActions>;
   wordProofreading: ReturnType<typeof useWordProofreading>;
-  textReview: ReturnType<typeof useTextReviewController>;
+  textReview?: ReturnType<typeof useTextReviewController>;
   activeSheet: Sheet;
   workbookRevision?: number;
   hasStructurePassword: boolean;
@@ -79,7 +79,7 @@ const activeSheetProtected = computed(() => {
     :controller="wordProofreading"
   />
   <TextReviewDialog
-    v-if="textReview.mode.value === 'spelling'"
+    v-if="textReview?.mode.value === 'spelling'"
     v-model:scope="textReview.scope.value"
     v-model:language="textReview.language.value"
     :cells="textReview.cells.value"

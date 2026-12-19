@@ -17,14 +17,13 @@ import {
   type CellRange,
 } from "@sheetcraft/core/workbook";
 import { useTextReviewController } from "../../../modules/review-tools/useTextReviewController";
-import { createAppI18n } from "../../../shared/i18n";
+import { createAppI18n, useAppI18n } from "../../../shared/i18n";
 import type {
   TextReviewRequest,
   TextReviewResult,
 } from "../../../modules/review-tools/text-review";
 
-const messages = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }));
-vi.mock("tdesign-vue-next/es/message", () => ({ MessagePlugin: messages }));
+const messages = { error: vi.fn() };
 
 class ReviewWorker {
   static instances: ReviewWorker[] = [];
@@ -70,6 +69,8 @@ function fixture() {
     defineComponent({
       setup() {
         review = useTextReviewController({
+          t: useAppI18n().t,
+          notifyError: messages.error,
           getWorkbook: () => workbook,
           getSheet: () => sheet,
           getSelection: () => selection.value,

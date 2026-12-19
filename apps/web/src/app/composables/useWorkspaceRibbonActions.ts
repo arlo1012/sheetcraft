@@ -51,7 +51,7 @@ type WorkspaceRibbonActionsOptions = {
   hyperlinkActions: ReturnType<typeof useHyperlinksController>;
   protectionActions: ReturnType<typeof useProtectionController>;
   reviewActions: ReturnType<typeof useReviewController>;
-  textReview: ReturnType<typeof useTextReviewController>;
+  textReview: Pick<ReturnType<typeof useTextReviewController>, "open">;
   pageLayout: ReturnType<typeof useWorkspacePageLayout>;
   setViewMode: ReturnType<typeof useWorkspacePageLayout>["setViewMode"];
   imageActions: ReturnType<typeof useSheetImageActions>;
