@@ -86,7 +86,12 @@ export type UseSheetGridKeyboardAndEditingOptions = {
   editingValue: Ref<string>;
   editorRef: Ref<CellEditorHandle | null>;
   editSession: CellEditSession;
-  beginEdit: (mode: "append" | "replace", initialValue?: string, clientX?: number) => void;
+  beginEdit: (
+    mode: "append" | "replace",
+    initialValue?: string,
+    clientX?: number,
+    clientY?: number,
+  ) => void;
   getReferenceEditor: () => FormulaReferenceEditor | null;
   isPictureCropActive: () => boolean;
   getPictureSelectionFocusTarget: (ids: readonly string[], owner: Sheet) => HTMLElement | null;
@@ -163,7 +168,7 @@ export function useSheetGridKeyboardAndEditing(options: UseSheetGridKeyboardAndE
     if (!areCellAddressesEqual(options.activeCell.value, address)) {
       selectionNav.setActiveCell(address, false);
     }
-    options.beginEdit("append", "", event.clientX);
+    options.beginEdit("append", "", event.clientX, event.clientY);
   }
 
   function handleHistoryShortcut(event: KeyboardEvent): boolean {

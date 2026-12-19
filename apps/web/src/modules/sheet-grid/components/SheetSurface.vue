@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { CellTextFontRun } from "@sheetcraft/core/formula";
+import { areCellTextFontRunsEqual } from "@sheetcraft/core/text-font-runs";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { Button } from "tdesign-vue-next/es/button";
@@ -33,7 +35,7 @@ import {
   type SheetBorderPaintPlan,
 } from "../../sheet-rendering/canvas/border-painter";
 import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
-import { layoutCellText, isCellTextWrapped } from "../../../shared/cell-text/text-presentation";
+import { layoutCellText, type CellTextLayout } from "../../../shared/cell-text/text-presentation";
 import {
   clearCanvasTextMetrics,
   paintCellText,
@@ -83,7 +85,9 @@ const props = withDefaults(
     overlays: SheetOverlayState;
     activeCell: CellAddress;
     editing: boolean;
-    plainDraft?: string;
+    draftText?: string;
+    draftRuns?: readonly CellTextFontRun[];
+    sourceRuns?: readonly CellTextFontRun[];
     displayText?: string;
     errorCells?: ReadonlySet<string>;
     errorIndicatorColor?: string | null;
@@ -115,7 +119,7 @@ defineSlots<{
   "active-cell"?: (props: {
     cellRect: Rect;
     gridLineWidth: number;
-    canvasText: boolean;
+    draftLayout?: CellTextLayout;
   }) => unknown;
 }>();
 const { t } = useAppI18n();
@@ -212,13 +216,13 @@ const activeEditor = computed(() => {
 // Reuse the display painter for inline drafts. Native editing still owns the
 // caret, text selection, composition and any draft requiring scrolling.
 const inlineDraft = computed(() => {
-  const text = props.plainDraft;
+  const text = props.draftText;
   const editor = activeEditor.value;
-  if (!editor || !text || text.length > 1024 || text.startsWith("=") || /[\r\n]/u.test(text))
-    return;
+  if (!editor || !text || text.length > 1024 || text.startsWith("=")) return;
   const style = props.display.getCellStyle(props.activeCell);
   if (
-    isCellTextWrapped(style) ||
+    style?.horizontalAlign === "justify" ||
+    style?.horizontalAlign === "distributed" ||
     style?.textRotation ||
     style?.shrinkToFit ||
     ["fill", "centerContinuous"].includes(style?.horizontalAlign ?? "")
@@ -234,6 +238,7 @@ const inlineDraft = computed(() => {
     style,
     width,
     height,
+    fontRuns: props.draftRuns,
     theme: props.display.theme,
     value: props.display.getComputedValue(props.activeCell),
     measurer: browserCellTextMeasurer,
@@ -243,8 +248,9 @@ const inlineDraft = computed(() => {
     layout.x + layout.width > width - 5 ||
     layout.width > width - 10 ||
     layout.height > height - 4 ||
-    layout.lines.length !== 1 ||
-    layout.lines[0]?.text !== text
+    layout.canvasBidiRequired ||
+    layout.direction === "rtl" ||
+    !layout.lines.length
   )
     return;
   return { layout, style, rect, clip: props.frame.panes[editor.paneId].clip };
@@ -253,7 +259,11 @@ const inlineDraft = computed(() => {
 // Keep unchanged glyphs on the original opaque canvas so their antialiasing
 // and subpixel position survive the transition into edit mode.
 const keepCellText = computed(() =>
-  Boolean(inlineDraft.value && props.plainDraft === props.displayText),
+  Boolean(
+    inlineDraft.value &&
+    props.draftText === props.displayText &&
+    areCellTextFontRunsEqual(props.draftRuns, props.sourceRuns),
+  ),
 );
 
 function invalidate(): void {
@@ -690,7 +700,7 @@ defineExpose({ invalidate });
           name="active-cell"
           :cell-rect="activeEditor.cellRect"
           :gridLineWidth="activeEditor.gridLineWidth"
-          :canvasText="Boolean(inlineDraft)"
+          :draftLayout="inlineDraft?.layout"
         />
       </div>
     </div>

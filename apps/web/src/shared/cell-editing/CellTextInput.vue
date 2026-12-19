@@ -121,6 +121,8 @@ function render(): void {
   );
   // No HTML from a cell, clipboard, or custom symbol is ever interpreted.
   element.replaceChildren(...nodes);
+  // A trailing text newline needs a placeholder break to expose its empty line to the caret.
+  if (props.modelValue.endsWith("\n")) element.append(element.ownerDocument.createElement("br"));
   renderedText = props.modelValue;
   renderedFonts = fonts;
   if (focused && editable()) writeTextDomSelection(element, props.editSession.state.selection);
@@ -134,38 +136,41 @@ watch(
 onMounted(render);
 
 function focus(
-  options: { selectAll?: boolean; selection?: TextDomSelection; clientX?: number } = {},
+  options: {
+    selectAll?: boolean;
+    selection?: TextDomSelection;
+    clientX?: number;
+    clientY?: number;
+  } = {},
 ): void {
   const element = root.value;
   if (!element) return;
   element.focus({ preventScroll: true });
   render();
+  if (options.selection && !options.selectAll) {
+    writeTextDomSelection(element, options.selection);
+    return;
+  }
   if (options.selectAll) {
     props.editSession.setSelection(0, props.modelValue.length);
-    writeTextDomSelection(element, props.editSession.state.selection);
-  } else if (options.clientX === undefined) {
-    writeTextDomSelection(element, options.selection ?? props.editSession.state.selection);
-  } else {
+  } else if (options.clientX !== undefined) {
     const rect = element.getBoundingClientRect();
     const y =
+      options.clientY ??
       rect.top +
-      Math.min(rect.height / 2, parseFloat(getComputedStyle(element).lineHeight) / 2 || 8);
-    const doc = element.ownerDocument as Document & {
-      caretPositionFromPoint?: (
-        x: number,
-        y: number,
-      ) => { offsetNode: Node; offset: number } | null;
-    };
+        Math.min(rect.height / 2, parseFloat(getComputedStyle(element).lineHeight) / 2 || 8);
+    const doc = element.ownerDocument;
     const position = doc.caretPositionFromPoint?.(options.clientX, y);
-    const range = !position && doc.caretRangeFromPoint?.(options.clientX, y);
-    const node = position?.offsetNode ?? (range ? range.startContainer : undefined);
-    const point = position?.offset ?? (range ? range.startOffset : 0);
-    const offset = node ? textDomOffset(element, node, point) : undefined;
-    if (offset !== undefined) {
-      props.editSession.setCaret(offset);
-      writeTextDomSelection(element, props.editSession.state.selection);
+    let offset = position
+      ? textDomOffset(element, position.offsetNode, position.offset)
+      : undefined;
+    if (offset === undefined) {
+      const range = doc.caretRangeFromPoint?.(options.clientX, y);
+      if (range) offset = textDomOffset(element, range.startContainer, range.startOffset);
     }
+    if (offset !== undefined) props.editSession.setCaret(offset);
   }
+  writeTextDomSelection(element, props.editSession.state.selection);
 }
 
 function applyText(text: string, start: number, end: number, inputType?: string): void {

@@ -8,7 +8,10 @@ import {
   sliceCellTextClipboardDocument,
   writeCellTextClipboard,
 } from "../../../shared/cell-editing/cell-text-clipboard";
-import { writeTextDomSelection } from "../../../shared/cell-editing/text-dom-selection";
+import {
+  readTextDomSelection,
+  writeTextDomSelection,
+} from "../../../shared/cell-editing/text-dom-selection";
 import { useCellEditSession } from "../../../shared/cell-editing/useCellEditSession";
 import { DEFAULT_WORKBOOK_THEME, type WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import type { CellStyle } from "@sheetcraft/core/style";
@@ -88,6 +91,64 @@ function createEditor(
 }
 
 describe("rich text cell editing and clipboard", () => {
+  test("focus hit-tests the clicked line and honors an explicit restored selection", () => {
+    const { element, getInput, session } = createEditor({
+      text: "one\nTWO",
+      fontRuns: [{ start: 4, end: 7, bold: true }],
+    });
+    const caretPositionFromPoint = vi.fn(() => ({
+      offsetNode: element.querySelector("span")!.firstChild!,
+      offset: 1,
+    }));
+    Object.defineProperty(document, "caretPositionFromPoint", {
+      configurable: true,
+      value: caretPositionFromPoint,
+    });
+    try {
+      const point = { clientX: 20, clientY: 40 };
+      getInput().focus(point);
+      expect(caretPositionFromPoint).toHaveBeenCalledWith(20, 40);
+      expect(session.state.selection).toEqual({ start: 5, end: 5, direction: "none" });
+      expect(readTextDomSelection(element)).toEqual(session.state.selection);
+
+      const restored = { start: 1, end: 3, direction: "backward" } as const;
+      getInput().focus({ ...point, selection: restored });
+      expect(caretPositionFromPoint).toHaveBeenCalledTimes(1);
+      expect(readTextDomSelection(element)).toEqual(restored);
+    } finally {
+      Reflect.deleteProperty(document, "caretPositionFromPoint");
+    }
+  });
+
+  test("keeps the final empty line editable without adding characters to the draft", async () => {
+    const { element, getInput, session } = createEditor({
+      text: "a",
+      fontRuns: [{ start: 0, end: 1, italic: true }],
+    });
+    getInput().focus();
+    getInput().insertLineBreak();
+    await nextTick();
+    await nextTick();
+
+    expect(session.state.draft).toBe("a\n");
+    expect(element.textContent).toBe("a\n");
+    expect(element.lastElementChild?.tagName).toBe("BR");
+    expect(readTextDomSelection(element)).toEqual({ start: 2, end: 2, direction: "none" });
+
+    element.dispatchEvent(
+      new InputEvent("beforeinput", {
+        inputType: "insertText",
+        data: "b",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await nextTick();
+    await nextTick();
+    expect(session.state.draft).toBe("a\nb");
+    expect(element.querySelector("br")).toBeNull();
+  });
+
   test("applies substring formatting runs, toggles over baseStyle, and tracks collapsed typing affinity", () => {
     const session = useCellEditSession({ onCommit: () => true });
     session.begin(

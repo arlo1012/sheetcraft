@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch, type CSSProperties } from "vue";
+import type { CellTextLayout } from "../../../shared/cell-text/text-presentation";
+import { browserCellTextMeasurer } from "../../../shared/cell-text/text-metrics";
+import { cellCaretAtPoint } from "../cell-caret";
 import { useAppI18n } from "../../../shared/i18n";
 import { insertTextAtSelection } from "../../../shared/forms/text-selection";
 import FormulaInputAssist from "../../../shared/formula-editing/FormulaInputAssist.vue";
@@ -31,7 +34,7 @@ const props = defineProps<{
   editSession?: CellEditSession;
   scale?: number;
   gridLineWidth?: number;
-  canvasText?: boolean;
+  draftLayout?: CellTextLayout;
   definedNames?: readonly string[];
   tableNames?: readonly string[];
 }>();
@@ -282,6 +285,28 @@ function focus(options?: {
     direction: "none" | "forward" | "backward";
   };
 }): void {
+  if (
+    props.draftLayout &&
+    options?.clientX !== undefined &&
+    options.clientY !== undefined &&
+    !options.selectAll &&
+    !options.selection
+  ) {
+    const element = useRichText.value ? richInputRef.value?.element : inputRef.value;
+    const anchor = element?.closest("[data-cell-editor-anchor]")?.getBoundingClientRect();
+    if (anchor) {
+      const scale = props.scale ?? 1;
+      const offset = cellCaretAtPoint(
+        props.modelValue,
+        props.draftLayout,
+        (options.clientX - anchor.left) / scale,
+        (options.clientY - anchor.top) / scale,
+        browserCellTextMeasurer,
+      );
+      props.editSession?.setCaret(offset);
+      options = { selection: { start: offset, end: offset, direction: "none" } };
+    }
+  }
   if (useRichText.value) {
     richInputRef.value?.focus(options);
     return;
@@ -446,6 +471,8 @@ function onPaste(event: ClipboardEvent): void {
 }
 
 function onBlur(event: FocusEvent): void {
+  // Replacing the idle textarea with the rich editor also fires a native blur.
+  if (useRichText.value) return;
   captureSelection();
   emit("blur", event);
 }
@@ -491,7 +518,7 @@ defineExpose({
       v-if="useRichText && editSession"
       ref="richInputRef"
       class="cell-editor is-editing"
-      :class="{ 'is-wrapped': wrapText }"
+      :class="{ 'is-wrapped': wrapText, 'has-canvas-text': draftLayout && !expanded }"
       :model-value="modelValue"
       :font-runs="editSession.state.draftFontRuns"
       :base-style="baseStyle"
@@ -519,7 +546,7 @@ defineExpose({
         'is-editing': editing,
         'is-wrapped': wrapText,
         'has-formula-colors': showFormulaColors,
-        'has-canvas-text': canvasText && !expanded,
+        'has-canvas-text': draftLayout && !expanded,
       }"
       :value="modelValue"
       rows="1"
@@ -639,6 +666,9 @@ defineExpose({
     white-space: pre-wrap;
   }
 
+  &.has-canvas-text :deep(span) {
+    text-decoration: none;
+  }
   &.has-canvas-text,
   &.has-formula-colors {
     -webkit-text-fill-color: transparent;

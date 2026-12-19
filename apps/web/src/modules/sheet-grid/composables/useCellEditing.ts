@@ -15,6 +15,7 @@ export type CellEditorHandle = {
   focus: (options?: {
     selectAll?: boolean;
     clientX?: number;
+    clientY?: number;
     selection?: { start: number; end: number; direction: "none" | "forward" | "backward" };
   }) => void;
   insertLineBreak: () => void;
@@ -82,11 +83,12 @@ export function useCellEditing(options: {
     };
   }
 
-  function focusEditor(selectAll = false, clientX?: number): void {
+  function focusEditor(selectAll = false, clientX?: number, clientY?: number): void {
     void nextTick(() =>
       editorRef.value?.focus({
         selectAll,
         clientX,
+        clientY,
         ...(isEditing.value && clientX === undefined
           ? { selection: editSession.state.selection }
           : {}),
@@ -101,13 +103,18 @@ export function useCellEditing(options: {
     return true;
   }
 
-  function beginEdit(mode: "append" | "replace", initialValue = "", clientX?: number): void {
+  function beginEdit(
+    mode: "append" | "replace",
+    initialValue = "",
+    clientX?: number,
+    clientY?: number,
+  ): void {
     const wasEditing = isEditing.value;
     if (!editSession.begin(context(), { surface: "grid", mode, initialValue })) return;
     if (!wasEditing) {
       editEntryMode.value = mode === "replace" ? "enter" : "edit";
     }
-    focusEditor(false, clientX);
+    focusEditor(false, clientX, clientY);
   }
 
   function setEditEntryMode(mode: "enter" | "edit"): void {
