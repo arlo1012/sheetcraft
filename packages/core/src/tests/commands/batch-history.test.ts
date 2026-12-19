@@ -5,10 +5,42 @@ import {
   createSheetSparseState,
   getActiveSheet,
   getCellNamedStyle,
+  getCellStyle,
   setCellNamedStyle,
   setCellValue,
 } from "../../workbook.js";
+import { DEFAULT_CELL_TEXT_COLOR } from "../../style.js";
 import { createTestWorkbookSession } from "../helpers.js";
+
+test.each(["binding only", "style and binding"])(
+  "preserves a definition-owned default font color through %s, undo and redo",
+  (mode) => {
+    const session = createTestWorkbookSession();
+    const sheet = getActiveSheet(session.workbook);
+    const address = { row: 0, column: 0 };
+    const style = { textColor: DEFAULT_CELL_TEXT_COLOR };
+    setCellValue(sheet, address, 1);
+    setCellNamedStyle(sheet, address, style, { styleId: "first", includes: ["font"] });
+    const before = createSheetSparseState(sheet);
+    const command = createBatchSetCellContentsCommand([
+      {
+        sheetId: sheet.id,
+        address,
+        content: { kind: "literal", value: 1 },
+        ...(mode === "style and binding" && { style }),
+        namedStyle: { styleId: "second", includes: ["font"] },
+      },
+    ]);
+    expect(executeWorkbookCommand(session, command)).toBe(true);
+    expect(getCellNamedStyle(sheet, address)?.styleId).toBe("second");
+    expect(getCellStyle(sheet, address)).toEqual(style);
+    const after = createSheetSparseState(sheet);
+    expect(undoWorkbookCommand(session)).toBe(true);
+    expect(createSheetSparseState(sheet)).toEqual(before);
+    expect(redoWorkbookCommand(session)).toBe(true);
+    expect(createSheetSparseState(sheet)).toEqual(after);
+  },
+);
 
 test("undo restores a named style displaced by a batch format and redo clears it again", () => {
   const session = createTestWorkbookSession();

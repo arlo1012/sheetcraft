@@ -672,17 +672,16 @@ function applySetCellContentsCommandInner(
     const previous = getCell(sheet, change.address);
     tableEditTx?.captureCell(sheet, change.address);
     const valueChanged = setCellContent(sheet, change.address, change.content);
+    // A named font can own the default color. Applying a direct style first drops it.
     const styleChanged =
-      "style" in change ? setCellStyle(sheet, change.address, change.style) : false;
-    const namedStyleChanged =
       "namedStyle" in change
         ? setCellNamedStyle(
             sheet,
             change.address,
-            getCellStyle(sheet, change.address),
-            (change as CellContentChange).namedStyle,
+            "style" in change ? change.style : previous?.style,
+            change.namedStyle,
           )
-        : false;
+        : "style" in change && setCellStyle(sheet, change.address, change.style);
     const hyperlinkChanged =
       "hyperlink" in change
         ? setCellHyperlink(sheet, change.address, (change as CellContentChange).hyperlink)
@@ -714,7 +713,6 @@ function applySetCellContentsCommandInner(
     }
     const metadataChanged =
       styleChanged ||
-      namedStyleChanged ||
       hyperlinkChanged ||
       noteChanged ||
       threadedCommentsChanged ||
