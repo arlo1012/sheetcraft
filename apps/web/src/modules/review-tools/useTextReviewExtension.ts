@@ -1,4 +1,13 @@
-import { computed, effectScope, nextTick, onScopeDispose, shallowRef, type EffectScope } from "vue";
+import {
+  computed,
+  effectScope,
+  nextTick,
+  onScopeDispose,
+  readonly,
+  ref,
+  shallowRef,
+  type EffectScope,
+} from "vue";
 import type { TextReviewOptions, useTextReviewController } from "./useTextReviewController";
 
 type Controller = ReturnType<typeof useTextReviewController>;
@@ -9,11 +18,11 @@ export function useTextReviewExtension(options: TextReviewOptions & { focus: () 
   const mode = computed(() => active.value?.mode.value);
   let scope: EffectScope | undefined;
   let generation = 0;
-  let enabled = true;
+  const enabled = ref(true);
   let disposed = false;
 
   async function open(...args: Parameters<Controller["open"]>) {
-    if (disposed || !enabled || options.isBusy()) return;
+    if (disposed || !enabled.value || options.isBusy()) return;
     if (active.value) return active.value.open(...args);
     const request = ++generation;
     const sheet = options.getSheet();
@@ -52,8 +61,8 @@ export function useTextReviewExtension(options: TextReviewOptions & { focus: () 
   }
 
   function setEnabled(next: boolean) {
-    if (disposed || next === enabled) return;
-    enabled = next;
+    if (disposed || next === enabled.value) return;
+    enabled.value = next;
     if (next) return;
     const restoreFocus = mode.value === "spelling";
     release();
@@ -67,5 +76,5 @@ export function useTextReviewExtension(options: TextReviewOptions & { focus: () 
     disposed = true;
     release();
   });
-  return { open, active, mode, setEnabled };
+  return { open, active, mode, enabled: readonly(enabled), setEnabled };
 }

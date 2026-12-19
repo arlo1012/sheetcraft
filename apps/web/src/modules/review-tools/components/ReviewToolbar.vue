@@ -25,6 +25,7 @@ import NoteVisibilityMenu from "./NoteVisibilityMenu.vue";
 import RibbonToolbar from "../../../shared/ribbon/RibbonToolbar.vue";
 
 export interface ReviewToolbarActions {
+  readonly textReviewEnabled?: boolean;
   spelling(): void;
   convertText(mode: "to-simplified" | "to-traditional", scope: "sheet" | "workbook"): void;
   encryptDocument(): void;
@@ -117,6 +118,7 @@ const protectionLabel = computed(() =>
         ><FileSearch
       /></RibbonButton>
       <RibbonButton
+        v-if="actions.textReviewEnabled !== false"
         variant="tall"
         :disabled="busy"
         :label="t('review.spelling')"
@@ -293,6 +295,7 @@ const protectionLabel = computed(() =>
       /></RibbonButton>
     </section>
     <section
+      v-if="actions.textReviewEnabled !== false"
       class="review-toolbar__group"
       role="group"
       data-ribbon-group="review-conversion"

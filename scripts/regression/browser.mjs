@@ -15,19 +15,24 @@ const { values } = parseArgs({
     "build-dir": { type: "string" },
     benchmark: { type: "string" },
     clipboard: { type: "boolean" },
+    extensions: { type: "boolean" },
   },
 });
 if (values.benchmark !== undefined && !/^(ledger|formula|sparse)$/.test(values.benchmark))
   throw new Error("Expected --benchmark ledger, formula or sparse");
 if (values.benchmark && values.clipboard)
   throw new Error("Run --clipboard and --benchmark separately");
+if (values.extensions && (values.clipboard || values.benchmark))
+  throw new Error("Run --extensions separately");
 const output = resolve(
   values["out-dir"] ??
     (values.benchmark
       ? "test-results/performance/" + values.benchmark
       : values.clipboard
         ? "test-results/regression/clipboard"
-        : "test-results/regression/browser"),
+        : values.extensions
+          ? "test-results/regression/extensions"
+          : "test-results/regression/browser"),
 );
 const root = fileURLToPath(new URL("../../apps/web/", import.meta.url));
 const host = "127.0.0.1";
@@ -122,9 +127,11 @@ async function run() {
   const outDir = values["build-dir"] ? resolve(values["build-dir"]) : join(root, "dist");
   if (!existsSync(join(outDir, "index.html"))) throw new Error("Run bun run build first.");
   const { preview } = await import("vite");
-  const benchmark = values.benchmark
+  const scenario = values.benchmark
     ? (await import("../performance/office-browser.mjs")).prepareBenchmark(values.benchmark, report)
-    : undefined;
+    : values.extensions
+      ? (await import("./browser-extensions.mjs")).prepareExtensionTest(outDir)
+      : undefined;
   let server, child, socket, send, page;
   const profile = mkdtempSync(join(tmpdir(), "sheetcraft-regression-"));
   function interrupt() {
@@ -139,7 +146,7 @@ async function run() {
       configFile: false,
       envDir: false,
       build: { outDir },
-      plugins: benchmark ? [benchmark.plugin] : [],
+      plugins: scenario ? [scenario.plugin] : [],
       preview: {
         host,
         port: 0,
@@ -183,7 +190,7 @@ async function run() {
     await page("Runtime.enable");
     const run = values.clipboard
       ? (await import("./browser-clipboard.mjs")).exerciseClipboard
-      : (benchmark?.run ?? exerciseGrid);
+      : (scenario?.run ?? exerciseGrid);
     await run(page, `http://${host}:${port}/`, report);
     if (report.pageError) throw new Error(report.pageError);
   } catch (error) {

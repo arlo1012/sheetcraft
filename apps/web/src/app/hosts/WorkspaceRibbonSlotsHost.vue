@@ -941,6 +941,7 @@ const ribbonStyle = computed(() => {
             @export-csv="csvActions.exportCsv('csv')"
             @export-tsv="csvActions.exportCsv('tsv')"
           />
+          <slot name="workspace-actions" :close="close" />
         </template>
       </WorkbookFileActions>
     </template>

@@ -66,6 +66,47 @@ afterEach(() => {
 });
 
 describe("Chinese proofreading controller", () => {
+  test.each(["close", "disable", "revision"] as const)(
+    "ignores late worker matches after %s",
+    async (action) => {
+      const { review, revision, execute } = fixture();
+      let finish!: () => void;
+      const stop = vi.fn();
+      review.extension.scanner.value = {
+        stop,
+        scan: () =>
+          new Promise((resolve) => {
+            finish = () =>
+              resolve({
+                issues: [
+                  {
+                    id: "1",
+                    cell: 0,
+                    start: 0,
+                    end: 4,
+                    word: "再接再励",
+                    replacement: "再接再厉",
+                    kind: "mistakes",
+                  },
+                ],
+                truncated: false,
+              });
+          }),
+      };
+      const pending = review.scan();
+      expect(review.scanning.value).toBe(true);
+      if (action === "close") review.close();
+      if (action === "disable") review.extension.disable();
+      if (action === "revision") revision.value++;
+      finish();
+      await pending;
+      expect(review.scanning.value).toBe(false);
+      expect(review.issues.value).toEqual([]);
+      expect(review.acceptSelected()).toBe(false);
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
   test("does not delete sensitive matches without a replacement and persists all categories", () => {
     const f = fixture();
     f.review.addEntries("sensitive", [{ word: "再接再励", replacement: "" }]);

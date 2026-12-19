@@ -214,7 +214,9 @@ function scan() {
         <Button theme="default" variant="base" @click="controller.close">{{
           t("wordProof.close")
         }}</Button>
-        <Button theme="default" variant="base" @click="scan">{{ t("wordProof.scan") }}</Button>
+        <Button theme="default" variant="base" :loading="controller.scanning.value" @click="scan">{{
+          t("wordProof.scan")
+        }}</Button>
         <Button
           theme="primary"
           variant="base"

@@ -12,7 +12,7 @@ import type { PivotAnalysisToolbarActions } from "../../modules/pivot-tables/com
 import type { ReviewToolbarActions } from "../../modules/review-tools/components/ReviewToolbar.vue";
 import type { useProtectionController } from "../../modules/review-tools/useProtectionController";
 import type { useReviewController } from "../../modules/review-tools/useReviewController";
-import type { useTextReviewController } from "../../modules/review-tools/useTextReviewController";
+import type { useTextReviewExtension } from "../../modules/review-tools/useTextReviewExtension";
 import type { PictureToolbarActions } from "../../modules/sheet-images/components/PictureToolbar.vue";
 import type { usePictureAssetTools } from "../../modules/sheet-images/usePictureAssetTools";
 import type { usePictureTools } from "../../modules/sheet-images/usePictureTools";
@@ -51,7 +51,7 @@ type WorkspaceRibbonActionsOptions = {
   hyperlinkActions: ReturnType<typeof useHyperlinksController>;
   protectionActions: ReturnType<typeof useProtectionController>;
   reviewActions: ReturnType<typeof useReviewController>;
-  textReview: Pick<ReturnType<typeof useTextReviewController>, "open">;
+  textReview: Pick<ReturnType<typeof useTextReviewExtension>, "open" | "enabled">;
   pageLayout: ReturnType<typeof useWorkspacePageLayout>;
   setViewMode: ReturnType<typeof useWorkspacePageLayout>["setViewMode"];
   imageActions: ReturnType<typeof useSheetImageActions>;
@@ -228,6 +228,9 @@ export function useWorkspaceRibbonActions(options: WorkspaceRibbonActionsOptions
   };
 
   const reviewToolbarActions: ReviewToolbarActions = {
+    get textReviewEnabled() {
+      return textReview.enabled.value;
+    },
     encryptDocument: openDocumentEncryption,
     spelling: () => textReview.open("spelling"),
     convertText: (mode, scope) => textReview.open(mode, scope),

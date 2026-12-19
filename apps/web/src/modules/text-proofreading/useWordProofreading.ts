@@ -17,6 +17,7 @@ import {
   type WordRule,
 } from "./proofreading";
 import { parseDictionaryText } from "./dictionary-transfer";
+import { useProofreadingExtension } from "./useProofreadingExtension";
 const storageKey = "sheetcraft.word-proofreading.v1";
 export function useWordProofreading(
   options: WorkbookTextActions & {
@@ -24,6 +25,8 @@ export function useWordProofreading(
   },
 ) {
   const { t } = useAppI18n();
+  const extension = useProofreadingExtension();
+  const scanning = ref(false);
   const dictionary = ref(emptyDictionary());
   const error = ref("");
   try {
@@ -45,12 +48,13 @@ export function useWordProofreading(
   let revision = 0;
   let navigating = false;
   function invalidate() {
+    scanning.value = false;
     cells.value = [];
     issues.value = [];
     selected.value = [];
     scanned.value = false;
   }
-  watch(scope, invalidate, { flush: "sync" });
+  watch([scope, extension.scanner], invalidate, { flush: "sync" });
   watch(
     [options.getGeneration, () => options.getSheet().id],
     ([generation], [previousGeneration]) => {
@@ -60,8 +64,9 @@ export function useWordProofreading(
     },
     { flush: "sync" },
   );
-  function scan() {
+  async function scan() {
     if (options.isBusy() || !options.finishEditing()) return;
+    invalidate();
     error.value = "";
     const collected = collectReviewText(
       options.getWorkbook(),
@@ -72,14 +77,32 @@ export function useWordProofreading(
     cells.value = collected.cells;
     skipped.value = collected.skipped;
     revision = options.getRevision();
-    const result = scanWords(cells.value, dictionary.value);
-    issues.value = result.issues;
-    truncated.value = result.truncated;
-    selected.value = [];
-    scanned.value = true;
+    const captured = cells.value;
+    const scanner = extension.scanner.value;
+    scanning.value = !!scanner;
+    try {
+      const result = scanner
+        ? await scanner.scan(captured, parseDictionary(dictionary.value))
+        : scanWords(captured, dictionary.value);
+      if (captured !== cells.value) return;
+      if (revision !== options.getRevision()) {
+        error.value = t("wordProof.stale");
+        return;
+      }
+      issues.value = result.issues;
+      truncated.value = result.truncated;
+      scanned.value = true;
+    } catch {
+      if (captured !== cells.value) return;
+      extension.disable();
+      error.value = t("extensions.scanFailed");
+    } finally {
+      if (captured === cells.value) scanning.value = false;
+    }
   }
   let dictionaryOrigin: "review" | "dictionary" | undefined;
   function close() {
+    if (scanning.value) invalidate();
     dictionaryOrigin = undefined;
     panel.value = undefined;
   }
@@ -248,6 +271,8 @@ export function useWordProofreading(
     selected.value = selected.value.filter((id) => !ids.includes(id));
   }
   return {
+    extension,
+    scanning,
     dictionary,
     error,
     panel,

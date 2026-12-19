@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from "vue";
 import { createWorkspaceExtensions } from "./workspace-extensions";
+import { Puzzle, Users } from "lucide-vue-next";
+import MenuItem from "../shared/menu/MenuItem.vue";
+import MenuSeparator from "../shared/menu/MenuSeparator.vue";
+import WorkspaceToolsHost, { type WorkspaceTool } from "./hosts/WorkspaceToolsHost.vue";
 import {
   createSetSheetPageDecorationCommand,
   createSetSheetsWatermarkCommand,
@@ -1048,12 +1052,27 @@ const extensions = createWorkspaceExtensions(workspaceRuntime, {
     !pivotAndObjectsController.selectedChartId.value &&
     !selectedShapeObjectPaths.value.length,
 });
+const workspaceTool = ref<WorkspaceTool>();
+function openWorkspaceTool(tool: WorkspaceTool, closeMenu: () => void) {
+  closeMenu();
+  if (isWorkspaceBusy() || imageBusy.value || !flushPendingEdits()) return;
+  workspaceTool.value = tool;
+}
+function closeWorkspaceTool() {
+  workspaceTool.value = undefined;
+  void nextTick(focusCellEditor);
+}
+function toolUnavailable() {
+  closeWorkspaceTool();
+  workspaceRuntime.notify("warning", t("extensions.unavailable"));
+}
 defineExpose({ extensions });
 </script>
 
 <template>
   <section
     class="spreadsheet-workspace"
+    :inert="!!workspaceTool"
     :class="{
       'is-formula-bar-hidden': !viewState.showFormulaBar.value,
       'is-dashboard': !!inertState.activeSheetDashboard.value,
@@ -1130,7 +1149,22 @@ defineExpose({ extensions });
       :file-actions="fileActions"
       :xlsx-actions="xlsxActions"
       :csv-actions="csvActions"
-    />
+    >
+      <template #workspace-actions="{ close }">
+        <MenuSeparator />
+        <MenuItem data-workspace-tool="extensions" @select="openWorkspaceTool('extensions', close)">
+          <template #icon><Puzzle :size="15" /></template>
+          {{ t("extensions.title") }}
+        </MenuItem>
+        <MenuItem
+          data-workspace-tool="collaboration"
+          @select="openWorkspaceTool('collaboration', close)"
+        >
+          <template #icon><Users :size="15" /></template>
+          {{ t("extensions.collaboration") }}
+        </MenuItem>
+      </template>
+    </WorkspaceRibbonSlotsHost>
 
     <WorkspaceDataDialogsHost
       :busy="inertState.workspaceOrImageBusy.value"
@@ -1563,6 +1597,15 @@ defineExpose({ extensions });
       :select-protection-reference="rangePickers.selectProtectionReference"
     />
   </section>
+  <WorkspaceToolsHost
+    v-if="workspaceTool"
+    :tool="workspaceTool"
+    :workbook="session.workbook"
+    :review="textReview"
+    :proof="wordProofreading.extension"
+    @close="closeWorkspaceTool"
+    @unavailable="toolUnavailable"
+  />
   <WorkspaceInsertAndObjectsDialogsHost
     :grid-id="viewState.gridId"
     :workbook="session.workbook"

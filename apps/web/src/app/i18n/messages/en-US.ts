@@ -1336,6 +1336,30 @@ export const enUS = {
     invalidTitleRows: "Enter a row range such as $1:$3.",
     invalidTitleColumns: "Enter a column range such as $A:$C.",
   },
+  extensions: {
+    title: "Manage extensions",
+    review: "Spelling and Chinese conversion",
+    reviewHelp:
+      "Loads on first use. Disabling closes the tools and releases dictionaries and background tasks.",
+    proof: "Proofreading engine",
+    builtin: "Using the built-in engine",
+    active: "Using version {version}",
+    installed: "Version {version} installed, using the built-in engine",
+    check: "Check for a release",
+    consent:
+      "Version {version} comes from this site. It can read the reviewed text and custom dictionary locally. Applying changes still requires confirmation.",
+    install: "Allow and install",
+    cancel: "Cancel",
+    enable: "Enable",
+    disable: "Disable",
+    remove: "Uninstall",
+    close: "Close",
+    failed: "Operation failed. Check the site release, connection and browser storage.",
+    scanFailed:
+      "The extension could not finish. The built-in engine is active again. Run the check again.",
+    collaboration: "Collaborative copy",
+    unavailable: "The tool could not load. Reconnect and try again. Your workbook has been kept.",
+  },
   workspace: {
     editor: "Spreadsheet editor",
     ready: "Ready",
