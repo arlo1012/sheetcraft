@@ -83,6 +83,27 @@ describe("overlay painter", () => {
     expect(context.lineTo).toHaveBeenNthCalledWith(2, 119.5, 59.5);
   });
 
+  test.each([
+    [1, 2, 80, 20, 40, 20],
+    [2, 1, 40, 40, 40, 20],
+  ])(
+    "paints one outer border and leaves the active cell unshaded for selection ending at %i,%i",
+    (row, column, x, y, w, h) => {
+      const frame = createFrame();
+      const context = createContext();
+      const start = { row: 1, column: 1 };
+      const state = {
+        activeRects: frame.layout.getRangeFragments({ start, end: start }),
+        rangeRects: frame.layout.getRangeFragments({ start, end: { row, column } }),
+      };
+      paintSheetUnderlay(context, frame, state, palette);
+      paintSheetForeground(context, frame, state, palette, 0);
+      expect(context.stroke).toHaveBeenCalledTimes(1);
+      expect(context.fillRect).toHaveBeenCalledTimes(1);
+      expect(context.fillRect).toHaveBeenCalledWith(x, y, w, h);
+    },
+  );
+
   test("preserves the unshaded single cell and opens only the right edge for overflow", () => {
     const frame = createFrame();
     const activeRects = frame.layout.getRangeFragments({

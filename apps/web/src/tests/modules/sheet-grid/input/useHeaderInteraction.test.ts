@@ -217,8 +217,10 @@ describe("useHeaderInteraction", () => {
     expect(callbacks.selectAll).toHaveBeenCalledOnce();
 
     interaction.onPointerDown({ x: 50, y: 12 }, pointerEvent(), trigger);
+    expect(interaction.state.focusVisible).toBe(false);
     const key = keyboardEvent("ContextMenu");
     expect(interaction.onKeyDown(key, trigger)).toBe(true);
+    expect(interaction.state.focusVisible).toBe(true);
     expect(callbacks.openContextMenu).toHaveBeenCalledWith("column", 0, 66, 32, trigger);
   });
 

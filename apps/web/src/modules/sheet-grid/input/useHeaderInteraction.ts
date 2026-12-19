@@ -64,6 +64,7 @@ export type HeaderInteractionOptions = Readonly<{
 export type HeaderInteractionState = Readonly<{
   hovered?: HeaderHit;
   focused?: HeaderFocus;
+  focusVisible?: boolean;
 }>;
 
 function getAxisRanges(
@@ -129,7 +130,12 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
   let state: HeaderInteractionState = {};
 
   function update(next: HeaderInteractionState): void {
-    if (equalHit(state.hovered, next.hovered) && equalHit(state.focused, next.focused)) return;
+    if (
+      state.focusVisible === next.focusVisible &&
+      equalHit(state.hovered, next.hovered) &&
+      equalHit(state.focused, next.focused)
+    )
+      return;
     state = next;
     options.onInvalidate();
   }
@@ -228,8 +234,8 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
     return hovered;
   }
 
-  function focus(hit: HeaderFocus | undefined): void {
-    update({ ...state, focused: hit });
+  function focus(hit: HeaderFocus | undefined, visible = true): void {
+    update({ ...state, focused: hit, focusVisible: hit ? visible : undefined });
   }
 
   function getInitialFocus(): HeaderFocus | undefined {
@@ -334,7 +340,7 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
     event.preventDefault();
     if (options.canFocus?.() ?? true) {
       trigger.focus({ preventScroll: true });
-      focus(hit);
+      focus(hit, false);
     }
     if (hit.axis === "corner") {
       options.callbacks.selectAll();
@@ -454,7 +460,7 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
     const hit = hitTest(point);
     if (!hit || hit.axis === "corner" || hit.index === undefined) return undefined;
     event.preventDefault();
-    focus({ axis: hit.axis, index: hit.index, action: "axis" });
+    focus({ axis: hit.axis, index: hit.index, action: "axis" }, false);
     options.callbacks.openContextMenu(hit.axis, hit.index, event.clientX, event.clientY, trigger);
     return hit;
   }
@@ -464,8 +470,8 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
     if (!focused || !isFocusAvailable(focused)) {
       focused = getInitialFocus();
       if (!focused) return false;
-      focus(focused);
     }
+    focus(focused);
     if (focused.axis === "corner") {
       if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
         event.preventDefault();

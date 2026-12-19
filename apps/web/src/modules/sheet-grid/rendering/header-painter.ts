@@ -80,6 +80,7 @@ export type HeaderPaintState = Readonly<{
   quickTools: HeaderQuickToolsState;
   hovered?: HeaderHit;
   focused?: HeaderFocus;
+  focusVisible?: boolean;
   palette: SheetHeaderPalette;
   /** Separated paper keeps non-heading space on the desktop backdrop. */
   backdrop?: string;
@@ -369,7 +370,7 @@ function paintAxisHeaders(
           );
         }
       }
-      if (isFocusedItem(focused, axis, item.index)) {
+      if (state.focusVisible !== false && isFocusedItem(focused, axis, item.index)) {
         accentFillSet = false;
         const rect = isRow
           ? { x: fixedStart, y: item.offset, width: fixedSize, height: item.size }
@@ -446,6 +447,7 @@ export function paintSheetHeaders(
   context.lineTo(triangleRight - 8, triangleBottom);
   context.closePath();
   context.fill();
-  if (focused?.axis === "corner") paintFocus(context, corner, palette, pixelGrid);
+  if (state.focusVisible !== false && focused?.axis === "corner")
+    paintFocus(context, corner, palette, pixelGrid);
   context.restore();
 }

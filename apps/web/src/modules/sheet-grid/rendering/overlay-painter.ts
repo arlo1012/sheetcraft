@@ -117,6 +117,7 @@ function paintRangeGroupsFill(
   groups: readonly (readonly SheetViewportRangeFragment[])[],
   color: string,
   alpha: number,
+  active: readonly SheetViewportRangeFragment[] = [],
 ): void {
   context.save();
   context.globalAlpha = alpha;
@@ -133,7 +134,12 @@ function paintRangeGroupsFill(
       }
     }
     if (paneRects.length === 0) continue;
-    const disjoint = unionDisjointRects(paneRects);
+    let disjoint = unionDisjointRects(paneRects);
+    // Leave the active cell in its original fill, even across frozen panes.
+    for (const cell of active) {
+      if (cell.paneId === paneId)
+        disjoint = disjoint.flatMap((rect) => subtractRect(rect, cell.rect));
+    }
     context.save();
     context.translate(frame.body.x, frame.body.y);
     context.beginPath();
@@ -302,7 +308,7 @@ export function paintSheetUnderlay(
     )
       return;
     if (groups.length) {
-      paintRangeGroupsFill(context, frame, groups, palette.actionPrimary, 0.08);
+      paintRangeGroupsFill(context, frame, groups, palette.actionPrimary, 0.08, state.activeRects);
     }
   }
 }
@@ -484,7 +490,7 @@ export function paintSheetForeground(
       }
     }
     if (state.activeRects?.length) {
-      if (!groups.some((group) => matchesActiveRange(group, state.activeRects!)))
+      if (!groups.length)
         paintRangeOutline(context, frame, state.activeRects, palette.actionPrimary, 1);
     }
   }
