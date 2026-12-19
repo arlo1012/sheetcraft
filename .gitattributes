@@ -11,3 +11,8 @@
 *.json text eol=lf
 *.md   text eol=lf
 docs/handoff/2026-10-10/evidence/**/*.log text eol=lf
+
+# These compiled catalogs pin the source bytes, including the Ecma line endings.
+packages/core/resources/shape-presets/presetShapeDefinitions.xml text eol=lf
+packages/core/resources/text-warps/ECMA-NOTICES.txt text eol=lf
+packages/core/resources/text-warps/presetTextWarpDefinitions.xml -text
