@@ -1,0 +1,24 @@
+# Formula explanation, text cleaning, and suggestions
+
+Import the client from model-client.ts. The workspace host owns model settings, the chosen cells, send approval, review of the reply, and any subsequent edit. Creating a client makes no request. Each method call sends one request.
+
+## Host contract
+
+| Call                              | Selected data sent                       | Validated result                                                    |
+| --------------------------------- | ---------------------------------------- | ------------------------------------------------------------------- |
+| explain(formulas, signal?)        | Formula source strings                   | One explanation per input, in order                                 |
+| clean(texts, signal?)             | Selected text strings                    | One replacement string per input, in order                          |
+| suggest("chart", cells, signal?)  | Selected string and finite number values | Chart type from column, bar, line, or pie, plus title and rationale |
+| suggest("report", cells, signal?) | Selected string and finite number values | Title, summary, and one to eight bullet strings                     |
+
+Resolve the selection in the host and pass its values explicitly. For explanations, pass formula source strings without reading the referenced cells for the request. Recheck the original selection before handling an asynchronous result. Render reply strings as text. Apply accepted cleaning values through the workbook command boundary as literal cell contents, including strings beginning with an equals sign. Use the original selection for any later chart or report action.
+
+The built-in transport uses fetch to post to the supplied OpenAI-compatible Chat Completions URL. A full URL ending in /chat/completions is used as provided. For a base such as http://localhost:1234/v1, the transport appends /chat/completions. The bare server origin uses /v1/chat/completions. A temporary key is passed in the Authorization header for that request. The module keeps configuration in memory for the client's lifetime. Keep client creation and key lifetime tied to the host connection settings. Browser CORS and mixed-content policy apply.
+
+## Custom adapter
+
+Pass createModelClient({ adapter }) with a trusted ModelAdapter. Implement complete({ system, input }, signal?) and return the assistant's JSON text. The input is the selected data serialized as JSON. The adapters own their connection settings. They receive no transport settings from the client.
+
+The system message describes the JSON schema and treats the cell contents as data. The client parses replies with exact field names, bounded text, and the original item count for explanations and cleaning. A malformed response or a model tool call produces a fixed diagnostic. The host can branch on ModelClientError.code and inspect the HTTP status for the built-in adapter.
+
+The loopback tests exercise the actual fetch request, cancellation, HTTP failures and redirect handling. Separate adapter tests check malformed replies, injected instructions and attempts to return ranges or actions.
