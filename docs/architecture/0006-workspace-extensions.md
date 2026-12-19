@@ -1,6 +1,6 @@
 # ADR 0006 — Workspace events and selection tools
 
-Status — first implementation
+Status — in use for the built-in workspace, reviewed operations and two declarative selection tools
 
 ## Ownership
 
@@ -32,8 +32,13 @@ intersection. Large edits can visit populated buckets without expanding every
 address. Invalidation follows both kinds of reference through the dependency
 chain, including references to empty cells.
 
-Edits without history use full invalidation. The controller excludes metadata
-changes, tables, merged cells, filters and conditional formatting.
+The command layer supplies the calculation invalidation mode. For targeted
+edits it requests at most 512 changed addresses, including dependencies on
+other sheets. Metadata changes can also invalidate volatile formulas. An
+explicit empty list means no affected formulas. A missing report, including
+an over-budget union across edits, requires measuring all candidate formulas
+or rebuilding row heights. Conditional formatting that affects geometry
+requires a full layout pass.
 Core tracks volatile or implicit inputs. It discards the whole cycle for possible spills,
 simulation tables, circular references and iterative calculation. Other commands,
 undo, redo and replacements continue to invalidate the entire automatic cycle.
@@ -90,7 +95,7 @@ unformatted numeric literals in one explicitly selected rectangle. It rejects
 active editors, unsaved note drafts, protected sheets, tables, filters, merged cells, validation and
 other unsupported metadata. Even a single edit next to a table can expand it.
 
-A new grant supersedes the previous one. Grants expire after 60 seconds.
+Reusing a task ID supersedes that task's previous grant. Grants expire after 60 seconds.
 Approval rechecks the active sheet, generation, revision, selection, rules and
 original values immediately before one batch command. A repeated approval on
 the same live grant returns its receipt. Undo restores the entire batch.
@@ -136,3 +141,28 @@ third-party JavaScript. Do not pass the component, grant, event bus, workbook
 or command executor to a model. Connecting a remote agent still requires a
 transport, authorization, explicit disclosure of any outbound data and a
 host-owned confirmation UI. No model or network service runs through this API.
+
+## Shipped integrations
+
+- [Workspace layouts](../features/extensions.md) use explicit Vue composition.
+  The session retains document state and history. The five optional controls
+  preload before switching. The built-in recovery action remains available
+  outside the replaceable controls. Layout selection expires on reload.
+- The [proofreading package](../../scripts/extensions/README.md) is trusted
+  first-party code loaded from the configured site. The host checks the hash,
+  compatibility, permissions and a sample response before replacing the worker.
+- [Selection plugins](../development/selection-plugin-sandbox.md) are data-only
+  declarations. A fixed interpreter in an isolated frame can receive a numeric
+  copy for statistics or request a truncation preview. It cannot approve a plan.
+- The [assistant](../features/assistant.md) and [numeric scripts](../features/number-script.md)
+  use separate grants for explicitly reviewed ranges. They accept a limited
+  set of ordinary cell styles and keep the styles on commit. Model requests
+  carry only the disclosed values or formula sources and, for suggestions,
+  range dimensions. The host retains target addresses and the approval decision.
+  [Office macros](../features/office-macro.md) instead request explicit read
+  and write rectangles. All three routes recheck the authorized input before
+  applying one undoable Core command.
+
+The current grid display caches are valid for the working revision. They
+reference mutable sheet data. Use a versioned workbook snapshot or a frozen
+selection for asynchronous processing, persistence and authorization.
