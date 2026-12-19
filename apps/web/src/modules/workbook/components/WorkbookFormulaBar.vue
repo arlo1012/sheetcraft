@@ -587,35 +587,44 @@ defineExpose({
 
     <div class="workbook-formula-bar__editor" :class="{ 'is-expanded': expanded }">
       <div class="workbook-formula-bar__leading-actions" :data-cell-edit-session="editSession.id">
-        <Eye
-          class="workbook-formula-bar__action"
-          :size="15"
-          role="button"
-          :tabindex="isComposing ? -1 : 0"
-          :aria-label="t(previewing ? 'formulaBar.showFormula' : 'formulaBar.previewResult')"
-          :title="t(previewing ? 'formulaBar.showFormula' : 'formulaBar.previewResult')"
-          :aria-pressed="previewing ?? false"
-          :aria-disabled="isComposing"
-          data-formula-preview-trigger
-          @mousedown.prevent
-          @click="togglePreview"
-          @keydown.enter.prevent="togglePreview"
-          @keydown.space.prevent="togglePreview"
-        />
-        <span
-          class="workbook-formula-bar__action workbook-formula-bar__fx"
-          role="button"
-          :tabindex="formulaToolsDisabled ? -1 : 0"
-          :aria-label="t('formulaTools.insertFunction')"
-          :title="t('formulaTools.insertFunction')"
-          :aria-disabled="formulaToolsDisabled"
-          aria-haspopup="dialog"
-          data-formula-insert-trigger
-          @click="openInsertFunction"
-          @keydown.enter.prevent="openInsertFunction"
-          @keydown.space.prevent="openInsertFunction"
-          >fx</span
+        <slot
+          name="formula-controls"
+          :previewing="previewing ?? false"
+          :composing="isComposing"
+          :disabled="formulaToolsDisabled"
+          :preview="togglePreview"
+          :insert="openInsertFunction"
         >
+          <Eye
+            class="workbook-formula-bar__action"
+            :size="15"
+            role="button"
+            :tabindex="isComposing ? -1 : 0"
+            :aria-label="t(previewing ? 'formulaBar.showFormula' : 'formulaBar.previewResult')"
+            :title="t(previewing ? 'formulaBar.showFormula' : 'formulaBar.previewResult')"
+            :aria-pressed="previewing ?? false"
+            :aria-disabled="isComposing"
+            data-formula-preview-trigger
+            @mousedown.prevent
+            @click="togglePreview"
+            @keydown.enter.prevent="togglePreview"
+            @keydown.space.prevent="togglePreview"
+          />
+          <span
+            class="workbook-formula-bar__action workbook-formula-bar__fx"
+            role="button"
+            :tabindex="formulaToolsDisabled ? -1 : 0"
+            :aria-label="t('formulaTools.insertFunction')"
+            :title="t('formulaTools.insertFunction')"
+            :aria-disabled="formulaToolsDisabled"
+            aria-haspopup="dialog"
+            data-formula-insert-trigger
+            @click="openInsertFunction"
+            @keydown.enter.prevent="openInsertFunction"
+            @keydown.space.prevent="openInsertFunction"
+            >fx</span
+          >
+        </slot>
       </div>
       <div class="workbook-formula-bar__formula">
         <template v-if="useRichText">

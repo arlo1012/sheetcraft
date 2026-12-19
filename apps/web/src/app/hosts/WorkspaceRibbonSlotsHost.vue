@@ -269,6 +269,14 @@ const ribbonStyle = computed(() => {
     :prefetch-formulas="loadFormulaToolbar"
     :inert="inertState.ribbonInert.value"
   >
+    <template v-if="$slots['quick-actions']" #quick-actions>
+      <slot
+        name="quick-actions"
+        :bold="ribbonStyle.bold === 'on'"
+        :italic="ribbonStyle.italic === 'on'"
+      />
+    </template>
+    <template #recovery><slot name="recovery" /></template>
     <template #home-tools="{ openDataTools }">
       <HomeFormatToolbar
         :open-data-tools="openDataTools"
@@ -909,6 +917,9 @@ const ribbonStyle = computed(() => {
         @reset="fileActions.requestReset"
         @history="fileActions.requestHistory"
       >
+        <template v-if="$slots['file-commands']" #file-commands="actions">
+          <slot name="file-commands" v-bind="actions" />
+        </template>
         <template #extra-menu-actions="{ close }">
           <XlsxFileActions
             :disabled="

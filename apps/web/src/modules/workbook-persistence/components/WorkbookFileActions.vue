@@ -41,6 +41,12 @@ const emit = defineEmits<{
 }>();
 defineSlots<{
   "extra-menu-actions"?: (props: { close: () => void }) => unknown;
+  "file-commands"?: (props: {
+    close: () => void;
+    save: () => void;
+    open: () => void;
+    backup: () => void;
+  }) => unknown;
 }>();
 const { t } = useAppI18n();
 const triggerRef = ref<HTMLButtonElement | null>(null);
@@ -183,41 +189,51 @@ function onFileChange(event: Event): void {
       :label="t('persistence.fileActions')"
       :aria-hidden="!open"
     >
-      <template v-if="canReset">
-        <MenuItem
-          data-workbook-file="original"
-          @select="runAfterClose(() => emit('exportOriginal'))"
-        >
-          <template #icon><Download :size="15" /></template>
-          {{ t("persistence.exportOriginal") }}
-        </MenuItem>
-        <MenuItem data-workbook-file="reload" @select="runAfterClose(() => emit('reload'))">
-          <template #icon><RotateCcw :size="15" /></template>
-          {{ t("persistence.retryOpen") }}
-        </MenuItem>
-      </template>
+      <slot
+        v-if="!canReset && $slots['file-commands']"
+        name="file-commands"
+        :close="closeMenu"
+        :save="() => runAfterClose(() => emit('save'))"
+        :open="chooseFile"
+        :backup="() => runAfterClose(() => emit('exportJson'))"
+      />
       <template v-else>
-        <MenuItem data-workbook-file="save" @select="runAfterClose(() => emit('save'))">
-          <template #icon><Save :size="15" /></template>
-          {{ t("persistence.save") }}
+        <template v-if="canReset">
+          <MenuItem
+            data-workbook-file="original"
+            @select="runAfterClose(() => emit('exportOriginal'))"
+          >
+            <template #icon><Download :size="15" /></template>
+            {{ t("persistence.exportOriginal") }}
+          </MenuItem>
+          <MenuItem data-workbook-file="reload" @select="runAfterClose(() => emit('reload'))">
+            <template #icon><RotateCcw :size="15" /></template>
+            {{ t("persistence.retryOpen") }}
+          </MenuItem>
+        </template>
+        <template v-else>
+          <MenuItem data-workbook-file="save" @select="runAfterClose(() => emit('save'))">
+            <template #icon><Save :size="15" /></template>
+            {{ t("persistence.save") }}
+          </MenuItem>
+          <MenuSeparator />
+        </template>
+        <MenuItem data-workbook-file="import" @select="chooseFile">
+          <template #icon><Upload :size="15" /></template>
+          {{ t(canReset ? "persistence.importBackup" : "persistence.importJson") }}
         </MenuItem>
-        <MenuSeparator />
-      </template>
-      <MenuItem data-workbook-file="import" @select="chooseFile">
-        <template #icon><Upload :size="15" /></template>
-        {{ t(canReset ? "persistence.importBackup" : "persistence.importJson") }}
-      </MenuItem>
-      <template v-if="canReset">
-        <MenuItem danger data-workbook-file="reset" @select="runAfterClose(() => emit('reset'))">
-          <template #icon><FilePlus2 :size="15" /></template>
-          {{ t("persistence.resetBlank") }}
+        <template v-if="canReset">
+          <MenuItem danger data-workbook-file="reset" @select="runAfterClose(() => emit('reset'))">
+            <template #icon><FilePlus2 :size="15" /></template>
+            {{ t("persistence.resetBlank") }}
+          </MenuItem>
+          <MenuSeparator />
+        </template>
+        <MenuItem data-workbook-file="export" @select="runAfterClose(() => emit('exportJson'))">
+          <template #icon><Download :size="15" /></template>
+          {{ t("persistence.exportJson") }}
         </MenuItem>
-        <MenuSeparator />
       </template>
-      <MenuItem data-workbook-file="export" @select="runAfterClose(() => emit('exportJson'))">
-        <template #icon><Download :size="15" /></template>
-        {{ t("persistence.exportJson") }}
-      </MenuItem>
       <slot name="extra-menu-actions" :close="closeMenu" />
       <template v-if="!canReset">
         <MenuSeparator />
@@ -242,7 +258,8 @@ function onFileChange(event: Event): void {
 .workbook-file-actions {
   display: flex;
   align-items: center;
-  min-width: 0;
+  flex: none;
+  max-width: min(320px, 40vw);
   gap: 8px;
   font-size: var(--sheetcraft-font-size-body-medium);
   line-height: var(--sheetcraft-line-height-body-medium);
@@ -274,6 +291,7 @@ function onFileChange(event: Event): void {
 
   &__notice {
     display: inline-flex;
+    overflow: hidden;
     align-items: center;
     gap: 4px;
     color: var(--sheetcraft-status-warning);

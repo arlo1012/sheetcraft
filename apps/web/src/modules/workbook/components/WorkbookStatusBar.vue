@@ -204,29 +204,37 @@ onBeforeUnmount(() => {
             </div>
           </dl>
         </slot>
-        <WorkbookViewControls
-          class="workbook-status-bar__view-controls"
+        <slot
+          name="view-controls"
           :zoom="zoom"
-          :view-mode="viewMode"
-          :eye-comfort-enabled="eyeComfortEnabled"
-          :fullscreen="fullscreen"
-          :fullscreen-available="fullscreenAvailable"
-          :actions="viewActions"
+          :set-zoom="viewActions.setZoom"
+          :grid-lines="showGridLines"
+          :toggle-grid="() => (showGridLines = !showGridLines)"
         >
-          <template #display-settings>
-            <WorkbookDisplaySettings
-              v-model:show-headers="showHeaders"
-              v-model:show-grid-lines="showGridLines"
-              v-model:show-axis-quick-tools="showAxisQuickTools"
-            />
-          </template>
-          <template #highlight>
-            <SheetHighlightControl
-              v-model:highlight-enabled="highlightEnabled"
-              v-model:highlight-color="highlightColor"
-            />
-          </template>
-        </WorkbookViewControls>
+          <WorkbookViewControls
+            class="workbook-status-bar__view-controls"
+            :zoom="zoom"
+            :view-mode="viewMode"
+            :eye-comfort-enabled="eyeComfortEnabled"
+            :fullscreen="fullscreen"
+            :fullscreen-available="fullscreenAvailable"
+            :actions="viewActions"
+          >
+            <template #display-settings>
+              <WorkbookDisplaySettings
+                v-model:show-headers="showHeaders"
+                v-model:show-grid-lines="showGridLines"
+                v-model:show-axis-quick-tools="showAxisQuickTools"
+              />
+            </template>
+            <template #highlight>
+              <SheetHighlightControl
+                v-model:highlight-enabled="highlightEnabled"
+                v-model:highlight-color="highlightColor"
+              />
+            </template>
+          </WorkbookViewControls>
+        </slot>
       </div>
     </div>
   </footer>

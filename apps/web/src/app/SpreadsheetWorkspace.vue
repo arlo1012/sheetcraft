@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from "vue";
 import { createWorkspaceExtensions } from "./workspace-extensions";
+import { useWorkspaceLayout, workspaceLayout } from "./composables/useWorkspaceLayout";
+import WorkspaceLayoutBoundary from "./hosts/WorkspaceLayoutBoundary.vue";
+import CompactSelectionStatistics from "../modules/workbook/components/CompactSelectionStatistics.vue";
 import { Files, Puzzle, Sparkles, Users } from "lucide-vue-next";
 import type { AssistantPurpose } from "../modules/ai-assistant/assistant-selection";
 import MenuItem from "../shared/menu/MenuItem.vue";
@@ -1054,6 +1057,32 @@ const extensions = createWorkspaceExtensions(workspaceRuntime, {
     !selectedShapeObjectPaths.value.length,
 });
 const workspaceTool = ref<WorkspaceTool>();
+const CompactToolbar = defineAsyncComponent(() => import("./compact/CompactToolbar.vue"));
+const CompactFormulaControls = defineAsyncComponent(
+  () => import("./compact/CompactFormulaControls.vue"),
+);
+const CompactFileCommands = defineAsyncComponent(() => import("./compact/CompactFileCommands.vue"));
+const CompactWatchWindow = defineAsyncComponent(() => import("./compact/CompactWatchWindow.vue"));
+const CompactStatusControls = defineAsyncComponent(
+  () => import("./compact/CompactStatusControls.vue"),
+);
+const layout = useWorkspaceLayout({
+  defer: () =>
+    cellEditSession.state.composing || (sheetGridRef.value?.hasActivePictureCrop() ?? false),
+  canSwitch: () =>
+    !isWorkspaceBusy() &&
+    !imageBusy.value &&
+    !hasPendingEdits() &&
+    !workspaceRuntime.coordinator.hasActiveEdit() &&
+    !selectionDragging.value,
+  notify: (reason) => workspaceRuntime.notify("warning", t(`extensions.layout.${reason}`)),
+});
+const compact = layout.current;
+function resetLayout() {
+  void layout.apply(workspaceLayout(false)).then((ok) => {
+    if (ok) void nextTick(focusCellEditor);
+  });
+}
 function openAssistantSelection(purpose: AssistantPurpose) {
   if (workspaceTool.value !== "assistant") throw new Error("closed");
   const instance = extensions.authorize(
@@ -1166,9 +1195,55 @@ defineExpose({ extensions });
       :xlsx-actions="xlsxActions"
       :csv-actions="csvActions"
     >
+      <template v-if="compact.toolbar" #quick-actions="{ bold, italic }">
+        <WorkspaceLayoutBoundary @failed="layout.recover">
+          <CompactToolbar
+            :can-undo="canUndo"
+            :can-redo="canRedo"
+            :can-format="
+              controller.isFormattingSupported.value && !inertState.protectedFormatting.value
+            "
+            :bold="bold"
+            :italic="italic"
+            :watching="formulaTools.watchWindowVisible.value"
+            :data-cell-edit-session="cellEditSession.id"
+            @undo="undo"
+            @redo="redo"
+            @bold="cellErrorBridge.applyCellOrSelectionStyle({ bold: !bold })"
+            @italic="cellErrorBridge.applyCellOrSelectionStyle({ italic: !italic })"
+            @watch="formulaTools.toggleWatchWindow()"
+            @search="findAndGoTo.openFind('find')"
+          />
+        </WorkspaceLayoutBoundary>
+      </template>
+      <template v-if="compact.menu" #file-commands="{ save, open, backup, close }">
+        <WorkspaceLayoutBoundary @failed="layout.recover">
+          <CompactFileCommands
+            @save="save"
+            @open="open"
+            @backup="backup"
+            @documents="openWorkspaceTool('documents', close)"
+          />
+        </WorkspaceLayoutBoundary>
+      </template>
+      <template #recovery>
+        <button
+          v-if="layout.active.value"
+          type="button"
+          data-workspace-restore
+          class="spreadsheet-workspace__restore"
+          @click="resetLayout"
+        >
+          {{ t("extensions.restore") }}
+        </button>
+      </template>
       <template #workspace-actions="{ close }">
         <MenuSeparator />
-        <MenuItem data-workspace-tool="documents" @select="openWorkspaceTool('documents', close)">
+        <MenuItem
+          v-if="!compact.menu || fileActions.canReset.value"
+          data-workspace-tool="documents"
+          @select="openWorkspaceTool('documents', close)"
+        >
           <template #icon><Files :size="15" /></template>
           {{ t("extensions.documents") }}
         </MenuItem>
@@ -1343,7 +1418,22 @@ defineExpose({ extensions });
         @update-previewing="formulaEditor.previewing.value = $event"
         @open-formula-editor="formulaEditor.open"
         @open-insert-function="formulaInsertVisible = true"
-      />
+      >
+        <template
+          v-if="compact.formula"
+          #formula-controls="{ previewing, composing, disabled, preview, insert }"
+        >
+          <WorkspaceLayoutBoundary @failed="layout.recover">
+            <CompactFormulaControls
+              :previewing="previewing"
+              :composing="composing"
+              :disabled="disabled"
+              @preview="preview"
+              @insert="insert"
+            />
+          </WorkspaceLayoutBoundary>
+        </template>
+      </WorkbookFormulaBar>
       <div
         class="spreadsheet-workspace__grid"
         :class="{ 'is-eye-comfort': viewState.eyeComfortEnabled.value }"
@@ -1565,7 +1655,22 @@ defineExpose({ extensions });
           :picture-pane-handlers="pictureFormat.picturePaneHandlers.value"
           :chart-layout-preview="chartsController.chartLayoutPreview.value"
           :watch-window="gridBridge.watchWindowHostProps.value"
-        />
+        >
+          <template v-if="compact.watch" #watch-window="{ panel }">
+            <WorkspaceLayoutBoundary @failed="layout.recover">
+              <CompactWatchWindow
+                :rows="panel.rows"
+                :selection-label="panel.selectionLabel"
+                :disabled="panel.disabled"
+                :edit-session-id="panel.editSessionId"
+                :on-add-watch="panel.onAddWatch"
+                @navigate="panel.onNavigateWatch"
+                @delete="panel.onDeleteWatch"
+                @close="panel.onClose"
+              />
+            </WorkspaceLayoutBoundary>
+          </template>
+        </WorkspaceSidePanesHost>
       </div>
     </template>
     <WorkbookStatusBar
@@ -1592,6 +1697,19 @@ defineExpose({ extensions });
       :active-sheet-id="session.workbook.activeSheetId"
       :selection-summary="activeSelectionSummary"
     >
+      <template v-if="compact.status" #selection-summary="{ statistics, copiedKey, copy }">
+        <CompactSelectionStatistics :statistics="statistics" :copied-key="copiedKey" @copy="copy" />
+      </template>
+      <template v-if="compact.status" #view-controls="{ zoom, setZoom, gridLines, toggleGrid }">
+        <WorkspaceLayoutBoundary @failed="layout.recover">
+          <CompactStatusControls
+            :zoom="zoom"
+            :grid-lines="gridLines"
+            @zoom="setZoom"
+            @toggle-grid="toggleGrid"
+          />
+        </WorkspaceLayoutBoundary>
+      </template>
       <template #horizontal-scrollbar>
         <SheetHorizontalScrollbar
           :key="activeSheet.id"
@@ -1624,6 +1742,7 @@ defineExpose({ extensions });
   <WorkspaceToolsHost
     v-if="workspaceTool"
     :tool="workspaceTool"
+    :layout="layout"
     :open-assistant-selection="openAssistantSelection"
     :documents="documentOptions"
     @history="fileActions.requestHistory"
@@ -1702,6 +1821,21 @@ defineExpose({ extensions });
   }
   &__image-input {
     display: none;
+  }
+  &__restore {
+    flex: none;
+    margin: 3px 6px;
+    padding: 0 8px;
+    background: var(--sheetcraft-surface-button-secondary);
+    color: var(--sheetcraft-text-secondary);
+    font-size: var(--sheetcraft-font-size-body-small);
+    border: 1px solid var(--sheetcraft-border-control);
+    border-radius: var(--sheetcraft-radius-small);
+    cursor: pointer;
+    white-space: nowrap;
+    &:hover {
+      background: var(--sheetcraft-surface-button-secondary-hover);
+    }
   }
 
   &__sheet {

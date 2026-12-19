@@ -242,16 +242,17 @@ export type {
     :select-handler="picturePaneHandlers.select"
     :close-handler="picturePaneHandlers.close"
   />
-  <WatchWindowPane
-    v-if="watchWindow?.visible"
-    :visible="watchWindow.visible"
-    :rows="watchWindow.rows"
-    :selection-label="watchWindow.selectionLabel"
-    :disabled="watchWindow.disabled"
-    :edit-session-id="watchWindow.editSessionId"
-    :on-add-watch="watchWindow.onAddWatch"
-    @delete="watchWindow.onDeleteWatch"
-    @navigate="watchWindow.onNavigateWatch"
-    @close="watchWindow.onClose"
-  />
+  <slot v-if="watchWindow?.visible" name="watch-window" :panel="watchWindow">
+    <WatchWindowPane
+      :visible="watchWindow.visible"
+      :rows="watchWindow.rows"
+      :selection-label="watchWindow.selectionLabel"
+      :disabled="watchWindow.disabled"
+      :edit-session-id="watchWindow.editSessionId"
+      :on-add-watch="watchWindow.onAddWatch"
+      @delete="watchWindow.onDeleteWatch"
+      @navigate="watchWindow.onNavigateWatch"
+      @close="watchWindow.onClose"
+    />
+  </slot>
 </template>

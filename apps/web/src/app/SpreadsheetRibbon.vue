@@ -34,7 +34,13 @@ type PanelSlots = {
   }) => unknown;
 };
 
-defineSlots<PanelSlots & { "file-actions"?: () => unknown }>();
+defineSlots<
+  PanelSlots & {
+    "file-actions"?: () => unknown;
+    "quick-actions"?: () => unknown;
+    recovery?: () => unknown;
+  }
+>();
 </script>
 
 <template>
@@ -45,7 +51,9 @@ defineSlots<PanelSlots & { "file-actions"?: () => unknown }>();
   >
     <div class="spreadsheet-ribbon__categories">
       <nav class="spreadsheet-ribbon__category-list" :aria-label="t('ribbon.categories')">
+        <slot v-if="$slots['quick-actions']" name="quick-actions" />
         <div
+          v-else
           ref="tabList"
           class="spreadsheet-ribbon__tabs"
           role="tablist"
@@ -84,9 +92,11 @@ defineSlots<PanelSlots & { "file-actions"?: () => unknown }>();
         </div>
         <slot name="file-actions" />
       </nav>
+      <slot name="recovery" />
       <LocaleSwitcher />
     </div>
     <section
+      v-if="!$slots['quick-actions']"
       :id="`${tabId}-panel`"
       class="spreadsheet-ribbon__panel"
       role="tabpanel"
@@ -128,6 +138,22 @@ defineSlots<PanelSlots & { "file-actions"?: () => unknown }>();
   &__tabs {
     display: flex;
     align-items: stretch;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  @media (max-width: 620px) {
+    &__categories:has([data-workspace-restore]) {
+      flex: none;
+      flex-wrap: wrap;
+      .spreadsheet-ribbon__category-list {
+        flex: 0 0 100%;
+        height: 30px;
+        box-sizing: border-box;
+        border-bottom: 1px solid var(--sheetcraft-border-subtle);
+      }
+    }
   }
 
   &__panel {
