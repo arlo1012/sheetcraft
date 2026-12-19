@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FloatingObjectSelectionToolbar from "../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue";
 import type { PictureContextSourceAction } from "../picture-context-source-action";
 import {
   computed,
@@ -93,9 +94,6 @@ import {
 } from "../../../shared/sheet-input/pointer-session";
 const SheetFloatingImageToolbar = defineAsyncComponent(
   () => import("./SheetFloatingImageToolbar.vue"),
-);
-const FloatingObjectSelectionToolbar = defineAsyncComponent(
-  () => import("../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue"),
 );
 const SheetFloatingImageCropOverlay = defineAsyncComponent(
   () => import("./SheetFloatingImageCropOverlay.vue"),

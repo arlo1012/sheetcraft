@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import FloatingObjectSelectionToolbar from "../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue";
 import type {
   PictureContextMenuActions,
   PictureContextSourceAction,
 } from "../picture-context-source-action";
 import {
   computed,
-  defineAsyncComponent,
   markRaw,
   nextTick,
   onBeforeUnmount,
@@ -63,9 +63,6 @@ import {
 import SheetFramedPictureSelection from "./SheetFramedPictureSelection.vue";
 import SheetPictureGroupToolbar from "./SheetPictureGroupToolbar.vue";
 import PictureContextMenu from "./PictureContextMenu.vue";
-const FloatingObjectSelectionToolbar = defineAsyncComponent(
-  () => import("../../../shared/sheet-objects/FloatingObjectSelectionToolbar.vue"),
-);
 import { getPictureViewportFragments } from "../picture-viewport-fragments";
 import {
   arrangeOwnedPictureSelection,

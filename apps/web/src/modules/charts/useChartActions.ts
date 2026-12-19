@@ -34,6 +34,7 @@ import { reconcileChartRangeSeriesForRange } from "@sheetcraft/core/chart-range-
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import { resolveRangeReference } from "../../shared/range-reference/formatRangeReference";
 import { preflightChartDataTable } from "./chart-data-table-preflight";
+import { createChartOption } from "./chart-option";
 import {
   applyChartDesignIntent,
   normalizeChartInsertIntent,
@@ -446,10 +447,7 @@ export function useChartActions(options: {
         error.value = true;
         return;
       }
-      const [{ createChartOption }] = await Promise.all([
-        import("./chart-option"),
-        import("./chart-runtime"),
-      ]);
+      await import("./chart-runtime");
       if (!isCurrent(target) || !allowed(target.sheet)) return;
       createChartOption(next.chart, data, { ...next, theme: target.workbook.theme });
       preflightChartDataTable(next.chart, data, { ...next, theme: target.workbook.theme }, rawData);

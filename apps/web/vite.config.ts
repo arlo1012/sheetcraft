@@ -63,7 +63,8 @@ export default defineConfig({
             },
             {
               name: "sheet-core",
-              test: /packages[\\/]core[\\/]dist[\\/]/,
+              // Optional collaboration and script entrypoints follow their own consumers.
+              test: /packages[\\/]core[\\/]dist[\\/](?!(?:collaboration|automation)[\\/])/,
               priority: 18,
             },
             {
@@ -83,7 +84,8 @@ export default defineConfig({
             },
             {
               name: "workspace-controllers",
-              test: /apps[\\/]web[\\/]src[\\/]app[\\/](?:composables|hosts)[\\/]/,
+              // Group persistent hosts without pulling their async dialogs into the first page.
+              test: /apps[\\/]web[\\/]src[\\/]app[\\/](?:composables[\\/]|hosts[\\/]\w+Host\.vue)/,
               priority: 13,
             },
           ],

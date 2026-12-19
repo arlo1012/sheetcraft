@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TableStyleGallery from "../../modules/table-styles/components/TableStyleGallery.vue";
+import TableStylesMenu from "../../modules/table-styles/components/TableStylesMenu.vue";
 import { computed, defineAsyncComponent, ref } from "vue";
 import { canUseSheetPermission, isPictureGroup } from "@sheetcraft/core";
 import type { CellAddress, CellRange, Sheet } from "@sheetcraft/core/workbook";
@@ -88,9 +90,6 @@ const PivotAnalysisToolbar = defineAsyncComponent(
 const PivotDesignToolbar = defineAsyncComponent(
   () => import("../../modules/pivot-tables/components/PivotDesignToolbar.vue"),
 );
-const TableStyleGallery = defineAsyncComponent(
-  () => import("../../modules/table-styles/components/TableStyleGallery.vue"),
-);
 const SlicerToolbar = defineAsyncComponent(
   () => import("../../modules/slicers/components/SlicerToolbar.vue"),
 );
@@ -114,9 +113,6 @@ const PageWatermarkMenu = defineAsyncComponent(
 );
 const PageToolbar = defineAsyncComponent(
   () => import("../../modules/page-layout/components/PageToolbar.vue"),
-);
-const TableStylesMenu = defineAsyncComponent(
-  () => import("../../modules/table-styles/components/TableStylesMenu.vue"),
 );
 
 const props = defineProps<{
