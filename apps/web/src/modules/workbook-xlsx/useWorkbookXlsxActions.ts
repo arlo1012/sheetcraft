@@ -14,7 +14,7 @@ import {
 } from "./prepareImportedXlsxImages";
 import type { useWorkbookPersistence } from "../workbook-persistence/useWorkbookPersistence";
 import { prepareXlsxImages, assertXlsxPictureGeometrySupport } from "./prepareXlsxImages";
-import type { XlsxCompatibilityReport } from "./xlsxWorkerProtocol";
+import type { XlsxCompatibilityIssue, XlsxCompatibilityReport } from "./xlsxWorkerProtocol";
 import {
   createWorkbookXlsxWorker,
   createXlsxWorkerRunner,
@@ -53,6 +53,7 @@ type PendingImport = {
   images: readonly ImageAsset[];
   workbookAtStart: Workbook;
   revisionAtStart: number;
+  extensionLosses: readonly XlsxCompatibilityIssue[];
 };
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -100,6 +101,7 @@ export function useWorkbookXlsxActions(options: {
   const report = shallowRef<XlsxCompatibilityReport>();
   const pendingExport = shallowRef<{ bytes: Uint8Array; filename: string }>();
   const pendingImport = shallowRef<PendingImport>();
+  const extensionLossesByWorkbook = new Map<string, readonly XlsxCompatibilityIssue[]>();
   const workerFactory = options.workerFactory ?? createWorkbookXlsxWorker;
   const workerRunner = createXlsxWorkerRunner(workerFactory);
   const download = options.download ?? downloadXlsx;
@@ -349,6 +351,9 @@ export function useWorkbookXlsxActions(options: {
         images,
         workbookAtStart,
         revisionAtStart,
+        extensionLosses: response.report.issues.filter(
+          (issue) => issue.severity === "warning" && issue.code === "worksheet-extension-omitted",
+        ),
       } satisfies PendingImport;
       if (!canApplyImport(pending)) {
         report.value = undefined;
@@ -408,9 +413,11 @@ export function useWorkbookXlsxActions(options: {
       return;
     }
     if (!prepare()) return;
-    const snapshot: WorkbookSnapshot = serializeWorkbook(options.getWorkbook());
+    const workbook = options.getWorkbook();
+    const snapshot: WorkbookSnapshot = serializeWorkbook(workbook);
+    const extensionLosses = extensionLossesByWorkbook.get(workbook.id);
     const requestId = `xlsx-export-${++requestNumber}`;
-    const filename = password ? "workbook-encrypted.xlsx" : "workbook.xlsx";
+    const filename = `workbook${password ? "-encrypted" : ""}${extensionLosses ? "-copy" : ""}.xlsx`;
     startOperation();
     const controller = new AbortController();
     abortController = controller;
@@ -455,7 +462,9 @@ export function useWorkbookXlsxActions(options: {
       );
       clearTimeout(timeout);
       if (disposed || response.type !== "encode") return;
-      report.value = response.report;
+      report.value = extensionLosses
+        ? { issues: [...response.report.issues, ...extensionLosses] }
+        : response.report;
       if (hasBlockingIssue(response.report)) {
         if (
           !setNumericTotalsFailure(response.report) &&
@@ -469,7 +478,7 @@ export function useWorkbookXlsxActions(options: {
         return;
       }
       const bytes = new Uint8Array(response.bytes);
-      if (response.report.issues.some((issue) => issue.severity === "warning")) {
+      if (report.value.issues.some((issue) => issue.severity === "warning")) {
         pendingExport.value = { bytes, filename };
         confirmation.value = "export";
         return;
@@ -540,6 +549,9 @@ export function useWorkbookXlsxActions(options: {
       }
       await options.persistence.replaceDocument(pending.workbook);
       if (!disposed) {
+        if (pending.extensionLosses.length)
+          extensionLossesByWorkbook.set(pending.workbook.id, pending.extensionLosses);
+        else extensionLossesByWorkbook.delete(pending.workbook.id);
         report.value = undefined;
         feedback.value = options.persistence.error?.value
           ? { key: "xlsx.feedback.importedUnsaved", error: true }

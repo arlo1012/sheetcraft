@@ -80,6 +80,7 @@ import {
 import { XlsxCompatibilityError, type XlsxDecodeResult } from "./types.js";
 import { readWorkbookCalculationSettings } from "./workbook-calculation.js";
 import { readXlsxWorkbookTheme } from "./workbook-theme.js";
+import { reportUnknownWorksheetExtensions } from "./worksheet-extensions.js";
 
 function workbookId(): string {
   const runtimeCrypto = (globalThis as unknown as { crypto?: { randomUUID?: () => string } })
@@ -351,6 +352,11 @@ export async function decodeWithNativeXlsx(
     );
   const nativeData = readNativeWorkbook(pkg);
   if (nativeData.sheets.length === 0) throw new Error("The workbook contains no worksheets.");
+  reportUnknownWorksheetExtensions(
+    pkg,
+    nativeData.sheets.map(({ name }) => name),
+    report,
+  );
   const rawSparklines = readXlsxSparklines(
     pkg,
     nativeData.sheets.map((sheet) => sheet.name),

@@ -30,7 +30,8 @@ export type XlsxCompatibilityCode =
   | "picture-geometry-approximated"
   | "date-normalized"
   | "cell-value-omitted"
-  | "feature-omitted";
+  | "feature-omitted"
+  | "worksheet-extension-omitted";
 
 export type XlsxCompatibilityIssue = Readonly<{
   code: XlsxCompatibilityCode;

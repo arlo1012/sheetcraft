@@ -897,6 +897,7 @@ export const enUS = {
         dateNormalized: "Date values will be normalized",
         cellValueOmitted: "Cell values cannot be retained",
         featureOmitted: "Workbook features cannot be retained",
+        worksheetExtensionOmitted: "Worksheet extensions and their associations cannot be retained",
       },
     },
     confirm: {

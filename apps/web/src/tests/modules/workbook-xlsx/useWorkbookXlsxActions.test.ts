@@ -150,6 +150,70 @@ describe("useWorkbookXlsxActions", () => {
     fixture.scope.stop();
   });
 
+  test("confirms the loss of a worksheet extension before downloading a separate copy", async () => {
+    const imported = serializeWorkbook(
+      createWorkbook({ id: "import-with-extension", sheetId: "data" }),
+    );
+    const originalBytes = new Uint8Array([7, 8, 9]);
+    const report = {
+      issues: [
+        {
+          code: "worksheet-extension-omitted",
+          severity: "warning" as const,
+          count: 1,
+          locations: ["Data.extLst[urn:vendor:config].state → xl/worksheets/vendor.xml"],
+        },
+      ],
+    };
+    const fixture = mountActions(
+      createWorkerFactory((request, worker) => {
+        response(
+          worker,
+          request.type === "decode"
+            ? { id: request.id, ok: true, type: "decode", snapshot: imported, report }
+            : {
+                id: request.id,
+                ok: true,
+                type: "encode",
+                bytes: new Uint8Array([1, 2]).buffer,
+                report: emptyReport(),
+              },
+        );
+      }),
+    );
+    await fixture.actions.importXlsx({
+      size: originalBytes.byteLength,
+      arrayBuffer: async () => originalBytes.slice().buffer,
+    });
+    expect(fixture.actions.report.value).toEqual(report);
+    await fixture.actions.confirm();
+    const current = serializeWorkbook(fixture.getWorkbook());
+    expect(current.id).toBe(imported.id);
+
+    await fixture.actions.exportXlsx();
+    expect(fixture.actions.confirmation.value).toBe("export");
+    expect(fixture.actions.report.value).toEqual(report);
+    expect(fixture.download).not.toHaveBeenCalled();
+    fixture.actions.cancel();
+    expect(fixture.download).not.toHaveBeenCalled();
+    expect(serializeWorkbook(fixture.getWorkbook())).toEqual(current);
+    expect(originalBytes).toEqual(new Uint8Array([7, 8, 9]));
+
+    await fixture.actions.exportXlsx();
+    await fixture.actions.confirm();
+    expect(fixture.download).toHaveBeenCalledExactlyOnceWith(
+      new Uint8Array([1, 2]),
+      "workbook-copy.xlsx",
+    );
+
+    const another = createWorkbook({ id: "unrelated", sheetId: "data" });
+    await fixture.replaceDocument(another);
+    await fixture.actions.exportXlsx();
+    expect(fixture.actions.confirmation.value).toBeUndefined();
+    expect(fixture.download).toHaveBeenLastCalledWith(new Uint8Array([1, 2]), "workbook.xlsx");
+    fixture.scope.stop();
+  });
+
   test("rejects a stale decoded import before it can replace the document", async () => {
     const snapshot = serializeWorkbook(createTestWorkbook());
     const fixture = mountActions(

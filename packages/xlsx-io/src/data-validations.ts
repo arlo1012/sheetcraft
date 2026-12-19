@@ -1,10 +1,15 @@
 import { parseFormulaReference } from "@sheetcraft/core/formula";
 import type { CellRange, SheetDataValidation } from "@sheetcraft/core/workbook";
-import { XMLParser } from "fast-xml-parser";
 import { cellAddressLabel, rangesIntersect } from "./codec-shared.js";
 import { appendNativeWorksheetExtension } from "./native/worksheet-order.js";
 import { xlsxFormula } from "./native/writer-formulas.js";
-import { MAIN_NS, type XmlNode } from "./pivot-xml.js";
+import {
+  parseWorksheetXml,
+  splitXmlName,
+  worksheetXmlAttribute as attribute,
+  worksheetXmlChildren as children,
+  type WorksheetXmlElement as Element,
+} from "./native/worksheet-xml.js";
 import { escapeXml as encodeXml } from "./xml-text.js";
 
 export type XlsxDataValidation = Omit<SheetDataValidation, "id">;
@@ -13,7 +18,6 @@ const VALIDATION_EXTENSION = "{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}";
 const X14_NS = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const XM_NS = "http://schemas.microsoft.com/office/excel/2006/main";
 const REVISION_NS = "http://schemas.microsoft.com/office/spreadsheetml/2014/revision";
-const STRICT_MAIN_NS = "http://purl.oclc.org/ooxml/spreadsheetml/main";
 const VALIDATION_TYPES = /^(whole|decimal|list|date|time|textLength|custom)$/;
 const OPERATORS =
   /^(between|notBetween|equal|notEqual|greaterThan|lessThan|greaterThanOrEqual|lessThanOrEqual)$/;
@@ -34,54 +38,8 @@ const RULE_ATTRIBUTES = new Set([
 ]);
 const STANDARD_RULE_ATTRIBUTES = new Set([...RULE_ATTRIBUTES, "sqref"]);
 const NO_ATTRIBUTES = new Set<string>();
-const parser = new XMLParser({
-  ignoreAttributes: false,
-  parseAttributeValue: false,
-  parseTagValue: false,
-  trimValues: false,
-  stopNodes: ["*.sheetData"],
-});
-
-type Element = {
-  name: string;
-  namespace: string | undefined;
-  bindings: ReadonlyMap<string, string>;
-  node: XmlNode;
-};
-
 type ReadResult = { values: XlsxDataValidation[]; unsupported: boolean };
 const empty = (): ReadResult => ({ values: [], unsupported: false });
-
-function splitName(name: string): [prefix: string, local: string] {
-  const separator = name.indexOf(":");
-  return separator < 0 ? ["", name] : [name.slice(0, separator), name.slice(separator + 1)];
-}
-
-function elements(node: XmlNode, inherited: ReadonlyMap<string, string>): Element[] {
-  return Object.entries(node).flatMap(([qualified, value]) => {
-    if (qualified.startsWith("@_") || qualified.startsWith("#") || qualified.startsWith("?"))
-      return [];
-    return (Array.isArray(value) ? value : [value]).map((item) => {
-      const node = item && typeof item === "object" ? (item as XmlNode) : { "#text": item };
-      const bindings = new Map(inherited);
-      for (const [key, value] of Object.entries(node)) {
-        if (key === "@_xmlns") bindings.set("", String(value));
-        else if (key.startsWith("@_xmlns:")) bindings.set(key.slice(8), String(value));
-      }
-      const [prefix, name] = splitName(qualified);
-      return { name, namespace: bindings.get(prefix) ?? (prefix ? undefined : ""), bindings, node };
-    });
-  });
-}
-
-function children(element: Element): Element[] {
-  return elements(element.node, element.bindings);
-}
-
-function attribute(element: Element, name: string): string | undefined {
-  const value = element.node["@_" + name];
-  return typeof value === "string" ? value : undefined;
-}
 
 function text(element: Element): string {
   return String(element.node["#text"] ?? "");
@@ -94,7 +52,7 @@ function hasUnmodeledAttributes(
 ): boolean {
   return Object.keys(element.node).some((key) => {
     if (!key.startsWith("@_") || key === "@_xmlns" || key.startsWith("@_xmlns:")) return false;
-    const [prefix, name] = splitName(key.slice(2));
+    const [prefix, name] = splitXmlName(key.slice(2));
     if (!prefix) return !allowed.has(name);
     return !(ignoreRevisionId && name === "uid" && element.bindings.get(prefix) === REVISION_NS);
   });
@@ -301,12 +259,7 @@ function comparableRule(rule: XlsxDataValidation): string {
 
 export function readXlsxDataValidations(xml: string): ReadResult {
   if (!/dataValidations|CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF/i.test(xml)) return empty();
-  const root = elements(parser.parse(xml) as XmlNode, new Map()).find(
-    ({ name, namespace }) =>
-      name === "worksheet" &&
-      namespace !== undefined &&
-      [MAIN_NS, STRICT_MAIN_NS, ""].includes(namespace),
-  );
+  const root = parseWorksheetXml(xml);
   if (!root) return empty();
   const ordinary = empty();
   const extended = empty();

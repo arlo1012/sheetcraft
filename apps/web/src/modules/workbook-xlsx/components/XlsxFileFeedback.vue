@@ -51,6 +51,7 @@ const issueLabels: Readonly<Record<string, MessageKey>> = {
   "date-normalized": "xlsx.report.issues.dateNormalized",
   "cell-value-omitted": "xlsx.report.issues.cellValueOmitted",
   "feature-omitted": "xlsx.report.issues.featureOmitted",
+  "worksheet-extension-omitted": "xlsx.report.issues.worksheetExtensionOmitted",
 };
 
 const groupedIssues = computed<readonly GroupedXlsxIssue[]>(() => {

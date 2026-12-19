@@ -861,6 +861,7 @@ export const zhCN = {
         dateNormalized: "日期值将被规范化",
         cellValueOmitted: "单元格值无法保留",
         featureOmitted: "部分工作簿功能无法保留",
+        worksheetExtensionOmitted: "部分工作表扩展及其关联无法保留",
       },
     },
     confirm: {
