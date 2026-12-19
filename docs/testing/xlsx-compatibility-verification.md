@@ -1,0 +1,38 @@
+# XLSX 原生样本与自动化验收
+
+记录日期为 2026-12-19 UTC。原生样本使用 Windows 上的 WPS Spreadsheets，COM 返回版本 12.0。本机的 Excel.Application 和 Ket.Application 均启动 WPS 的 et.exe。桌面 Microsoft Excel 尚未实测。样本均使用合成数据，在独立隐藏实例中创建，打开样本副本时禁用自动化宏。
+
+## S02 和 S03 数据验证及扩展
+
+- 在 WPS 创建两个工作表，将 B2:B3 的列表验证来源设为 `='Choice & List'!$A$1:$A$2`，另在 A2:A3 放置普通枚举列表。WPS 保存为普通 dataValidations。Sheetcraft 导出将直接跨表规则写入 x14，WPS 重开后在 B2/B3 保留来源、下拉、忽略空白和输入及错误提示。B2 的验证接受 Alpha 并拒绝 Unexpected，B4 没有规则。WPS 回存后又使用普通节点。
+- [验证回归](../../packages/xlsx-io/src/tests/data-tools-metadata/validation-containers.test.ts)从现有工作簿生成无规则、普通、x14 和混合样本。测试覆盖命名空间、多个目标区间、等效规则去重、冲突告警和未知字段。
+- [扩展回归](../../packages/xlsx-io/src/tests/native/worksheet-extensions.test.ts)在 Data 工作表添加未知扩展，设置工作表关系指向自定义部件，再加入内容类型声明。对比前后 ZIP 条目、关系和声明，核对告警中的工作表、扩展成员及部件路径。已支持的兄弟成员仍可读取。
+- [Web 导出回归](../../apps/web/src/tests/modules/workbook-xlsx/useWorkbookXlsxActions.test.ts)覆盖导出前确认、取消和独立副本下载。告警通过工作簿 ID 保留在当前会话内，跨浏览器刷新及迁移的持久化待接入。
+
+## A05 宏启用工作簿
+
+在 WPS 用文件格式 52 保存无 VBA 项目的 XLSM。只读打开 ZIP 可见宏启用工作簿内容类型，原件摘要与字节一致。普通导入入口给出宏内容阻断。合成样本加入不可执行的二进制替身，独立核对工作簿到 VBA 项目、项目到签名部件的关系和字节。仅改工作表的实验副本保持这些条目一致。该结果覆盖包结构，真实 VBA 运行与签名有效性尚待实测。XLSX 写入入口拒绝 XLSM 输出文件名。[包与输出防护回归](../../packages/xlsx-io/src/tests/native/xlsm-macro-associations.test.ts)
+
+## F01 公式
+
+分别在 WPS 创建 1900 和 1904 日期系统工作簿。A1 和 A3 输入 4 与 2，B1 留空，B2 输入 =""，D 列放置下表的公式，F1 输入 =SEQUENCE(3)。打开 Sheetcraft 的重导出副本，再核对源公式和显示结果。动态数组的源保留 _xlfn 标记，F2 与 F3 由 F1 投影。
+
+| 公式                         | WPS 原生和 Sheetcraft 复核结果                                   |
+| ---------------------------- | ---------------------------------------------------------------- |
+| =SUM(A1:A3)                  | 6                                                                |
+| =COUNTBLANK(B1:B2)           | 2                                                                |
+| =ISBLANK(B1) 与 =ISBLANK(B2) | TRUE 与 FALSE                                                    |
+| =DATE(1904,1,2)              | 1900 系统为 1463，1904 系统为 1                                  |
+| =MATCH(2,A1:A3,0)            | 3                                                                |
+| =IF(FALSE,1/0,42)            | 42                                                               |
+| =FAKELABF01(1)               | 源保留，WPS 重开显示 #NAME?，Sheetcraft 提示 D8 的函数和缺失缓存 |
+| =SEQUENCE(3)                 | 1、2、3                                                          |
+
+[公式回归](../../packages/xlsx-io/src/tests/native/formula-compatibility.test.ts)及[公开接口探针](../../tools/compatibility-lab/tests/synthetic-xlsx.test.ts)检查源、结果和位置告警。外部引用以合成公式文本验证，保留源并省略计算缓存。带外部关联的包仍走原有阻断。外部工作簿的实时计算与目标程序重连不在本次验证范围。
+
+## F03 数据透视表、图表及图片
+
+- 在 WPS 创建 Region、Period、Amount、Cost 四列和四条记录。以 Region 分行、Period 分列，加入 Amount、Cost 与计算字段 Net = Amount-Cost。在 North/Jan 将 Amount 从 10 改为 15，刷新后 Amount/Net 由 10/7 变为 15/12。Sheetcraft 导出副本在 WPS 重开后能执行相同刷新。[计算字段及切片器回归](../../packages/xlsx-io/src/tests/pivot-tables/calculated-pivots.test.ts)
+- WPS 可为上述透视表创建切片器。含原生切片器的样本触发绘图部件预检阻断。Sheetcraft 的合成切片器可以筛选透视表，导出保留验证过的已应用选择与计算字段，切片器控件省略并列出所属工作表和对象 ID。
+- 在 WPS 创建柱与线两系列。Sheetcraft 导出副本重开时 WPS 分别报告类型 51 和 4。组合图样本的部分原生样式和布局出现告警。启用平滑后的组合图无法完整导入，告警定位原图及平滑属性。一组独立的原生 OOXML 回归覆盖主次轴、每条独立折线的平滑属性及组合图限制。显式改色的系列不消耗首个自动色，转为显式数据源后的自动色按[核心回归](../../packages/core/src/tests/charts/chart-range-series.test.ts)验证。[图表往返回归](../../packages/xlsx-io/src/tests/charts/native-chart-formatting-combo-roundtrip.test.ts)
+- 在 WPS 插入 20 × 12 像素的合成 PNG，命名为 Synthetic picture，放置于 (24, 30) 点，大小 60 × 36 点。图片字节经 Sheetcraft 导出后相同，重开时 WPS 显示默认对象名、(24, 28.8) 点和 60.2 × 35.1 点。导入告警定位对象名称和近似锚点。此样本覆盖单张嵌入图片，未实测组合图片、复杂裁剪或现代对象格式。[图片回归](../../packages/xlsx-io/src/tests/native-cell-images/)
