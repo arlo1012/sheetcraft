@@ -1,9 +1,9 @@
-import { dictionaryAliases } from "./dictionary-assets.ts";
+import { dictionaryAliases, regionalDictionaryAssets } from "./dictionary-assets.ts";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), regionalDictionaryAssets({ includeLicenses: true })],
   // The app uses the global composition API. Keep the message compiler for
   // lazy dictionaries, but omit legacy instances and unused template helpers.
   define: {
@@ -18,6 +18,7 @@ export default defineConfig({
   },
   worker: {
     format: "es",
+    plugins: () => [regionalDictionaryAssets()],
     rolldownOptions: {
       output: { chunkFileNames: "assets/worker-[name]-[hash].js" },
     },

@@ -3,22 +3,22 @@ import type nspell from "nspell";
 import type { SpellingLanguage, TextReviewRequest, TextReviewResult } from "./text-review";
 
 const dictionaries = new Map<SpellingLanguage, Promise<ReturnType<typeof nspell>>>();
+
+async function loadDictionary(language: SpellingLanguage) {
+  if (language === "en-GB") return (await import("virtual:sheetcraft/dictionary-en-gb")).default;
+  const [aff, dic] = await Promise.all([
+    import("dictionary-en/index.aff?raw"),
+    import("dictionary-en/index.dic?raw"),
+  ]);
+  return { aff: aff.default, dic: dic.default };
+}
+
 function dictionary(language: SpellingLanguage) {
   let pending = dictionaries.get(language);
   if (!pending) {
-    pending = (
-      language === "en-GB"
-        ? Promise.all([
-            import("dictionary-en-gb/index.aff?raw"),
-            import("dictionary-en-gb/index.dic?raw"),
-          ])
-        : Promise.all([
-            import("dictionary-en/index.aff?raw"),
-            import("dictionary-en/index.dic?raw"),
-          ])
-    ).then(async ([aff, dic]) => {
+    pending = loadDictionary(language).then(async (data) => {
       const { default: createSpell } = await import("nspell");
-      return createSpell({ aff: aff.default, dic: dic.default });
+      return createSpell(data);
     });
     dictionaries.set(language, pending);
   }

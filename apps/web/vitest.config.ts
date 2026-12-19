@@ -1,9 +1,9 @@
-import { dictionaryAliases } from "./dictionary-assets.ts";
+import { dictionaryAliases, regionalDictionaryAssets } from "./dictionary-assets.ts";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), regionalDictionaryAssets()],
   resolve: { alias: dictionaryAliases },
   test: {
     environment: "happy-dom",
