@@ -58,7 +58,7 @@
 
 三组最后五轮的堆增量均低于开头四次轮间增量的五分之一，增长趋缓。三组各自的文档、节点和监听器计数均保持不变。该测试只反复修改同一格。跨文档切换、图片和扩展反复升级还要分别检查。
 
-独立复测使用 `node scripts/regression/browser.mjs --benchmark formula --long --plugin off`，另将 `formula` 换为 `ledger` 和 `sparse`。本机原始报告位于 `test-results/performance/publish-long/<样本>/report.json`，五轮结果位于 `test-results/performance/publish/<样本>/<校对状态>/report.json`。
+独立复测使用 `node scripts/regression/browser.mjs --benchmark formula --long --plugin off`，另将 `formula` 换为 `ledger` 和 `sparse`。该命令默认写入 `test-results/performance/long/off/<样本>/report.json`。本次使用 `--out-dir` 分开保留报告，长会话位于 `test-results/performance/publish-long/<样本>/report.json`，五轮结果位于 `test-results/performance/publish/<样本>/<校对状态>/report.json`。
 
 ## 连续输入 1,500 次 · 首轮构建
 
