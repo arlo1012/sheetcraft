@@ -54,7 +54,11 @@ describe("XLSX file menu actions", () => {
     await menu.get("[data-xlsm-inspect]").trigger("click");
     await flushPromises();
     await vi.waitFor(
-      () => expect(body.get("[data-xlsm-file-input]").attributes("accept")).toContain(".xlsm"),
+      () => {
+        const input = body.get("[data-xlsm-file-input]");
+        expect(input.attributes("accept")).toContain(".xlsm");
+        expect(input.element.closest('[role="menu"]')).toBeNull();
+      },
       { timeout: 10_000 },
     );
     expect(menu.attributes("aria-hidden")).toBe("true");

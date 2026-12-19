@@ -80,6 +80,7 @@ onBeforeUnmount(reset);
     :visible="visible"
     :header="messages.title"
     :close-on-overlay-click="false"
+    attach="body"
     width="min(480px, calc(100vw - 32px))"
     @close="close"
   >

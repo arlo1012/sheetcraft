@@ -16,6 +16,12 @@
 
 在 WPS 用文件格式 52 保存无 VBA 项目的 XLSM。只读打开 ZIP 可见宏启用工作簿内容类型，原件摘要与字节一致。普通导入入口给出宏内容阻断。合成样本加入不可执行的二进制替身，独立核对工作簿到 VBA 项目、项目到签名部件的关系和字节。仅改工作表的实验副本保持这些条目一致。该结果覆盖包结构，真实 VBA 运行与签名有效性尚待实测。XLSX 写入入口拒绝 XLSM 输出文件名。[包与输出防护回归](../../packages/xlsx-io/src/tests/native/xlsm-macro-associations.test.ts)
 
+在文件菜单选择“检查 XLSM”，然后选择原件。对话框在独立 Worker 中检查工作表名称和可见性、VBA 项目和签名部件关联以及 Excel 4.0 宏工作表数量。“下载原件”直接下载选中的文件，检查失败时也可下载。检查期间宏保持禁用。此入口只读，无法编辑或另存为启用宏的工作簿。加密包与超过 25 MiB 的文件无法通过 Web 检查。
+
+使用 WPS 原生样本复测。“只读检查”报告 `ReadOnlyCheck` 可见且未声明 VBA，常规 XLSX 导入仍返回宏内容阻断。合成回归故意损坏工作表、VBA 项目和签名部件的压缩数据，元数据检查仍返回关联状态。另有 ZIP 路径、元数据大小和 XML 实体验证。签名状态报告部件关联，真实性和有效性未验证。[包检查回归](../../packages/xlsx-io/src/tests/native/xlsm-macro-associations.test.ts) · [Web 菜单与下载回归](../../apps/web/src/tests/modules/workbook-xlsx/components/xlsm-inspection-dialog.test.ts)
+
+在隔离的 Chrome 159.0.8154.108 中，通过本地 Web 文件菜单选择 WPS 原生样本，确认对话框显示工作表及 VBA 状态。下载后逐字节比对 9,524 字节的原件与副本，两者一致。该样本无真实 VBA 项目，签名部件状态另以合成关系回归验证。
+
 ## F01 公式
 
 分别在 WPS 创建 1900 和 1904 日期系统工作簿。A1 和 A3 输入 4 与 2，B1 留空，B2 输入 =""，D 列放置下表的公式，F1 输入 =SEQUENCE(3)。打开 Sheetcraft 的重导出副本，再核对源公式和显示结果。动态数组的源保留 _xlfn 标记，F2 与 F3 由 F1 投影。
