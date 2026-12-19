@@ -35,6 +35,7 @@ const {
   remoteStatus,
   issue,
   canEdit,
+  conflictHistory,
   presence,
   recoveryKey,
 } = session;
@@ -249,10 +250,18 @@ watch(
           :operations="state.operations"
           :conflicts="projection.conflicts"
           :resolved-conflicts="projection.resolvedConflicts"
+          :archive="active ? conflictHistory : undefined"
+          :can-copy-archive="
+            conflictHistory.status === 'available' &&
+            conflictHistory.result.baselineId === state.baseline.id
+          "
           :presence="presence"
           :editable="canEdit"
           :saving="localSaving"
           :apply-edit="session.apply"
+          :copy-archive-value="session.copyArchivedValue"
+          @open-archive="session.loadConflictHistory"
+          @close-archive="session.closeConflictHistory"
           @selection="session.select"
         />
       </template>

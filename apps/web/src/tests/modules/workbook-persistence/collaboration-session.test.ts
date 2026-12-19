@@ -7,6 +7,8 @@ import { createIndexedDbCollaborationJournal } from "../../../modules/workbook-p
 import {
   createCollaborationTransport,
   CollaborationTransportError,
+  type ArchivedConflictCandidate,
+  type CollaborationConflictHistory,
   type syncCollaborationJournal,
 } from "../../../modules/workbook-persistence/collaborationTransport";
 import { useCollaborationSession } from "../../../modules/workbook-persistence/collaboration/useCollaborationSession";
@@ -33,6 +35,15 @@ function fixture(role: "owner" | "writer" | "reader" = "writer") {
         checkpoint,
     ),
     putSnapshot: vi.fn(async () => checkpoint),
+    getConflictHistory: vi.fn(
+      async (documentId: string, _signal?: AbortSignal): Promise<CollaborationConflictHistory> => ({
+        documentId,
+        actorId: "alice",
+        tenantId: "team",
+        baselineId: baseline.id,
+        records: [],
+      }),
+    ),
     publishSelection: vi.fn(async () => ({ role, positions: [] })),
     pull: vi.fn(),
     submit: vi.fn(),
@@ -354,6 +365,159 @@ test("adopts a valid direct checkpoint even if confirmed remote edits never reac
     expect(f.session.canEdit.value).toBe(false);
     await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
     expect(f.synchronize.mock.lastCall?.[0].cursor).toBe(2);
+  } finally {
+    f.close();
+  }
+});
+
+test("loads archived conflicts only on request and clears them when authorization is revoked", async () => {
+  const f = fixture("reader");
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+    expect(f.transport.getConflictHistory).not.toHaveBeenCalled();
+    expect(f.session.conflictHistory.value).toEqual({ status: "hidden" });
+    await f.session.loadConflictHistory();
+    expect(f.transport.getSession).toHaveBeenCalledTimes(2);
+    expect(f.transport.getConflictHistory).toHaveBeenCalledWith(
+      key.documentId,
+      expect.any(AbortSignal),
+    );
+    expect(f.session.conflictHistory.value).toMatchObject({
+      status: "available",
+      result: { documentId: key.documentId },
+    });
+
+    f.synchronize.mockRejectedValue(new CollaborationTransportError("forbidden", 403));
+    await f.session.synchronize();
+    expect(f.session.conflictHistory.value).toEqual({ status: "denied" });
+    await f.session.loadConflictHistory();
+    expect(f.transport.getConflictHistory).toHaveBeenCalledOnce();
+    expect(f.transport.getSession).toHaveBeenCalledTimes(2);
+    f.session.disconnect();
+    expect(f.session.conflictHistory.value).toEqual({ status: "hidden" });
+  } finally {
+    f.close();
+  }
+});
+
+test("distinguishes an old service from a failed read and cancels an explicit archive request", async () => {
+  const f = fixture();
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    f.transport.getConflictHistory.mockRejectedValueOnce(
+      new CollaborationTransportError("unknown-route", 404),
+    );
+    await f.session.loadConflictHistory();
+    expect(f.session.conflictHistory.value).toEqual({ status: "unsupported" });
+    f.transport.getConflictHistory.mockRejectedValueOnce(
+      new CollaborationTransportError("storage-unavailable", 500),
+    );
+    await f.session.loadConflictHistory();
+    expect(f.session.conflictHistory.value).toEqual({ status: "failed" });
+
+    let resolveResponse!: (
+      value: Awaited<ReturnType<typeof f.transport.getConflictHistory>>,
+    ) => void;
+    const response = new Promise<Awaited<ReturnType<typeof f.transport.getConflictHistory>>>(
+      (resolve) => {
+        resolveResponse = resolve;
+      },
+    );
+    f.transport.getConflictHistory.mockReturnValueOnce(response);
+    const pending = f.session.loadConflictHistory();
+    await vi.waitFor(() => expect(f.transport.getConflictHistory).toHaveBeenCalledTimes(3));
+    f.session.closeConflictHistory();
+    expect(f.transport.getConflictHistory.mock.lastCall?.[1]?.aborted).toBe(true);
+    resolveResponse({
+      documentId: key.documentId,
+      tenantId: "team",
+      actorId: "alice",
+      baselineId: f.baseline.id,
+      records: [],
+    });
+    await pending;
+    expect(f.session.conflictHistory.value).toEqual({ status: "hidden" });
+  } finally {
+    f.close();
+  }
+});
+
+test("does not request another tenant's archive if the service identity changed", async () => {
+  const f = fixture();
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    f.transport.getSession.mockResolvedValueOnce({ actorId: "alice", tenantId: "other-team" });
+    await f.session.loadConflictHistory();
+    expect(f.transport.getConflictHistory).not.toHaveBeenCalled();
+    expect(f.session.conflictHistory.value).toEqual({ status: "denied" });
+  } finally {
+    f.close();
+  }
+});
+
+test("copies only the selected authorized archived literal into the active baseline as a new write", async () => {
+  const f = fixture();
+  const numeric: ArchivedConflictCandidate = {
+    id: "historical-value",
+    actorId: "bob",
+    replicaId: "desktop",
+    value: { kind: "literal", value: 13 },
+  };
+  const formula: ArchivedConflictCandidate = {
+    id: "historical-formula",
+    actorId: "alice",
+    replicaId: "phone",
+    value: { kind: "formula", source: "=A2" },
+  };
+  const loaded = {
+    documentId: credentials.documentId,
+    tenantId: "team",
+    actorId: "alice",
+    baselineId: f.baseline.id,
+    records: [
+      {
+        id: "old-conflict",
+        baselineId: "old",
+        checkpointCursor: 0,
+        archivedRevision: 3,
+        sheetId: "sheet",
+        sheetName: "Data",
+        address: { row: 0, column: 0 },
+        sourceDeleted: false,
+        candidates: [numeric, formula],
+      },
+    ],
+  };
+  const address = { row: 1, column: 0 };
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+    f.transport.getConflictHistory.mockResolvedValueOnce({
+      ...loaded,
+      baselineId: "other-baseline",
+    });
+    await f.session.loadConflictHistory();
+    expect(await f.session.copyArchivedValue(numeric, "sheet", address)).toBe(false);
+    f.transport.getConflictHistory.mockResolvedValueOnce(loaded);
+    await f.session.loadConflictHistory();
+    expect(await f.session.copyArchivedValue(formula, "sheet", address)).toBe(false);
+    expect(await f.session.copyArchivedValue({ ...numeric }, "sheet", address)).toBe(false);
+    expect(await f.session.copyArchivedValue(numeric, "sheet", address)).toBe(true);
+    const local = await f.journal.load(key);
+    expect(local?.operations).toMatchObject([
+      {
+        id: "operation-1",
+        actorId: "alice",
+        intent: {
+          kind: "write-cell",
+          target: { sheetId: "sheet", row: { offset: 1 } },
+          value: { kind: "literal", value: 13 },
+        },
+      },
+    ]);
+    f.session.closeConflictHistory();
+    expect(await f.session.copyArchivedValue(numeric, "sheet", address)).toBe(false);
   } finally {
     f.close();
   }

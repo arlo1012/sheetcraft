@@ -20,6 +20,33 @@ export type CollaborationPresence = Readonly<{
   replicaId: string;
   selection: Readonly<{ sheetId: string; row: number; column: number }>;
 }>;
+type ArchivedConflictValue =
+  | Readonly<{ kind: "blank" }>
+  | Readonly<{ kind: "literal"; value: string | number | boolean }>
+  | Readonly<{ kind: "formula"; source: string }>;
+export type ArchivedConflictCandidate = Readonly<{
+  id: string;
+  actorId: string;
+  replicaId: string;
+  value: ArchivedConflictValue;
+}>;
+export type ArchivedConflict = Readonly<{
+  id: string;
+  baselineId: string;
+  checkpointCursor: number;
+  archivedRevision: number;
+  sheetId: string;
+  sheetName: string;
+  address: Readonly<{ row: number; column: number }> | null;
+  sourceDeleted: boolean;
+  candidates: readonly ArchivedConflictCandidate[];
+}>;
+export type CollaborationConflictHistory = Session &
+  Readonly<{
+    documentId: string;
+    baselineId: string;
+    records: readonly ArchivedConflict[];
+  }>;
 type Increment = Readonly<{
   baselineId: string;
   role: Role;
@@ -69,6 +96,82 @@ function isCursor(value: unknown): value is number {
 
 function isRole(value: unknown): value is Role {
   return value === "reader" || value === "writer" || value === "owner";
+}
+
+function conflictHistory(
+  response: Record<string, unknown>,
+  documentId: string,
+): CollaborationConflictHistory {
+  const { documentId: returnedDocument, tenantId, actorId, baselineId, records } = response;
+  if (
+    response.version !== 1 ||
+    returnedDocument !== documentId ||
+    !isId(tenantId) ||
+    !isId(actorId) ||
+    !isId(baselineId) ||
+    !Array.isArray(records) ||
+    records.length > 1024
+  )
+    throw new CollaborationTransportError("invalid-response");
+  const known = new Set<string>();
+  let candidateCount = 0;
+  for (const item of records) {
+    const record = recordOf(item);
+    if (
+      !isId(record.id) ||
+      known.has(record.id) ||
+      !isId(record.baselineId) ||
+      !isId(record.sheetId) ||
+      !isId(record.sheetName) ||
+      !isCursor(record.checkpointCursor) ||
+      !isCursor(record.archivedRevision) ||
+      record.archivedRevision < 2 ||
+      typeof record.sourceDeleted !== "boolean" ||
+      !Array.isArray(record.candidates) ||
+      !record.candidates.length
+    )
+      throw new CollaborationTransportError("invalid-response");
+    known.add(record.id);
+    candidateCount += record.candidates.length;
+    if (candidateCount > 4096) throw new CollaborationTransportError("invalid-response");
+    if (record.address !== null) {
+      const address = recordOf(record.address);
+      if (
+        !isCursor(address.row) ||
+        address.row >= 1048576 ||
+        !isCursor(address.column) ||
+        address.column >= 16384
+      )
+        throw new CollaborationTransportError("invalid-response");
+    }
+    const candidateIds = new Set<string>();
+    for (const entry of record.candidates) {
+      const candidate = recordOf(entry);
+      const value = recordOf(candidate.value);
+      if (
+        !isId(candidate.id) ||
+        candidateIds.has(candidate.id) ||
+        !isId(candidate.actorId) ||
+        !isId(candidate.replicaId) ||
+        !(
+          value.kind === "blank" ||
+          (value.kind === "formula" && isId(value.source)) ||
+          (value.kind === "literal" &&
+            (typeof value.value === "string" ||
+              typeof value.value === "boolean" ||
+              Number.isFinite(value.value)))
+        )
+      )
+        throw new CollaborationTransportError("invalid-response");
+      candidateIds.add(candidate.id);
+    }
+  }
+  if (
+    new TextEncoder().encode(JSON.stringify({ version: response.version, records })).length >
+    2 * 1024 * 1024
+  )
+    throw new CollaborationTransportError("invalid-response");
+  return { documentId, tenantId, actorId, baselineId, records };
 }
 
 export function createCollaborationTransport(
@@ -140,8 +243,10 @@ export function createCollaborationTransport(
     return value;
   }
 
-  const documentPath = (documentId: string, resource: "snapshot" | "operations" | "presence") =>
-    `/v1/documents/${encodeURIComponent(documentId)}/${resource}`;
+  const documentPath = (
+    documentId: string,
+    resource: "snapshot" | "operations" | "presence" | "conflict-history",
+  ) => `/v1/documents/${encodeURIComponent(documentId)}/${resource}`;
 
   function checkpoint(value: Record<string, unknown>): Checkpoint {
     const baseline = recordOf(value.baseline);
@@ -179,6 +284,16 @@ export function createCollaborationTransport(
 
     async getSnapshot(documentId: string, signal?: AbortSignal): Promise<Checkpoint> {
       return checkpoint(await request(documentPath(documentId, "snapshot"), "GET", signal));
+    },
+
+    async getConflictHistory(
+      documentId: string,
+      signal?: AbortSignal,
+    ): Promise<CollaborationConflictHistory> {
+      return conflictHistory(
+        await request(documentPath(documentId, "conflict-history"), "GET", signal),
+        documentId,
+      );
     },
 
     async publishSelection(

@@ -12,7 +12,9 @@ const importRoot = (file) => import(pathToFileURL(join(workspace, file)));
 const { createServer } = await importRoot("node_modules/vite/dist/node/index.js");
 const { createCollaborationServer } = await importRoot("tools/collaboration-server/server.mjs");
 const { createFileStorage } = await importRoot("tools/collaboration-server/storage.mjs");
-const { replayCollaboration } = await importRoot("packages/core/dist/collaboration/index.js");
+const { createCollaborationOperation, replayCollaboration } = await importRoot(
+  "packages/core/dist/collaboration/index.js",
+);
 const { serializeWorkbook } = await importRoot("packages/core/dist/serialization.js");
 const mount = `
 import { createApp, h } from "vue";
@@ -68,6 +70,7 @@ const appOrigin = "http://127.0.0.1:" + vite.httpServer.address().port;
 let serviceRequests = 0;
 let backgroundAutomation;
 let bobTokenGranted = true;
+let carolRole = "reader";
 const scheduledAt = 2_000_000;
 const storageDirectory = mkdtempSync(join(realpathSync(tmpdir()), "sheetcraft-collab-local-"));
 const service = createCollaborationServer({
@@ -80,7 +83,7 @@ const service = createCollaborationServer({
         ...(bobTokenGranted ? [{ token: "bob-local", actorId: "bob", tenantId: "local" }] : []),
         { token: "carol-local", actorId: "carol", tenantId: "local" },
       ],
-      documents: { local: { testdoc: { alice: "owner", bob: "writer", carol: "reader" } } },
+      documents: { local: { testdoc: { alice: "owner", bob: "writer", carol: carolRole } } },
       backgroundAutomation,
     };
   },
@@ -321,6 +324,130 @@ try {
   );
   assert.equal(await reader.evaluate("document.body.innerText.includes('Sync paused')"), false);
   await reader.close();
+
+  const base = (await checkpoint.json()).baseline;
+  const author = { actorId: "alice", replicaId: "testing-owner" };
+  const left = createCollaborationOperation(base, [], author, "archive-value", {
+    kind: "write-cell",
+    sheetId: "sheet",
+    address,
+    value: 99,
+  });
+  const right = createCollaborationOperation(
+    base,
+    [],
+    { actorId: "bob", replicaId: "testing-writer" },
+    "archive-formula",
+    {
+      kind: "write-reference",
+      sheetId: "sheet",
+      address,
+      source: "=B1",
+    },
+  );
+  const resolve = createCollaborationOperation(
+    base,
+    [left, right],
+    author,
+    "archive-use-original",
+    {
+      kind: "restore-original",
+      sourceOperationId: left.id,
+    },
+  );
+  const conflictOperations = [left, right, resolve];
+  for (const operation of conflictOperations) {
+    const submitted = await fetch(`${serviceEndpoint}/operations`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${operation.actorId}-local`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ baselineId: base.id, operations: [operation] }),
+    });
+    assert.equal(submitted.status, 200);
+  }
+  const beforeArchive = await (
+    await fetch(`${serviceEndpoint}/snapshot`, { headers: auth })
+  ).json();
+  const archiveCheckpoint = await fetch(`${serviceEndpoint}/snapshot`, {
+    method: "PUT",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({
+      baseline: {
+        id: "with-archive",
+        snapshot: serializeWorkbook(replayCollaboration(base, conflictOperations).workbook),
+      },
+      expectedRevision: beforeArchive.revision,
+      confirmedOperationIds: conflictOperations.map(({ id }) => id),
+    }),
+  });
+  assert.equal(archiveCheckpoint.status, 200);
+  const archiveReader = await newTab();
+  await archiveReader.evaluate(`(() => {
+    const request = window.fetch.bind(window);
+    window.archiveReads = 0;
+    window.fetch = (resource, options) => {
+      if (new URL(String(resource), location.href).pathname.endsWith('/conflict-history')) window.archiveReads++;
+      return request(resource, options);
+    };
+  })()`);
+  await credentials(archiveReader, "carol-local");
+  await archiveReader.click("Open shared workbook");
+  await archiveReader.wait(
+    "document.querySelector('button[aria-label=\"A1 99\"]') !== null && document.body.innerText.includes('Up to date with the service')",
+  );
+  assert.equal(await archiveReader.evaluate("window.archiveReads"), 0);
+  await archiveReader.click("Load archived conflicts");
+  await archiveReader.wait(
+    "document.querySelector('.conflict-archive code')?.textContent === '=B1' && document.body.innerText.includes('testing-owner')",
+  );
+  assert.equal(await archiveReader.evaluate("window.archiveReads"), 1);
+  assert.equal(
+    await archiveReader.evaluate("document.body.innerText.includes('Use in original cell')"),
+    false,
+  );
+  assert.equal(
+    await archiveReader.evaluate("document.body.innerText.includes('Copy into selected cell')"),
+    false,
+  );
+  await archiveReader.click("Disconnect");
+  carolRole = "writer";
+  await credentials(archiveReader, "carol-local");
+  await archiveReader.click("Open shared workbook");
+  await archiveReader.wait(
+    "document.querySelector('.collaboration-sheet') !== null && document.body.innerText.includes('Up to date with the service')",
+  );
+  await archiveReader.evaluate(
+    'document.querySelector(\'button[aria-label^="B2 "], button[aria-label="B2"]\').click()',
+  );
+  await archiveReader.click("Load archived conflicts");
+  await archiveReader.wait("document.body.innerText.includes('Copy into selected cell')");
+  await archiveReader.click("Copy into selected cell");
+  await archiveReader.wait(
+    "document.querySelector('button[aria-label=\"B2 99\"]') !== null && document.body.innerText.includes('Up to date with the service')",
+  );
+  const archivedAt = await archiveCheckpoint.json();
+  const afterArchive = await (
+    await fetch(
+      `${serviceEndpoint}/operations?after=${archivedAt.checkpointCursor}&baselineId=with-archive`,
+      { headers: auth },
+    )
+  ).json();
+  assert.deepEqual(
+    afterArchive.operations.map(({ actorId, intent }) => ({ actorId, intent })),
+    [
+      {
+        actorId: "carol",
+        intent: {
+          kind: "write-cell",
+          target: { sheetId: "sheet", row: { operationId: null, offset: 1 }, column: 1 },
+          value: { kind: "literal", value: 99 },
+        },
+      },
+    ],
+  );
+  await archiveReader.close();
   console.log(
     JSON.stringify({
       browser: browser.version,
@@ -333,6 +460,8 @@ try {
       reopenedOfflineReplicaRoundTrip: true,
       revokedIdentityReadOnlyRecovery: true,
       readerMissedCheckpointRecovered: true,
+      conflictArchiveLoadedOnDemand: true,
+      archivedScalarCopiedToSelectedCell: true,
       noCallsBeforeEnable: true,
       noCallsAfterDisconnect: true,
     }),

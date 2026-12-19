@@ -21,8 +21,10 @@ import type {
   CollaborationOperation,
   CollaborationResolvedConflict,
 } from "@sheetcraft/core/collaboration";
-import type { CollaborationPresence } from "../collaborationTransport";
+import type { ArchivedConflictCandidate, CollaborationPresence } from "../collaborationTransport";
+import CollaborationConflictArchive from "./CollaborationConflictArchive.vue";
 import { useCollaborationMessages } from "./messages";
+import type { ConflictHistoryView } from "./useCollaborationSession";
 
 const props = defineProps<{
   workbook: Workbook;
@@ -30,12 +32,23 @@ const props = defineProps<{
   operations: readonly CollaborationOperation[];
   conflicts: readonly CollaborationConflict[];
   resolvedConflicts?: readonly CollaborationResolvedConflict[];
+  archive?: ConflictHistoryView;
+  canCopyArchive?: boolean;
+  copyArchiveValue?: (
+    candidate: ArchivedConflictCandidate,
+    sheetId: string,
+    address: CellAddress,
+  ) => Promise<boolean>;
   presence: readonly CollaborationPresence[];
   editable: boolean;
   saving: boolean;
   applyEdit(edit: CollaborationEdit): Promise<boolean>;
 }>();
-const emit = defineEmits<{ selection: [selection: CollaborationPresence["selection"]] }>();
+const emit = defineEmits<{
+  selection: [selection: CollaborationPresence["selection"]];
+  openArchive: [];
+  closeArchive: [];
+}>();
 const messages = useCollaborationMessages();
 const sheetId = ref(props.workbook.activeSheetId);
 const selected = ref<CellAddress>({ row: 0, column: 0 });
@@ -182,6 +195,11 @@ const conflictSections = computed(() => {
     { kind: "resolvedConflicts" as const, entries: resolved },
   ].filter(({ entries }) => entries.length);
 });
+
+function copyArchivedValue(candidate: ArchivedConflictCandidate): void {
+  if (!props.canCopyArchive || !props.editable || props.saving || hasDraft.value) return;
+  void props.copyArchiveValue?.(candidate, sheetId.value, selected.value);
+}
 
 async function write(): Promise<void> {
   if (!dirty.value || newer.value) return;
@@ -444,6 +462,20 @@ selectCell(selected.value);
         </div>
       </div>
     </section>
+    <Button
+      v-if="archive"
+      variant="text"
+      :aria-expanded="archive.status !== 'hidden'"
+      @click="archive.status === 'hidden' ? emit('openArchive') : emit('closeArchive')"
+      >{{ archive.status === "hidden" ? messages.showArchive : messages.hideArchive }}</Button
+    >
+    <CollaborationConflictArchive
+      v-if="archive && archive.status !== 'hidden'"
+      :view="archive"
+      :can-copy="Boolean(canCopyArchive && editable && !saving && !hasDraft)"
+      @copy="copyArchivedValue"
+      @retry="emit('openArchive')"
+    />
   </div>
 </template>
 

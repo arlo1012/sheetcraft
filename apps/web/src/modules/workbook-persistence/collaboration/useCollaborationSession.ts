@@ -5,7 +5,7 @@ import {
   type CollaborationEdit,
 } from "@sheetcraft/core/collaboration";
 import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/serialization";
-import type { Workbook } from "@sheetcraft/core/workbook";
+import type { CellAddress, Workbook } from "@sheetcraft/core/workbook";
 import { collectWorkbookImageAssetIds } from "../../../shared/image-assets/useImageAssetUrls";
 import {
   CollaborationJournalError,
@@ -17,6 +17,8 @@ import {
   CollaborationTransportError,
   createCollaborationTransport,
   syncCollaborationJournal,
+  type ArchivedConflictCandidate,
+  type CollaborationConflictHistory,
   type CollaborationPresence,
 } from "../collaborationTransport";
 import { findLocalReplica, identifyReplica, type LocalReplicaIdentity } from "./localReplicas";
@@ -30,11 +32,15 @@ type Active = {
   transport: Transport;
   abort: AbortController;
   actorId: string;
+  tenantId: string;
   role: "reader" | "writer" | "owner";
   cursor: number;
   paused: boolean;
 };
 type RecoveredReplica = LocalReplicaIdentity & { key: CollaborationJournalKey };
+export type ConflictHistoryView =
+  | Readonly<{ status: "hidden" | "loading" | "unsupported" | "failed" | "offline" | "denied" }>
+  | Readonly<{ status: "available"; result: CollaborationConflictHistory }>;
 
 export type CollaborationSessionIssue =
   | "pictures"
@@ -99,7 +105,9 @@ export function useCollaborationSession(
   const presence = shallowRef<readonly CollaborationPresence[]>([]);
   const selected = shallowRef<Selection>();
   const recoveryKey = shallowRef<CollaborationJournalKey>();
+  const conflictHistory = shallowRef<ConflictHistoryView>({ status: "hidden" });
   let connection: AbortController | undefined;
+  let historyRequest: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let syncing: Active | undefined;
   let refreshAfterSync = false;
@@ -144,6 +152,7 @@ export function useCollaborationSession(
     presence.value = [];
     selected.value = undefined;
     recoveryKey.value = undefined;
+    closeConflictHistory();
   }
 
   function validateCheckpoint(checkpoint: Checkpoint, documentId: string, actorId: string): void {
@@ -263,6 +272,7 @@ export function useCollaborationSession(
         transport,
         abort,
         actorId: identity.actorId,
+        tenantId: identity.tenantId,
         role: checkpoint.role,
         cursor: checkpoint.checkpointCursor,
         paused: previousCheckpoint,
@@ -282,6 +292,66 @@ export function useCollaborationSession(
       return false;
     } finally {
       if (connection === abort) connecting.value = false;
+    }
+  }
+
+  function closeConflictHistory(): void {
+    historyRequest?.abort();
+    historyRequest = undefined;
+    conflictHistory.value = { status: "hidden" };
+  }
+
+  async function loadConflictHistory(): Promise<void> {
+    const context = active.value;
+    if (!context) return;
+    closeConflictHistory();
+    if (issue.value === "permission") {
+      conflictHistory.value = { status: "denied" };
+      return;
+    }
+    if (navigator.onLine === false) {
+      conflictHistory.value = { status: "offline" };
+      return;
+    }
+
+    const request = new AbortController();
+    historyRequest = request;
+    const signal = AbortSignal.any([context.abort.signal, request.signal]);
+    conflictHistory.value = { status: "loading" };
+    try {
+      const { actorId, tenantId } = await context.transport.getSession(signal);
+      if (actorId !== context.actorId || tenantId !== context.tenantId)
+        throw new CollaborationTransportError("actor-mismatch", 403);
+      const result = await context.transport.getConflictHistory(context.key.documentId, signal);
+      if (historyRequest !== request || active.value !== context) return;
+      if (
+        result.actorId !== actorId ||
+        result.tenantId !== tenantId ||
+        result.documentId !== context.key.documentId
+      )
+        throw new CollaborationTransportError("invalid-response");
+      conflictHistory.value = { status: "available", result };
+    } catch (error) {
+      if (historyRequest !== request || active.value !== context) return;
+      if (
+        error instanceof CollaborationTransportError &&
+        error.code === "unknown-route" &&
+        error.status === 404
+      )
+        conflictHistory.value = { status: "unsupported" };
+      else if (
+        error instanceof CollaborationTransportError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        issue.value = "permission";
+        context.paused = true;
+        remoteStatus.value = "paused";
+        clearTimer();
+        presence.value = [];
+        conflictHistory.value = { status: "denied" };
+      } else conflictHistory.value = { status: "failed" };
+    } finally {
+      if (historyRequest === request) historyRequest = undefined;
     }
   }
 
@@ -380,6 +450,10 @@ export function useCollaborationSession(
       }
       presence.value = [];
       issue.value = issueOf(cause);
+      if (issue.value === "permission" && conflictHistory.value.status !== "hidden") {
+        closeConflictHistory();
+        conflictHistory.value = { status: "denied" };
+      }
       const retryable = cause instanceof CollaborationTransportError && cause.retryable;
       context.paused = !retryable;
       remoteStatus.value = retryable ? "offline" : "paused";
@@ -435,6 +509,32 @@ export function useCollaborationSession(
     }
   }
 
+  function copyArchivedValue(
+    candidate: ArchivedConflictCandidate,
+    sheetId: string,
+    address: CellAddress,
+  ): Promise<boolean> {
+    const history = conflictHistory.value;
+    const context = active.value;
+    if (
+      !context ||
+      history.status !== "available" ||
+      candidate.value.kind === "formula" ||
+      history.result.baselineId !== state.value?.baseline.id ||
+      history.result.documentId !== context.key.documentId ||
+      history.result.actorId !== context.actorId ||
+      history.result.tenantId !== context.tenantId ||
+      !history.result.records.some(({ candidates }) => candidates.includes(candidate))
+    )
+      return Promise.resolve(false);
+    return apply({
+      kind: "write-cell",
+      sheetId,
+      address,
+      value: candidate.value.kind === "blank" ? null : candidate.value.value,
+    });
+  }
+
   function select(selection: Selection): void {
     if (!active.value) return;
     selected.value = selection;
@@ -464,6 +564,10 @@ export function useCollaborationSession(
     canEdit,
     presence,
     recoveryKey,
+    conflictHistory,
+    loadConflictHistory,
+    closeConflictHistory,
+    copyArchivedValue,
     connect,
     recoverLocalCopy,
     disconnect,

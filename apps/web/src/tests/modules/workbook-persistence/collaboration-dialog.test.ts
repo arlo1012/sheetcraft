@@ -275,3 +275,102 @@ test("shows where a conflict came from, separates its two actions and keeps reso
     wrapper.unmount();
   }
 });
+
+test("archives require explicit loading and formula text is never executed as an edit", async () => {
+  const workbook = createWorkbook({ id: "shared", sheetId: "sheet", sheetName: "New sheet" });
+  const applyEdit = vi.fn(async () => true);
+  const copyArchiveValue = vi.fn(async () => true);
+  const clipboard = vi.fn(async () => {});
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: clipboard },
+  });
+  const wrapper = mount(CollaborationSheet, {
+    props: {
+      workbook,
+      actorId: "alice",
+      operations: [],
+      conflicts: [],
+      presence: [],
+      editable: true,
+      saving: false,
+      applyEdit,
+      archive: { status: "hidden" },
+      canCopyArchive: true,
+      copyArchiveValue,
+    },
+    global: { plugins: [createAppI18n("en-US")] },
+  });
+  const button = (label: string) =>
+    wrapper.findAll("button").find((item) => item.text() === label)!;
+  try {
+    expect(wrapper.text()).not.toContain("The service has no archived conflicts");
+    await button("Load archived conflicts").trigger("click");
+    expect(wrapper.emitted("openArchive")).toHaveLength(1);
+    await wrapper.setProps({ archive: { status: "unsupported" } });
+    expect(wrapper.text()).toContain("This service does not support conflict archiving yet.");
+    await wrapper.setProps({
+      archive: {
+        status: "available",
+        result: {
+          documentId: "shared",
+          actorId: "alice",
+          tenantId: "team",
+          baselineId: "current",
+          records: [
+            {
+              id: "archived",
+              baselineId: "old",
+              checkpointCursor: 5,
+              archivedRevision: 7,
+              sheetName: "Source sheet",
+              sheetId: "sheet",
+              address: { row: 1, column: 3 },
+              sourceDeleted: false,
+              candidates: [
+                {
+                  id: "old-number",
+                  actorId: "bob",
+                  replicaId: "desktop",
+                  value: { kind: "literal", value: 17 },
+                },
+                {
+                  id: "old-formula",
+                  actorId: "alice",
+                  replicaId: "laptop",
+                  value: { kind: "formula", source: "=$B$4" },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    expect(wrapper.text()).toContain("Source sheet · D2 · Checkpoint revision 7");
+    await button("Copy formula text").trigger("click");
+    expect(clipboard).toHaveBeenCalledWith("=$B$4");
+    expect(applyEdit).not.toHaveBeenCalled();
+    await button("Copy into selected cell").trigger("click");
+    expect(copyArchiveValue).toHaveBeenCalledExactlyOnceWith(
+      {
+        id: "old-number",
+        actorId: "bob",
+        replicaId: "desktop",
+        value: { kind: "literal", value: 17 },
+      },
+      "sheet",
+      { row: 0, column: 0 },
+    );
+    expect(applyEdit).not.toHaveBeenCalled();
+    await wrapper.setProps({ canCopyArchive: false });
+    expect(button("Copy into selected cell")).toBeUndefined();
+    expect(button("Copy formula text")).toBeDefined();
+    await button("Close archived conflicts").trigger("click");
+    expect(wrapper.emitted("closeArchive")).toHaveLength(1);
+  } finally {
+    wrapper.unmount();
+    if (previous) Object.defineProperty(navigator, "clipboard", previous);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
