@@ -10,7 +10,7 @@
 - [验证回归](../../packages/xlsx-io/src/tests/data-tools-metadata/validation-containers.test.ts)从现有工作簿生成无规则、普通、x14 和混合样本。测试覆盖命名空间、多个目标区间、等效规则去重、冲突告警和未知字段。
 - [扩展回归](../../packages/xlsx-io/src/tests/native/worksheet-extensions.test.ts)在 Data 工作表添加未知扩展，设置工作表关系指向自定义部件，再加入内容类型声明。对比前后 ZIP 条目、关系和声明，核对告警中的工作表、扩展成员及部件路径。已支持的兄弟成员仍可读取。
 - [Web 导出回归](../../apps/web/src/tests/modules/workbook-xlsx/useWorkbookXlsxActions.test.ts)覆盖导出前确认、取消和独立副本下载。确认 XLSX 导入时，扩展丢失告警随本地记录及历史保存。另有专门回归覆盖自动保存、刷新、恢复历史、同 ID 替换、配额失败和损坏元数据。来源告警由本地记录独立管理，普通 JSON 仍按现有格式导入。[本地来源回归](../../apps/web/src/tests/modules/workbook-xlsx/useWorkbookXlsxActions/xlsx-origin.test.ts)
-- 隔离 Chrome 导入含合成工作表扩展的 XLSX 后刷新。IndexedDB 保留 V116 快照和独立告警字段，重新导出时仍显示扩展位置，确认后下载 `workbook-copy.xlsx`。输入样本的 SHA-256 与导入前一致。
+- 隔离 Chrome 导入含合成工作表扩展的 XLSX 后刷新。IndexedDB 保留 V116 快照和独立告警字段，重新导出时仍显示扩展位置，确认后发起 `workbook-copy.xlsx` 下载。用于生成导入文件的磁盘样本 SHA-256 保持一致。
 
 ## A05 宏启用工作簿
 
