@@ -8,21 +8,11 @@ import {
 } from "@sheetcraft/core/commands";
 import { formatCellAddress } from "@sheetcraft/core/coordinates";
 import { MessagePlugin } from "tdesign-vue-next/es/message";
-import { useCellEditSession } from "../shared/cell-editing/useCellEditSession";
 import { useAppI18n } from "../shared/i18n";
-import {
-  createIndexedDbImageAssetStore,
-  type ImageAssetStore,
-} from "../shared/image-assets/imageAssetStore";
+import type { ImageAssetStore } from "../shared/image-assets/imageAssetStore";
 import { useImageAssetUrls } from "../shared/image-assets/useImageAssetUrls";
 import { SUPPORTED_IMAGE_FILE_ACCEPT } from "../shared/image-assets/supportedImageTypes";
 import { workbookThemeKey } from "../shared/color/workbook-theme-context";
-import { createTypedEventBus } from "../shared/runtime/typed-event-bus";
-import {
-  createWorkspaceRuntime,
-  provideWorkspaceRuntime,
-  type WorkspaceEvents,
-} from "../shared/runtime/workspace-runtime";
 import { useCellStylesController } from "../modules/cell-styles/useCellStylesController";
 import { useDataToolsController } from "../modules/data-tools/useDataToolsController";
 import { useFormulaEditorController } from "../modules/formula-tools/useFormulaEditorController";
@@ -44,15 +34,13 @@ import { useWordProofreading } from "../modules/text-proofreading/useWordProofre
 import CsvFileFeedback from "../modules/workbook-csv/components/CsvFileFeedback.vue";
 import { useWorkbookCsvActions } from "../modules/workbook-csv/useWorkbookCsvActions";
 import WorkbookFileFeedback from "../modules/workbook-persistence/components/WorkbookFileFeedback.vue";
-import { createIndexedDbWorkbookStore } from "../modules/workbook-persistence/indexedDbWorkbookStore";
 import { useWorkbookFileActions } from "../modules/workbook-persistence/useWorkbookFileActions";
-import { useWorkbookPersistence } from "../modules/workbook-persistence/useWorkbookPersistence";
 import type { WorkbookStore } from "../modules/workbook-persistence/workbookStore";
 import XlsxFileFeedback from "../modules/workbook-xlsx/components/XlsxFileFeedback.vue";
 import { useWorkbookXlsxActions } from "../modules/workbook-xlsx/useWorkbookXlsxActions";
 import WorkbookFormulaBar from "../modules/workbook/components/WorkbookFormulaBar.vue";
 import WorkbookStatusBar from "../modules/workbook/components/WorkbookStatusBar.vue";
-import { useSpreadsheetWorkspaceController } from "./composables/useSpreadsheetWorkspaceController";
+import { useWorkspaceSession } from "./composables/useWorkspaceSession";
 import { useWorkspaceCellErrorBridge } from "./composables/useWorkspaceCellErrorBridge";
 import { useWorkspaceCellFormatting } from "./composables/useWorkspaceCellFormatting";
 import { useWorkspaceCharts } from "./composables/useWorkspaceCharts";
@@ -68,7 +56,6 @@ import { useWorkspaceRangePickers } from "./composables/useWorkspaceRangePickers
 import { useWorkspaceRibbonActions } from "./composables/useWorkspaceRibbonActions";
 import { useWorkspaceShapeClipboard } from "./composables/useWorkspaceShapeClipboard";
 import { useWorkspaceShapeFormat } from "./composables/useWorkspaceShapeFormat";
-import { useWorkspaceViewState } from "./composables/useWorkspaceViewState";
 import WorkspaceDataDialogsHost from "./hosts/WorkspaceDataDialogsHost.vue";
 import WorkspaceFormattingAndPageDialogsHost from "./hosts/WorkspaceFormattingAndPageDialogsHost.vue";
 import WorkspaceInsertAndObjectsDialogsHost from "./hosts/WorkspaceInsertAndObjectsDialogsHost.vue";
@@ -94,14 +81,28 @@ const props = defineProps<{
   imageAssetStore?: ImageAssetStore;
 }>();
 
-const workspaceEvents = createTypedEventBus<WorkspaceEvents>();
-const controller = useSpreadsheetWorkspaceController({ events: workspaceEvents });
+const {
+  controller,
+  runtime: workspaceRuntime,
+  viewState,
+  assetStore,
+  persistence,
+  cellEditSession,
+} = useWorkspaceSession({
+  workbookStore: props.workbookStore,
+  imageAssetStore: props.imageAssetStore,
+  isFileBusy: () => fileBusy.value || xlsxBusy.value || csvBusy.value,
+  notify: (level, message) => {
+    void MessagePlugin[level](message);
+  },
+});
+const { isBusy: isWorkspaceBusy } = workspaceRuntime;
+const { error: saveError } = persistence;
 const {
   session,
   executeCommand,
   applyExtensionEdit,
   selectionDragging,
-  executeReplaceableCommand,
   recalculate,
   workbookRevision,
   structureRevision,
@@ -110,7 +111,6 @@ const {
   canUndo,
   canRedo,
   getSheetMutationDelta,
-  replaceWorkbook,
   focusCellEditor,
   handleFormulaReferenceKeydown,
   t,
@@ -149,63 +149,12 @@ const {
   navigateToAddress,
   undo,
   redo,
-  setGridNavigator,
   clearGridClipboard,
   flushPendingGridEdit,
   hasPendingGridEdit,
   scrollGridHorizontally,
 } = controller;
 
-function isWorkspaceBusy(): boolean {
-  return loading.value || fileBusy.value || xlsxBusy.value || csvBusy.value;
-}
-
-const workspaceRuntime = createWorkspaceRuntime({
-  events: workspaceEvents,
-  getWorkbook: () => session.workbook,
-  getActiveSheet: () => activeSheet.value,
-  getActiveAddress: () => activeAddress.value,
-  getSelectionRange: () => activeSelectionRange.value,
-  getEvaluator: () => activeSheetEvaluator.value,
-  workbookGeneration,
-  workbookRevision,
-  isBusy: isWorkspaceBusy,
-  executeCommand,
-  executeReplaceableCommand,
-  undo,
-  redo,
-  selectSheet,
-  focusGrid: focusCellEditor,
-  notify: (level, message) => {
-    void MessagePlugin[level](message);
-  },
-});
-provideWorkspaceRuntime(workspaceRuntime);
-
-const cellEditSession = useCellEditSession({ onCommit: commitCell });
-workspaceRuntime.coordinator.registerEditParticipant({
-  id: "cell",
-  priority: 10,
-  isActive: () => cellEditSession.state.active,
-  flush: () => cellEditSession.finish(),
-  cancel: () => cellEditSession.cancel(),
-});
-workspaceRuntime.coordinator.registerClipboardOwner("cell", () => clearGridClipboard());
-
-const viewState = useWorkspaceViewState({
-  getWorkbook: () => session.workbook,
-  getActiveSheet: () => activeSheet.value,
-  getEvaluator: () => activeSheetEvaluator.value,
-  getWorkbookRevision: () => workbookRevision.value,
-  getStructureRevision: () => structureRevision.value,
-  getWorkbookGeneration: () => workbookGeneration.value,
-  getSheetMutationDelta,
-  cellEditSession,
-  focusCellEditor,
-  setGridNavigator,
-  notify: workspaceRuntime.notify,
-  t,
-});
 const {
   formulaBarRef,
   findDialogVisible,
@@ -313,7 +262,6 @@ const tableActions = useTableStylesController({
   focus: focusCellEditor,
 });
 
-const assetStore = props.imageAssetStore ?? createIndexedDbImageAssetStore();
 const pageLayout = useWorkspacePageLayout({
   getWorkbook: () => session.workbook,
   getActiveSheet: () => activeSheet.value,
@@ -523,15 +471,6 @@ const insertCapture = useWorkspaceInsertCapture({
     Boolean(pivotAndObjectsController.attachmentActions.requestInsert("icon", file)),
   t,
 });
-
-const persistence = useWorkbookPersistence({
-  store: props.workbookStore ?? createIndexedDbWorkbookStore(),
-  assetStore,
-  getWorkbook: () => session.workbook,
-  getRevision: () => workbookRevision.value,
-  replaceWorkbook,
-});
-const { loading, error: saveError } = persistence;
 
 // The note editor owns its draft until the user saves or cancels it.
 function flushPendingEdits(): boolean {
