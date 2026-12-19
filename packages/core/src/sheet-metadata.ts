@@ -877,12 +877,12 @@ function areSheetMetadataEqual(left: SheetMetadata, right: SheetMetadata): boole
   );
 }
 
-export function normalizeSheetSparseState(state: SheetSparseState): SheetSparseState {
+function normalizeSparseCells(
+  source: Iterable<SheetSparseState["cells"][number]>,
+): SheetSparseState["cells"] {
   const cellKeys = new Set<string>();
-  const rowIndexes = new Set<number>();
-  const columnIndexes = new Set<number>();
-
-  const cells = state.cells.flatMap((cell) => {
+  const cells: SheetSparseState["cells"] = [];
+  for (const cell of source) {
     if (!isSheetAddressInBounds(cell.address)) {
       throw new RangeError(
         `Cell address ${cell.address.row}:${cell.address.column} is outside the sheet.`,
@@ -917,19 +917,39 @@ export function normalizeSheetSparseState(state: SheetSparseState): SheetSparseS
     }
     cellKeys.add(key);
     if (content === undefined && !style && !namedStyle && !hyperlink && !note && !sparkline)
-      return [];
-    return [
-      {
-        address,
-        ...(content === undefined ? {} : { content }),
-        ...(style ? { style } : {}),
-        ...(namedStyle ? { namedStyle } : {}),
-        ...(hyperlink ? { hyperlink } : {}),
-        ...(note ? { note } : {}),
-        ...(sparkline ? { sparkline } : {}),
-      },
-    ];
-  });
+      continue;
+    cells.push({
+      address,
+      ...(content === undefined ? {} : { content }),
+      ...(style ? { style } : {}),
+      ...(namedStyle ? { namedStyle } : {}),
+      ...(hyperlink ? { hyperlink } : {}),
+      ...(note ? { note } : {}),
+      ...(sparkline ? { sparkline } : {}),
+    });
+  }
+  return cells;
+}
+
+export function normalizeSheetSparseState(state: SheetSparseState): SheetSparseState {
+  return normalizeSparseMetadata(state, normalizeSparseCells(presentCells(state.cells)));
+}
+
+function* presentCells(
+  cells: SheetSparseState["cells"],
+): Iterable<SheetSparseState["cells"][number]> {
+  const length = cells.length;
+  for (let index = 0; index < length; index += 1) {
+    if (index in cells) yield cells[index]!;
+  }
+}
+
+function normalizeSparseMetadata(
+  state: Omit<SheetSparseState, "cells">,
+  cells: SheetSparseState["cells"],
+): SheetSparseState {
+  const rowIndexes = new Set<number>();
+  const columnIndexes = new Set<number>();
 
   const defaultRowHeight =
     state.defaultRowHeight === undefined ? DEFAULT_ROW_HEIGHT : state.defaultRowHeight;
@@ -1095,65 +1115,72 @@ function areSheetSparseStatesEqual(left: SheetSparseState, right: SheetSparseSta
   );
 }
 
+function* copySparseCells(sheet: Sheet): Iterable<SheetSparseState["cells"][number]> {
+  for (const [key, cell] of sheet.cells) {
+    const separator = key.indexOf(":");
+    yield {
+      address: {
+        row: Number(key.slice(0, separator)),
+        column: Number(key.slice(separator + 1)),
+      },
+      ...(cell.content === undefined ? {} : { content: cloneCellContent(cell.content) }),
+      ...(cell.style ? { style: cloneCellStyle(cell.style) } : {}),
+      ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
+      ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
+      ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
+      ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
+    };
+  }
+}
+
 export function createSheetSparseState(sheet: Sheet): SheetSparseState {
-  return normalizeSheetSparseState({
-    cells: [...sheet.cells].map(([key, cell]) => {
-      const separator = key.indexOf(":");
-      return {
-        address: {
-          row: Number(key.slice(0, separator)),
-          column: Number(key.slice(separator + 1)),
-        },
-        ...(cell.content === undefined ? {} : { content: cloneCellContent(cell.content) }),
-        ...(cell.style ? { style: cloneCellStyle(cell.style) } : {}),
-        ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
-        ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
-        ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
-        ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
-      };
-    }),
-    rowHeights: [...sheet.rowHeights].map(([index, size]) => ({ index, size })),
-    columnWidths: [...sheet.columnWidths].map(([index, size]) => ({
-      index,
-      size,
-    })),
-    hiddenRows: [...(sheet.hiddenRows ?? [])],
-    hiddenColumns: [...(sheet.hiddenColumns ?? [])],
-    defaultRowHeight: getDefaultRowHeight(sheet),
-    defaultColumnWidth: getDefaultColumnWidth(sheet),
-    freezePanes: cloneFreezePanes(sheet.freezePanes),
-    filter: sheet.filter ? cloneSheetFilter(sheet.filter) : null,
-    mergedCells: sheet.mergedCells.map((range) => ({
-      start: { ...range.start },
-      end: { ...range.end },
-    })),
-    dataValidations: (sheet.dataValidations ?? []).map((rule) => ({
-      ...rule,
-      range: { start: { ...rule.range.start }, end: { ...rule.range.end } },
-      ...(rule.list ? { list: [...rule.list] } : {}),
-    })),
-    outlineGroups: (sheet.outlineGroups ?? []).map((group) => ({ ...group })),
-    subtotalMetadata: (sheet.subtotalMetadata ?? []).map((entry) => ({
-      ...entry,
-      range: { start: { ...entry.range.start }, end: { ...entry.range.end } },
-      generatedRows: [...entry.generatedRows],
-      ...(entry.generatedColumns ? { generatedColumns: [...entry.generatedColumns] } : {}),
-      ...(entry.summaryBelow === undefined ? {} : { summaryBelow: entry.summaryBelow }),
-      ...(entry.pageBreakRows ? { pageBreakRows: [...entry.pageBreakRows] } : {}),
-    })),
-    duplicateRules: (sheet.duplicateRules ?? []).map((rule) => ({
-      ...rule,
-      range: { start: { ...rule.range.start }, end: { ...rule.range.end } },
-    })),
-    conditionalFormats: (sheet.conditionalFormats ?? []).map(cloneConditionalFormatRule),
-    tables: (sheet.tables ?? []).map(cloneSheetTable),
-    pageSetup: cloneSheetPageSetup(sheet.pageSetup ?? DEFAULT_SHEET_PAGE_SETUP),
-    pageDecoration: cloneSheetPageDecoration(sheet.pageDecoration),
-    drawings: normalizeSheetDrawings(sheet.drawings),
-    pivotTables: normalizePivotTables(sheet.pivotTables),
-    protection: normalizeSheetProtection(sheet.protection),
-    floatingImages: sheet.floatingImages.map(cloneFloatingImage),
-  });
+  const cells = normalizeSparseCells(copySparseCells(sheet));
+  return normalizeSparseMetadata(
+    {
+      rowHeights: [...sheet.rowHeights].map(([index, size]) => ({ index, size })),
+      columnWidths: [...sheet.columnWidths].map(([index, size]) => ({
+        index,
+        size,
+      })),
+      hiddenRows: [...(sheet.hiddenRows ?? [])],
+      hiddenColumns: [...(sheet.hiddenColumns ?? [])],
+      defaultRowHeight: getDefaultRowHeight(sheet),
+      defaultColumnWidth: getDefaultColumnWidth(sheet),
+      freezePanes: cloneFreezePanes(sheet.freezePanes),
+      filter: sheet.filter ? cloneSheetFilter(sheet.filter) : null,
+      mergedCells: sheet.mergedCells.map((range) => ({
+        start: { ...range.start },
+        end: { ...range.end },
+      })),
+      dataValidations: (sheet.dataValidations ?? []).map((rule) => ({
+        ...rule,
+        range: { start: { ...rule.range.start }, end: { ...rule.range.end } },
+        ...(rule.list ? { list: [...rule.list] } : {}),
+      })),
+      outlineGroups: (sheet.outlineGroups ?? []).map((group) => ({ ...group })),
+      subtotalMetadata: (sheet.subtotalMetadata ?? []).map((entry) => ({
+        ...entry,
+        range: { start: { ...entry.range.start }, end: { ...entry.range.end } },
+        generatedRows: [...entry.generatedRows],
+        ...(entry.generatedColumns ? { generatedColumns: [...entry.generatedColumns] } : {}),
+        ...(entry.summaryBelow === undefined ? {} : { summaryBelow: entry.summaryBelow }),
+        ...(entry.pageBreakRows ? { pageBreakRows: [...entry.pageBreakRows] } : {}),
+      })),
+      duplicateRules: (sheet.duplicateRules ?? []).map((rule) => ({
+        ...rule,
+        range: { start: { ...rule.range.start }, end: { ...rule.range.end } },
+      })),
+      conditionalFormats: (sheet.conditionalFormats ?? []).map(cloneConditionalFormatRule),
+      tables: (sheet.tables ?? []).map(cloneSheetTable),
+      pageSetup: cloneSheetPageSetup(sheet.pageSetup ?? DEFAULT_SHEET_PAGE_SETUP),
+      pageDecoration: cloneSheetPageDecoration(sheet.pageDecoration),
+      drawings: normalizeSheetDrawings(sheet.drawings),
+      pivotTables: normalizePivotTables(sheet.pivotTables),
+      protection: normalizeSheetProtection(sheet.protection),
+      floatingImages: sheet.floatingImages.map(cloneFloatingImage),
+    },
+    cells,
+  );
 }
 
 function populateSheetFromNormalizedState(sheet: Sheet, nextState: SheetSparseState): void {
