@@ -492,7 +492,10 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
     const plainLinesFit = plainSingleLinesFitDefaultHeight(sheet);
     const autoHeightInput: AutoRowHeightInput = {
       cells: snapshot.autoRowHeightCells,
-      getComputedValue: snapshot.getComputedValue,
+      // The workspace shares its cached formula results. A standalone reactive
+      // grid reads directly from the same evaluator as its other consumers.
+      getComputedValue:
+        sharedDisplay.value?.getComputedValue ?? snapshot.evaluator.getComputedValue,
       formatPresentation: (address, cell, value) =>
         // Keep formula addresses in the height index. Their next result may contain newlines.
         plainLinesFit && typeof value === "number" && !cell.style && !cell.namedStyle
