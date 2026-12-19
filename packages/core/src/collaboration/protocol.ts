@@ -1,4 +1,5 @@
 import type { FormulaSheetReference } from "../formula/reference-model.js";
+import type { CellContent } from "../formula/types.js";
 import type { WorkbookSnapshot } from "../serialization.js";
 import type { CellAddress } from "../workbook.js";
 import type { CollaborationRowIdentity, CollaborationRowSpan } from "./row-intervals.js";
@@ -69,6 +70,7 @@ export type CollaborationEdit =
   | (AtCell & Readonly<{ kind: "write-cell"; value: string | number | boolean | null }>)
   | (AtCell & Readonly<{ kind: "write-reference"; source: string }>)
   | (AtCell & Readonly<{ kind: "restore-write"; sourceOperationId: string }>)
+  | Readonly<{ kind: "restore-original"; sourceOperationId: string }>
   | Readonly<{ kind: "undo-write"; sourceOperationId: string }>
   | (AtCell & Readonly<{ kind: "threaded-comment-reply" }> & Reply);
 
@@ -79,16 +81,32 @@ export type CollaborationWriteCandidate = CollaborationOrigin &
     restoredFrom?: string;
   }>;
 
+export type CollaborationConflictLocation = Readonly<{
+  address: CellAddress;
+  deleted: boolean;
+}>;
+
+export type CollaborationConflictCandidate = CollaborationWriteCandidate &
+  Readonly<{ content: CellContent | null }>;
+
+export type CollaborationResolvedConflict = Readonly<{
+  target: CollaborationCell;
+  location?: CollaborationConflictLocation;
+  candidates: readonly CollaborationConflictCandidate[];
+}>;
+
 export type CollaborationConflict =
   | Readonly<{
       kind: "concurrent-writes";
       target: CollaborationCell;
-      candidates: readonly CollaborationWriteCandidate[];
+      location: CollaborationConflictLocation;
+      candidates: readonly CollaborationConflictCandidate[];
       visibleOperationId: string;
     }>
   | Readonly<{
       kind: "deleted-row-write";
-      candidate: CollaborationWriteCandidate;
+      candidate: CollaborationConflictCandidate;
+      location?: CollaborationConflictLocation;
       deletions: readonly CollaborationOrigin[];
     }>;
 

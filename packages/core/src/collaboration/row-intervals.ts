@@ -41,6 +41,14 @@ export class RowIntervals {
     }
   }
 
+  deletedGapOf(row: CollaborationRowIdentity): number | undefined {
+    let position = 0;
+    for (const span of this.spans) {
+      if (span.deletedBy === undefined) position += span.count;
+      else if (rowInSpan(row, span) && position < MAX_SHEET_ROWS) return position;
+    }
+  }
+
   identitiesInRange(index: number, count: number): CollaborationRowSpan[] {
     assertRowRange(index, count);
     let position = 0;

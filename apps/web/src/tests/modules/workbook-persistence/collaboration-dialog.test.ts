@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { createCollaborationOperation } from "@sheetcraft/core/collaboration";
+import { createCollaborationOperation, replayCollaboration } from "@sheetcraft/core/collaboration";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import {
   createWorkbook,
@@ -177,6 +177,100 @@ test("edits real cells and replies to a root in the bounded collaboration worksh
     await wrapper.setProps({ editable: false });
     expect(button("Save cell")).toBeUndefined();
     expect(wrapper.text()).toContain("original");
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+test("shows where a conflict came from, separates its two actions and keeps resolved values in history", async () => {
+  const workbook = createWorkbook({ id: "shared", sheetId: "sheet", sheetName: "Data" });
+  const baseline = { id: "baseline", snapshot: serializeWorkbook(workbook) };
+  const address = { row: 1, column: 0 };
+  const author = { actorId: "alice", replicaId: "laptop" };
+  const left = createCollaborationOperation(baseline, [], author, "left", {
+    kind: "write-cell",
+    sheetId: "sheet",
+    address,
+    value: "first value",
+  });
+  const right = createCollaborationOperation(
+    baseline,
+    [],
+    { actorId: "bob", replicaId: "desktop" },
+    "right",
+    {
+      kind: "write-cell",
+      sheetId: "sheet",
+      address,
+      value: "second value",
+    },
+  );
+  const projection = replayCollaboration(baseline, [left, right]);
+  const applyEdit = vi.fn(async () => true);
+  const wrapper = mount(CollaborationSheet, {
+    props: {
+      ...projection,
+      actorId: "alice",
+      operations: [left, right],
+      presence: [],
+      editable: true,
+      saving: false,
+      applyEdit,
+    },
+    global: { plugins: [createAppI18n("en-US")] },
+  });
+  try {
+    expect(wrapper.text()).toContain("Data · A2");
+    const candidate = () =>
+      wrapper
+        .findAll(".collaboration-sheet__tools")
+        .find((item) => item.text().includes("alice · laptop · first value"))!;
+    const action = (label: string) =>
+      candidate()
+        .findAll("button")
+        .find((item) => item.text() === label)!;
+    await action("Use in original cell").trigger("click");
+    expect(applyEdit).toHaveBeenLastCalledWith({
+      kind: "restore-original",
+      sourceOperationId: left.id,
+    });
+    await action("Copy into selected cell").trigger("click");
+    expect(applyEdit).toHaveBeenLastCalledWith({
+      kind: "restore-write",
+      sheetId: "sheet",
+      address: { row: 0, column: 0 },
+      sourceOperationId: left.id,
+    });
+    const resolution = createCollaborationOperation(baseline, [left, right], author, "resolve", {
+      kind: "restore-original",
+      sourceOperationId: left.id,
+    });
+    const resolved = replayCollaboration(baseline, [left, right, resolution]);
+    await wrapper.setProps({ ...resolved, operations: [left, right, resolution] });
+    expect(wrapper.text()).not.toContain("Conflicting edits");
+    expect(wrapper.text()).not.toContain("second value");
+    await wrapper
+      .findAll("button")
+      .find((item) => item.text() === "Show resolved conflicts")!
+      .trigger("click");
+    expect(wrapper.text()).toContain("Resolved conflicts in this log");
+    expect(wrapper.text()).toContain("bob · desktop · second value");
+    await action("Use in original cell").trigger("click");
+    expect(applyEdit).toHaveBeenLastCalledWith({
+      kind: "restore-original",
+      sourceOperationId: left.id,
+    });
+    const removal = createCollaborationOperation(baseline, [], author, "remove", {
+      kind: "delete-rows",
+      sheetId: "sheet",
+      index: 1,
+      count: 1,
+    });
+    const deleted = replayCollaboration(baseline, [removal, right]);
+    await wrapper.setProps({ ...deleted, operations: [removal, right] });
+    expect(wrapper.text()).toContain("Data · Deleted row near A2");
+    expect(wrapper.text()).toContain("Copy into selected cell");
+    expect(wrapper.text()).not.toContain("Use in original cell");
   } finally {
     wrapper.unmount();
   }

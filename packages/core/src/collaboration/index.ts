@@ -22,6 +22,9 @@ export {
   type CollaborationBaseline,
   type CollaborationCell,
   type CollaborationConflict,
+  type CollaborationConflictCandidate,
+  type CollaborationConflictLocation,
+  type CollaborationResolvedConflict,
   type CollaborationEdit,
   type CollaborationIntent,
   type CollaborationOperation,
@@ -112,6 +115,7 @@ export function createCollaborationOperation(
       };
       break;
     }
+    case "restore-original":
     case "restore-write":
     case "undo-write": {
       const source = state.writeById.get(edit.sourceOperationId);
@@ -122,14 +126,22 @@ export function createCollaborationOperation(
           "Only the author of a cell write can undo it.",
         );
       }
-      intent =
-        edit.kind === "restore-write"
-          ? {
-              kind: "restore-write",
-              sourceOperationId: source.id,
-              target: atCell(edit.sheetId, edit.address),
-            }
-          : { kind: "undo-write", sourceOperationId: source.id };
+      if (edit.kind === "restore-original") {
+        if (state.rowsFor(source.target.sheetId).indexOf(source.target.row) === undefined)
+          throw new CollaborationProtocolError(
+            "unavailable-row",
+            "The original cell has been deleted.",
+          );
+        intent = { kind: "restore-write", sourceOperationId: source.id, target: source.target };
+      } else if (edit.kind === "restore-write") {
+        intent = {
+          kind: "restore-write",
+          sourceOperationId: source.id,
+          target: atCell(edit.sheetId, edit.address),
+        };
+      } else {
+        intent = { kind: "undo-write", sourceOperationId: source.id };
+      }
       break;
     }
     case "threaded-comment-reply":

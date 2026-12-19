@@ -15,9 +15,11 @@ import {
 } from "@sheetcraft/core/workbook";
 import type {
   CollaborationConflict,
+  CollaborationConflictCandidate,
+  CollaborationConflictLocation,
   CollaborationEdit,
   CollaborationOperation,
-  CollaborationValue,
+  CollaborationResolvedConflict,
 } from "@sheetcraft/core/collaboration";
 import type { CollaborationPresence } from "../collaborationTransport";
 import { useCollaborationMessages } from "./messages";
@@ -27,6 +29,7 @@ const props = defineProps<{
   actorId: string;
   operations: readonly CollaborationOperation[];
   conflicts: readonly CollaborationConflict[];
+  resolvedConflicts?: readonly CollaborationResolvedConflict[];
   presence: readonly CollaborationPresence[];
   editable: boolean;
   saving: boolean;
@@ -42,6 +45,7 @@ const dirty = ref(false);
 const newer = ref(false);
 const reply = ref("");
 const parentId = ref("");
+const showResolved = ref(false);
 const hasDraft = computed(() => dirty.value || Boolean(reply.value.trim()));
 const largeRow = 10;
 const largeColumn = 6;
@@ -136,10 +140,48 @@ function pageRows(delta: number) {
   });
 }
 
-function displayValue(value: CollaborationValue): string {
-  if (value.kind === "blank") return messages.value.blank;
-  return value.kind === "reference" ? `=${value.reference.source.text}` : String(value.value);
+function displayValue({ content }: CollaborationConflictCandidate): string {
+  if (content?.kind === "formula") return content.formula.source;
+  if (content?.kind === "literal") return String(content.value);
+  return messages.value.blank;
 }
+
+function conflictSource(source: string, location?: CollaborationConflictLocation): string {
+  const name = props.workbook.sheets.get(source)?.name ?? source;
+  if (!location) return `${name} · ${messages.value.unavailableSourceRow}`;
+  const label = formatFormulaAddress(location.address);
+  return `${name} · ${location.deleted ? `${messages.value.deletedSourceRow} ${label}` : label}`;
+}
+
+const conflictSections = computed(() => {
+  const current = props.conflicts.map((conflict) => {
+    const currentCell = conflict.kind === "concurrent-writes";
+    const target = currentCell ? conflict.target : conflict.candidate.target;
+    return {
+      key: currentCell ? conflict.visibleOperationId : conflict.candidate.id,
+      source: conflictSource(target.sheetId, conflict.location),
+      candidates: currentCell ? conflict.candidates : [conflict.candidate],
+      originalAvailable: currentCell,
+    };
+  });
+  const resolved = showResolved.value
+    ? (props.resolvedConflicts ?? []).map((conflict) => ({
+        key: JSON.stringify([
+          conflict.target.sheetId,
+          conflict.target.row.operationId,
+          conflict.target.row.offset,
+          conflict.target.column,
+        ]),
+        source: conflictSource(conflict.target.sheetId, conflict.location),
+        candidates: conflict.candidates,
+        originalAvailable: conflict.location?.deleted === false,
+      }))
+    : [];
+  return [
+    { kind: "conflict" as const, entries: current },
+    { kind: "resolvedConflicts" as const, entries: resolved },
+  ].filter(({ entries }) => entries.length);
+});
 
 async function write(): Promise<void> {
   if (!dirty.value || newer.value) return;
@@ -350,35 +392,45 @@ selectCell(selected.value);
         >
       </div>
     </section>
-    <section v-if="conflicts.length" class="collaboration-sheet__section">
-      <h3>{{ messages.conflict }}</h3>
+    <Button
+      v-if="resolvedConflicts?.length"
+      variant="text"
+      :aria-expanded="showResolved"
+      @click="showResolved = !showResolved"
+      >{{ showResolved ? messages.hideResolved : messages.showResolved }}</Button
+    >
+    <section
+      v-for="section in conflictSections"
+      :key="section.kind"
+      class="collaboration-sheet__section"
+    >
+      <h3>{{ messages[section.kind] }}</h3>
       <div
-        v-for="conflict in conflicts"
-        :key="
-          conflict.kind === 'concurrent-writes'
-            ? conflict.visibleOperationId
-            : conflict.candidate.id
-        "
+        v-for="conflict in section.entries"
+        :key="conflict.key"
         class="collaboration-sheet__section"
       >
-        <strong>{{
-          messages[conflict.kind === "concurrent-writes" ? "concurrent" : "deleted"]
-        }}</strong>
+        <strong>{{ conflict.source }}</strong>
         <div
-          v-for="candidate in conflict.kind === 'concurrent-writes'
-            ? conflict.candidates
-            : [conflict.candidate]"
+          v-for="candidate in conflict.candidates"
           :key="candidate.id"
           class="collaboration-sheet__tools"
         >
           <span
             >{{ candidate.actorId }} · {{ candidate.replicaId }} ·
-            {{ displayValue(candidate.value) }}</span
+            {{ displayValue(candidate) }}</span
+          >
+          <Button
+            v-if="editable && conflict.originalAvailable"
+            variant="text"
+            :disabled="saving || hasDraft"
+            @click="applyEdit({ kind: 'restore-original', sourceOperationId: candidate.id })"
+            >{{ messages.restoreOriginal }}</Button
           >
           <Button
             v-if="editable"
             variant="text"
-            :disabled="saving || dirty"
+            :disabled="saving || hasDraft"
             @click="
               applyEdit({
                 kind: 'restore-write',

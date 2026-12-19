@@ -86,6 +86,7 @@ function expectConvergence(base: CollaborationBaseline, operations: Collaboratio
   );
   expect(serializeWorkbook(first.workbook)).toEqual(serializeWorkbook(second.workbook));
   expect(first.conflicts).toEqual(second.conflicts);
+  expect(first.resolvedConflicts).toEqual(second.resolvedConflicts);
   expect(first.frontier).toEqual(second.frontier);
   expect(first.pendingOperationIds).toEqual([]);
   return first;
@@ -218,6 +219,147 @@ describe("collaboration protocol", () => {
     const merged = expectConvergence(base, [restored, right, left]);
     expect(merged.conflicts).toEqual([]);
     expect(value(merged, a2)).toBe(20);
+    expect(merged.resolvedConflicts).toMatchObject([
+      {
+        location: { address: a2, deleted: false },
+        candidates: [{ id: left.id }, { id: right.id }],
+      },
+    ]);
+  });
+
+  test("keeps superseded concurrent values under reorder and does not repeat history after ordinary writes or undo", () => {
+    const base = baseline();
+    const op = operationFactory(base);
+    const charlie = { actorId: "charlie", replicaId: "phone" };
+    const left = op(alice, "left-original", {
+      kind: "write-cell",
+      sheetId: dataId,
+      address: a2,
+      value: 20,
+    });
+    const right = op(bob, "right", { kind: "write-cell", sheetId: dataId, address: a2, value: 30 });
+    const successor = op(
+      alice,
+      "left-successor",
+      { kind: "write-cell", sheetId: dataId, address: a2, value: 21 },
+      left,
+    );
+    expect(expectConvergence(base, [left, right]).resolvedConflicts).toEqual([]);
+    const mixed = expectConvergence(base, [right, successor, left, structuredClone(successor)]);
+    expect(mixed.conflicts).toMatchObject([
+      { candidates: [{ id: successor.id }, { id: right.id }] },
+    ]);
+    expect(mixed.resolvedConflicts).toMatchObject([{ candidates: [{ id: left.id }] }]);
+    const originalResolution = op(
+      charlie,
+      "resolution",
+      { kind: "restore-original", sourceOperationId: left.id },
+      right,
+      successor,
+      left,
+    );
+    expect(originalResolution.intent).toMatchObject({
+      kind: "restore-write",
+      sourceOperationId: left.id,
+    });
+    const ordinary = op(
+      bob,
+      "ordinary-after-resolution",
+      { kind: "write-cell", sheetId: dataId, address: a2, value: 40 },
+      originalResolution,
+      right,
+      successor,
+      left,
+    );
+    const changes = [ordinary, originalResolution, successor, right, left];
+    const completed = expectConvergence(base, changes);
+    expect(value(completed, a2)).toBe(40);
+    expect(value(completed, a3)).toBe(99);
+    expect(completed.resolvedConflicts[0]?.candidates.map(({ id }) => id)).toEqual([
+      left.id,
+      successor.id,
+      right.id,
+    ]);
+    const undoOrdinary = op(
+      bob,
+      "undo-ordinary",
+      { kind: "undo-write", sourceOperationId: ordinary.id },
+      ...changes,
+    );
+    const undoResolution = op(
+      charlie,
+      "undo-resolution",
+      { kind: "undo-write", sourceOperationId: originalResolution.id },
+      undoOrdinary,
+      ...changes,
+    );
+    const reopened = expectConvergence(base, [undoResolution, undoOrdinary, ...changes]);
+    expect(reopened.conflicts).toMatchObject([
+      { candidates: [{ id: successor.id }, { id: right.id }] },
+    ]);
+    expect(reopened.resolvedConflicts).toMatchObject([{ candidates: [{ id: left.id }] }]);
+    const undoRight = op(
+      bob,
+      "undo-right",
+      { kind: "undo-write", sourceOperationId: right.id },
+      right,
+    );
+    const undoneCandidate = expectConvergence(base, [undoRight, left, right]);
+    expect(undoneCandidate.conflicts).toEqual([]);
+    expect(undoneCandidate.resolvedConflicts).toMatchObject([
+      { candidates: [{ id: left.id }, { id: right.id }] },
+    ]);
+  });
+
+  test("shows projected references and restores the stable original after both sheets move", () => {
+    const base = baseline();
+    const op = operationFactory(base);
+    const carol = { actorId: "carol", replicaId: "tablet" };
+    const left = op(alice, "formula", {
+      kind: "write-reference",
+      sheetId: summaryId,
+      address: a2,
+      source: "='Sales Data'!$A$2",
+    });
+    const right = op(bob, "literal", {
+      kind: "write-cell",
+      sheetId: summaryId,
+      address: a2,
+      value: 31,
+    });
+    const dataInsert = op(carol, "data-insert", {
+      kind: "insert-rows",
+      sheetId: dataId,
+      index: 1,
+      count: 1,
+    });
+    const summaryInsert = op(
+      carol,
+      "summary-insert",
+      { kind: "insert-rows", sheetId: summaryId, index: 1, count: 1 },
+      dataInsert,
+    );
+    const operations = [left, right, dataInsert, summaryInsert];
+    const conflict = expectConvergence(base, operations);
+    expect(conflict.conflicts).toMatchObject([
+      {
+        location: { address: a3, deleted: false },
+        candidates: [
+          { id: left.id, content: { kind: "formula", formula: { source: "='Sales Data'!$A$3" } } },
+          { id: right.id },
+        ],
+      },
+    ]);
+    const restored = op(
+      bob,
+      "restore-into-moved-cell",
+      { kind: "restore-original", sourceOperationId: left.id },
+      ...operations,
+    );
+    const resolved = expectConvergence(base, [restored, ...operations]);
+    expectReference(resolved, a3, "='Sales Data'!$A$3", 10);
+    expect(getCellContent(resolved.workbook.sheets.get(summaryId)!, a2)).toBeNull();
+    expect(resolved.resolvedConflicts[0]?.location?.address).toEqual(a3);
   });
 
   test.each([

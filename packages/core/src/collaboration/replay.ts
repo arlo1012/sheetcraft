@@ -23,7 +23,10 @@ import {
   type CollaborationBaseline,
   type CollaborationCell,
   type CollaborationConflict,
+  type CollaborationConflictCandidate,
+  type CollaborationConflictLocation,
   type CollaborationOperation,
+  type CollaborationResolvedConflict,
   type CollaborationValue,
   type CollaborationWriteCandidate,
 } from "./protocol.js";
@@ -37,6 +40,7 @@ import {
 export type CollaborationProjection = Readonly<{
   workbook: Workbook;
   conflicts: readonly CollaborationConflict[];
+  resolvedConflicts: readonly CollaborationResolvedConflict[];
   frontier: readonly string[];
   pendingOperationIds: readonly string[];
 }>;
@@ -115,6 +119,8 @@ export function replayProjection(
   const candidatesByCell = new Map<string, CollaborationWriteCandidate[]>();
   const writeById = new Map<string, CollaborationWriteCandidate>();
   const undone = new Set<string>();
+  const conflicted = new Map<string, Map<string, CollaborationWriteCandidate>>();
+  const unmarkedByCell = new Map<string, CollaborationWriteCandidate[]>();
   const deletions: Array<{
     operation: CollaborationOperation;
     intent: Extract<CollaborationOperation["intent"], { kind: "delete-rows" }>;
@@ -150,6 +156,41 @@ export function replayProjection(
       );
     }
     undone.add(source.id);
+  }
+
+  // With no undos, the visible frontier already contains all applied writes.
+  // When a write was undone, the second frontier still records the earlier conflict.
+  const historicalFrontiers = undone.size
+    ? new Map<string, CollaborationWriteCandidate[]>()
+    : undefined;
+
+  function rememberConflicts(
+    key: string,
+    incoming: CollaborationWriteCandidate,
+    hasConcurrentHead: boolean,
+    follows: (id: string) => boolean,
+  ): void {
+    let unmarked = unmarkedByCell.get(key);
+    if (!unmarked) {
+      unmarked = [];
+      unmarkedByCell.set(key, unmarked);
+    }
+    // Unmarked writes form a causal chain. The incoming write's ancestors are a
+    // prefix; each concurrent predecessor is removed once, even if superseded
+    // by another head before the incoming write's place in the stable replay.
+    const concurrent: CollaborationWriteCandidate[] = [];
+    while (unmarked.length && !follows(unmarked.at(-1)!.id)) concurrent.push(unmarked.pop()!);
+    if (!hasConcurrentHead && concurrent.length === 0) {
+      unmarked.push(incoming);
+      return;
+    }
+    let history = conflicted.get(key);
+    if (!history) {
+      history = new Map();
+      conflicted.set(key, history);
+    }
+    for (const candidate of concurrent.reverse()) history.set(candidate.id, candidate);
+    history.set(incoming.id, incoming);
   }
 
   for (const operation of ordered) {
@@ -229,13 +270,26 @@ export function replayProjection(
           candidate = { ...originOf(operation), target: intent.target, value: intent.value };
         }
         writeById.set(operation.id, candidate);
-        if (undone.has(operation.id)) break;
         const { sheetId, row, column } = intent.target;
         const key = JSON.stringify([sheetId, row.operationId, row.offset, column]);
-        const remaining = (candidatesByCell.get(key) ?? []).filter(
-          ({ id }) => !dependsOn(operation, id, byId),
-        );
-        candidatesByCell.set(key, [...remaining, candidate]);
+        const precedes = new Map<string, boolean>();
+        const follows = (id: string) => {
+          const known = precedes.get(id) ?? dependsOn(operation, id, byId);
+          precedes.set(id, known);
+          return known;
+        };
+        const advance = (
+          frontiers: Map<string, CollaborationWriteCandidate[]>,
+          trackHistory: boolean,
+        ) => {
+          const remaining = (frontiers.get(key) ?? []).filter(({ id }) => !follows(id));
+          if (trackHistory) rememberConflicts(key, candidate, remaining.length > 0, follows);
+          remaining.push(candidate);
+          frontiers.set(key, remaining);
+        };
+        if (historicalFrontiers) advance(historicalFrontiers, true);
+        if (undone.has(operation.id)) break;
+        advance(candidatesByCell, !historicalFrontiers);
         const rowIndex = rowsFor(sheetId).indexOf(row);
         if (rowIndex !== undefined) {
           const content = renderContent(workbook, rowsFor, intent.target, candidate.value);
@@ -292,12 +346,42 @@ export function replayProjection(
     }
   }
 
+  function displayCandidate(
+    candidate: CollaborationWriteCandidate,
+  ): CollaborationConflictCandidate {
+    return {
+      ...candidate,
+      content: renderContent(workbook, rowsFor, candidate.target, candidate.value),
+    };
+  }
+
+  function conflictLocation(target: CollaborationCell): CollaborationConflictLocation | undefined {
+    const rows = rowsFor(target.sheetId);
+    const live = rows.indexOf(target.row);
+    if (live !== undefined)
+      return { address: { row: live, column: target.column }, deleted: false };
+    const gap = rows.deletedGapOf(target.row);
+    return gap === undefined
+      ? undefined
+      : { address: { row: gap, column: target.column }, deleted: true };
+  }
+
   const conflicts: CollaborationConflict[] = [];
+  const activeConflictIds = new Set<string>();
   for (const candidates of candidatesByCell.values()) {
     const { target, id } = candidates.at(-1)!;
-    if (rowsFor(target.sheetId).indexOf(target.row) !== undefined) {
-      if (candidates.length > 1)
-        conflicts.push({ kind: "concurrent-writes", target, candidates, visibleOperationId: id });
+    const location = conflictLocation(target);
+    if (location && !location.deleted) {
+      if (candidates.length > 1) {
+        for (const candidate of candidates) activeConflictIds.add(candidate.id);
+        conflicts.push({
+          kind: "concurrent-writes",
+          target,
+          location,
+          candidates: candidates.map(displayCandidate),
+          visibleOperationId: id,
+        });
+      }
       continue;
     }
     const covering = deletions.filter(
@@ -312,18 +396,34 @@ export function replayProjection(
         ({ operation }) =>
           !dependsOn(operation, source.id, byId) && !dependsOn(source, operation.id, byId),
       );
-      if (concurrent.length)
+      if (concurrent.length) {
+        activeConflictIds.add(candidate.id);
         conflicts.push({
           kind: "deleted-row-write",
-          candidate,
+          candidate: displayCandidate(candidate),
+          location,
           deletions: concurrent.map(({ operation }) => originOf(operation)),
         });
+      }
     }
+  }
+
+  const resolvedConflicts: CollaborationResolvedConflict[] = [];
+  for (const candidates of conflicted.values()) {
+    const resolved = [...candidates.values()].filter(({ id }) => !activeConflictIds.has(id));
+    const target = resolved[0]?.target;
+    if (target)
+      resolvedConflicts.push({
+        target,
+        location: conflictLocation(target),
+        candidates: resolved.map(displayCandidate),
+      });
   }
 
   const projection: CollaborationProjection = {
     workbook,
     conflicts,
+    resolvedConflicts,
     frontier,
     pendingOperationIds,
   };

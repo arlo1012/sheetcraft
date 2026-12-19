@@ -248,6 +248,7 @@ watch(
           :actor-id="displayed.actorId"
           :operations="state.operations"
           :conflicts="projection.conflicts"
+          :resolved-conflicts="projection.resolvedConflicts"
           :presence="presence"
           :editable="canEdit"
           :saving="localSaving"
