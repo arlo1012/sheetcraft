@@ -58,6 +58,10 @@ import {
 } from "./image-export.js";
 import type { NativeCellImage } from "./native-cell-images.js";
 import { unsupportedNativeChartIssues } from "./chart-capabilities.js";
+import {
+  findFormulaSupportLoss,
+  formulaSupportLossLocation,
+} from "./native/formula-compatibility.js";
 import type {
   NativeCell,
   NativeColumn,
@@ -593,17 +597,22 @@ export async function encodeWithNativeXlsx(
           outputCell.value = formulaSnapshotValue(evaluator.getComputedValue({ row, column }));
           addWarning(report, "feature-omitted", issueLocation);
         } else {
-          const eligible = isFormulaCacheEligible(sheet.id, row, column);
-          const result = eligible
-            ? formulaCacheValue(evaluator.getComputedValue({ row, column }))
-            : iterativeFormulaCache(sheet.id, row, column);
+          const source = cell.content.formula.source;
+          const loss = findFormulaSupportLoss(source);
+          if (loss)
+            addWarning(report, "feature-omitted", formulaSupportLossLocation(issueLocation, loss));
+          const external = loss?.kind === "externalReference";
+          const eligible = !external && isFormulaCacheEligible(sheet.id, row, column);
+          const result = external
+            ? undefined
+            : eligible
+              ? formulaCacheValue(evaluator.getComputedValue({ row, column }))
+              : iterativeFormulaCache(sheet.id, row, column);
           outputCell.value = {
-            formula: qualifyXlsxStructuredReferences(
-              cell.content.formula.source,
-              workbook,
-              sheet.id,
-              { row, column },
-            ).slice(1),
+            formula: qualifyXlsxStructuredReferences(source, workbook, sheet.id, {
+              row,
+              column,
+            }).slice(1),
             ...(result !== undefined ? { result } : {}),
           };
           if (result === undefined) addWarning(report, "formula-not-calculated", issueLocation);
@@ -612,7 +621,7 @@ export async function encodeWithNativeXlsx(
           const rows = isArrayRuntime ? runtime.rows.length : 1;
           const cols = isArrayRuntime ? (runtime.rows[0]?.length ?? 1) : 1;
           const spillsMultiple = isArrayRuntime && (rows > 1 || cols > 1);
-          if (hasDynamicArrayAst(cell.content.formula.source) || spillsMultiple) {
+          if (!external && (hasDynamicArrayAst(source) || spillsMultiple)) {
             const endRow = row + rows - 1;
             const endColumn = column + cols - 1;
             outputCell.dynamicArrayRef =

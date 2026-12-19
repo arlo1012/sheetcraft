@@ -1,3 +1,4 @@
+import { createFormulaError } from "@sheetcraft/core/formula";
 import {
   createWorkbookEvaluator,
   getActiveSheet,
@@ -80,6 +81,40 @@ describe("public first-party XLSX regression probes", () => {
       kind: "formula",
       formula: { source: "=A2+1" },
     });
+  });
+
+  test("retains supported and unavailable formula sources with precise compatibility warnings", async () => {
+    const workbook = createSyntheticWorkbook();
+    const sheet = getActiveSheet(workbook);
+    const expressions = [
+      ["=DATE(1904,1,2)", 1],
+      ["=COUNTBLANK(D6)", 1],
+      ["=FAKELABF01(1)", createFormulaError("NAME")],
+      ["='[1]No network'!A1", undefined],
+    ] as const;
+    for (const [row, [source]] of expressions.entries())
+      setCellContent(sheet, { row, column: 4 }, { kind: "formula", formula: { source } });
+
+    const before = await encodeXlsx(workbook);
+    const after = await decodeXlsx(before.bytes);
+    const omitted = {
+      code: "feature-omitted",
+      severity: "warning",
+      count: 2,
+      locations: [
+        "Synthetic Data!E3.formula.function[FAKELABF01]",
+        "Synthetic Data!E4.formula.externalReference",
+      ],
+    };
+    expect(before.report.issues).toContainEqual(omitted);
+    expect(after.report.issues).toContainEqual(omitted);
+    const imported = getActiveSheet(after.workbook);
+    const evaluator = createWorkbookEvaluator(after.workbook, imported.id);
+    for (const [row, [source, result]] of expressions.entries()) {
+      const address = { row, column: 4 };
+      expect(getCellContent(imported, address)).toEqual({ kind: "formula", formula: { source } });
+      if (result !== undefined) expect(evaluator.getComputedValue(address)).toEqual(result);
+    }
   });
 
   test("reports a merge crossing a frozen boundary rather than silently claiming fidelity", async () => {

@@ -56,6 +56,10 @@ import { readXlsxConditionalFormatMetadata } from "./conditional-formatting.js";
 import { readXlsxDataMetadata } from "./data-tools-metadata.js";
 import { readDefinedNames } from "./defined-names.js";
 import { readXlsxHyperlinks } from "./hyperlinks.js";
+import {
+  findFormulaSupportLoss,
+  formulaSupportLossLocation,
+} from "./native/formula-compatibility.js";
 import type { NativeRow } from "./native/model.js";
 import { readNativeWorkbook } from "./native/reader.js";
 import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
@@ -230,6 +234,13 @@ function readContent(
   issueLocation: string,
   report: CompatibilityReportBuilder,
 ): CellContent | undefined {
+  function readFormula(source: string): CellContent {
+    const normalized = source.startsWith("=") ? source : `=${source}`;
+    const loss = findFormulaSupportLoss(normalized);
+    if (loss)
+      addWarning(report, "feature-omitted", formulaSupportLossLocation(issueLocation, loss));
+    return { kind: "formula", formula: { source: normalized } };
+  }
   if (formula !== undefined) {
     const formulaValue = value as Record<string, unknown> | null;
     if (
@@ -237,10 +248,7 @@ function readContent(
       (formulaValue?.result !== undefined && formulaValue.result !== null)
     )
       addWarning(report, "formula-cache-discarded", issueLocation);
-    return {
-      kind: "formula",
-      formula: { source: formula.startsWith("=") ? formula : `=${formula}` },
-    };
+    return readFormula(formula);
   }
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
     return { kind: "literal", value };
@@ -277,12 +285,7 @@ function readContent(
   if (typeof record.formula === "string") {
     if (record.result !== undefined && record.result !== null)
       addWarning(report, "formula-cache-discarded", issueLocation);
-    return {
-      kind: "formula",
-      formula: {
-        source: record.formula.startsWith("=") ? record.formula : `=${record.formula}`,
-      },
-    };
+    return readFormula(record.formula);
   }
   if (typeof record.error === "string") {
     const code = formulaErrorCodeFromToken(record.error);
