@@ -623,6 +623,7 @@ const equationEditing = useWorkspaceEquationEditing({
       : cellEditSession.finish(),
   executeCommand,
   getEquationName: () => t("equation.equation"),
+  loadFailed: () => notify("warning", t("extensions.unavailable")),
   closeCompetingDrawingsAndPanes: () => {
     drawingActions.close();
     shapeFormatController.shapeFormatPane.close();

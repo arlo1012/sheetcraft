@@ -1,4 +1,12 @@
-import { computed, nextTick, ref, shallowRef, type ComputedRef, type ShallowRef } from "vue";
+import {
+  computed,
+  getCurrentScope,
+  nextTick,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  type ComputedRef,
+} from "vue";
 import type { WorkbookCommand } from "@sheetcraft/core/commands";
 import type { PictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
 import {
@@ -22,8 +30,6 @@ import type {
   useEquationEditSession,
 } from "../../modules/sheet-drawings/equation/useEquationEditSession";
 
-type EquationSessionModule =
-  typeof import("../../modules/sheet-drawings/equation/useEquationEditSession");
 type EquationCatalogModule =
   typeof import("../../modules/sheet-drawings/equation/equation-catalog");
 
@@ -50,6 +56,7 @@ type WorkspaceEquationEditingOptions = {
   flush: () => boolean;
   executeCommand: (command: WorkbookCommand) => boolean;
   getEquationName: () => string;
+  loadFailed: () => void;
   closeCompetingDrawingsAndPanes: () => void;
   editGroupLeafDrawing: (root: ShapeGroupDrawing, path: ShapeGroupPath) => boolean;
 };
@@ -59,25 +66,35 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
   const equationPlaceholdersHidden = ref(false);
   let equationOpenRequest = 0;
 
-  const sessionRef: ShallowRef<ReturnType<typeof useEquationEditSession> | null> = shallowRef(null);
-  let catalogModule: EquationCatalogModule | null = null;
-  let loadPromise: Promise<{
-    session: ReturnType<typeof useEquationEditSession>;
-    catalog: EquationCatalogModule;
-  }> | null = null;
+  const owner = getCurrentScope();
+  const sessionRef = shallowRef<ReturnType<typeof useEquationEditSession>>();
+  let catalogModule: EquationCatalogModule | undefined;
+  let loading: Promise<void> | undefined;
 
-  function ensureEquationLoaded() {
-    if (sessionRef.value && catalogModule) {
-      return Promise.resolve({ session: sessionRef.value, catalog: catalogModule });
-    }
-    if (!loadPromise) {
-      loadPromise = Promise.all([
-        import("../../modules/sheet-drawings/equation/useEquationEditSession") as Promise<EquationSessionModule>,
-        import("../../modules/sheet-drawings/equation/equation-catalog") as Promise<EquationCatalogModule>,
-      ]).then(([sessionMod, catalogMod]) => {
-        catalogModule = catalogMod;
-        if (!sessionRef.value) {
-          sessionRef.value = sessionMod.useEquationEditSession({
+  onScopeDispose(() => {
+    cancelPendingEquationOpen();
+    sessionRef.value = undefined;
+    catalogModule = undefined;
+  });
+
+  // The import resolves outside setup. Attach its watcher and draft to the original workspace.
+  function withEquationSession(
+    run: (
+      session: ReturnType<typeof useEquationEditSession>,
+      catalog: EquationCatalogModule,
+    ) => boolean,
+  ): boolean {
+    if (!owner?.active) return false;
+    if (sessionRef.value && catalogModule) return run(sessionRef.value, catalogModule);
+    loading ??= Promise.all([
+      import("../../modules/sheet-drawings/equation/useEquationEditSession"),
+      import("../../modules/sheet-drawings/equation/equation-catalog"),
+    ])
+      .then(([sessionMod, catalog]) => {
+        if (!owner.active) return;
+        catalogModule = catalog;
+        sessionRef.value = owner.run(() =>
+          sessionMod.useEquationEditSession({
             getWorkbook: options.getWorkbook,
             getSheet: options.getActiveSheet,
             getGeneration: options.getWorkbookGeneration,
@@ -90,12 +107,17 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
             name: options.getEquationName,
             openInserted: (source) =>
               beginPreparedEquation(++equationOpenRequest, source, undefined, true),
-          });
-        }
-        return { session: sessionRef.value, catalog: catalogMod };
+          }),
+        );
+      })
+      .catch(() => {
+        loading = undefined;
+        if (owner.active) options.loadFailed();
       });
-    }
-    return loadPromise;
+    void loading.then(() => {
+      if (owner.active && sessionRef.value && catalogModule) run(sessionRef.value, catalogModule);
+    });
+    return true;
   }
 
   const equationEdit: EquationEditFacade = {
@@ -194,18 +216,7 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
       revision = options.getWorkbookRevision();
     if (!sheet.drawings?.includes(drawing)) return false;
     const fingerprint = JSON.stringify(normalizeSheetDrawing(drawing));
-    if (sessionRef.value) {
-      return beginEquationEditWithSession(
-        request,
-        drawing,
-        sheet,
-        workbook,
-        generation,
-        revision,
-        fingerprint,
-      );
-    }
-    void ensureEquationLoaded().then(() => {
+    return withEquationSession(() =>
       beginEquationEditWithSession(
         request,
         drawing,
@@ -214,9 +225,8 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
         generation,
         revision,
         fingerprint,
-      );
-    });
-    return true;
+      ),
+    );
   }
 
   function editOwnedDrawingWithSession(
@@ -270,20 +280,7 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
       revision = options.getWorkbookRevision(),
       fingerprint = JSON.stringify(node);
     if (!sheet.drawings?.includes(root)) return false;
-    if (sessionRef.value) {
-      return editOwnedDrawingWithSession(
-        request,
-        root,
-        path,
-        node,
-        sheet,
-        workbook,
-        generation,
-        revision,
-        fingerprint,
-      );
-    }
-    void ensureEquationLoaded().then(() => {
+    return withEquationSession(() =>
       editOwnedDrawingWithSession(
         request,
         root,
@@ -294,9 +291,8 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
         generation,
         revision,
         fingerprint,
-      );
-    });
-    return true;
+      ),
+    );
   }
 
   const equationInsertHandler = computed(() => {
@@ -325,15 +321,8 @@ export function useWorkspaceEquationEditing(options: WorkspaceEquationEditingOpt
           };
       return session.insert(textDocument);
     };
-    return (preset: EquationPresetId | null): boolean => {
-      if (sessionRef.value && catalogModule) {
-        return applyInsert(preset, sessionRef.value, catalogModule);
-      }
-      void ensureEquationLoaded().then(({ session, catalog }) => {
-        applyInsert(preset, session, catalog);
-      });
-      return true;
-    };
+    return (preset: EquationPresetId | null) =>
+      withEquationSession((session, catalog) => applyInsert(preset, session, catalog));
   });
 
   const equationMatrixCell = computed(() => {
