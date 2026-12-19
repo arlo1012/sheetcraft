@@ -4,9 +4,9 @@
 
 Web 的 `workbook-persistence` 模块使用 IndexedDB 保存当前浏览器及源下的工作簿。数据库为 `sheetcraft-workbook`，对象仓库为 `workbooks`，当前记录键为 `current`。清除站点数据会删除本地记录及历史。JSON 导出可用于独立备份。
 
-Core 的 `serializeWorkbook` 写入版本化 DTO，`deserializeWorkbook` 严格校验版本。版本定义见 `packages/core/src/serialization/schema.ts`，当前为 V116。版本不匹配返回 `unsupported_snapshot_version`，无自动旧版迁移。
+Core 的 `serializeWorkbook` 写入 V116。`deserializeWorkbook` 可读取 V116 和 V115，其他版本返回 `unsupported_snapshot_version`。V115 在内存中迁移后通过当前快照校验，损坏的快照返回 `invalid_snapshot`。迁移保留 V115 的趋势线，检测到启用的误差线或数值轴显示单位时会拒绝该 V115 快照。这两项设置从 V116 起可启用。V115 回归样本由提交 `56116e74` 的历史序列化器生成，包含公式、样式、尺寸和图片资源引用。
 
-快照保存单元格源内容、样式、工作表结构、对象、规则、名称、日期和计算设置等文档状态。公式结果、依赖缓存、选区、滚动、草稿及撤销历史不保存。图片资源单独存入 `sheetcraft-image-assets`，便携 JSON 使用含图片的版本 1 包装，或无图片的 V116 快照。
+快照保存单元格源内容、样式、工作表结构、对象、规则、名称、日期和计算设置等文档状态。公式结果、依赖缓存、选区、滚动、草稿及撤销历史不保存。图片资源单独存入 `sheetcraft-image-assets`。便携 JSON 的图片包装版本为 1，包装中的工作簿使用同一套 V115 与 V116 读取规则。无图片的 JSON 可以直接保存工作簿快照。
 
 ## 保存与替换
 

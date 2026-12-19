@@ -14,8 +14,8 @@ import {
 } from "../../workbook.js";
 import { createTestWorkbook } from "../helpers.js";
 
-describe("single-version workbook snapshot compatibility", () => {
-  test.each([1, 2, 3, 9, 43, 86, 115])("rejects legacy snapshot version V%s cleanly", (version) => {
+describe("workbook snapshot compatibility", () => {
+  test.each([1, 2, 3, 9, 43, 86, 114])("rejects legacy snapshot version V%s cleanly", (version) => {
     const current = serializeWorkbook(createTestWorkbook());
     expect(() => deserializeWorkbook({ ...current, version })).toThrow(
       expect.objectContaining({

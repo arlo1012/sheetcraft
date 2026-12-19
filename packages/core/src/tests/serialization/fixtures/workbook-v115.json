@@ -1,0 +1,298 @@
+{
+  "version": 115,
+  "calculation": {
+    "mode": "automatic",
+    "iterative": false,
+    "maxIterations": 100,
+    "maxChange": 0.001
+  },
+  "theme": {
+    "id": "office",
+    "name": "Office",
+    "accentColors": ["#4f81bd", "#c0504d", "#9bbb59", "#8064a2", "#4bacc6", "#f79646"],
+    "headingFont": "Inter",
+    "bodyFont": "Inter",
+    "colors": {
+      "name": "Office",
+      "dark1": "#000000",
+      "light1": "#ffffff",
+      "dark2": "#1f1f1f",
+      "light2": "#eeeeee",
+      "hyperlink": "#0563c1",
+      "followedHyperlink": "#954f72"
+    },
+    "fonts": {
+      "name": "Office",
+      "headingEastAsia": "宋体",
+      "bodyEastAsia": "宋体"
+    },
+    "effects": {
+      "id": "office",
+      "name": "Office",
+      "shadow": "soft",
+      "reflection": false,
+      "bevel": false,
+      "outlineWidth": 1,
+      "gradient": false
+    },
+    "customColors": [],
+    "customFonts": []
+  },
+  "dateSystem": "1904",
+  "id": "historical-workbook",
+  "activeSheetId": "sales",
+  "sheets": [
+    {
+      "drawings": [
+        {
+          "id": "sales-chart",
+          "kind": "chart",
+          "chart": {
+            "type": "column",
+            "range": {
+              "start": {
+                "row": 0,
+                "column": 0
+              },
+              "end": {
+                "row": 2,
+                "column": 1
+              }
+            },
+            "title": "Sales",
+            "headerRow": true,
+            "headerColumn": true,
+            "seriesBy": "columns",
+            "legend": true,
+            "labels": false,
+            "stacked": false,
+            "showHidden": false,
+            "elements": {
+              "trendline": "linear"
+            }
+          },
+          "name": "Sales",
+          "text": "",
+          "shape": "rectangle",
+          "fill": "#ffffff",
+          "stroke": "#d0d7de",
+          "strokeWidth": 1,
+          "color": "#202124",
+          "fontSize": 12,
+          "bold": false,
+          "italic": false,
+          "rotation": 0,
+          "anchor": {
+            "row": 0,
+            "column": 3
+          },
+          "offsetX": 0,
+          "offsetY": 0,
+          "width": 420,
+          "height": 280
+        }
+      ],
+      "id": "sales",
+      "name": "Sales",
+      "properties": {
+        "pinned": false,
+        "hidden": false,
+        "protected": false
+      },
+      "cells": [
+        {
+          "address": {
+            "row": 0,
+            "column": 0
+          },
+          "content": {
+            "kind": "literal",
+            "value": "Month"
+          }
+        },
+        {
+          "address": {
+            "row": 0,
+            "column": 1
+          },
+          "content": {
+            "kind": "literal",
+            "value": "Revenue"
+          }
+        },
+        {
+          "address": {
+            "row": 1,
+            "column": 0
+          },
+          "content": {
+            "kind": "literal",
+            "value": "Jan"
+          }
+        },
+        {
+          "address": {
+            "row": 1,
+            "column": 1
+          },
+          "content": {
+            "kind": "literal",
+            "value": 180
+          }
+        },
+        {
+          "address": {
+            "row": 1,
+            "column": 6
+          },
+          "content": {
+            "kind": "image",
+            "image": {
+              "assetId": "sales-logo",
+              "altText": "Sales logo"
+            }
+          }
+        },
+        {
+          "address": {
+            "row": 2,
+            "column": 0
+          },
+          "content": {
+            "kind": "literal",
+            "value": "Feb"
+          }
+        },
+        {
+          "address": {
+            "row": 2,
+            "column": 1
+          },
+          "content": {
+            "kind": "literal",
+            "value": 240
+          }
+        },
+        {
+          "address": {
+            "row": 3,
+            "column": 1
+          },
+          "content": {
+            "kind": "formula",
+            "formula": {
+              "source": "=SUM(B2:B3)"
+            }
+          },
+          "style": {
+            "bold": true
+          }
+        }
+      ],
+      "rowHeights": [
+        {
+          "index": 3,
+          "size": 36
+        }
+      ],
+      "columnWidths": [
+        {
+          "index": 1,
+          "size": 140
+        }
+      ],
+      "hiddenRows": [],
+      "hiddenColumns": [],
+      "defaultColumnWidth": 96,
+      "freezePanes": {
+        "rows": 0,
+        "columns": 0
+      },
+      "filter": null,
+      "mergedCells": [],
+      "dataValidations": [],
+      "outlineGroups": [],
+      "subtotalMetadata": [],
+      "duplicateRules": [],
+      "conditionalFormats": [],
+      "tables": [],
+      "pageSetup": {
+        "paperSize": "a4",
+        "orientation": "portrait",
+        "margins": {
+          "top": 19.05,
+          "bottom": 19.05,
+          "left": 17.78,
+          "right": 17.78,
+          "header": 7.62,
+          "footer": 7.62
+        },
+        "scale": 100,
+        "fitToPage": null,
+        "firstPageNumber": null,
+        "printQuality": 600,
+        "printOptions": {
+          "horizontalCentered": false,
+          "verticalCentered": false,
+          "gridLines": false,
+          "blackAndWhite": false,
+          "headings": false,
+          "cellComments": "none",
+          "errors": "displayed"
+        },
+        "printTitles": {
+          "rows": null,
+          "columns": null,
+          "bottomRows": null
+        },
+        "printArea": null,
+        "rowBreaks": [],
+        "columnBreaks": [],
+        "header": {
+          "left": "",
+          "center": "",
+          "right": ""
+        },
+        "footer": {
+          "left": "",
+          "center": "",
+          "right": ""
+        },
+        "headerFooter": {
+          "differentFirst": false,
+          "differentOddEven": false,
+          "scaleWithDocument": true,
+          "alignWithMargins": true,
+          "firstHeader": {
+            "left": "",
+            "center": "",
+            "right": ""
+          },
+          "firstFooter": {
+            "left": "",
+            "center": "",
+            "right": ""
+          },
+          "evenHeader": {
+            "left": "",
+            "center": "",
+            "right": ""
+          },
+          "evenFooter": {
+            "left": "",
+            "center": "",
+            "right": ""
+          }
+        },
+        "pageOrder": "downThenOver"
+      },
+      "pageDecoration": {},
+      "floatingImages": []
+    }
+  ],
+  "definedNames": [],
+  "tableStyles": [],
+  "pivotTableStyles": [],
+  "cellStyles": [],
+  "watermarkPresets": []
+}

@@ -92,9 +92,9 @@ describe("formula and image foundation snapshots", () => {
     }
   });
 
-  test("rejects legacy pre-current snapshot versions cleanly", () => {
+  test("rejects unsupported legacy snapshot versions cleanly", () => {
     const current = serializeWorkbook(createTestWorkbook());
-    for (const version of [1, 2, 3, CURRENT_SNAPSHOT_VERSION - 1]) {
+    for (const version of [1, 2, 3, 114]) {
       expect(() => deserializeWorkbook({ ...current, version })).toThrow(
         expect.objectContaining({
           data: { code: "unsupported_snapshot_version", details: { version } },

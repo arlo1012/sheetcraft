@@ -574,7 +574,7 @@ describe("workbook snapshots", () => {
   });
 
   test("rejects unknown and legacy snapshot versions with a stable error code", () => {
-    for (const version of [1, 2, 43, CURRENT_SNAPSHOT_VERSION - 1, 9999]) {
+    for (const version of [1, 2, 43, 114, 9999]) {
       expect(() => deserializeWorkbook({ version })).toThrowError(
         expect.objectContaining<Partial<WorkbookDomainError>>({
           data: { code: "unsupported_snapshot_version", details: { version } },

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test, vi } from "vitest";
 import { WorkbookDomainError } from "../../errors.js";
 import {
@@ -8,15 +9,97 @@ import {
   migrateWorkbookSnapshot,
   serializeWorkbook,
   type SnapshotMigration,
+  type WorkbookSnapshot,
 } from "../../serialization.js";
+import type { SheetChart } from "../../sheet-charts.js";
 import { getActiveSheet, getCellValue, setCellValue } from "../../workbook.js";
 import { createTestWorkbook } from "../helpers.js";
 
+// Exported by the version-selecting serializer at 56116e74, before the V116-only refactor.
+const legacyFixtureText = readFileSync(
+  new URL("./fixtures/workbook-v115.json", import.meta.url),
+  "utf8",
+);
+
+function readV115Fixture() {
+  return JSON.parse(legacyFixtureText) as Omit<WorkbookSnapshot, "version"> & { version: 115 };
+}
+
+function chartFromV115Fixture(snapshot: ReturnType<typeof readV115Fixture>): SheetChart {
+  const drawing = snapshot.sheets[0]?.drawings?.[0];
+  if (drawing?.kind !== "chart") throw new Error("Expected the V115 fixture chart.");
+  return drawing.chart;
+}
+
 describe("workbook snapshot migrations", () => {
-  test("exports current V116 floor and empty default migration map", () => {
-    expect(MIN_SUPPORTED_SNAPSHOT_VERSION).toBe(CURRENT_SNAPSHOT_VERSION);
+  test("writes V116 and reads back to V115", () => {
+    expect(MIN_SUPPORTED_SNAPSHOT_VERSION).toBe(115);
     expect(CURRENT_SNAPSHOT_VERSION).toBe(116);
-    expect(SNAPSHOT_MIGRATIONS.size).toBe(0);
+    expect([...SNAPSHOT_MIGRATIONS.keys()]).toEqual([115]);
+  });
+
+  test("restores the original V115 export and writes its complete document as V116", () => {
+    const snapshot = readV115Fixture();
+    expect(snapshot.version).toBe(115);
+    expect(chartFromV115Fixture(snapshot).elements?.trendline).toBe("linear");
+    const before = JSON.stringify(snapshot);
+
+    const restored = deserializeWorkbook(snapshot);
+    const saved = serializeWorkbook(restored);
+
+    expect(saved).toEqual({ ...snapshot, version: 116 });
+    expect(JSON.stringify(snapshot)).toBe(before);
+    expect(serializeWorkbook(deserializeWorkbook(saved))).toEqual(saved);
+  });
+
+  test("preserves explicit inactive error bars and display units from a V115 snapshot", () => {
+    const snapshot = readV115Fixture();
+    const chart = chartFromV115Fixture(snapshot);
+    chart.elements = { ...chart.elements, errorBars: "none" };
+    chart.format = { valueAxis: { displayUnit: "none" } };
+
+    expect(serializeWorkbook(deserializeWorkbook(snapshot))).toEqual({ ...snapshot, version: 116 });
+  });
+
+  test.each([
+    [{ elements: { trendline: "linear", errorBars: "percentage" } }, "elements.errorBars"],
+    [{ format: { valueAxis: { displayUnit: "thousands" } } }, "format.valueAxis.displayUnit"],
+    [
+      { format: { secondaryValueAxis: { displayUnit: "millions" } } },
+      "format.secondaryValueAxis.displayUnit",
+    ],
+  ] satisfies [Partial<SheetChart>, string][])(
+    "rejects active V116 chart settings in a V115 snapshot (%j)",
+    (settings, path) => {
+      const snapshot = readV115Fixture();
+      Object.assign(chartFromV115Fixture(snapshot), settings);
+      const before = JSON.stringify(snapshot);
+
+      expect(() => deserializeWorkbook(snapshot)).toThrowError(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            code: "invalid_snapshot",
+            details: expect.objectContaining({ path: `$.sheets[0].drawings[0].chart.${path}` }),
+          }),
+        }),
+      );
+      expect(JSON.stringify(snapshot)).toBe(before);
+    },
+  );
+
+  test("rejects malformed workbooks after migrating without changing the original snapshot", () => {
+    const snapshot = { ...readV115Fixture(), activeSheetId: "missing-sheet" };
+    const before = JSON.stringify(snapshot);
+
+    expect(() => deserializeWorkbook(snapshot)).toThrowError(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          code: "invalid_snapshot",
+          details: expect.objectContaining({ path: "$.activeSheetId" }),
+        }),
+      }),
+    );
+    expect(JSON.stringify(snapshot)).toBe(before);
   });
 
   test("returns the input record unchanged when version matches targetVersion", () => {
@@ -144,10 +227,11 @@ describe("workbook snapshot migrations", () => {
     expect((caught as WorkbookDomainError).data.code).toBe("unsupported_snapshot_version");
   });
 
-  test.each([1, 2, 115, 117, "116", null])(
-    "preserves strict default V116 rejection for version %j",
+  test.each([1, 2, 114, 117, "115", "116", null])(
+    "rejects unavailable versions (%j) without changing the original snapshot",
     (version) => {
-      const current = serializeWorkbook(createTestWorkbook());
+      const snapshot = { ...readV115Fixture(), version };
+      const before = JSON.stringify(snapshot);
       const expectedDetail =
         typeof version === "string" || typeof version === "number" ? version : null;
 
@@ -160,7 +244,7 @@ describe("workbook snapshot migrations", () => {
         }),
       );
 
-      expect(() => deserializeWorkbook({ ...current, version })).toThrowError(
+      expect(() => deserializeWorkbook(snapshot)).toThrowError(
         expect.objectContaining<Partial<WorkbookDomainError>>({
           data: {
             code: "unsupported_snapshot_version",
@@ -168,6 +252,7 @@ describe("workbook snapshot migrations", () => {
           },
         }),
       );
+      expect(JSON.stringify(snapshot)).toBe(before);
     },
   );
 });
