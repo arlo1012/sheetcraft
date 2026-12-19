@@ -12,12 +12,13 @@ import type { CompatibilityReportBuilder } from "./report.js";
 const STRICT_REL_NS = "http://purl.oclc.org/ooxml/officeDocument/relationships";
 const X14_NS = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const VALIDATION_EXTENSION = "{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}";
+const CONDITIONAL_FORMATTING_EXTENSION = "{78C0D931-6437-407D-A8EE-F0AAD7539E65}";
 
 // Match the actual payload namespace as well as its extension identifier. A
 // supported identifier doesn't make a foreign sibling part safe to discard.
 const NATIVE_WORKSHEET_EXTENSIONS = new Map([
   ["{05C60535-1F16-4FD2-B633-F4F36F0B64E0}", [X14_NS, "sparklineGroups"]],
-  ["{78C0D931-6437-407D-A8EE-F0AAD7539E65}", [X14_NS, "conditionalFormattings"]],
+  [CONDITIONAL_FORMATTING_EXTENSION, [X14_NS, "conditionalFormattings"]],
   [
     "{5287BA6D-C3DA-4B63-96FA-DB7F661264EC}",
     ["https://sheetcraft.dev/xlsx/row-visibility/v1", "rowVisibility"],
@@ -27,6 +28,17 @@ const NATIVE_WORKSHEET_EXTENSIONS = new Map([
     ["https://sheetcraft.dev/xlsx/filter/v1", "colorFilterSets"],
   ],
 ]);
+
+function hasUnreadableConditionalFormatting(element: WorksheetXmlElement): boolean {
+  // The conditional formatting reader accepts these two explicit prefixes for
+  // rule containers. Matching only the wrapper namespace would hide other aliases.
+  return Object.keys(element.node).some(
+    (name) =>
+      !name.startsWith("@_") &&
+      !name.startsWith("#") &&
+      !/^x14(?:ac)?:conditionalFormatting$/i.test(name),
+  );
+}
 
 function associationTargets(
   elements: readonly WorksheetXmlElement[],
@@ -72,7 +84,10 @@ export function reportUnknownWorksheetExtensions(
         const known = NATIVE_WORKSHEET_EXTENSIONS.get(id);
         const children = worksheetXmlChildren(extension);
         const foreign = children.filter(
-          (child) => child.namespace !== known?.[0] || child.name !== known?.[1],
+          (child) =>
+            child.namespace !== known?.[0] ||
+            child.name !== known?.[1] ||
+            (id === CONDITIONAL_FORMATTING_EXTENSION && hasUnreadableConditionalFormatting(child)),
         );
         if (known && children.length && !foreign.length) continue;
 

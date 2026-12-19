@@ -970,10 +970,10 @@ export function readXlsxConditionalFormats(
     }
   }
   for (const container of worksheetXml.matchAll(
-    /<x14:conditionalFormatting\b([^>]*)>([\s\S]*?)<\/x14:conditionalFormatting>/gi,
+    /<(x14(?:ac)?):conditionalFormatting\b([^>]*)>([\s\S]*?)<\/\1:conditionalFormatting>/gi,
   )) {
-    const containerAttributes = container[1] ?? "";
-    const containerBody = container[2] ?? "";
+    const containerAttributes = container[2] ?? "";
+    const containerBody = container[3] ?? "";
     const ranges = rangesFromSqref(childElements(containerBody, "sqref")[0]?.body.trim());
     for (const rule of childElements(containerBody, "cfRule")) {
       ordinal += 1;
@@ -1023,7 +1023,7 @@ export function readXlsxConditionalFormats(
       if (type === "iconSet") {
         const iconSet = childElements(rule.body, "iconSet")[0];
         const ruleOutsideIconSet = rule.body.replace(
-          /<x14:iconSet\b[^>]*>[\s\S]*?<\/x14:iconSet>/gi,
+          /<(?:[a-z_][\w.-]*:)?iconSet\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:[a-z_][\w.-]*:)?iconSet>)/gi,
           "",
         );
         const name = iconSet

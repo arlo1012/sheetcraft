@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate/browser";
+import { createWorkbook, getActiveSheet } from "@sheetcraft/core/workbook";
 import { describe, expect, test } from "vitest";
 import { decodeXlsx, encodeXlsx } from "../../index.js";
 import { readExternalFixture } from "../external-fixtures.js";
@@ -117,6 +118,32 @@ describe("unknown worksheet extension compatibility", () => {
       severity: "warning",
       count: 1,
       locations: ["Data.extLst[" + uri + "].settings → " + relatedPart],
+    });
+  });
+
+  test("locates an unreadable conditional formatting payload with a valid namespace alias", async () => {
+    const uri = "{78C0D931-6437-407D-A8EE-F0AAD7539E65}";
+    const workbook = createWorkbook({ id: "workbook", sheetId: "data", sheetName: "Data" });
+    const entries = unzipSync((await encodeXlsx(workbook)).bytes);
+    const extension = `<extLst><ext uri="${uri}" xmlns:cf="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">
+      <cf:conditionalFormattings><cf:conditionalFormatting>
+        <cf:cfRule type="iconSet" priority="1"><cf:iconSet iconSet="3Triangles">
+          <cf:cfvo type="percent"><xm:f>0</xm:f></cf:cfvo>
+          <cf:cfvo type="percent"><xm:f>33</xm:f></cf:cfvo>
+          <cf:cfvo type="percent"><xm:f>67</xm:f></cf:cfvo>
+        </cf:iconSet></cf:cfRule><xm:sqref>A1:A3</xm:sqref>
+      </cf:conditionalFormatting></cf:conditionalFormattings></ext></extLst>`;
+    entries[sheetPart] = strToU8(
+      strFromU8(entries[sheetPart]!).replace("</worksheet>", extension + "</worksheet>"),
+    );
+
+    const decoded = await decodeXlsx(zipSync(entries));
+    expect(getActiveSheet(decoded.workbook).conditionalFormats).toEqual([]);
+    expect(decoded.report.issues).toContainEqual({
+      code: "worksheet-extension-omitted",
+      severity: "warning",
+      count: 1,
+      locations: ["Data.extLst[" + uri + "].conditionalFormattings"],
     });
   });
 });

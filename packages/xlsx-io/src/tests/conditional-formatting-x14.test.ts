@@ -371,25 +371,36 @@ describe("XLSX x14 visual conditional formatting", () => {
     ).toEqual(["threeStars", "threeArrows", "threeTriangles", "fiveRatings"]);
   });
 
-  test("imports an external x14 icon rule with OOXML false booleans", async () => {
-    const workbook = createWorkbook({ id: "external-x14", sheetId: "sheet" });
-    const entries = unzipSync((await encodeXlsx(workbook)).bytes);
-    entries["xl/worksheets/sheet1.xml"] = strToU8(
-      strFromU8(entries["xl/worksheets/sheet1.xml"]!).replace(
-        /<\/worksheet>/i,
-        '<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="iconSet" priority="1" id="{00000000-0000-0000-0000-000000000001}"><x14:iconSet iconSet="3Triangles" reverse="true" showValue="false"><x14:cfvo type="percent"><xm:f>0</xm:f></x14:cfvo><x14:cfvo type="percent"><xm:f>33</xm:f></x14:cfvo><x14:cfvo type="percent"><xm:f>67</xm:f></x14:cfvo></x14:iconSet></x14:cfRule><xm:sqref>A1:A3</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst></worksheet>',
-      ),
-    );
-    const rules = getActiveSheet((await decodeXlsx(zipSync(entries))).workbook).conditionalFormats;
-    expect(rules?.[0]).toMatchObject({
-      condition: {
-        kind: "iconSet",
-        iconSet: "threeTriangles",
-        reverse: true,
-        showValue: false,
-      },
-    });
-  });
+  test.each(["x14", "x14ac"])(
+    "round-trips an external x14 icon rule using the %s prefix",
+    async (prefix) => {
+      const workbook = createWorkbook({ id: "external-x14", sheetId: "sheet" });
+      const entries = unzipSync((await encodeXlsx(workbook)).bytes);
+      entries["xl/worksheets/sheet1.xml"] = strToU8(
+        strFromU8(entries["xl/worksheets/sheet1.xml"]!).replace(
+          /<\/worksheet>/i,
+          '<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="iconSet" priority="1" id="{00000000-0000-0000-0000-000000000001}"><x14:iconSet iconSet="3Triangles" reverse="true" showValue="false"><x14:cfvo type="percent"><xm:f>0</xm:f></x14:cfvo><x14:cfvo type="percent"><xm:f>33</xm:f></x14:cfvo><x14:cfvo type="percent"><xm:f>67</xm:f></x14:cfvo></x14:iconSet></x14:cfRule><xm:sqref>A1:A3</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst></worksheet>'
+            .replaceAll("x14:", `${prefix}:`)
+            .replace("xmlns:x14=", `xmlns:${prefix}=`),
+        ),
+      );
+      const imported = await decodeXlsx(zipSync(entries));
+      const rules = getActiveSheet(imported.workbook).conditionalFormats;
+      expect(rules).toHaveLength(1);
+      expect(rules?.[0]).toMatchObject({
+        condition: {
+          kind: "iconSet",
+          iconSet: "threeTriangles",
+          reverse: true,
+          showValue: false,
+        },
+      });
+      expect(imported.report.issues).toEqual([]);
+      const reloaded = await decodeXlsx((await encodeXlsx(imported.workbook)).bytes);
+      expect(getActiveSheet(reloaded.workbook).conditionalFormats).toEqual(rules);
+      expect(reloaded.report.issues).toEqual([]);
+    },
+  );
 
   test("imports cross-sheet x14 colorScale rules with xm:f thresholds and theme/indexed colors", () => {
     const report = new CompatibilityReportBuilder();
