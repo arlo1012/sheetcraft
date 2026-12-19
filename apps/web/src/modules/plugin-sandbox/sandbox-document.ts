@@ -33,15 +33,31 @@ const INTERPRETER = String.raw`
     port.onmessage = (event) => {
       port.onmessage = null;
       const request = event.data;
+      const invalid = () => port.postMessage({ type: "selection-plugin:invalid", protocolVersion: version });
+      if (event.ports.length) {
+        for (const unexpected of event.ports) unexpected.close();
+        return invalid();
+      }
+      if (!request || typeof request !== "object" || request.protocolVersion !== version ||
+          typeof request.requestId !== "string" || !/^[a-f0-9]{32}$/.test(request.requestId)) {
+        return invalid();
+      }
+      if (request.type === "selection-plugin:preview") {
+        if (!exact(request, ["type", "protocolVersion", "requestId", "program"]) ||
+            !exact(request.program, ["kind"]) || request.program.kind !== "truncate") return invalid();
+        port.postMessage({
+          type: "selection-plugin:result", protocolVersion: version, requestId: request.requestId,
+          result: { kind: "truncate" },
+        });
+        return;
+      }
       if (!exact(request, ["type", "protocolVersion", "requestId", "metrics", "values"]) ||
-          request.type !== "selection-plugin:run" || request.protocolVersion !== version ||
-          typeof request.requestId !== "string" || !/^[a-f0-9]{32}$/.test(request.requestId) ||
+          request.type !== "selection-plugin:run" ||
           !Array.isArray(request.metrics) || request.metrics.length === 0 || request.metrics.length > allowed.length ||
           new Set(request.metrics).size !== request.metrics.length || !Array.from(request.metrics).every((metric) => allowed.includes(metric)) ||
           !Array.isArray(request.values) || request.values.length > limit ||
           !Array.from(request.values).every((value) => typeof value === "number" && Number.isFinite(value))) {
-        port.postMessage({ type: "selection-plugin:invalid", protocolVersion: version });
-        return;
+        return invalid();
       }
 
       const count = request.values.length;

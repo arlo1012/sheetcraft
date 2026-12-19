@@ -3,9 +3,11 @@ import {
   createSelectionPluginSandbox,
   parseSelectionPluginManifest,
   selectionStatisticsExample,
+  selectionTruncateExample,
 } from "../../../modules/plugin-sandbox";
 
 const example = JSON.parse(selectionStatisticsExample) as Record<string, unknown>;
+const truncate = JSON.parse(selectionTruncateExample) as Record<string, unknown>;
 
 class TestPort {
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -56,7 +58,9 @@ describe("selection plug-in manifests", () => {
     const manifest = parseSelectionPluginManifest(selectionStatisticsExample);
     expect(manifest.id).toBe("selection-statistics");
     expect(manifest.permissions).toEqual(["selection:read:numbers"]);
-    expect(Object.isFrozen(manifest.program.metrics)).toBe(true);
+    expect(manifest.program.kind).toBe("statistics");
+    if (manifest.program.kind === "statistics")
+      expect(Object.isFrozen(manifest.program.metrics)).toBe(true);
   });
 
   test.each([
@@ -96,6 +100,30 @@ describe("selection plug-in manifests", () => {
     expect(() =>
       parseSelectionPluginManifest(JSON.stringify({ ...example, manifestVersion: 2 })),
     ).toThrow(expect.objectContaining({ code: "unsupported-manifest-version" }));
+  });
+
+  test("parses the fixed truncate request with its own permission", () => {
+    const manifest = parseSelectionPluginManifest(selectionTruncateExample);
+    expect(manifest.permissions).toEqual(["selection:preview:truncate"]);
+    expect(manifest.program).toEqual({ kind: "truncate" });
+    expect(Object.isFrozen(manifest.program)).toBe(true);
+  });
+
+  test.each([
+    { permissions: ["selection:write"] },
+    { permissions: ["selection:read:numbers"] },
+    { permissions: ["selection:preview:truncate", "selection:read:numbers"] },
+    { program: { kind: "truncate", digits: 0 } },
+    { program: { kind: "truncate", values: [1.5] } },
+    { program: { kind: "truncate", apply: true } },
+    { program: { kind: "statistics", metrics: ["count"] } },
+  ])("rejects a broader preview manifest before mounting: %j", async (changes) => {
+    const manifest = JSON.stringify({ ...truncate, ...changes });
+    await expect(createSelectionPluginSandbox().requestPreview(manifest)).rejects.toMatchObject({
+      code: "invalid-manifest",
+    });
+    expect(channels).toHaveLength(0);
+    expect(document.querySelector("iframe")).toBeNull();
   });
 });
 
@@ -236,5 +264,86 @@ describe("selection plug-in sandbox runner", () => {
     });
     expect(grant).not.toHaveBeenCalled();
     expect(document.querySelector("iframe")).toBeNull();
+  });
+});
+
+describe("selection plug-in truncate request", () => {
+  test("separates statistics and truncate entry points", async () => {
+    const runner = createSelectionPluginSandbox();
+    const read = vi.fn(() => [1.25]);
+    await expect(runner.run(selectionTruncateExample, read)).rejects.toMatchObject({
+      code: "invalid-manifest",
+    });
+    await expect(runner.requestPreview(selectionStatisticsExample)).rejects.toMatchObject({
+      code: "invalid-manifest",
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(channels).toHaveLength(0);
+  });
+
+  test("sends only the declared preview kind and returns a frozen host intent", async () => {
+    const runner = createSelectionPluginSandbox();
+    const pending = runner.requestPreview(selectionTruncateExample);
+    const { frame, documentToken, channel } = openFrame();
+    channel.port1.receive(hello(documentToken));
+    expect(channel.port1.postMessage).toHaveBeenCalledExactlyOnceWith({
+      type: "selection-plugin:preview",
+      protocolVersion: 1,
+      requestId: expect.stringMatching(/^[a-f0-9]{32}$/u),
+      program: { kind: "truncate" },
+    });
+    const request = channel.port1.postMessage.mock.calls[0]?.[0] as { requestId: string };
+    channel.port1.receive({
+      type: "selection-plugin:result",
+      protocolVersion: 1,
+      requestId: request.requestId,
+      result: { kind: "truncate" },
+    });
+    const result = await pending;
+    expect(result).toEqual({ kind: "truncate" });
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(frame.isConnected).toBe(false);
+  });
+
+  test.each([
+    { kind: "truncate", approved: true },
+    { kind: "truncate", values: [1] },
+    { kind: "statistics", count: 1 },
+    { kind: "other" },
+  ])("rejects an out-of-scope iframe reply: %j", async (result) => {
+    const pending = createSelectionPluginSandbox().requestPreview(selectionTruncateExample);
+    const { documentToken, channel } = openFrame();
+    channel.port1.receive(hello(documentToken));
+    const request = channel.port1.postMessage.mock.calls[0]?.[0] as { requestId: string };
+    channel.port1.receive({
+      type: "selection-plugin:result",
+      protocolVersion: 1,
+      requestId: request.requestId,
+      result,
+    });
+    await expect(pending).rejects.toMatchObject({ code: "invalid-protocol" });
+    expect(document.querySelector("iframe")).toBeNull();
+  });
+
+  test("shares the single in-flight slot and drops an aborted preview reply", async () => {
+    const runner = createSelectionPluginSandbox();
+    const controller = new AbortController();
+    const pending = runner.requestPreview(selectionTruncateExample, { signal: controller.signal });
+    const { frame, documentToken, channel } = openFrame();
+    channel.port1.receive(hello(documentToken));
+    await expect(runner.run(selectionStatisticsExample, () => [1])).rejects.toMatchObject({
+      code: "busy",
+    });
+    const request = channel.port1.postMessage.mock.calls[0]?.[0] as { requestId: string };
+    controller.abort();
+    channel.port1.receive({
+      type: "selection-plugin:result",
+      protocolVersion: 1,
+      requestId: request.requestId,
+      result: { kind: "truncate" },
+    });
+    await expect(pending).rejects.toMatchObject({ code: "aborted" });
+    expect(channel.port1.close).toHaveBeenCalledOnce();
+    expect(frame.isConnected).toBe(false);
   });
 });

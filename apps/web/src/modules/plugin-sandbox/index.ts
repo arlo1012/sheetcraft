@@ -6,6 +6,7 @@ import {
   PluginSandboxError,
   type PluginSandboxErrorCode,
   type SelectionPluginMetric,
+  type SelectionTruncateRequest,
 } from "./manifest";
 import { createSandboxDocument } from "./sandbox-document";
 
@@ -16,18 +17,28 @@ export {
   type PluginSandboxErrorCode,
   type SelectionPluginManifest,
   type SelectionPluginMetric,
+  type SelectionTruncateRequest,
 } from "./manifest";
 export { selectionStatisticsExample } from "./selection-statistics-example";
+export { selectionTruncateExample } from "./selection-truncate-example";
 
 export type SelectionStatistics = Readonly<Partial<Record<SelectionPluginMetric, number | null>>>;
+type RunOptions = { signal?: AbortSignal; timeoutMs?: number };
 
 export type SelectionPluginSandbox = Readonly<{
   run: (
     manifest: string,
     readSelection: () => readonly number[],
-    options?: { signal?: AbortSignal; timeoutMs?: number },
+    options?: RunOptions,
   ) => Promise<SelectionStatistics>;
+  requestPreview: (manifest: string, options?: RunOptions) => Promise<SelectionTruncateRequest>;
   dispose: () => void;
+}>;
+
+type Invocation<Result> = Readonly<{
+  type: "selection-plugin:run" | "selection-plugin:preview";
+  readPayload: () => Record<string, unknown>;
+  readResult: (value: unknown) => Result;
 }>;
 
 const DEFAULT_TIMEOUT_MS = 2500;
@@ -66,7 +77,7 @@ function readInputs(readSelection: () => readonly number[]): number[] {
   return input;
 }
 
-function readResult(
+function readStatistics(
   value: unknown,
   metrics: readonly SelectionPluginMetric[],
   count: number,
@@ -91,23 +102,25 @@ function readResult(
   return Object.freeze(output);
 }
 
+function readTruncateRequest(value: unknown): SelectionTruncateRequest {
+  if (!exactRecord(value, ["kind"]) || value.kind !== "truncate")
+    throw new PluginSandboxError("invalid-protocol");
+  return Object.freeze({ kind: "truncate" });
+}
+
 /** A host-owned runner. The read callback represents the host's revocable, per-run grant. */
 export function createSelectionPluginSandbox(): SelectionPluginSandbox {
   let disabled = false;
   let stopActive: ((code: PluginSandboxErrorCode) => void) | undefined;
 
-  async function run(
-    json: string,
-    readSelection: () => readonly number[],
-    options: { signal?: AbortSignal; timeoutMs?: number } = {},
-  ): Promise<SelectionStatistics> {
+  async function invoke<Result>(
+    options: RunOptions,
+    prepare: () => Invocation<Result>,
+  ): Promise<Result> {
     if (disabled) throw new PluginSandboxError("disabled");
     if (stopActive) throw new PluginSandboxError("busy");
     if (options.signal?.aborted) throw new PluginSandboxError("aborted");
-    const {
-      program: { metrics },
-    } = parseSelectionPluginManifest(json);
-    if (typeof readSelection !== "function") throw new PluginSandboxError("unauthorized");
+    const invocation = prepare();
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS)
       throw new PluginSandboxError("unavailable");
@@ -116,14 +129,14 @@ export function createSelectionPluginSandbox(): SelectionPluginSandbox {
       throw new PluginSandboxError("unavailable");
     const body = document.body;
 
-    return new Promise<SelectionStatistics>((resolve, reject) => {
+    return new Promise<Result>((resolve, reject) => {
       let channel: MessageChannel;
       let documentToken: string;
       let requestId: string;
       try {
-        channel = new MessageChannel();
         documentToken = randomToken();
         requestId = randomToken();
+        channel = new MessageChannel();
       } catch {
         reject(new PluginSandboxError("unavailable"));
         return;
@@ -132,7 +145,6 @@ export function createSelectionPluginSandbox(): SelectionPluginSandbox {
       let phase: "loading" | "ready" | "result" | "closed" = "loading";
       let timer: ReturnType<typeof setTimeout> | undefined;
       let portTransferred = false;
-      let count = 0;
 
       function close(): boolean {
         if (phase === "closed") return false;
@@ -199,16 +211,14 @@ export function createSelectionPluginSandbox(): SelectionPluginSandbox {
             return stop("unsupported-protocol");
           if (message.type !== "selection-plugin:ready") return stop("invalid-protocol");
           try {
-            const values = readInputs(readSelection);
+            const payload = invocation.readPayload();
             if (options.signal?.aborted || disabled) return;
             phase = "result";
-            count = values.length;
             channel.port1.postMessage({
-              type: "selection-plugin:run",
+              ...payload,
+              type: invocation.type,
               protocolVersion: PLUGIN_PROTOCOL_VERSION,
               requestId,
-              metrics,
-              values,
             });
           } catch (error) {
             stop(error instanceof PluginSandboxError ? error.code : "unavailable");
@@ -217,6 +227,7 @@ export function createSelectionPluginSandbox(): SelectionPluginSandbox {
         }
         if (phase !== "result") return stop("invalid-protocol");
         if (
+          invocation.type === "selection-plugin:run" &&
           exactRecord(message, ["type", "protocolVersion", "requestId"]) &&
           message.type === "selection-plugin:overflow" &&
           message.protocolVersion === PLUGIN_PROTOCOL_VERSION &&
@@ -231,7 +242,7 @@ export function createSelectionPluginSandbox(): SelectionPluginSandbox {
         )
           return stop("invalid-protocol");
         try {
-          const result = readResult(message.result, metrics, count);
+          const result = invocation.readResult(message.result);
           if (close()) resolve(result);
         } catch {
           stop("invalid-protocol");
@@ -257,7 +268,35 @@ export function createSelectionPluginSandbox(): SelectionPluginSandbox {
   }
 
   return Object.freeze({
-    run,
+    run(json: string, readSelection: () => readonly number[], options: RunOptions = {}) {
+      return invoke(options, () => {
+        const { program } = parseSelectionPluginManifest(json);
+        if (program.kind !== "statistics") throw new PluginSandboxError("invalid-manifest");
+        if (typeof readSelection !== "function") throw new PluginSandboxError("unauthorized");
+        const { metrics } = program;
+        let count = 0;
+        return {
+          type: "selection-plugin:run",
+          readPayload() {
+            const values = readInputs(readSelection);
+            count = values.length;
+            return { metrics, values };
+          },
+          readResult: (value) => readStatistics(value, metrics, count),
+        };
+      });
+    },
+    requestPreview(json: string, options: RunOptions = {}) {
+      return invoke(options, () => {
+        const { program } = parseSelectionPluginManifest(json);
+        if (program.kind !== "truncate") throw new PluginSandboxError("invalid-manifest");
+        return {
+          type: "selection-plugin:preview",
+          readPayload: () => ({ program }),
+          readResult: readTruncateRequest,
+        };
+      });
+    },
     dispose() {
       disabled = true;
       stopActive?.("disabled");

@@ -1,6 +1,6 @@
 # 声明式选区插件隔离
 
-本期只运行严格 JSON 声明中的数字统计。插件包可以选择 `count`、`sum`、`min`、`max` 和 `mean`，多个指标按声明返回。空选区的计数和总和为 `0`，其余统计为 `null`。总和和平均值按浏览器的 `Number` 累加，所选指标得到非有限结果时失败。声明没有脚本、HTML、地址、外部请求或工作簿写入字段。
+插件包通过严格 JSON 声明请求数字统计或截断小数的预览。数字统计可以选择 `count`、`sum`、`min`、`max` 和 `mean`，多个指标按声明返回。空选区的计数和总和为 `0`，其余统计为 `null`。总和和平均值按浏览器的 `Number` 累加，所选指标得到非有限结果时失败。声明没有脚本、HTML、地址、外部请求或工作簿写入字段。
 
 宿主在用户显式授权后创建 `createSelectionPluginSandbox()`。调用 `run(manifest, readSelection)` 时，`readSelection` 应通过现有选区授权核验任务和代次，并只返回当前任务允许的数字。隔离页正确握手后最多读取一次，传输不超过 100 个有限数字。宿主接收声明中的统计，渲染插件名称时使用普通文本。关闭工具时调用 `dispose()`，这会撤销在途运行并永久关闭该实例。用户发起新的授权后可创建新实例。
 
@@ -19,7 +19,9 @@ try {
 }
 ```
 
-[模块入口](../../apps/web/src/modules/plugin-sandbox/index.ts)与[声明示例](../../apps/web/src/modules/plugin-sandbox/selection-statistics-example.ts)可以独立接入宿主。清单最多 4096 UTF-8 字节，清单和消息协议分别检查版本。每个实例同一时刻只运行一次，每个 iframe 只接受一条已握手的统计请求。默认运行期限为 2.5 秒，宿主最多可配置 5 秒。完成、超时、取消、协议错误或禁用时均关闭端口并移除 iframe。异常只向宿主返回固定错误码。
+截断预览使用 `requestPreview(manifest, options?)`，只接受权限 `selection:preview:truncate` 和程序 `{ "kind": "truncate" }`。iframe 只收到固定请求种类，返回冻结的 `{ kind: 'truncate' }`。宿主收到请求后使用已授权的选区和版本生成 M05 预览，并通过独立的宿主确认按钮应用。选区、预览数据和批准能力都留在宿主。统计清单只能通过 `run` 使用，截断清单只能通过 `requestPreview` 使用。
+
+[模块入口](../../apps/web/src/modules/plugin-sandbox/index.ts)导出[统计示例](../../apps/web/src/modules/plugin-sandbox/selection-statistics-example.ts)和[截断预览示例](../../apps/web/src/modules/plugin-sandbox/selection-truncate-example.ts)。清单最多 4096 UTF-8 字节，清单和消息协议分别检查版本。每个实例同一时刻只运行一次，每个 iframe 只接受一条已握手的请求。默认运行期限为 2.5 秒，宿主最多可配置 5 秒。完成、超时、取消、协议错误或禁用时均关闭端口并移除 iframe。异常只向宿主返回固定错误码。
 
 ## 浏览器隔离依据
 
@@ -34,6 +36,6 @@ try {
 node scripts/extensions/plugin-sandbox-smoke.mjs
 ```
 
-脚本只使用回环地址、自有测试页、合成选区和隔离 Chromium 配置。Chrome 验证了统计结果、单次读取、撤销授权、错误清单和消息版本、数值溢出、超时、主动取消和禁用销毁。同一策略下的独立可信诊断页验证父 DOM、localStorage、sessionStorage、IndexedDB、无 nonce 的内联脚本及 `fetch` 均受限，回环探针接口实际没有收到网络请求。
+脚本只使用回环地址、自有测试页、合成选区和隔离 Chromium 配置。Chrome 验证了统计结果、单次读取、固定的截断预览请求、入口和权限限制、撤销授权、错误清单和消息版本、数值溢出、超时、主动取消和禁用销毁。同一策略下的独立可信诊断页验证父 DOM、localStorage、sessionStorage、IndexedDB、无 nonce 的内联脚本及 `fetch` 均受限，回环探针接口实际没有收到网络请求。
 
-本期没有给第三方 JavaScript、第三方 HTML 或外部网络内容提供执行入口。宿主若被其他同源脚本控制，这个接口不提供独立的宿主安全保证。运行期限是宿主页面的计时和清理机制，浏览器主线程若完全挂起，计时不会提供进程级抢占。其他浏览器需另行验收。后续声明式写入只会形成宿主预览，批准能力由宿主持有。
+解释器只执行随应用发布的固定代码。宿主完整性仍由应用页面保证。运行期限依赖宿主页面的计时和清理机制，浏览器主线程若完全挂起则无法按时清理。其他浏览器需另行验收。

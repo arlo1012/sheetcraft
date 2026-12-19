@@ -1,19 +1,32 @@
 export const SELECTION_PLUGIN_PERMISSION = "selection:read:numbers";
+export const SELECTION_TRUNCATE_PERMISSION = "selection:preview:truncate";
 export const SELECTION_PLUGIN_METRICS = ["count", "sum", "min", "max", "mean"] as const;
 export const MAX_SELECTION_NUMBERS = 100;
 export const PLUGIN_PROTOCOL_VERSION = 1;
 
 export type SelectionPluginMetric = (typeof SELECTION_PLUGIN_METRICS)[number];
 
-export type SelectionPluginManifest = Readonly<{
+type ManifestMetadata = Readonly<{
   format: "sheetcraft.selection-plugin";
   manifestVersion: 1;
   id: string;
   version: string;
   name: string;
-  permissions: readonly [typeof SELECTION_PLUGIN_PERMISSION];
-  program: Readonly<{ kind: "statistics"; metrics: readonly SelectionPluginMetric[] }>;
 }>;
+
+export type SelectionTruncateRequest = Readonly<{ kind: "truncate" }>;
+
+export type SelectionPluginManifest = ManifestMetadata &
+  (
+    | Readonly<{
+        permissions: readonly [typeof SELECTION_PLUGIN_PERMISSION];
+        program: Readonly<{ kind: "statistics"; metrics: readonly SelectionPluginMetric[] }>;
+      }>
+    | Readonly<{
+        permissions: readonly [typeof SELECTION_TRUNCATE_PERMISSION];
+        program: SelectionTruncateRequest;
+      }>
+  );
 
 export type PluginSandboxErrorCode =
   | "invalid-manifest"
@@ -94,7 +107,29 @@ export function parseSelectionPluginManifest(json: string): SelectionPluginManif
     !name.trim() ||
     /[\p{Cc}\p{Cf}]/u.test(name) ||
     !Array.isArray(permissions) ||
-    permissions.length !== 1 ||
+    permissions.length !== 1
+  ) {
+    return invalidManifest();
+  }
+  const metadata: ManifestMetadata = {
+    format: "sheetcraft.selection-plugin",
+    manifestVersion: 1,
+    id,
+    version,
+    name: name.trim(),
+  };
+  if (
+    permissions[0] === SELECTION_TRUNCATE_PERMISSION &&
+    exactRecord(program, ["kind"]) &&
+    program.kind === "truncate"
+  ) {
+    return Object.freeze({
+      ...metadata,
+      permissions: Object.freeze([SELECTION_TRUNCATE_PERMISSION] as const),
+      program: Object.freeze({ kind: "truncate" }),
+    });
+  }
+  if (
     permissions[0] !== SELECTION_PLUGIN_PERMISSION ||
     !exactRecord(program, ["kind", "metrics"]) ||
     program.kind !== "statistics" ||
@@ -114,11 +149,7 @@ export function parseSelectionPluginManifest(json: string): SelectionPluginManif
     metrics.push(metric as SelectionPluginMetric);
   }
   return Object.freeze({
-    format: "sheetcraft.selection-plugin",
-    manifestVersion: 1,
-    id,
-    version,
-    name: name.trim(),
+    ...metadata,
     permissions: Object.freeze([SELECTION_PLUGIN_PERMISSION] as const),
     program: Object.freeze({ kind: "statistics", metrics: Object.freeze(metrics) }),
   });

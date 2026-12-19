@@ -49,7 +49,7 @@ addEventListener("message", async (event) => {
   port.postMessage(result);
 }, { once: true });`;
 const moduleSource = `
-import { createSelectionPluginSandbox, selectionStatisticsExample } from '/src/modules/plugin-sandbox/index.ts';
+import { createSelectionPluginSandbox, selectionStatisticsExample, selectionTruncateExample } from '/src/modules/plugin-sandbox/index.ts';
 import { createSandboxDocument } from '/src/modules/plugin-sandbox/sandbox-document.ts';
 
 window.runProbe = async () => {
@@ -61,6 +61,13 @@ window.runProbe = async () => {
   const flags = frame?.getAttribute('sandbox');
   const statistics = await running;
   const catches = async (operation) => { try { await operation(); return 'unexpected-success'; } catch (error) { return error.code; } };
+  const truncate = await runner.requestPreview(selectionTruncateExample);
+  const frozenTruncate = Object.isFrozen(truncate);
+  const statisticFromPreview = await catches(() => runner.requestPreview(selectionStatisticsExample));
+  const truncateFromStatistics = await catches(() => runner.run(selectionTruncateExample, readSelection));
+  const broadenedTruncate = JSON.parse(selectionTruncateExample);
+  broadenedTruncate.program.digits = 0;
+  const invalidTruncate = await catches(() => runner.requestPreview(JSON.stringify(broadenedTruncate)));
   const unauthorized = await catches(() => runner.run(selectionStatisticsExample, () => { throw Error('revoked'); }));
   const wrongVersion = await catches(() => runner.run(selectionStatisticsExample.replace('"manifestVersion": 1', '"manifestVersion": 2'), readSelection));
   const overflow = await catches(() => runner.run(selectionStatisticsExample, () => [Number.MAX_VALUE, Number.MAX_VALUE]));
@@ -113,7 +120,7 @@ window.runProbe = async () => {
   });
   try {
     const restrictions = await promise;
-    return { flags, statistics, reads, unauthorized, wrongVersion, incompatibleProtocol, overflow, aborted, timedOut, disabled, destroyed, restrictions };
+    return { flags, statistics, truncate, frozenTruncate, statisticFromPreview, truncateFromStatistics, invalidTruncate, reads, unauthorized, wrongVersion, incompatibleProtocol, overflow, aborted, timedOut, disabled, destroyed, restrictions };
   } finally {
     channel.port1.close();
     probe.remove();
@@ -225,6 +232,11 @@ try {
     assert.deepEqual(result, {
       flags: "allow-scripts",
       statistics: { count: 3, sum: 3, min: -4, max: 5, mean: 1 },
+      truncate: { kind: "truncate" },
+      frozenTruncate: true,
+      statisticFromPreview: "invalid-manifest",
+      truncateFromStatistics: "invalid-manifest",
+      invalidTruncate: "invalid-manifest",
       reads: 1,
       unauthorized: "unauthorized",
       wrongVersion: "unsupported-manifest-version",
