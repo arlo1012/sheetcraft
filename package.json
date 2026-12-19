@@ -30,7 +30,7 @@
     "test:xlsx-io": "bun run --filter @sheetcraft/xlsx-io test",
     "test:web": "bun run build:packages && bun run --filter @sheetcraft/web test",
     "test:watch": "bun run --filter @sheetcraft/web test:watch",
-    "test:scripts": "bun run test:ci-local && node --test scripts/regression/handoff-evidence.test.mjs scripts/recovery/verify-pinned-source.test.mjs scripts/performance/sheet-canvas.test.mts scripts/performance/office-fixture.test.mjs scripts/performance/office-core.test.mjs scripts/performance/office-capacity.test.mjs tools/collaboration-server/server.test.mjs tools/collaboration-server/automation.test.mjs",
+    "test:scripts": "bun run test:ci-local && node --test scripts/regression/handoff-evidence.test.mjs scripts/recovery/verify-pinned-source.test.mjs scripts/performance/sheet-canvas.test.mts scripts/performance/office-fixture.test.mjs scripts/performance/office-core.test.mjs scripts/performance/office-capacity.test.mjs tools/collaboration-server/server.test.mjs tools/collaboration-server/automation.test.mjs tools/collaboration-server/conflict-history.test.mjs",
     "lint": "bun run lint:core && bun run lint:sheet-engine && bun run lint:xlsx-io && bun run lint:web && bun run lint:tools",
     "lint:core": "oxlint --deny-warnings packages/core/src packages/core/vitest.config.ts",
     "lint:sheet-engine": "oxlint --deny-warnings packages/sheet-engine/src packages/sheet-engine/vitest.config.ts",

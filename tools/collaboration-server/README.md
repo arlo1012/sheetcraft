@@ -9,7 +9,7 @@
 ```powershell
 bun run build:core
 node tools/collaboration-server/server.mjs C:\path\sync-config.json C:\path\sync-data 7358
-node --test tools/collaboration-server/server.test.mjs tools/collaboration-server/automation.test.mjs
+node --test tools/collaboration-server/server.test.mjs tools/collaboration-server/automation.test.mjs tools/collaboration-server/conflict-history.test.mjs
 node tools/collaboration-server/browser-smoke.mjs
 ```
 
