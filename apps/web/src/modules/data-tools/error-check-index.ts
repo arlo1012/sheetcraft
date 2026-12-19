@@ -167,7 +167,9 @@ export function buildErrorCheckIndex(
     if (
       !omissionDependencies ||
       delta.full ||
-      delta.nonCellChanged ||
+      // The workspace reports only dimensions and filters as bounded metadata
+      // edits. Require a complete list of affected results before reusing them.
+      (delta.nonCellChanged && !delta.changedFormulaCells) ||
       !supportsLocalDiagnostics(workbook, sheet, includeEmptyReferences)
     )
       return false;

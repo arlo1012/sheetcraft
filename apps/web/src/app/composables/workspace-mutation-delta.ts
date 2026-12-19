@@ -538,13 +538,23 @@ export class SheetMutationDeltaBuffer {
         perSheet,
       );
     }
-    collectCommandDeltas(
-      options.workbook,
-      options.command,
-      options.mutation,
-      options.dimensionBaselines,
-      perSheet,
-    );
+    if (
+      options.command.type === "setSheetFilter" &&
+      !options.replaced &&
+      options.changedFormulaCells
+    ) {
+      // Filters can extend the used range. Preserve the structural refresh while
+      // passing the complete calculation report to cell diagnostics.
+      getOrCreateDelta(perSheet, options.command.sheetId).nonCellChanged = true;
+    } else {
+      collectCommandDeltas(
+        options.workbook,
+        options.command,
+        options.mutation,
+        options.dimensionBaselines,
+        perSheet,
+      );
+    }
 
     if (perSheet.size === 0) {
       for (const sheetId of options.workbook.sheets.keys()) {

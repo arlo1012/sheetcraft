@@ -48,6 +48,33 @@ function fixture() {
 }
 
 describe("incremental background error checks", () => {
+  test("reuses diagnostics for a filter only with a complete calculation report", () => {
+    const f = fixture();
+    f.formula(0, 0, "=1/0");
+    const reads = vi.spyOn(f.sheet.cells, Symbol.iterator);
+    let changedFormulaCells: CellAddress[] | undefined = [];
+    const checks = useDuplicateErrorChecks({
+      ...f.options,
+      getMutationDelta: () => ({
+        full: false,
+        nonCellChanged: true,
+        changedCells: [],
+        changedFormulaCells,
+      }),
+    });
+    expect(checks.errorKinds.value.size).toBe(1);
+    reads.mockClear();
+    f.sheet.filter = { range: { start: at(0, 0), end: at(10, 0) }, columns: [] };
+    f.change([]);
+    expect(checks.errorKinds.value.size).toBe(1);
+    expect(reads).not.toHaveBeenCalled();
+    f.formula(0, 0, "=1+2");
+    changedFormulaCells = undefined;
+    f.change([]);
+    expect(checks.errorKinds.value.size).toBe(0);
+    expect(reads).toHaveBeenCalled();
+  });
+
   test("checks only changed cells and their formula neighbors on a large ordinary sheet", () => {
     const f = fixture();
     for (let row = 0; row < 1_000; row++) {

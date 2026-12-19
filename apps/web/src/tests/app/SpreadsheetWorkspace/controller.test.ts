@@ -66,6 +66,54 @@ afterEach(() => {
 });
 
 describe("spreadsheet workspace controller", () => {
+  test("keeps the filter extent update separate from a complete empty formula delta", () => {
+    const c = mountController();
+    const sheet = c.activeSheet.value;
+    const start = { row: 0, column: 0 };
+    setCellContent(sheet, start, { kind: "formula", formula: { source: "=1+2" } });
+    const display = useSheetDisplaySnapshot({
+      getSheet: () => c.activeSheet.value,
+      getEvaluator: () => c.activeSheetEvaluator.value,
+      getRevision: () => c.workbookRevision.value,
+      getStructureRevision: () => c.structureRevision.value,
+      getMutationDelta: c.getSheetMutationDelta,
+    });
+    expect(display.value.getComputedValue(start)).toBe(3);
+    const before = c.workbookRevision.value;
+    expect(
+      c.executeCommand(
+        createSetSheetFilterCommand(sheet.id, {
+          range: { start, end: { row: 200, column: 2 } },
+          columns: [],
+        }),
+      ),
+    ).toBe(true);
+    expect(c.getSheetMutationDelta(sheet.id, before, c.workbookRevision.value)).toMatchObject({
+      full: false,
+      nonCellChanged: true,
+      changedCells: [],
+      changedFormulaCells: [],
+    });
+    expect(display.value.contentExtent.rowCount).toBe(201);
+    expect(c.undo()).toBe(true);
+    expect(display.value.contentExtent.rowCount).toBe(1);
+
+    // Redo the filter and edit outside it before the next display read.
+    const beyond = { row: 300, column: 4 };
+    expect(c.redo()).toBe(true);
+    expect(
+      c.executeCommand(
+        createSetCellContentCommand(sheet.id, beyond, { kind: "literal", value: 9 }),
+      ),
+    ).toBe(true);
+    expect(display.value.contentExtent).toMatchObject({ rowCount: 301, columnCount: 5 });
+    expect(display.value.getComputedValue(beyond)).toBe(9);
+    expect(c.undo()).toBe(true);
+    expect(c.undo()).toBe(true);
+    expect(display.value.contentExtent).toMatchObject({ rowCount: 1, columnCount: 1 });
+    expect(display.value.getComputedValue(start)).toBe(3);
+  });
+
   test("refreshes totals, conditional styles and filter extent on apply, undo and redo", () => {
     const c = mountController();
     const sheet = c.activeSheet.value;
