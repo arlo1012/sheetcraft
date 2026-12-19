@@ -72,6 +72,52 @@ test("a reviewed monthly report and format constitute one cross-sheet undo step"
   c.redo();
   expect(getCellValue(summary, output)).toBe(17);
 });
+test("reads raw currency without sending styles and updates only the approved number format", () => {
+  const { open, c, payments, summary } = setup();
+  const currency = { kind: "currency", currency: "USD", fractionDigits: 2 } as const;
+  const appearance = { bold: true, fillColor: "#ffcccc", horizontalAlign: "right" } as const;
+  setCellStyle(payments, output, { italic: true, numberFormat: currency });
+  setCellStyle(summary, output, { ...appearance, numberFormat: currency });
+  setCellStyle(summary, { row: 1, column: 2 }, { fillColor: "#AABBCC" });
+  const old = getCellStyle(summary, output);
+  const grant = open();
+  expect(grant.input.sheets[0]?.regions[0]?.values[0]).toEqual([10, "Paid"]);
+  expect(JSON.stringify(grant.input)).not.toMatch(/USD|bold|fillColor/u);
+  const diff = grant.preview(planOfficeMacro(monthly, grant.input));
+  expect(diff[1]).toMatchObject({ address: "Summary!B2", after: "#,##0.00", format: true });
+  expect(diff[1]?.before).not.toBe("General");
+  expect(grant.approve()).toBe(true);
+  expect(getCellStyle(summary, output)).toEqual({
+    ...appearance,
+    numberFormat: { kind: "custom", code: "#,##0.00" },
+  });
+  expect(getCellStyle(summary, { row: 1, column: 2 })).toEqual({ fillColor: "#aabbcc" });
+  expect(getCellStyle(payments, output)).toMatchObject({ italic: true, numberFormat: currency });
+  expect(getCellValue(summary, output)).toBe(17);
+  c.undo();
+  expect(getCellStyle(summary, output)).toEqual(old);
+  expect(getCellValue(summary, output)).toBeNull();
+  c.redo();
+  const reset = open();
+  reset.preview([{ sheet: "Summary", ...output, kind: "number-format", format: "General" }]);
+  expect(reset.approve()).toBe(true);
+  expect(getCellStyle(summary, output)).toEqual(appearance);
+  expect(getCellValue(summary, output)).toBe(17);
+});
+
+test("a value-only edit keeps an existing numeric format and font", () => {
+  const { open, summary } = setup();
+  setCellStyle(summary, output, {
+    bold: true,
+    numberFormat: { kind: "number", fractionDigits: 2 },
+  });
+  const style = getCellStyle(summary, output);
+  const grant = open();
+  grant.preview([{ sheet: "Summary", ...output, kind: "value", value: 11 }]);
+  expect(grant.approve()).toBe(true);
+  expect(getCellStyle(summary, output)).toEqual(style);
+});
+
 test("literal strings never enter the formula parser, even when the format comes first", () => {
   const { open, summary } = setup();
   const grant = open();
@@ -98,7 +144,8 @@ test.each([
   "hidden",
   "filtered",
   "protected",
-  "style",
+  "concealed-format",
+  "calendar",
   "formula",
   "spill",
   "hidden-row",
@@ -108,7 +155,10 @@ test.each([
   if (mode === "hidden") payments.properties.hidden = true;
   if (mode === "protected") payments.properties.protected = true;
   if (mode === "filtered") payments.filter = {} as never;
-  if (mode === "style") setCellStyle(payments, output, { bold: true });
+  if (mode === "concealed-format")
+    setCellStyle(payments, output, { numberFormat: { kind: "custom", code: ";;;" } });
+  if (mode === "calendar")
+    setCellStyle(payments, output, { numberFormat: { kind: "date", code: "yyyy-mm-dd" } });
   if (mode === "formula")
     setCellContent(payments, output, { kind: "formula", formula: { source: "=1" } });
   if (mode === "hidden-row") payments.hiddenRows = new Set([1]);
@@ -146,24 +196,32 @@ test.each(["readonly", "off-range", "format", "formula", "bad-value", "duplicate
     expect(apply).not.toHaveBeenCalled();
   },
 );
-test.each(["source", "destination", "state", "expired", "dispose", "revocation"])(
-  "rechecks %s before submitting",
-  (mode) => {
-    const { open, payments, summary, state, apply } = setup();
-    const grant = open();
-    grant.preview(planOfficeMacro(monthly, grant.input));
-    if (mode === "source") setCellValue(payments, output, 99);
-    if (mode === "destination") setCellValue(summary, output, 99);
-    if (mode === "state") state.stable = false;
-    if (mode === "dispose") grant.dispose();
-    if (mode === "revocation") summary.properties.protected = true;
-    const now = vi.spyOn(Date, "now");
-    try {
-      if (mode === "expired") now.mockReturnValue(Date.now() + 61000);
-      expect(() => grant.approve()).toThrow();
-      expect(apply).not.toHaveBeenCalled();
-    } finally {
-      now.mockRestore();
-    }
-  },
-);
+test.each([
+  "source",
+  "destination",
+  "state",
+  "expired",
+  "dispose",
+  "revocation",
+  "source-style",
+  "target-style",
+])("rechecks %s before submitting", (mode) => {
+  const { open, payments, summary, state, apply } = setup();
+  const grant = open();
+  grant.preview(planOfficeMacro(monthly, grant.input));
+  if (mode === "source") setCellValue(payments, output, 99);
+  if (mode === "destination") setCellValue(summary, output, 99);
+  if (mode === "source-style") setCellStyle(payments, output, { bold: true });
+  if (mode === "target-style") setCellStyle(summary, output, { italic: true });
+  if (mode === "state") state.stable = false;
+  if (mode === "dispose") grant.dispose();
+  if (mode === "revocation") summary.properties.protected = true;
+  const now = vi.spyOn(Date, "now");
+  try {
+    if (mode === "expired") now.mockReturnValue(Date.now() + 61000);
+    expect(() => grant.approve()).toThrow();
+    expect(apply).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+  }
+});

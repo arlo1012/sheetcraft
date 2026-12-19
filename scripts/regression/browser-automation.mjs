@@ -1,16 +1,32 @@
 import assert from "node:assert/strict";
 import { checkCell, press, readGrid, waitForGrid } from "./browser-grid.mjs";
 
-import { createSheet, createWorkbook, insertSheet, setCellValue } from "@sheetcraft/core/workbook";
+import {
+  createSheet,
+  createWorkbook,
+  getActiveSheet,
+  insertSheet,
+  setCellStyle,
+  setCellValue,
+} from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { serveFixture, seedFixture } from "./browser-fixture.mjs";
 
 function monthlyWorkbook() {
   const workbook = createWorkbook({ id: "local-script", sheetId: "summary", sheetName: "Summary" });
+  setCellStyle(
+    getActiveSheet(workbook),
+    { row: 1, column: 1 },
+    { bold: true, fillColor: "#ffcccc" },
+  );
   const sheet = createSheet("Payments", "payments");
   insertSheet(workbook, sheet);
   for (const [index, amount] of [10, 5, 7, 8].entries()) {
-    setCellValue(sheet, { row: index + 1, column: 1 }, amount);
+    const address = { row: index + 1, column: 1 };
+    setCellValue(sheet, address, amount);
+    setCellStyle(sheet, address, {
+      numberFormat: { kind: "currency", currency: "USD", fractionDigits: 2 },
+    });
     setCellValue(sheet, { row: index + 1, column: 2 }, ["Paid", "Open", "Paid", "paid"][index]);
   }
   return JSON.stringify(serializeWorkbook(workbook));

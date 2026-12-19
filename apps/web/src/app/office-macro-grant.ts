@@ -4,6 +4,13 @@ import {
   type OfficeMacroChange,
   type OfficeMacroInput,
 } from "@sheetcraft/core/automation/office-macro";
+import {
+  areCellStylesEqual,
+  cloneCellStyle,
+  mergeCellStyle,
+  type CellStyle,
+} from "@sheetcraft/core/style";
+import { toCellNumberFormatCode } from "@sheetcraft/core/number-format";
 import { formatCellAddress, parseCellAddress } from "@sheetcraft/core/coordinates";
 import {
   createBatchSetCellContentsCommand,
@@ -32,7 +39,7 @@ type MacroCell = {
   address: CellAddress;
   writable: boolean;
   value: OfficeMacroCell;
-  format?: string;
+  style?: CellStyle;
 };
 type Region = OfficeMacroInput["sheets"][number]["regions"][number];
 
@@ -107,10 +114,11 @@ function capture(runtime: WorkspaceRuntime, scope: MacroScope) {
           );
           const format = cell?.style?.numberFormat;
           requireCondition(
-            !cell?.style ||
-              (Object.keys(cell.style).length === 1 &&
-                format?.kind === "custom" &&
-                isOfficeMacroNumberFormat(format.code)),
+            !format ||
+              format.kind === "number" ||
+              format.kind === "currency" ||
+              format.kind === "accounting" ||
+              (format.kind === "custom" && isOfficeMacroNumberFormat(format.code)),
             "unsupported-format",
           );
           const value = content?.kind === "literal" ? content.value : null;
@@ -123,7 +131,7 @@ function capture(runtime: WorkspaceRuntime, scope: MacroScope) {
             address,
             writable,
             value,
-            format: format?.kind === "custom" ? format.code : undefined,
+            style: cloneCellStyle(cell?.style),
           });
         }
         values.push(data);
@@ -154,7 +162,7 @@ function review(cells: Map<string, MacroCell>, changes: readonly OfficeMacroChan
     const field = id + change.kind;
     requireCondition(!seen.has(field), "invalid-result");
     seen.add(field);
-    const { sheet, address, value, format } = previous;
+    const { sheet, address, value, style } = previous;
     const label = sheet.name + "!" + formatCellAddress(address);
     const edit: CellContentChange = edits.get(id) ?? {
       sheetId: sheet.id,
@@ -173,14 +181,18 @@ function review(cells: Map<string, MacroCell>, changes: readonly OfficeMacroChan
         change.kind === "number-format" && isOfficeMacroNumberFormat(change.format),
         "invalid-result",
       );
-      const next = /^General$/iu.test(change.format) ? undefined : change.format;
+      const format = toCellNumberFormatCode(style?.numberFormat);
+      const next = /^General$/iu.test(change.format) ? "General" : change.format;
       if (format === next) continue;
       text += change.format.length;
-      edit.style = next ? { numberFormat: { kind: "custom", code: next } } : null;
+      edit.style =
+        mergeCellStyle(style, {
+          numberFormat: next === "General" ? null : { kind: "custom", code: next },
+        }) ?? null;
       diff.push({
         address: label,
-        before: format ?? "General",
-        after: next ?? "General",
+        before: format,
+        after: next,
         format: true,
       });
     }
@@ -227,7 +239,9 @@ export function openOfficeMacroGrant(
     for (const [id, cell] of cells) {
       const next = live.get(id);
       requireCondition(
-        next?.sheet === cell.sheet && next.value === cell.value && next.format === cell.format,
+        next?.sheet === cell.sheet &&
+          next.value === cell.value &&
+          areCellStylesEqual(next.style, cell.style),
         "stale",
       );
     }
