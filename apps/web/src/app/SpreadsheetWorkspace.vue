@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from "vue";
 import { createWorkspaceExtensions } from "./workspace-extensions";
-import { Puzzle, Users } from "lucide-vue-next";
+import { Files, Puzzle, Sparkles, Users } from "lucide-vue-next";
+import type { AssistantPurpose } from "../modules/ai-assistant/assistant-selection";
 import MenuItem from "../shared/menu/MenuItem.vue";
 import MenuSeparator from "../shared/menu/MenuSeparator.vue";
 import WorkspaceToolsHost, { type WorkspaceTool } from "./hosts/WorkspaceToolsHost.vue";
@@ -1053,6 +1054,21 @@ const extensions = createWorkspaceExtensions(workspaceRuntime, {
     !selectedShapeObjectPaths.value.length,
 });
 const workspaceTool = ref<WorkspaceTool>();
+function openAssistantSelection(purpose: AssistantPurpose) {
+  if (workspaceTool.value !== "assistant") throw new Error("closed");
+  const instance = extensions.authorize(
+    "assistant",
+    purpose === "clean" ? ["read", "preview", "commit"] : ["read"],
+  );
+  return instance.openAssistantSelection(purpose, purpose);
+}
+const documentOptions = {
+  persistence,
+  assetStore,
+  flushPendingEdits,
+  getWorkbook: () => session.workbook,
+  isBlocked: () => isWorkspaceBusy() || imageBusy.value,
+};
 function openWorkspaceTool(tool: WorkspaceTool, closeMenu: () => void) {
   closeMenu();
   if (isWorkspaceBusy() || imageBusy.value || !flushPendingEdits()) return;
@@ -1152,9 +1168,17 @@ defineExpose({ extensions });
     >
       <template #workspace-actions="{ close }">
         <MenuSeparator />
+        <MenuItem data-workspace-tool="documents" @select="openWorkspaceTool('documents', close)">
+          <template #icon><Files :size="15" /></template>
+          {{ t("extensions.documents") }}
+        </MenuItem>
         <MenuItem data-workspace-tool="extensions" @select="openWorkspaceTool('extensions', close)">
           <template #icon><Puzzle :size="15" /></template>
           {{ t("extensions.title") }}
+        </MenuItem>
+        <MenuItem data-workspace-tool="assistant" @select="openWorkspaceTool('assistant', close)">
+          <template #icon><Sparkles :size="15" /></template>
+          {{ t("extensions.assistant") }}
         </MenuItem>
         <MenuItem
           data-workspace-tool="collaboration"
@@ -1600,6 +1624,9 @@ defineExpose({ extensions });
   <WorkspaceToolsHost
     v-if="workspaceTool"
     :tool="workspaceTool"
+    :open-assistant-selection="openAssistantSelection"
+    :documents="documentOptions"
+    @history="fileActions.requestHistory"
     :workbook="session.workbook"
     :review="textReview"
     :proof="wordProofreading.extension"

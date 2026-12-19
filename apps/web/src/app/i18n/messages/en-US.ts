@@ -1337,6 +1337,8 @@ export const enUS = {
     invalidTitleColumns: "Enter a column range such as $A:$C.",
   },
   extensions: {
+    assistant: "AI spreadsheet assistant",
+    documents: "Local documents and templates",
     title: "Manage extensions",
     review: "Spelling and Chinese conversion",
     reviewHelp:

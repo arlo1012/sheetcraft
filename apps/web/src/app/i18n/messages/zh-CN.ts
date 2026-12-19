@@ -1282,6 +1282,8 @@ export const zhCN = {
     invalidTitleColumns: "请输入标题列范围，例如 $A:$C。",
   },
   extensions: {
+    assistant: "AI 表格助手",
+    documents: "本地文档与模板",
     title: "扩展管理",
     review: "拼写检查和繁简转换",
     reviewHelp: "首次使用时加载。停用后关闭工具并释放词典和后台任务。",
