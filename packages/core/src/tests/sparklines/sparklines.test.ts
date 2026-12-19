@@ -1,6 +1,6 @@
-// 未执行：新增能力完成后统一验证。
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
+  getSheetSparklines,
   normalizeCellSparkline,
   getSparklineValues,
   translateCellSparkline,
@@ -50,6 +50,20 @@ function fixture() {
   return { session, sheet };
 }
 describe("cell sparklines", () => {
+  test("queries one cell without a sheet scan and preserves selection order for groups", () => {
+    const { sheet } = fixture();
+    const first = { row: 0, column: 0 };
+    const scan = vi.spyOn(sheet.cells, Symbol.iterator);
+    expect(getSheetSparklines(sheet, { start: first, end: first })).toEqual([]);
+    const match = getSheetSparklines(sheet, { start: position, end: position });
+    expect(match).toEqual([{ address: position, value: normalizeCellSparkline(sparkline()) }]);
+    expect(match[0]?.address).not.toBe(position);
+    expect(scan).not.toHaveBeenCalled();
+    scan.mockRestore();
+    setCellSparkline(sheet, first, sparkline());
+    const entries = getSheetSparklines(sheet, { start: first, end: position });
+    expect(entries.map(({ address }) => address)).toEqual([position, first]);
+  });
   test.each([
     { type: "unknown" },
     { color: "red" },

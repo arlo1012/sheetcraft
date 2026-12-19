@@ -4,6 +4,7 @@ import {
 } from "./formula/reference-model.js";
 import { getCellAddressLabel } from "./coordinates.js";
 import {
+  getCellSparkline,
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
   type CellAddress,
@@ -254,8 +255,15 @@ export function copySparklineGroups(
 
 export type SparklineEntry = { address: CellAddress; value: CellSparkline };
 export function getSheetSparklines(sheet: Sheet, range?: CellRange): SparklineEntry[] {
-  return [...sheet.cells].flatMap(([key, cell]) => {
-    if (!cell.sparkline) return [];
+  if (range && range.start.row === range.end.row && range.start.column === range.end.column) {
+    const value = getCellSparkline(sheet, range.start);
+    return value ? [{ address: { ...range.start }, value: normalizeCellSparkline(value)! }] : [];
+  }
+  // Grouping uses insertion order to choose a primary member when the active
+  // cell is outside the group. Stream the map without reordering or copying it.
+  const entries: SparklineEntry[] = [];
+  for (const [key, cell] of sheet.cells) {
+    if (!cell.sparkline) continue;
     const [row, column] = key.split(":").map(Number) as [number, number];
     if (
       range &&
@@ -264,9 +272,10 @@ export function getSheetSparklines(sheet: Sheet, range?: CellRange): SparklineEn
         column < range.start.column ||
         column > range.end.column)
     )
-      return [];
-    return [{ address: { row, column }, value: normalizeCellSparkline(cell.sparkline)! }];
-  });
+      continue;
+    entries.push({ address: { row, column }, value: normalizeCellSparkline(cell.sparkline)! });
+  }
+  return entries;
 }
 
 /** Include group peers outside the selection when changing shared group settings. */
