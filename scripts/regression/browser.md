@@ -67,3 +67,5 @@ node scripts/regression/browser.mjs --benchmark formula --plugin stopped
 ## 本地脚本
 
 `node scripts/regression/browser.mjs --automation` 在隔离的临时浏览器中输入 `3.75`，核对运行前无 Worker、受限语法的错误行列、停止与超时、TypeScript 舍入、两步录制、修改草稿后旧预览失效、确认和一次撤销。停止和超时测试在测试页面拦住向真实 Worker 发送的消息，模拟无回复。正常路径使用生产构建中的解释器。结果写入 `test-results/regression/automation/report.json`。
+
+同一浏览器场景还会载入隔离的双工作表[月报样本](../../docs/features/office-macro.md)，申请不完整的只读区域必须被拒绝。恢复正确范围，预览合计和数字格式，再修改写入地址，检查旧确认入口消失。重新预览并批准，验证 B2 的值为 `17`、显示为 `17.00`，检查一次撤销、重做和刷新。

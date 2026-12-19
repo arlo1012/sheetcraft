@@ -3,6 +3,14 @@ import { useAppI18n } from "../../shared/i18n";
 
 const en = {
   title: "Local scripts",
+  macro: "VBA subset",
+  macroHint:
+    "Paste a supported procedure or try the monthly example. Preview authorizes the listed areas locally, one Sheet!A1:B2 per line, up to 1,000 cells in total. No file macros are loaded.",
+  read: "Read only",
+  write: "Read and write after approval",
+  format: "Number format",
+  blank: "(blank)",
+  authorize: "Authorize areas and preview",
   language: "Language",
   editor: "Script",
   hint: "Select 1–100 plain numbers in one range. This local subset accepts arithmetic, comparisons, conditional expressions and selected Math functions. No network access. Closing discards the script.",
@@ -23,7 +31,9 @@ const en = {
   running: "Calculating the preview…",
   position: (line: number, column: number) => `Line ${line}, column ${column}. `,
   errors: {
-    syntax: "Check the syntax and number annotations.",
+    scope: "Check the sheet names and non-overlapping areas. Use visible, unprotected plain cells.",
+    "out-of-scope": "The procedure attempts to access cells beyond the listed permissions.",
+    syntax: "Check the syntax and type declarations.",
     unsupported: "This operation is outside the supported subset.",
     "invalid-input": "Check the selected values.",
     "invalid-result": "An operation did not return a finite number.",
@@ -38,6 +48,14 @@ const en = {
 };
 const zh: typeof en = {
   title: "本地脚本",
+  macro: "VBA 子集",
+  macroHint:
+    "可粘贴受支持的过程，也可试用月报示例。预览仅授权本机读取下方区域，每行填写一个 工作表名!A1:B2，合计最多 1,000 格。不会载入文件中的宏。",
+  read: "只读区域",
+  write: "可读、确认后可写区域",
+  format: "数字格式",
+  blank: "（空白）",
+  authorize: "授权区域并预览",
   language: "语言",
   editor: "脚本",
   hint: "请连续选中 1–100 个普通数字。支持算术、比较、条件表达式和部分 Math 函数。仅在本地运行，不能联网，关闭后丢弃草稿。",
@@ -57,7 +75,9 @@ const zh: typeof en = {
   running: "正在计算预览…",
   position: (line, column) => `第 ${line} 行，第 ${column} 列。`,
   errors: {
-    syntax: "请检查语法和数字类型标注。",
+    scope: "请核对工作表名和互不重叠的区域，使用未受保护的可见普通单元格。",
+    "out-of-scope": "过程访问了未授权的区域，或尝试修改只读单元格。",
+    syntax: "请检查语法和类型标注。",
     unsupported: "当前脚本子集不支持此操作。",
     "invalid-input": "请检查选中的数字。",
     "invalid-result": "运算未得到有限数字。",

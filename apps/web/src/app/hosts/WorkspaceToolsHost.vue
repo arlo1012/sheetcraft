@@ -3,6 +3,7 @@ import { defineAsyncComponent, onErrorCaptured } from "vue";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { useWorkspaceLayout } from "../composables/useWorkspaceLayout";
 import type { ScriptSelection } from "../../modules/automation/script-selection";
+import type { MacroScope, MacroSelection } from "../../modules/automation/macro-scope";
 import type { OpenPluginSelection } from "../selection-plugin-library";
 import type {
   AssistantPurpose,
@@ -22,6 +23,7 @@ defineProps<{
   tool: WorkspaceTool;
   layout: ReturnType<typeof useWorkspaceLayout>;
   openScriptSelection: () => ScriptSelection;
+  openMacroSelection: (scope: MacroScope) => MacroSelection;
   openPluginSelection: OpenPluginSelection;
   openAssistantSelection: (purpose: AssistantPurpose) => AssistantSelection;
   workbook: Workbook;
@@ -58,6 +60,7 @@ onErrorCaptured(() => {
   <AutomationDialog
     v-if="tool === 'automation'"
     :open-selection="openScriptSelection"
+    :open-macro-selection="openMacroSelection"
     @close="emit('close')"
   />
   <AssistantDialog

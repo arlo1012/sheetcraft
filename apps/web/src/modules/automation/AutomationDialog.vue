@@ -11,7 +11,22 @@ import { useScriptMessages } from "./script-messages";
 import { runAutomation, ScriptFailure } from "./run-automation";
 import type { ScriptSelection, ScriptChange } from "./script-selection";
 
-const props = defineProps<{ openSelection: () => ScriptSelection }>();
+import type { MacroScope, MacroSelection } from "./macro-scope";
+const monthlyReport = `Sub MonthlyReport()
+  Dim i As Long, total As Double
+  total = 0
+  For i = 2 To 5
+    If Worksheets("Payments").Cells(i, 3).Value = "Paid" Then
+      total = total + Worksheets("Payments").Cells(i, 2).Value
+    End If
+  Next i
+  Worksheets("Summary").Range("B2").Value = total
+  Worksheets("Summary").Range("B2").NumberFormat = "#,##0.00"
+End Sub`;
+const props = defineProps<{
+  openSelection: () => ScriptSelection;
+  openMacroSelection: (areas: MacroScope) => MacroSelection;
+}>();
 const emit = defineEmits<{ close: [] }>();
 const messages = useScriptMessages();
 type Operation = keyof typeof messages.value.operations;
@@ -19,8 +34,12 @@ function script(lang: NumberScriptLanguage, operations: Operation[]) {
   const body = operations.reduce<string>((value, fn) => `Math.${fn}(${value})`, "value");
   return `selection.map(${lang === "typescript" ? "(value: number): number" : "(value)"} => ${body});`;
 }
-const language = ref<NumberScriptLanguage>("javascript");
+const language = ref<NumberScriptLanguage | "vba">("javascript");
+const macro = computed(() => language.value === "vba");
+const read = ref("Payments!B2:C5");
+const write = ref("Summary!B2");
 const drafts = ref({
+  vba: monthlyReport,
   javascript: script("javascript", ["trunc"]),
   typescript: script("typescript", ["round"]),
 });
@@ -33,7 +52,7 @@ const source = computed({
 const steps = ref<Operation[]>();
 const changes = shallowRef<readonly ScriptChange[]>([]);
 const busy = ref(false);
-const failure = shallowRef<ScriptFailure | "selection" | "stale">();
+const failure = shallowRef<ScriptFailure | "selection" | "stale" | "scope">();
 const success = ref<"applied" | "unchanged">();
 const status = computed(() => {
   const error = failure.value;
@@ -47,7 +66,7 @@ const status = computed(() => {
   return success.value ? m[success.value] : "";
 });
 
-let task: { controller: AbortController; selection: ScriptSelection } | undefined;
+let task: { controller: AbortController; selection: ScriptSelection | MacroSelection } | undefined;
 function release() {
   task?.controller.abort();
   task?.selection.dispose();
@@ -60,47 +79,64 @@ function reset() {
   failure.value = undefined;
   success.value = undefined;
 }
-watch([source, language], reset, { flush: "sync" });
+watch([source, language, read, write], reset, { flush: "sync" });
 onScopeDispose(release);
 
 function loadExample() {
   reset();
-  source.value = script(language.value, language.value === "javascript" ? ["trunc"] : ["round"]);
+  source.value =
+    language.value === "vba"
+      ? monthlyReport
+      : script(language.value, language.value === "javascript" ? ["trunc"] : ["round"]);
 }
 function record() {
   reset();
   steps.value = [];
 }
 function generate() {
-  if (!steps.value?.length) return;
+  if (!steps.value?.length || language.value === "vba") return;
   source.value = script(language.value, steps.value);
   steps.value = undefined;
 }
 async function preview() {
   reset();
-  if (source.value.length > 4096) {
+  if (source.value.length > (macro.value ? 16384 : 4096)) {
     failure.value = new ScriptFailure("limit");
     return;
   }
   try {
-    task = { controller: new AbortController(), selection: props.openSelection() };
+    task = {
+      controller: new AbortController(),
+      selection: macro.value
+        ? props.openMacroSelection({ read: read.value, write: write.value })
+        : props.openSelection(),
+    };
   } catch {
-    failure.value = "selection";
+    failure.value = macro.value ? "scope" : "selection";
     return;
   }
   busy.value = true;
   const { controller, selection } = task;
   try {
-    const result = await runAutomation(
-      {
-        language: language.value,
-        source: source.value,
-        values: selection.cells.map((cell) => cell.value),
-      },
-      controller.signal,
-    );
-    if (controller.signal.aborted) return;
-    changes.value = selection.preview(result);
+    if ("input" in selection) {
+      const result = await runAutomation(
+        { language: "vba", source: source.value, input: selection.input },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      changes.value = selection.preview(result);
+    } else if (language.value !== "vba") {
+      const result = await runAutomation(
+        {
+          language: language.value,
+          source: source.value,
+          values: selection.cells.map((cell) => cell.value),
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      changes.value = selection.preview(result);
+    }
     if (!changes.value.length) success.value = "unchanged";
   } catch (error) {
     if (!controller.signal.aborted)
@@ -145,6 +181,7 @@ function close() {
         <RadioGroup v-model="language" :aria-label="messages.language" :disabled="!!steps">
           <Radio value="javascript">JavaScript</Radio>
           <Radio value="typescript" data-script-typescript>TypeScript</Radio>
+          <Radio value="vba" data-script-vba>{{ messages.macro }}</Radio>
         </RadioGroup>
         <Button
           v-if="!steps"
@@ -154,11 +191,44 @@ function close() {
           @click="loadExample"
           >{{ messages.example }}</Button
         >
-        <Button v-if="!steps" theme="default" variant="text" data-script-record @click="record">{{
-          messages.record
-        }}</Button>
+        <Button
+          v-if="!steps && !macro"
+          theme="default"
+          variant="text"
+          data-script-record
+          @click="record"
+          >{{ messages.record }}</Button
+        >
       </div>
-      <p>{{ steps ? messages.recordHelp : messages.hint }}</p>
+      <p>{{ steps ? messages.recordHelp : macro ? messages.macroHint : messages.hint }}</p>
+      <div v-if="macro" class="local-script__areas">
+        <label
+          >{{ messages.read
+          }}<Textarea
+            v-model="read"
+            v-native-control="{
+              attributes: {
+                'aria-label': messages.read,
+                'data-script-read': '',
+                spellcheck: false,
+              },
+            }"
+            :autosize="{ minRows: 1, maxRows: 3 }"
+        /></label>
+        <label
+          >{{ messages.write
+          }}<Textarea
+            v-model="write"
+            v-native-control="{
+              attributes: {
+                'aria-label': messages.write,
+                'data-script-write': '',
+                spellcheck: false,
+              },
+            }"
+            :autosize="{ minRows: 1, maxRows: 3 }"
+        /></label>
+      </div>
       <template v-if="steps">
         <div class="local-script__row">
           <Button
@@ -203,8 +273,14 @@ function close() {
       <template v-if="changes.length">
         <strong>{{ messages.review }} · {{ changes.length }}</strong>
         <ul data-script-diff>
-          <li v-for="change in changes" :key="change.address">
-            <strong>{{ change.address }}</strong> · {{ change.before }} → {{ change.after }}
+          <li
+            v-for="change in changes"
+            :key="change.address + (change.format ? ':format' : ':value')"
+          >
+            <strong>{{ change.address }}</strong>
+            <span v-if="change.format">{{ messages.format }}</span> ·
+            {{ change.before === "null" ? messages.blank : change.before }} →
+            {{ change.after === "null" ? messages.blank : change.after }}
           </li>
         </ul>
       </template>
@@ -227,7 +303,7 @@ function close() {
         <template v-else>
           <Button theme="default" data-script-close @click="close">{{ messages.close }}</Button>
           <Button :disabled="!source.trim()" data-script-preview @click="preview">{{
-            messages.preview
+            macro ? messages.authorize : messages.preview
           }}</Button>
         </template>
       </DialogFooter>
@@ -240,6 +316,16 @@ function close() {
   display: grid;
   gap: 12px;
   min-width: 0;
+  &__areas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 12px;
+    label {
+      min-width: 0;
+      display: grid;
+      gap: 4px;
+    }
+  }
   &__row {
     display: flex;
     flex-wrap: wrap;

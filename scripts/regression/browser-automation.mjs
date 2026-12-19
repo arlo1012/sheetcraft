@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import { checkCell, press, readGrid, waitForGrid } from "./browser-grid.mjs";
 
+import { createSheet, createWorkbook, insertSheet, setCellValue } from "@sheetcraft/core/workbook";
+import { serializeWorkbook } from "@sheetcraft/core/serialization";
+import { serveFixture, seedFixture } from "./browser-fixture.mjs";
+
+function monthlyWorkbook() {
+  const workbook = createWorkbook({ id: "local-script", sheetId: "summary", sheetName: "Summary" });
+  const sheet = createSheet("Payments", "payments");
+  insertSheet(workbook, sheet);
+  for (const [index, amount] of [10, 5, 7, 8].entries()) {
+    setCellValue(sheet, { row: index + 1, column: 1 }, amount);
+    setCellValue(sheet, { row: index + 1, column: 2 }, ["Paid", "Open", "Paid", "paid"][index]);
+  }
+  return JSON.stringify(serializeWorkbook(workbook));
+}
 function observeTasks() {
   const NativeWorker = Worker;
   const state = (window.automationTest = { running: 0, started: 0, hold: false, keys: [] });
@@ -46,8 +60,7 @@ async function automationStep(step) {
     query("[data-automation]")
       ?.closest('[role="dialog"],.t-dialog')
       ?.querySelector('[role="' + role + '"]')?.innerText;
-  const fill = async (value) => {
-    const editor = area();
+  const fill = async (value, editor = area()) => {
     editor.focus();
     editor.value = value;
     editor.dispatchEvent(new Event("input", { bubbles: true }));
@@ -100,6 +113,21 @@ async function automationStep(step) {
     if (query("[data-script-approve]")) throw new Error("Changed editor retained an old approval");
     return { code, diff };
   }
+  if (step === "macro") {
+    await click("[data-script-vba]");
+    await until(() => area()?.value.includes("MonthlyReport"), "monthly macro");
+    const read = query("[data-script-read]");
+    const write = query("[data-script-write]");
+    await fill("Payments!B2:B5", read);
+    await click("[data-script-preview]");
+    const denied = await until(() => status("alert"), "out-of-scope denial");
+    await fill("Payments!B2:C5", read);
+    const review = await preview();
+    await fill("Summary!B3", write);
+    if (query("[data-script-approve]")) throw new Error("Stale scope retained a pending approval");
+    await fill("Summary!B2", write);
+    return { denied, review };
+  }
   if (step === "apply") {
     await preview();
     await click("[data-script-approve]");
@@ -112,7 +140,7 @@ async function automationStep(step) {
 
 export function prepareAutomationTest() {
   return {
-    plugin: { name: "local-automation" },
+    plugin: serveFixture(monthlyWorkbook()),
     async run(send, url, report) {
       const evaluate = async (expression) => {
         const { result, exceptionDetails } = await send("Runtime.evaluate", {
@@ -128,16 +156,17 @@ export function prepareAutomationTest() {
       const step = (name) => evaluate(`(${automationStep})("${name}")`);
       await send("Page.enable");
       await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${observeTasks})()` });
+      await seedFixture(send, url, evaluate);
       await send("Page.navigate", { url });
-      const { grid } = await waitForGrid(read, "idle");
-      const focus = async () => {
+      const { grid } = await waitForGrid(read, "saved");
+      const focus = async (column = 0, row = 0) => {
         for (const type of ["mousePressed", "mouseReleased"])
           await send("Input.dispatchMouseEvent", {
             type,
             button: "left",
             clickCount: 1,
-            x: grid.x + grid.w / 2,
-            y: grid.y + grid.h / 2,
+            x: grid.x + grid.w * (column + 0.5),
+            y: grid.y + grid.h * (row + 0.5),
           });
       };
       await focus();
@@ -170,6 +199,31 @@ export function prepareAutomationTest() {
       await press(send, "z", 2);
       checkCell(await read(), "A1", "3.75");
       report.steps.push("Approve the new preview, verify no worker remains and undo");
+      await focus(1, 1);
+      checkCell(await read(), "B2", "");
+      await step("open");
+      const macro = await step("macro");
+      assert.match(macro.denied, /未授权|beyond the listed permissions/);
+      assert.match(macro.review, /Summary!B2.*17/);
+      assert.ok(macro.review.includes("#,##0.00"));
+      checkCell(await read(), "B2", "");
+      const after = await step("apply");
+      assert.equal(after.running, 0);
+      assert.deepEqual(after.keys, ["input", "language", "source"]);
+      await focus(1, 1);
+      checkCell(await read(), "B2", "17", "17.00");
+      await press(send, "z", 2);
+      checkCell(await read(), "B2", "");
+      await press(send, "y", 2);
+      checkCell(await read(), "B2", "17", "17.00");
+      await waitForGrid(read, "saved");
+      await send("Page.reload");
+      await waitForGrid(read, "saved", true);
+      await focus(1, 1);
+      checkCell(await read(), "B2", "17", "17.00");
+      report.steps.push(
+        "Limit macro scopes, review monthly value and format, undo together, redo and reload",
+      );
     },
   };
 }

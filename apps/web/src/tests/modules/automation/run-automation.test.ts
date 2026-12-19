@@ -99,3 +99,19 @@ test("reports safe locations only and disposes unavailable workers", async () =>
     code: "unavailable",
   });
 });
+
+test("the office subset receives only the chosen sheets and returns typed edits", async () => {
+  const task = runAutomation(
+    { language: "vba", source: "Sub Example()\nEnd Sub", input: { sheets: [] } },
+    new AbortController().signal,
+  );
+  const change = { kind: "value", sheet: "Summary", row: 1, column: 1, value: 17 };
+  last().onmessage!({ data: { result: [change] } });
+  await expect(task).resolves.toEqual([change]);
+  const invalid = runAutomation(
+    { language: "vba", source: "", input: { sheets: [] } },
+    new AbortController().signal,
+  );
+  last().onmessage!({ data: { result: [{ kind: "network" }] } });
+  await expect(invalid).rejects.toMatchObject({ code: "unavailable" });
+});

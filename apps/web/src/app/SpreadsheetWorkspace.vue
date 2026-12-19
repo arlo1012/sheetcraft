@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from "vue";
 import { createWorkspaceExtensions } from "./workspace-extensions";
+import { openOfficeMacroGrant } from "./office-macro-grant";
+import type { MacroScope } from "../modules/automation/macro-scope";
 import type { OpenPluginSelection } from "./selection-plugin-library";
 import { useWorkspaceLayout, workspaceLayout } from "./composables/useWorkspaceLayout";
 import WorkspaceLayoutBoundary from "./hosts/WorkspaceLayoutBoundary.vue";
@@ -1042,7 +1044,7 @@ const ribbonActions = useWorkspaceRibbonActions({
   onSelectSheet,
 });
 
-const extensions = createWorkspaceExtensions(workspaceRuntime, {
+const extensionActions = {
   apply: applyExtensionEdit,
   hasStableSelection: () =>
     activeSheetViewState.value?.selection.mode === "cells" &&
@@ -1054,7 +1056,8 @@ const extensions = createWorkspaceExtensions(workspaceRuntime, {
     !selectedPictureId.value &&
     !pivotAndObjectsController.selectedChartId.value &&
     !selectedShapeObjectPaths.value.length,
-});
+};
+const extensions = createWorkspaceExtensions(workspaceRuntime, extensionActions);
 const workspaceTool = ref<WorkspaceTool>();
 const openPluginSelection: OpenPluginSelection = (id, operation) => {
   if (workspaceTool.value !== "extensions") throw new Error("closed");
@@ -1087,6 +1090,10 @@ function resetLayout() {
   void layout.apply(workspaceLayout(false)).then((ok) => {
     if (ok) void nextTick(focusCellEditor);
   });
+}
+function openMacroSelection(scope: MacroScope) {
+  if (workspaceTool.value !== "automation") throw new Error("closed");
+  return openOfficeMacroGrant(workspaceRuntime, extensionActions, scope);
 }
 function openScriptSelection() {
   if (workspaceTool.value !== "automation") throw new Error("closed");
@@ -1737,6 +1744,7 @@ defineExpose({ extensions });
     :open-assistant-selection="openAssistantSelection"
     :open-plugin-selection="openPluginSelection"
     :open-script-selection="openScriptSelection"
+    :open-macro-selection="openMacroSelection"
     :documents="documentOptions"
     @history="fileActions.requestHistory"
     :workbook="session.workbook"

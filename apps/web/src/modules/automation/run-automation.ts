@@ -3,6 +3,19 @@ import type {
   NumberScriptLanguage,
 } from "@sheetcraft/core/automation/number-script";
 
+import type {
+  OfficeMacroInput,
+  OfficeMacroChange,
+  OfficeMacroError,
+} from "@sheetcraft/core/automation/office-macro";
+export interface MacroRequest {
+  source: string;
+  language: "vba";
+  input: OfficeMacroInput;
+}
+export type AutomationRequest = NumberScriptRequest | MacroRequest;
+type AutomationResult = number[] | OfficeMacroChange[];
+type ProgramError = NumberScriptError["code"] | OfficeMacroError["code"];
 export interface NumberScriptRequest {
   source: string;
   language: NumberScriptLanguage;
@@ -14,10 +27,11 @@ const scriptErrors = [
   "limit",
   "invalid-input",
   "invalid-result",
-] as const satisfies readonly NumberScriptError["code"][];
+  "out-of-scope",
+] as const satisfies readonly ProgramError[];
 export class ScriptFailure extends Error {
   constructor(
-    readonly code: NumberScriptError["code"] | "timeout" | "unavailable" | "aborted",
+    readonly code: ProgramError | "timeout" | "unavailable" | "aborted",
     readonly line?: number,
     readonly column?: number,
   ) {
@@ -25,16 +39,29 @@ export class ScriptFailure extends Error {
   }
 }
 
-function decode(reply: unknown, count: number): number[] {
+function decode(reply: unknown, request: AutomationRequest): AutomationResult {
   if (reply && typeof reply === "object") {
     if ("result" in reply) {
       const result: unknown = reply.result;
-      if (
-        Array.isArray(result) &&
-        result.length === count &&
-        Array.from(result).every(Number.isFinite)
-      )
-        return result;
+      if (Array.isArray(result)) {
+        // The host rechecks the scope, values and permitted formats before building a command.
+        if (request.language === "vba") {
+          if (
+            result.length <= 2000 &&
+            Array.from(result).every(
+              (item) =>
+                item &&
+                typeof item === "object" &&
+                (item.kind === "value" || item.kind === "number-format"),
+            )
+          )
+            return result;
+        } else if (
+          result.length === request.values.length &&
+          Array.from(result).every(Number.isFinite)
+        )
+          return result;
+      }
     } else if ("code" in reply && "line" in reply && "column" in reply) {
       const code = scriptErrors.find((name) => name === reply.code);
       const { line, column } = reply;
@@ -54,10 +81,15 @@ function decode(reply: unknown, count: number): number[] {
 }
 
 /** One worker per request. Terminate on every exit, including a failed structured clone. */
-export async function runAutomation(
-  request: NumberScriptRequest,
+export function runAutomation(
+  request: MacroRequest,
   signal: AbortSignal,
-): Promise<number[]> {
+): Promise<OfficeMacroChange[]>;
+export function runAutomation(request: NumberScriptRequest, signal: AbortSignal): Promise<number[]>;
+export async function runAutomation(
+  request: AutomationRequest,
+  signal: AbortSignal,
+): Promise<AutomationResult> {
   if (signal.aborted) throw new ScriptFailure("aborted");
   let worker: Worker;
   try {
@@ -68,7 +100,7 @@ export async function runAutomation(
   } catch {
     throw new ScriptFailure("unavailable");
   }
-  return new Promise<number[]>((resolve, reject) => {
+  return new Promise<AutomationResult>((resolve, reject) => {
     const abort = () => fail("aborted");
     const timer = setTimeout(() => fail("timeout"), 3000);
     function close() {
@@ -84,7 +116,7 @@ export async function runAutomation(
     worker.onmessage = ({ data }: MessageEvent<unknown>) => {
       close();
       try {
-        resolve(decode(data, request.values.length));
+        resolve(decode(data, request));
       } catch (error) {
         reject(error);
       }
