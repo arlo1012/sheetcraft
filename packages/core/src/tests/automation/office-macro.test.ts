@@ -111,6 +111,8 @@ test.each([
   'Worksheets("Summary").Cells(2, 2).Value = Evaluate("1")',
   'Worksheets("Summary").Cells(2, 2).Value = Worksheets("Payments").Range("B2:C2").Value',
   'Worksheets("Summary").Range("B2").NumberFormat = "[Red]0.00"',
+  'Worksheets("Summary").Range("B2").NumberFormat = "0; ;0"',
+  'Worksheets("Summary").Range("B2").NumberFormat = "---"',
   "Do While 1 = 1",
   "GoTo ExitNow",
   'With Worksheets("Summary")',

@@ -13,7 +13,7 @@ import {
   type VariableType,
 } from "./office-macro-syntax.js";
 
-export { OfficeMacroError } from "./office-macro-syntax.js";
+export { OfficeMacroError, isOfficeMacroNumberFormat } from "./office-macro-syntax.js";
 export type { OfficeMacroCell } from "./office-macro-syntax.js";
 
 export type OfficeMacroInput = {

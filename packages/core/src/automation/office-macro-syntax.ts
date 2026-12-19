@@ -34,6 +34,16 @@ const MAX_VARIABLES = 64;
 const MAX_NUMBER_FORMAT = 128;
 const NUMERIC_FORMAT = /^(?:General|[0#?.,%$¥€£()+ -]+(?:;[0#?.,%$¥€£()+ -]+){0,2})$/iu;
 
+/** The same fixed allowlist applies at parse time and when the host validates a plan. */
+export function isOfficeMacroNumberFormat(code: unknown): code is string {
+  return (
+    typeof code === "string" &&
+    code.length <= MAX_NUMBER_FORMAT &&
+    NUMERIC_FORMAT.test(code) &&
+    (/^General$/iu.test(code) || code.split(";").every((section) => /[0#?]/u.test(section)))
+  );
+}
+
 type Token = {
   kind: "word" | "number" | "string" | "symbol" | "line" | "end";
   text: string;
@@ -303,8 +313,7 @@ class Parser {
         this.expect("=");
         const format = this.literalString();
         if (format.text.length > MAX_NUMBER_FORMAT) this.fail("limit", format.offset);
-        if (!format.text.trim() || !NUMERIC_FORMAT.test(format.text))
-          this.fail("unsupported", format.offset);
+        if (!isOfficeMacroNumberFormat(format.text)) this.fail("unsupported", format.offset);
         return { kind: "format", reference, format: format.text, offset };
       }
       this.expect("VALUE", "unsupported");
