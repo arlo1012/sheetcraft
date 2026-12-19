@@ -96,6 +96,8 @@ Sheetcraft 是自有表格编辑器。保留完整工具栏，每项能力应有
 
 ## 7. 元数据处理与验证
 
+`evidence/` 内 56 份发布副本按原清单核对字节数和 SHA-256，保留当时的文字与排版。旧路径 `docs/insert/table-backed-pivots.md` 现位于[历史归档](../../archive/insert/table-backed-pivots.md)。本地运行 `node --test scripts/regression/handoff-evidence.test.mjs` 可核验发布副本。
+
 新发布的 17 个 XLSX 是元数据脱敏副本，去除了有值的作者/最后修改者/公司/经理属性和含义未定的厂商 ICV 属性。其余 4 个保持原字节。既有原生透视表测试 fixture 没有修改。
 
 - `evidence-manifest.json` 保存每个原始/发布文件 SHA256、变换字段名、全部原始/发布 OOXML part SHA256。
