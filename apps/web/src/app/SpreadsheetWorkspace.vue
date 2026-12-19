@@ -779,6 +779,7 @@ watch(
 
 const formulaTools = useFormulaToolsController({
   getWorkbook: () => session.workbook,
+  getGeneration: () => workbookGeneration.value,
   getRevision: () => workbookRevision.value,
   getSelection: () => ({
     address: activeAddress.value,
@@ -1657,11 +1658,12 @@ defineExpose({ extensions });
           <template v-if="compact.watch" #watch-window="{ panel }">
             <WorkspaceLayoutBoundary @failed="layout.recover">
               <CompactWatchWindow
+                :key="workbookGeneration"
                 :rows="panel.rows"
                 :selection-label="panel.selectionLabel"
                 :disabled="panel.disabled"
                 :edit-session-id="panel.editSessionId"
-                :on-add-watch="panel.onAddWatch"
+                :reference-editor="panel.referenceEditor"
                 @navigate="panel.onNavigateWatch"
                 @delete="panel.onDeleteWatch"
                 @close="panel.onClose"

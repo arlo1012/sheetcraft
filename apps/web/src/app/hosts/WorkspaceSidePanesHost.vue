@@ -45,6 +45,7 @@ const WatchWindowPane = defineAsyncComponent(
   () => import("../../modules/formula-tools/components/WatchWindowPane.vue"),
 );
 import type { WatchWindowRow } from "../../modules/formula-tools/useFormulaAuditing";
+import type { WatchReferenceEditor } from "../../modules/formula-tools/useWatchReferenceEditor";
 
 type ChartFormatContext = {
   drawing: SheetChartDrawing;
@@ -115,11 +116,12 @@ const props = defineProps<{
   chartLayoutPreview?: ChartLayoutPreview;
   watchWindow?: {
     visible: boolean;
+    workbookGeneration: number;
     rows: readonly WatchWindowRow[];
     selectionLabel?: string;
     disabled?: boolean;
     editSessionId?: string;
-    onAddWatch?: (referenceText?: string) => { ok: boolean; added?: number } | boolean;
+    referenceEditor: WatchReferenceEditor;
     onDeleteWatch: (id: string) => void;
     onNavigateWatch: (row: WatchWindowRow) => void;
     onClose: () => void;
@@ -244,12 +246,13 @@ export type {
   />
   <slot v-if="watchWindow?.visible" name="watch-window" :panel="watchWindow">
     <WatchWindowPane
+      :key="watchWindow.workbookGeneration"
       :visible="watchWindow.visible"
       :rows="watchWindow.rows"
       :selection-label="watchWindow.selectionLabel"
       :disabled="watchWindow.disabled"
       :edit-session-id="watchWindow.editSessionId"
-      :on-add-watch="watchWindow.onAddWatch"
+      :reference-editor="watchWindow.referenceEditor"
       @delete="watchWindow.onDeleteWatch"
       @navigate="watchWindow.onNavigateWatch"
       @close="watchWindow.onClose"

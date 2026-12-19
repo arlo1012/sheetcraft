@@ -739,11 +739,12 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
 
   const watchWindowHostProps = computed(() => ({
     visible: formulaTools.watchWindowVisible.value,
+    workbookGeneration: workbookGeneration.value,
     rows: formulaTools.watchRows.value,
     selectionLabel: controller.activeAddressLabel.value,
     disabled: formulaTools.disabled.value,
     editSessionId: cellEditSession.id,
-    onAddWatch: formulaTools.addWatch,
+    referenceEditor: formulaTools.watchReferenceEditor,
     onDeleteWatch: formulaTools.deleteWatch,
     onNavigateWatch: formulaTools.navigateWatch,
     onClose: () => formulaTools.toggleWatchWindow(false),

@@ -13,6 +13,7 @@ import { vIconAction } from "../../../shared/focus/icon-action";
 import TableHeightWrapper from "../../../shared/table/TableHeightWrapper.vue";
 import { vNativeControl } from "../../../shared/tdesign/native-control";
 import { useFormulaAuditingMessages, type WatchWindowRow } from "../useFormulaAuditing";
+import type { WatchReferenceEditor } from "../useWatchReferenceEditor";
 
 const props = withDefaults(
   defineProps<{
@@ -21,27 +22,24 @@ const props = withDefaults(
     selectionLabel?: string;
     disabled?: boolean;
     editSessionId?: string;
-    onAddWatch?: (referenceText?: string) => { ok: boolean; added?: number } | boolean;
+    referenceEditor: WatchReferenceEditor;
   }>(),
   {
     visible: true,
     selectionLabel: undefined,
     disabled: false,
     editSessionId: undefined,
-    onAddWatch: undefined,
   },
 );
 
 const emit = defineEmits<{
-  add: [referenceText?: string];
   delete: [id: string];
   navigate: [row: WatchWindowRow];
   close: [];
 }>();
 
 const { tAuditing } = useFormulaAuditingMessages();
-const referenceDraft = ref("");
-const referenceError = ref("");
+const { draft, invalid, setDraft, submit } = props.referenceEditor;
 const selectedRowId = ref<string | undefined>(undefined);
 
 const columns = computed<PrimaryTableCol<TableRowData>[]>(() => [
@@ -55,22 +53,7 @@ const columns = computed<PrimaryTableCol<TableRowData>[]>(() => [
 
 function handleAdd(): void {
   if (props.disabled) return;
-  const trimmed = referenceDraft.value.trim();
-  const arg = trimmed ? trimmed : undefined;
-  if (props.onAddWatch) {
-    const result = props.onAddWatch(arg);
-    const ok = typeof result === "boolean" ? result : result.ok;
-    if (!ok) {
-      referenceError.value = tAuditing("watchInvalidRef");
-      return;
-    }
-  } else {
-    emit("add", arg);
-  }
-  referenceError.value = "";
-  if (trimmed) {
-    referenceDraft.value = "";
-  }
+  submit();
 }
 
 function handleDelete(id: string): void {
@@ -128,7 +111,7 @@ function handleRowDblClick({ row }: RowEventContext<TableRowData>): void {
 
     <div class="watch-window-pane__toolbar">
       <TInput
-        v-model="referenceDraft"
+        :value="draft"
         v-native-control="{
           attributes: {
             'aria-label': tAuditing('watchReferencePlaceholder'),
@@ -139,7 +122,7 @@ function handleRowDblClick({ row }: RowEventContext<TableRowData>): void {
         :disabled="disabled"
         :placeholder="selectionLabel || tAuditing('watchReferencePlaceholder')"
         data-watch-reference-input
-        @change="referenceError = ''"
+        @change="setDraft(String($event))"
         @enter="handleAdd"
       />
       <div class="watch-window-pane__actions">
@@ -165,8 +148,8 @@ function handleRowDblClick({ row }: RowEventContext<TableRowData>): void {
           {{ tAuditing("deleteWatch") }}
         </TButton>
       </div>
-      <p v-if="referenceError" class="watch-window-pane__error" role="status" aria-live="polite">
-        {{ referenceError }}
+      <p v-if="invalid" class="watch-window-pane__error" role="status" aria-live="polite">
+        {{ tAuditing("watchInvalidRef") }}
       </p>
     </div>
 

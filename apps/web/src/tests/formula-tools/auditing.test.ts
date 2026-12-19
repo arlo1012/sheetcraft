@@ -1,5 +1,5 @@
-import { defineComponent, h, ref } from "vue";
-import { flushPromises, mount } from "@vue/test-utils";
+import { defineComponent, h, nextTick, ref, shallowRef } from "vue";
+import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import {
@@ -17,9 +17,11 @@ import { createAppI18n, loadLocaleMessages } from "../../shared/i18n";
 import { useCellEditSession } from "../../shared/cell-editing/useCellEditSession";
 import { useFormulaAuditing } from "../../modules/formula-tools/useFormulaAuditing";
 import { useFormulaToolsController } from "../../modules/formula-tools/useFormulaToolsController";
+import { useWatchReferenceEditor } from "../../modules/formula-tools/useWatchReferenceEditor";
 import EvaluateFormulaDialog from "../../modules/formula-tools/components/EvaluateFormulaDialog.vue";
 import WatchWindowPane from "../../modules/formula-tools/components/WatchWindowPane.vue";
 import FormulaToolbar from "../../modules/formula-tools/components/FormulaToolbar.vue";
+import CompactWatchWindow from "../../app/compact/CompactWatchWindow.vue";
 
 const mounted: Array<{ unmount(): void }> = [];
 
@@ -230,6 +232,7 @@ describe("useFormulaToolsController auditing contract", () => {
         setup() {
           controller = useFormulaToolsController({
             getWorkbook: () => workbook,
+            getGeneration: () => 0,
             getSelection: () => ({
               address: { row: 0, column: 2 },
               range: { start: { row: 0, column: 2 }, end: { row: 0, column: 2 } },
@@ -322,7 +325,7 @@ describe("EvaluateFormulaDialog", () => {
 });
 
 describe("WatchWindowPane", () => {
-  test("renders live columns, emits add, navigate on dblclick, delete, and close", async () => {
+  test("renders live columns, submits a reference, and emits navigate, delete, and close", async () => {
     const rows = [
       {
         id: "sheet-1:0:1",
@@ -355,7 +358,7 @@ describe("WatchWindowPane", () => {
         visible: true,
         rows,
         selectionLabel: "Sheet1!C1",
-        onAddWatch,
+        referenceEditor: useWatchReferenceEditor(onAddWatch),
       },
     });
     mounted.push(wrapper);
@@ -381,6 +384,140 @@ describe("WatchWindowPane", () => {
 
     await wrapper.get("[data-watch-close]").trigger("click");
     expect(wrapper.emitted("close")).toHaveLength(1);
+  });
+});
+
+function mountWatchWindowLayouts() {
+  const workbook = shallowRef(buildAuditingWorkbook().workbook);
+  const generation = ref(0);
+  const compact = ref(false);
+  const address = { row: 0, column: 2 };
+  const editSession = useCellEditSession({ onCommit: () => true });
+  const wrapper = mount(
+    defineComponent({
+      setup() {
+        const controller = useFormulaToolsController({
+          getWorkbook: () => workbook.value,
+          getGeneration: () => generation.value,
+          getSelection: () => ({ address, range: { start: address, end: address } }),
+          getSheetEvaluator: () =>
+            createWorkbookEvaluator(workbook.value, workbook.value.activeSheetId),
+          editSession,
+          isBusy: () => false,
+          execute: () => true,
+          focusFormulaBar: vi.fn(),
+          recalculate: vi.fn(),
+        });
+        controller.toggleWatchWindow(true);
+        return () => {
+          const watchProps = {
+            key: generation.value,
+            rows: controller.watchRows.value,
+            referenceEditor: controller.watchReferenceEditor,
+            selectionLabel: "Sheet1!C1",
+            onDelete: controller.deleteWatch,
+            onClose: () => controller.toggleWatchWindow(false),
+          };
+          return h("div", [
+            h("button", { onClick: () => controller.toggleWatchWindow(true), id: "watch-reopen" }),
+            controller.watchWindowVisible.value &&
+              (compact.value ? h(CompactWatchWindow, watchProps) : h(WatchWindowPane, watchProps)),
+          ]);
+        };
+      },
+    }),
+    { attachTo: document.body, global: { plugins: [createAppI18n("en-US")] } },
+  );
+  mounted.push(wrapper);
+  const body = new DOMWrapper(document.body);
+  return {
+    wrapper,
+    body,
+    standardInput: () => wrapper.get<HTMLInputElement>("[data-watch-reference-input] input"),
+    dialogInput: () => body.get<HTMLInputElement>(".t-dialog input"),
+    async toggleLayout(value: boolean) {
+      compact.value = value;
+      await nextTick();
+    },
+    async replaceWorkbook() {
+      // Workbook IDs can be reused while replacing a snapshot in the same workspace.
+      workbook.value = buildAuditingWorkbook().workbook;
+      generation.value++;
+      await nextTick();
+    },
+  };
+}
+
+describe("Watch Window layout handoff", () => {
+  test("carries an unsubmitted default reference into compact and adds the original cell", async () => {
+    const { wrapper, body, standardInput, dialogInput, toggleLayout } = mountWatchWindowLayouts();
+    await standardInput().setValue("  B7  ");
+    await toggleLayout(true);
+
+    const add = wrapper.get("[data-compact-watch-add]");
+    await add.trigger("click");
+    expect(dialogInput().element.value).toBe("  B7  ");
+    expect(wrapper.find("[data-compact-watch] li").exists()).toBe(false);
+    await body.get("[data-compact-watch-confirm]").trigger("click");
+
+    expect(wrapper.get("[data-compact-watch] li").text()).toContain("B7");
+    expect(document.activeElement).toBe(add.element);
+    await toggleLayout(false);
+    expect(standardInput().element.value).toBe("");
+  });
+
+  test("carries validation both ways, clears it on edit, and cancels to the current selection", async () => {
+    const { wrapper, body, standardInput, dialogInput, toggleLayout } = mountWatchWindowLayouts();
+    const invalidReference = "Enter a valid cell or range reference.";
+    await standardInput().setValue("BAD_REF!!");
+    await wrapper.get("[data-watch-action='add']").trigger("click");
+    expect(wrapper.get("[role='status']").text()).toBe(invalidReference);
+
+    await toggleLayout(true);
+    const add = wrapper.get("[data-compact-watch-add]");
+    await add.trigger("click");
+    expect(dialogInput().element.value).toBe("BAD_REF!!");
+    expect(body.get("[role='alert']").text()).toBe(invalidReference);
+    await dialogInput().setValue("ALSO_BAD!!");
+    expect(body.find("[role='alert']").exists()).toBe(false);
+    await body.get("[data-compact-watch-confirm]").trigger("click");
+
+    await toggleLayout(false);
+    expect(standardInput().element.value).toBe("ALSO_BAD!!");
+    expect(wrapper.get("[role='status']").text()).toBe(invalidReference);
+    await toggleLayout(true);
+    const compactAdd = wrapper.get("[data-compact-watch-add]");
+    await compactAdd.trigger("click");
+    await body
+      .findAll(".t-dialog button")
+      .find((button) => button.text() === "Cancel")!
+      .trigger("click");
+    expect(document.activeElement).toBe(compactAdd.element);
+
+    await compactAdd.trigger("click");
+    expect(dialogInput().element.value).toBe("");
+    expect(body.find("[role='alert']").exists()).toBe(false);
+    await body.get("[data-compact-watch-confirm]").trigger("click");
+    expect(wrapper.get("[data-compact-watch] li").text()).toContain("C1");
+  });
+
+  test("discards the draft on manual close and same-ID workbook replacement", async () => {
+    const { wrapper, body, standardInput, dialogInput, toggleLayout, replaceWorkbook } =
+      mountWatchWindowLayouts();
+    await standardInput().setValue("B7");
+    await wrapper.get("[data-watch-close]").trigger("click");
+    await wrapper.get("#watch-reopen").trigger("click");
+    expect(standardInput().element.value).toBe("");
+
+    await toggleLayout(true);
+    await wrapper.get("[data-compact-watch-add]").trigger("click");
+    await dialogInput().setValue("BAD_REF!!");
+    await body.get("[data-compact-watch-confirm]").trigger("click");
+    await replaceWorkbook();
+    expect(body.find(".t-dialog input").exists()).toBe(false);
+    await wrapper.get("[data-compact-watch-add]").trigger("click");
+    expect(dialogInput().element.value).toBe("");
+    expect(body.find("[role='alert']").exists()).toBe(false);
   });
 });
 

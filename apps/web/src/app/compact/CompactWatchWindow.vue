@@ -10,32 +10,32 @@ import {
   useFormulaAuditingMessages,
   type WatchWindowRow,
 } from "../../modules/formula-tools/useFormulaAuditing";
+import type { WatchReferenceEditor } from "../../modules/formula-tools/useWatchReferenceEditor";
 
 const props = defineProps<{
   rows: readonly WatchWindowRow[];
   selectionLabel?: string;
   disabled?: boolean;
   editSessionId?: string;
-  onAddWatch?: (reference?: string) => { ok: boolean } | boolean;
+  referenceEditor: WatchReferenceEditor;
 }>();
 const emit = defineEmits<{ close: []; delete: [id: string]; navigate: [row: WatchWindowRow] }>();
 const { tAuditing } = useFormulaAuditingMessages();
 const { t } = useAppI18n();
-const adding = ref(false),
-  reference = ref(""),
-  invalid = ref(false);
+const { draft, invalid, setDraft, reset, submit } = props.referenceEditor;
+const adding = ref(false);
 const trigger = ref<HTMLButtonElement>();
 function close() {
   adding.value = false;
-  reference.value = "";
-  invalid.value = false;
   void nextTick(() => trigger.value?.focus());
+}
+function cancel() {
+  reset();
+  close();
 }
 function save() {
   if (props.disabled || !adding.value) return;
-  const result = props.onAddWatch?.(reference.value.trim() || undefined);
-  if (typeof result === "object" ? result.ok : result) close();
-  else invalid.value = true;
+  if (submit()) close();
 }
 </script>
 <template>
@@ -90,14 +90,15 @@ function save() {
       visible
       :header="tAuditing('addWatch')"
       width="min(380px, calc(100vw - 32px))"
-      @close="close"
+      @close="cancel"
     >
       <label
         >{{ tAuditing("watchReferencePlaceholder") }}
         <Input
-          v-model="reference"
+          :value="draft"
           :placeholder="selectionLabel"
           :disabled="disabled"
+          @change="setDraft(String($event))"
           @enter="save"
         />
       </label>
@@ -107,7 +108,7 @@ function save() {
           theme="error"
           status-role="alert"
         >
-          <Button theme="default" @click="close">{{ t("common.cancel") }}</Button>
+          <Button theme="default" @click="cancel">{{ t("common.cancel") }}</Button>
           <Button theme="primary" data-compact-watch-confirm :disabled="disabled" @click="save">{{
             t("common.add")
           }}</Button>

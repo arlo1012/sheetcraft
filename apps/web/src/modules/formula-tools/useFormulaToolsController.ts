@@ -1,5 +1,5 @@
 import { canEditCell } from "@sheetcraft/core";
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { MessagePlugin } from "tdesign-vue-next/es/message";
 import {
   createDefinedNamesFromSelectionCommand,
@@ -28,6 +28,7 @@ import { useAppI18n } from "../../shared/i18n";
 import { insertFormulaFunction } from "../../shared/formula-editing/formula-function-insertion";
 import { formatRangeReference } from "../../shared/range-reference/formatRangeReference";
 import { useFormulaAuditing } from "./useFormulaAuditing";
+import { useWatchReferenceEditor } from "./useWatchReferenceEditor";
 
 export type AggregateFunction = "SUM" | "AVERAGE" | "COUNT" | "MAX" | "MIN";
 
@@ -37,6 +38,7 @@ export const formatNamedRangeReference = formatRangeReference;
 /** Formula tools share the editor draft and the workspace's command/history port. */
 export function useFormulaToolsController(options: {
   getWorkbook: () => Workbook;
+  getGeneration: () => number;
   getRevision?: () => number;
   getSelection: () => { address: CellAddress; range: CellRange };
   getSheetEvaluator: () => SheetEvaluator;
@@ -59,6 +61,8 @@ export function useFormulaToolsController(options: {
     getSheetEvaluator: options.getSheetEvaluator,
     onNavigate: options.onNavigateWatchTarget,
   });
+  const watchReferenceEditor = useWatchReferenceEditor(auditing.addWatch);
+  watch(options.getGeneration, watchReferenceEditor.reset, { flush: "sync" });
   const editTargetSheet = computed(() => {
     void options.getRevision?.();
     const workbook = options.getWorkbook();
@@ -283,7 +287,9 @@ export function useFormulaToolsController(options: {
 
   function toggleWatchWindow(visible?: boolean): boolean {
     if (options.isBusy() || session.state.composing) return auditing.watchWindowVisible.value;
-    return auditing.toggleWatchWindow(visible);
+    const open = auditing.toggleWatchWindow(visible);
+    if (!open) watchReferenceEditor.reset();
+    return open;
   }
 
   return {
@@ -320,7 +326,7 @@ export function useFormulaToolsController(options: {
     openEvaluateFormula,
     closeEvaluateFormula: auditing.closeEvaluateDialog,
     toggleWatchWindow,
-    addWatch: auditing.addWatch,
+    watchReferenceEditor,
     deleteWatch: auditing.deleteWatch,
     navigateWatch: auditing.navigateToWatch,
   };
