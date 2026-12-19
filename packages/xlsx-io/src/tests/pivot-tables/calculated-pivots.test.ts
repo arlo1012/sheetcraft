@@ -7,6 +7,10 @@ import { createWorkbookSession, executeWorkbookCommand } from "@sheetcraft/core/
 import { datePartsToExcelSerial } from "@sheetcraft/core/formula";
 import { buildPivotResult, type SheetPivotTable } from "@sheetcraft/core/pivot-tables";
 import {
+  createPivotSlicerFilterCommand,
+  getPivotSlicerState,
+} from "@sheetcraft/core/table-slicers";
+import {
   createWorkbook,
   createSheet,
   getActiveSheet,
@@ -93,6 +97,60 @@ function stripExtension(bytes: Uint8Array) {
 }
 
 describe("native XLSX calculated fields and calculated items interop", () => {
+  test("reports the omitted slicer while retaining its applied pivot selection and calculated field", async () => {
+    const f = fixture({
+      calculatedFields: [{ name: "Net", formula: "=Amount-Units" }],
+      values: [{ field: 0, calculatedField: "Net", aggregate: "sum", caption: "Net total" }],
+    });
+    const slicer = { pivotTableId: f.table.id, fieldIndex: 0 };
+    f.output.drawings = [
+      {
+        id: "region-selector",
+        name: "Region filter",
+        kind: "slicer",
+        slicer,
+        anchor: { row: 0, column: 10 },
+        offsetX: 0,
+        offsetY: 0,
+        width: 160,
+        height: 180,
+        text: "",
+        shape: "rectangle",
+        fill: "#ffffff",
+        stroke: "#000000",
+        strokeWidth: 1,
+        color: "#000000",
+        fontSize: 12,
+        bold: false,
+        italic: false,
+        rotation: 0,
+      },
+    ];
+    const state = getPivotSlicerState(f.workbook, f.output, slicer)!;
+    const east = state.allItems.find((item) => item.cellValue === "East")!;
+    const session = createWorkbookSession({
+      workbook: f.workbook,
+      idFactory: createSequentialIdFactory(),
+    });
+    expect(executeWorkbookCommand(session, createPivotSlicerFilterCommand(state, east.key))).toBe(
+      true,
+    );
+    const output = await encodeXlsx(f.workbook);
+    expect(output.report.issues).toContainEqual({
+      code: "feature-omitted",
+      severity: "warning",
+      count: 1,
+      locations: ['Report.drawings["region-selector"].slicer'],
+    });
+    const decoded = await decodeXlsx(output.bytes);
+    const report = [...decoded.workbook.sheets.values()].find(({ name }) => name === "Report")!;
+    expect(report.drawings?.some(({ kind }) => kind === "slicer")).toBe(false);
+    expect(report.pivotTables?.[0]).toMatchObject({
+      calculatedFields: [{ name: "Net", formula: "=Amount-Units" }],
+      axisFilters: [expect.objectContaining({ axis: "rows", field: 0, values: ["East"] })],
+    });
+  });
+
   test.each([false, true])(
     "round trips calculatedFields linked via fld and calculatedField name (strip=%s)",
     async (strip) => {

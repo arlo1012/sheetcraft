@@ -96,15 +96,15 @@ export function writeXlsxPivotCharts(
         getNativeTextBoxUnsupportedPath(drawing, sheet) === undefined
       )
         continue;
-      if (drawing.kind === "chart" && drawing.chart.pivotTableId === undefined) continue;
       const issuePath = `${sheet.name}.drawings[${JSON.stringify(drawing.id)}]`;
-      const pivot =
-        drawing.kind === "chart"
-          ? sheet.pivotTables?.find((table) => table.id === drawing.chart.pivotTableId)
-          : undefined;
+      if (drawing.kind !== "chart") {
+        report?.add("feature-omitted", "warning", `${issuePath}.${drawing.kind}`);
+        continue;
+      }
+      if (drawing.chart.pivotTableId === undefined) continue;
+      const pivot = sheet.pivotTables?.find((table) => table.id === drawing.chart.pivotTableId);
       const native = pivot && pivots.get(pivot);
       const supported =
-        drawing.kind === "chart" &&
         native &&
         native.axisItems &&
         drawing.chart.type === "column" &&
@@ -117,7 +117,7 @@ export function writeXlsxPivotCharts(
           validXmlText,
         );
       const source = supported ? chartSource(workbook, sheet, pivot, drawing) : undefined;
-      if (!source || drawing.kind !== "chart" || !native || !pivot) {
+      if (!source || !native || !pivot) {
         report?.add("feature-omitted", "warning", issuePath);
         continue;
       }

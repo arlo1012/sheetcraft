@@ -554,9 +554,16 @@ export function readXlsxColumnCharts(
   const sheets = [...workbook.sheets.values()];
   for (const [index, part] of parts.entries()) {
     if (part.kind !== "ordinary") continue;
+    let omissionLocation = part.chartPart;
     try {
       const sheet = sheets[part.sheetIndex];
       if (!sheet) throw new Error("Missing chart sheet.");
+      const drawingName = attr(
+        child(single(part.frame, "nvGraphicFramePr"), "cNvPr"),
+        "name",
+        "Chart",
+      );
+      const chartLocation = `${sheet.name}.drawings[${JSON.stringify(drawingName)}].chart`;
       const native = single(part.chartSpace, "chart");
       const plot = single(native, "plotArea");
 
@@ -727,8 +734,10 @@ export function readXlsxColumnCharts(
             )
               throw new Error("Invalid line marker flag.");
             chartBoolean(entry.node, "marker", false);
-            if (chartBoolean(entry.node, "smooth", false))
+            if (chartBoolean(entry.node, "smooth", false)) {
+              omissionLocation = `${chartLocation}.lineFamilySmoothing (${part.chartPart})`;
               throw new Error("Unsupported line family smoothing.");
+            }
             if (
               chartType === "line" &&
               (native.dispBlanksAs === undefined ||
@@ -782,8 +791,11 @@ export function readXlsxColumnCharts(
                 throw new Error("Invalid native marker size.");
               }
               const isSmooth = chartBoolean(item, "smooth", false);
-              if (chartType === "combo" && isSmooth)
+              if (chartType === "combo" && isSmooth) {
+                const nativeIndex = attr(single(item, "idx"), "val", String(seriesIndex));
+                omissionLocation = `${chartLocation}.series[${nativeIndex}].smooth (${part.chartPart})`;
                 throw new Error("Unsupported combo line smoothing.");
+              }
             }
             orderedMeta.push({
               idx: Number(attr(single(item, "idx"), "val")),
@@ -880,7 +892,7 @@ export function readXlsxColumnCharts(
       while (sheet.drawings?.some((drawing) => drawing.id === id)) id += "_2";
       const drawing = normalizeSheetDrawing({
         id,
-        name: attr(child(single(part.frame, "nvGraphicFramePr"), "cNvPr"), "name", "Chart"),
+        name: drawingName,
         kind: "chart",
         ...geometry,
         chart,
@@ -902,7 +914,7 @@ export function readXlsxColumnCharts(
       if (normalized) report.add("chart-cache-normalized", "warning", part.chartPart);
       if (geometry.approximated) report.add("dimension-approximated", "warning", part.drawingPart);
     } catch {
-      report.add("feature-omitted", "warning", part.chartPart);
+      report.add("feature-omitted", "warning", omissionLocation);
     }
   }
 }

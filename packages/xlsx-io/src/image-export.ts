@@ -262,11 +262,11 @@ export function createXlsxImageExporter(
       image: FloatingImage,
       issueLocation: string,
     ): void {
-      assertSupportedXlsxPicture(
-        image,
-        `${issueLocation}.floatingImages[${JSON.stringify(image.id)}]`,
-        sheet,
-      );
+      const suffix = `.floatingImages[${JSON.stringify(image.id)}]`;
+      const pictureLocation = issueLocation.endsWith(suffix)
+        ? issueLocation
+        : issueLocation + suffix;
+      assertSupportedXlsxPicture(image, pictureLocation, sheet);
       const anchor = floatingAnchor(sheet, image);
       const blocked = (field: string, message: string): never => {
         throw new XlsxCompatibilityError(message, {
@@ -275,7 +275,7 @@ export function createXlsxImageExporter(
               code: "feature-omitted",
               severity: "block",
               count: 1,
-              locations: [`${issueLocation}.floatingImages[${JSON.stringify(image.id)}].${field}`],
+              locations: [`${pictureLocation}.${field}`],
             },
           ],
         });
@@ -340,7 +340,7 @@ export function createXlsxImageExporter(
           : {}),
         altText: image.altText,
         ...(image.lockAspectRatio === undefined ? {} : { lockAspectRatio: image.lockAspectRatio }),
-        issueLocation: `${issueLocation}.floatingImages[${JSON.stringify(image.id)}].altText`,
+        issueLocation: `${pictureLocation}.altText`,
       };
       const imageId = addAsset(asset);
       if ("addImage" in output) output.addImage(imageId, anchorRange);

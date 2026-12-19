@@ -40,35 +40,41 @@ describe("unsupported frame-aware native export safety", () => {
     });
     expect(serializeWorkbook(workbook)).toEqual(before);
   });
-  test("the direct image exporter rejects a frame before asset registration or drawing mutation", () => {
-    const target = { addImage: vi.fn(() => 1) },
-      output = { addImage: vi.fn() };
-    const sheet = getActiveSheet(createWorkbook({ id: "w", sheetId: "s" }));
-    let failure: unknown;
-    try {
-      createXlsxImageExporter(target, undefined).addFloatingImage(
-        output,
-        sheet,
-        picture(),
-        "Synthetic!C4",
-      );
-    } catch (error) {
-      failure = error;
-    }
-    expect(failure).toBeInstanceOf(XlsxCompatibilityError);
-    expect(failure).toMatchObject({
-      report: {
-        issues: [
-          {
-            code: "feature-omitted",
-            severity: "block",
-            count: 1,
-            locations: ['Synthetic!C4.floatingImages["frame"].frame'],
-          },
-        ],
-      },
-    });
-    expect(target.addImage).not.toHaveBeenCalled();
-    expect(output.addImage).not.toHaveBeenCalled();
-  });
+  test.each([
+    ["Synthetic!C4", 'Synthetic!C4.floatingImages["frame"].frame'],
+    ['Synthetic.floatingImages["frame"]', 'Synthetic.floatingImages["frame"].frame'],
+  ])(
+    "the direct image exporter rejects a frame at %s before registering assets",
+    (location, expected) => {
+      const target = { addImage: vi.fn(() => 1) },
+        output = { addImage: vi.fn() };
+      const sheet = getActiveSheet(createWorkbook({ id: "w", sheetId: "s" }));
+      let failure: unknown;
+      try {
+        createXlsxImageExporter(target, undefined).addFloatingImage(
+          output,
+          sheet,
+          picture(),
+          location,
+        );
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(XlsxCompatibilityError);
+      expect(failure).toMatchObject({
+        report: {
+          issues: [
+            {
+              code: "feature-omitted",
+              severity: "block",
+              count: 1,
+              locations: [expected],
+            },
+          ],
+        },
+      });
+      expect(target.addImage).not.toHaveBeenCalled();
+      expect(output.addImage).not.toHaveBeenCalled();
+    },
+  );
 });

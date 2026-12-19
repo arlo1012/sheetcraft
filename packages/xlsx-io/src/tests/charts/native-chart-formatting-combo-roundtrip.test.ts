@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { strFromU8, unzipSync, zipSync } from "fflate/browser";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate/browser";
 import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/serialization";
 import { CHART_AXIS_DISPLAY_UNITS } from "@sheetcraft/core/chart-format";
 import { getSheetChartData, type SheetChart } from "@sheetcraft/core/sheet-charts";
@@ -205,6 +205,50 @@ describe("full axis formatting, labels, combo, explicit source, and seriesFilter
     const again = await decodeXlsx(await packageWithCharts(decoded.workbook));
     expect(importedChart(again).chart).toEqual(chart);
   });
+
+  test.each([
+    ["series", 'Data.drawings["Sales"].chart.series[1].smooth (xl/charts/chart1.xml)'],
+    ["family", 'Data.drawings["Sales"].chart.lineFamilySmoothing (xl/charts/chart1.xml)'],
+  ] as const)(
+    "identifies the original chart when %s smoothing prevents combo import",
+    async (mode, location) => {
+      const f = nativeColumnFixture();
+      f.drawing.chart.type = "combo";
+      f.drawing.chart.rectangleSeries = {
+        rows: [],
+        columns: [
+          { index: 1, id: "column" },
+          { index: 2, id: "line" },
+        ],
+      };
+      f.drawing.chart.format = {
+        series: [
+          { id: "column", drawType: "column" },
+          { id: "line", drawType: "line", axis: "secondary" },
+        ],
+      };
+      const output = await encodeXlsx(f.workbook);
+      const entries = unzipSync(output.bytes);
+      const path = "xl/charts/chart1.xml";
+      const xml = strFromU8(entries[path]!);
+      const pattern =
+        mode === "series"
+          ? /(<c:lineChart>[\s\S]*?<c:ser>[\s\S]*?)<c:smooth val="0"\/>/
+          : /<c:smooth val="0"\/>(<c:axId[^>]+\/>[\s\S]*?<\/c:lineChart>)/;
+      const replacement = mode === "series" ? '$1<c:smooth val="1"/>' : '<c:smooth val="1"/>$1';
+      const changed = xml.replace(pattern, replacement);
+      expect(changed).not.toBe(xml);
+      entries[path] = strToU8(changed);
+      const decoded = await decodeXlsx(zipSync(entries));
+      expect([...decoded.workbook.sheets.values()][0]?.drawings ?? []).toEqual([]);
+      expect(decoded.report.issues).toContainEqual({
+        code: "feature-omitted",
+        severity: "warning",
+        count: 1,
+        locations: [location],
+      });
+    },
+  );
 
   test("per-series smooth and same-name distinct series colors round-trip", async () => {
     const f = nativeColumnFixture();
