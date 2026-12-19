@@ -2,8 +2,8 @@
   "name": "@sheetcraft/compatibility-lab",
   "version": "0.0.0-private",
   "private": true,
-  "license": "SEE LICENSE IN LICENSE",
   "description": "First-party Core formula and XLSX regression probes through public package outputs.",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {
     "test": "vitest run --reporter=default --reporter=json --outputFile=reports/test-results.json",

@@ -55,7 +55,7 @@ result semantics or no-op history policy were imposed on other features.
 
 - Final post-type-correction related aggregate: 5 files / 39 passed.
 - Full Web Vue/Node type checks and production Web Vite build: exit 0. The existing
-  >500 kB chunk warning remains; the main chunk is 2,153.20 kB before gzip. This
+  \>500 kB chunk warning remains; the main chunk is 2,153.20 kB before gzip. This
   is not a full repository CI/bundle-limit pass.
 - Final scoped formatting, lint and source/Markdown whitespace checks: exit 0.
 - Independent read-only review found no remaining blocking issue in this slice.

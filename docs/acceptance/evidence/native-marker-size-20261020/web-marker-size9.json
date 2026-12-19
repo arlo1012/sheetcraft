@@ -9,14 +9,7 @@
   "theme": {
     "id": "office",
     "name": "Office",
-    "accentColors": [
-      "#4f81bd",
-      "#c0504d",
-      "#9bbb59",
-      "#8064a2",
-      "#4bacc6",
-      "#f79646"
-    ],
+    "accentColors": ["#4f81bd", "#c0504d", "#9bbb59", "#8064a2", "#4bacc6", "#f79646"],
     "headingFont": "Inter",
     "bodyFont": "Inter",
     "colors": {

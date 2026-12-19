@@ -41,9 +41,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -98,9 +96,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -333,9 +329,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -434,9 +428,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -495,9 +487,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -584,9 +574,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -653,9 +641,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -710,9 +696,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -825,9 +809,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -880,9 +862,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -967,9 +947,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -1022,9 +1000,7 @@
       "transformations": [
         {
           "part": "docProps/core.xml",
-          "removedPropertyNames": [
-            "lastModifiedBy"
-          ],
+          "removedPropertyNames": ["lastModifiedBy"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -1126,9 +1102,7 @@
       "transformations": [
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -1191,9 +1165,7 @@
       "transformations": [
         {
           "part": "docProps/core.xml",
-          "removedPropertyNames": [
-            "lastModifiedBy"
-          ],
+          "removedPropertyNames": ["lastModifiedBy"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -1295,9 +1267,7 @@
       "transformations": [
         {
           "part": "docProps/core.xml",
-          "removedPropertyNames": [
-            "lastModifiedBy"
-          ],
+          "removedPropertyNames": ["lastModifiedBy"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -1346,9 +1316,7 @@
       "transformations": [
         {
           "part": "docProps/core.xml",
-          "removedPropertyNames": [
-            "lastModifiedBy"
-          ],
+          "removedPropertyNames": ["lastModifiedBy"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],
@@ -1423,16 +1391,12 @@
       "transformations": [
         {
           "part": "docProps/core.xml",
-          "removedPropertyNames": [
-            "lastModifiedBy"
-          ],
+          "removedPropertyNames": ["lastModifiedBy"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         },
         {
           "part": "docProps/custom.xml",
-          "removedPropertyNames": [
-            "ICV"
-          ],
+          "removedPropertyNames": ["ICV"],
           "reason": "Remove personal author/company metadata and opaque ICV vendor identifier; property values are not published."
         }
       ],

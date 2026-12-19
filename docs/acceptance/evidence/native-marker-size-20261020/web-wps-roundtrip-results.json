@@ -36,9 +36,7 @@
           "code": "style-omitted",
           "severity": "warning",
           "count": 1,
-          "locations": [
-            "Data.drawings[\"xlsx-column-chart-0-0\"].chart"
-          ]
+          "locations": ["Data.drawings[\"xlsx-column-chart-0-0\"].chart"]
         }
       ]
     },
@@ -79,9 +77,7 @@
           "code": "style-omitted",
           "severity": "warning",
           "count": 1,
-          "locations": [
-            "Data.drawings[\"xlsx-column-chart-0-0\"].chart"
-          ]
+          "locations": ["Data.drawings[\"xlsx-column-chart-0-0\"].chart"]
         }
       ]
     }

@@ -26,16 +26,16 @@
   their insets. Gallery choice buttons use `shared/gallery/gallery-choice` for
   hover, selected, focus, and disabled states; previews keep domain-specific drawing.
 
-| Pattern                   | Reference                                                                            |
-| ------------------------- | ------------------------------------------------------------------------------------ |
-| Grouped preset galleries  | `shared/gallery/GallerySection.vue`, `PanelSelect` (`surface="gallery"`)             |
-| Option lists              | `shared/option-list/OptionList.vue`, `CellFormatDialog`                              |
-| Searchable menus          | `shared/menu/MenuSearch.vue`, `WorkbookSheetNavigator`                               |
-| Dialog status footers     | `shared/dialog/DialogFooter.vue`                                                     |
-| Side panes & disclosures  | `shared/format-pane/side-pane` mixin, `shared/format-pane/FormatSection.vue`         |
+| Pattern                   | Reference                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| Grouped preset galleries  | `shared/gallery/GallerySection.vue`, `PanelSelect` (`surface="gallery"`)                   |
+| Option lists              | `shared/option-list/OptionList.vue`, `CellFormatDialog`                                    |
+| Searchable menus          | `shared/menu/MenuSearch.vue`, `WorkbookSheetNavigator`                                     |
+| Dialog status footers     | `shared/dialog/DialogFooter.vue`                                                           |
+| Side panes & disclosures  | `shared/format-pane/side-pane` mixin, `shared/format-pane/FormatSection.vue`               |
 | Color & font controls     | `shared/color/ColorPaletteSelect.vue`, `RibbonColorSplitButton.vue`, `FontFormatField.vue` |
-| Text style & alignment    | `shared/text-format/TextStyleToggleGroup.vue`, `TextAlignmentToggleGroup.vue`        |
-| Inputs and dialog actions | TDesign controls and `CellFormatDialog`; cancel precedes confirm                     |
+| Text style & alignment    | `shared/text-format/TextStyleToggleGroup.vue`, `TextAlignmentToggleGroup.vue`              |
+| Inputs and dialog actions | TDesign controls and `CellFormatDialog`; cancel precedes confirm                           |
 
 - Menu search fields use TDesign `Input` with `type="search"` and `clearable`,
   matching formula-category menus. `MenuSearch` owns the menu layout; the shared
@@ -232,6 +232,7 @@ return, menu roles, rows, surface treatment, and overlay layer.
 ## Automated governance (`check:web-ui`)
 
 `scripts/check-web-ui.mts` runs on `apps/web/src` (excluding tests) and rejects:
+
 - Direct `@floating-ui/vue` or `@floating-ui/dom` imports outside `shared/floating/`.
 - Raw `role="menu"` markup outside `shared/menu/` (except `BorderLineStylePanel.vue`).
 - Consumer padding, border, background, radius, or box-shadow overrides on `MenuSurface` or `FloatingPanelSurface`.
