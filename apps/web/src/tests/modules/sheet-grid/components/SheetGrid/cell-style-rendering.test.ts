@@ -142,6 +142,10 @@ describe("SheetGrid cell style rendering", () => {
     const style = (editor.element as HTMLTextAreaElement).style;
     expect(style.fontFamily).toBe('"Courier New"');
     expect(style.fontSize).toBe("20px");
+    expect(editor.classes()).toContain("has-canvas-text");
+    expect(style.textDecoration).toBe("");
+    await editor.trigger("compositionstart");
+    expect(editor.classes()).not.toContain("has-canvas-text");
     expect(style.textDecoration).toBe("underline line-through");
     expect(style.color).toBe("#654321");
     expect(style.backgroundColor).toBe("");

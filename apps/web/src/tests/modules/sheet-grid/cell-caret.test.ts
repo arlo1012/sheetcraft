@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { cellCaretAtPoint } from "../../../modules/sheet-grid/cell-caret";
+import { cellCaretAtPoint, isCellCaretVisible } from "../../../modules/sheet-grid/cell-caret";
 import { layoutCellText } from "../../../shared/cell-text/text-presentation";
 import type { TextMeasurer } from "@sheetcraft/sheet-engine/text-layout";
 
@@ -19,6 +19,23 @@ describe("grid caret hit testing", () => {
       cellCaretAtPoint(text, layout, 18, layout.y + line.y + 4, measurer),
     );
     expect(offsets).toEqual([1, 3, 6, 7]);
+  });
+  test("reveals overflow only when the caret leaves the visible line or column", () => {
+    const text = "甲\n\n乙丙丁戊己庚辛";
+    const layout = layoutCellText({
+      text,
+      width: 45,
+      height: 80,
+      measurer,
+      style: { verticalAlign: "top", bold: true, italic: true },
+    });
+    const visible = (offset: number, width = 45, height = 80) =>
+      isCellCaretVisible(text, layout, offset, width, height, measurer);
+    expect(visible(2)).toBe(true);
+    expect(visible(4)).toBe(true);
+    expect(visible(4, 45, 25)).toBe(false);
+    expect(visible(text.length)).toBe(false);
+    expect(visible(text.length, 200)).toBe(true);
   });
   test("measures a right-aligned second line using each run's own font", () => {
     const text = "AB\nCDE";

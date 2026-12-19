@@ -2,6 +2,33 @@ import { getCellTextGraphemes, type TextMeasurer } from "@sheetcraft/sheet-engin
 import type { CellTextLayout } from "../../shared/cell-text/text-presentation";
 
 // Canvas line text omits hard breaks. Soft wraps consume no source characters.
+function nextLineStart(text: string, end: number) {
+  if (text[end] === "\r") end++;
+  if (text[end] === "\n") end++;
+  return end;
+}
+
+export function isCellCaretVisible(
+  text: string,
+  layout: CellTextLayout,
+  offset: number,
+  width: number,
+  height: number,
+  measurer: TextMeasurer,
+): boolean {
+  let start = 0;
+  for (const line of layout.lines) {
+    const end = start + line.text.length;
+    if (offset <= end) {
+      const y = layout.y + line.y;
+      if (y + (line.height ?? layout.lineHeight) > height) return false;
+      return offset <= cellCaretAtPoint(text, layout, width - 2, y, measurer);
+    }
+    start = nextLineStart(text, end);
+  }
+  return false;
+}
+
 export function cellCaretAtPoint(
   text: string,
   layout: CellTextLayout,
@@ -13,9 +40,7 @@ export function cellCaretAtPoint(
   for (const [index, line] of layout.lines.entries()) {
     const next = layout.lines[index + 1];
     if (next && y >= layout.y + next.y) {
-      start += line.text.length;
-      if (text[start] === "\r") start++;
-      if (text[start] === "\n") start++;
+      start = nextLineStart(text, start + line.text.length);
       continue;
     }
     const segments = line.segments ?? [

@@ -1185,6 +1185,7 @@ defineExpose(exposed.exposedApi);
       :editing="isEditing"
       :display-text="isEditing ? adapters.activeCellDisplayValue.value : undefined"
       :draft-text="isEditing && !isComposing ? editingValue : undefined"
+      :draft-selection="isEditing ? editSession.state.selection : undefined"
       :draft-runs="editSession.state.draftFontRuns"
       :source-runs="editSession.state.sourceFontRuns"
       :error-cells="errorCells"

@@ -35,7 +35,13 @@ import {
   type SheetBorderPaintPlan,
 } from "../../sheet-rendering/canvas/border-painter";
 import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
-import { layoutCellText, type CellTextLayout } from "../../../shared/cell-text/text-presentation";
+import { paintCellFill } from "../../sheet-rendering/canvas/cell-fill-painter";
+import { isCellCaretVisible } from "../cell-caret";
+import {
+  layoutCellText,
+  isCellTextWrapped,
+  type CellTextLayout,
+} from "../../../shared/cell-text/text-presentation";
 import {
   clearCanvasTextMetrics,
   paintCellText,
@@ -86,6 +92,7 @@ const props = withDefaults(
     activeCell: CellAddress;
     editing: boolean;
     draftText?: string;
+    draftSelection?: { start: number; end: number };
     draftRuns?: readonly CellTextFontRun[];
     sourceRuns?: readonly CellTextFontRun[];
     displayText?: string;
@@ -215,7 +222,7 @@ const activeEditor = computed(() => {
 });
 // Reuse the display painter for inline drafts. Native editing still owns the
 // caret, text selection, composition and any draft requiring scrolling.
-const inlineDraft = computed(() => {
+const draftGeometry = computed(() => {
   const text = props.draftText;
   const editor = activeEditor.value;
   if (!editor || !text || text.length > 1024 || text.startsWith("=")) return;
@@ -243,28 +250,95 @@ const inlineDraft = computed(() => {
     value: props.display.getComputedValue(props.activeCell),
     measurer: browserCellTextMeasurer,
   });
-  if (
-    layout.x < 5 ||
-    layout.x + layout.width > width - 5 ||
-    layout.width > width - 10 ||
-    layout.height > height - 4 ||
-    layout.canvasBidiRequired ||
-    layout.direction === "rtl" ||
-    !layout.lines.length
-  )
-    return;
-  return { layout, style, rect, clip: props.frame.panes[editor.paneId].clip };
+  if (layout.canvasBidiRequired || layout.direction === "rtl" || !layout.lines.length) return;
+  const clip = props.frame.panes[editor.paneId].clip;
+  // Keep the original line breaks and baseline. Only grow the editing bounds,
+  // never the underlying row or the column used for wrapping.
+  const neededWidth = isCellTextWrapped(style)
+    ? rect.width
+    : Math.ceil(layout.x + layout.width + 6);
+  const neededHeight = Math.ceil(layout.y + layout.height + 3);
+  const expanded = neededWidth > rect.width || neededHeight > rect.height;
+  if (layout.x < 0 || (neededWidth > rect.width && layout.horizontal !== "left")) return;
+  const bounds = expanded
+    ? {
+        ...rect,
+        width: Math.max(rect.width, neededWidth),
+        height: Math.max(rect.height, neededHeight),
+      }
+    : rect;
+  const needsScroll =
+    expanded &&
+    (bounds.x + bounds.width > clip.x + clip.width ||
+      bounds.y + bounds.height > clip.y + clip.height);
+  return {
+    needsScroll,
+    layout,
+    style,
+    rect: bounds,
+    original: rect,
+    expanded,
+    clip,
+    paneId: editor.paneId,
+  };
 });
 
 // Keep unchanged glyphs on the original opaque canvas so their antialiasing
 // and subpixel position survive the transition into edit mode.
-const keepCellText = computed(() =>
-  Boolean(
-    inlineDraft.value &&
-    props.draftText === props.displayText &&
-    areCellTextFontRunsEqual(props.draftRuns, props.sourceRuns),
-  ),
-);
+const keepCellText = computed(() => {
+  const draft = draftGeometry.value;
+  if (
+    !draft ||
+    !props.draftText ||
+    props.draftText !== props.displayText ||
+    !areCellTextFontRunsEqual(props.draftRuns, props.sourceRuns)
+  )
+    return false;
+  if (!draft.expanded) return true;
+  // A double click in the visible portion should not uncover neighbouring cells.
+  // Reveal the extra text when the caret moves past the clipped edge.
+  return caretFits(draft.layout, draft.original.width, draft.original.height);
+});
+function caretFits(layout: CellTextLayout, width: number, height: number) {
+  const selection = props.draftSelection;
+  return Boolean(
+    props.draftText &&
+    selection &&
+    selection.start === selection.end &&
+    isCellCaretVisible(
+      props.draftText,
+      layout,
+      selection.end,
+      width,
+      height,
+      browserCellTextMeasurer,
+    ),
+  );
+}
+const inlineDraft = computed(() => {
+  const draft = draftGeometry.value;
+  if (!draft?.needsScroll || keepCellText.value) return draft;
+  const { clip, rect, layout } = draft;
+  return caretFits(layout, clip.x + clip.width - rect.x, clip.y + clip.height - rect.y)
+    ? draft
+    : undefined;
+});
+const editorAnchorStyle = computed(() => {
+  const editor = activeEditor.value;
+  if (!editor || !inlineDraft.value?.expanded || !keepCellText.value) return editor?.anchorStyle;
+  return {
+    ...editor.anchorStyle,
+    width: editor.cellRect.width + "px",
+    height: editor.cellRect.height + "px",
+    overflow: "hidden",
+  };
+});
+const editingOverlays = computed(() => {
+  const draft = inlineDraft.value;
+  return draft?.expanded && !keepCellText.value
+    ? { ...props.overlays, activeRects: [{ paneId: draft.paneId, rect: draft.rect }] }
+    : props.overlays;
+});
 
 function invalidate(): void {
   contentDirty = true;
@@ -393,6 +467,11 @@ function paint(): void {
         context!.beginPath();
         context!.rect(rect.x, rect.y, rect.width - 1, rect.height - 1);
         context!.clip();
+        if (draft.expanded) {
+          context!.fillStyle = props.environment.cells.background;
+          context!.fillRect(rect.x, rect.y, rect.width, rect.height);
+          paintCellFill(context!, rect, style);
+        }
         context!.translate(rect.x, rect.y);
         paintCellText(context!, layout, style, props.environment.cells.text);
         context!.restore();
@@ -514,7 +593,7 @@ function paint(): void {
     overlayContext.restore();
   }
 
-  paintSheetUnderlay(overlayContext, frame, props.overlays, props.environment.overlays);
+  paintSheetUnderlay(overlayContext, frame, editingOverlays.value, props.environment.overlays);
 
   if (splitTextLayer) {
     overlayContext.save();
@@ -534,7 +613,7 @@ function paint(): void {
     overlayContext.restore();
   }
 
-  paintSheetForeground(overlayContext, frame, props.overlays, props.environment.overlays, 0);
+  paintSheetForeground(overlayContext, frame, editingOverlays.value, props.environment.overlays, 0);
 
   if (splitTextLayer) {
     overlayContext.save();
@@ -552,7 +631,7 @@ function paint(): void {
       backdrop: props.pageView?.mode === "page-layout" ? PAGE_LAYOUT_DESKTOP_COLOR : undefined,
       palette: headerPalette.value,
     });
-  paintSheetChrome(overlayContext, frame, props.overlays, props.environment.overlays);
+  paintSheetChrome(overlayContext, frame, editingOverlays.value, props.environment.overlays);
   overlayDirty = false;
 }
 watch(
@@ -699,12 +778,12 @@ defineExpose({ invalidate });
       <div
         :id="activeEditorId"
         class="sheet-surface__editor-anchor"
-        :style="activeEditor.anchorStyle"
+        :style="editorAnchorStyle"
         data-cell-editor-anchor
       >
         <slot
           name="active-cell"
-          :cell-rect="activeEditor.cellRect"
+          :cell-rect="inlineDraft?.rect ?? activeEditor.cellRect"
           :gridLineWidth="activeEditor.gridLineWidth"
           :draftLayout="inlineDraft?.layout"
         />

@@ -638,7 +638,9 @@ defineExpose({
   &.is-expanded {
     background: var(--sheetcraft-surface-panel);
     // CSS borders round down at fractional densities. Keep the full grid stroke.
-    box-shadow: inset 0 0 0 var(--editor-edge) var(--sheetcraft-action-primary);
+    box-shadow:
+      inset 0 0 0 var(--editor-edge) var(--sheetcraft-action-primary),
+      inset 0 0 0 100vmax color-mix(in srgb, var(--sheetcraft-action-primary) 8%, transparent);
   }
 }
 

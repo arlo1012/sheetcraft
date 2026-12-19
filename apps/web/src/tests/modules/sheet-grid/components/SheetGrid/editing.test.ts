@@ -5,7 +5,7 @@ import { activeCell, mountSheetGrid, triggerCell } from "./fixture";
 import { useCellEditSession } from "../../../../../shared/cell-editing/useCellEditSession";
 
 describe("cell editor", () => {
-  test("keeps single-line drafts on canvas and returns complex input to the native editor", async () => {
+  test("keeps multiline drafts on canvas and uses native text for formulas and composition", async () => {
     const { wrapper } = mountSheetGrid();
     const input = wrapper.get("textarea.cell-editor");
     await input.trigger("keydown", { key: "a" });
@@ -14,7 +14,7 @@ describe("cell editor", () => {
     await input.setValue("=A2");
     expect(input.classes()).not.toContain("has-canvas-text");
     await input.setValue("a\nb");
-    expect(input.classes()).not.toContain("has-canvas-text");
+    expect(input.classes()).toContain("has-canvas-text");
     await input.setValue("abc");
     await input.trigger("compositionstart");
     expect(input.classes()).not.toContain("has-canvas-text");
@@ -286,7 +286,23 @@ describe("cell editor", () => {
     expect(session.history.undoStack).toHaveLength(1);
   });
 
-  test("expands the edit overlay right and down without changing row geometry", async () => {
+  test("grows the canvas draft across columns and rows without resizing the sheet", async () => {
+    const { wrapper, sheet } = mountSheetGrid();
+    const editor = wrapper.get("textarea.cell-editor");
+    const frame = wrapper.get<HTMLElement>("[data-cell-editor-frame]");
+    const width = Number.parseFloat(frame.element.style.width);
+    const heights = [...sheet.rowHeights];
+    await editor.trigger("keydown", { key: "F2" });
+    await editor.setValue("first line\n\nsecond line with more content");
+    await nextTick();
+    expect(editor.classes()).toContain("has-canvas-text");
+    expect(frame.classes()).not.toContain("is-expanded");
+    expect(Number.parseFloat(frame.element.style.width)).toBeGreaterThan(width);
+    expect(Number.parseFloat(frame.element.style.height)).toBeGreaterThan(DEFAULT_ROW_HEIGHT * 2);
+    expect([...sheet.rowHeights]).toEqual(heights);
+  });
+
+  test("expands the native formula overlay right and down without changing row geometry", async () => {
     const { wrapper } = mountSheetGrid();
     const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
     const frame = wrapper.get<HTMLElement>("[data-cell-editor-frame]");
@@ -297,7 +313,7 @@ describe("cell editor", () => {
       scrollHeight: { configurable: true, get: () => 72 },
     });
     await editor.trigger("keydown", { key: "F2" });
-    await editor.setValue("first line\nsecond line with more content");
+    await editor.setValue("=first line\nsecond line with more content");
     await nextTick();
 
     expect(frame.classes()).toContain("is-expanded");
