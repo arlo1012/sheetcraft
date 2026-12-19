@@ -930,17 +930,17 @@
           },
           {
             "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
-            "line": 35,
+            "line": 73,
             "formula": "=SUM(A1:A3)"
           },
           {
             "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
-            "line": 83,
+            "line": 121,
             "formula": "=SUM(A1:A2)"
           },
           {
             "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
-            "line": 128,
+            "line": 166,
             "formula": "=SUM(B2:B3)"
           },
           {
@@ -1413,10 +1413,10 @@
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L132",
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L225",
         "packages/core/src/tests/formula/calculation-session/incremental.test.ts#L36",
-        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L35",
-        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L83",
-        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L102",
-        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L128",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L73",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L121",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L140",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L166",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L90",
         "packages/core/src/tests/formula/evaluate-step.test.ts#L25",
         "packages/core/src/tests/formula/evaluate-step.test.ts#L79",
@@ -6658,12 +6658,12 @@
           },
           {
             "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
-            "line": 57,
+            "line": 95,
             "formula": "=IF(A2,B1,10)"
           },
           {
             "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
-            "line": 163,
+            "line": 201,
             "formula": "=IF(A1,SEQUENCE(3),0)"
           },
           {
@@ -6868,8 +6868,8 @@
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L101",
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L102",
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L129",
-        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L57",
-        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L163",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L95",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L201",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L85",
         "packages/core/src/tests/formula/evaluate-step.test.ts#L255",
         "packages/core/src/tests/formula/evaluate-step.test.ts#L270",
@@ -7068,12 +7068,12 @@
           },
           {
             "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
-            "line": 58,
+            "line": 96,
             "formula": "=IFERROR(A1,5)"
           },
           {
             "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
-            "line": 59,
+            "line": 97,
             "formula": "=IFERROR(A1,6)"
           },
           {
@@ -7196,8 +7196,8 @@
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L188",
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L189",
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L190",
-        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L58",
-        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L59",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L96",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L97",
         "packages/core/src/tests/formula/evaluate-step.test.ts#L321",
         "packages/core/src/tests/formula/evaluate-step.test.ts#L323",
         "packages/core/src/tests/formula/evaluate-step.test.ts#L324",
@@ -14231,12 +14231,12 @@
           },
           {
             "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
-            "line": 126,
+            "line": 164,
             "formula": "=SEQUENCE(A1)"
           },
           {
             "file": "packages/core/src/tests/formula/calculation-session/targeted.test.ts",
-            "line": 163,
+            "line": 201,
             "formula": "=IF(A1,SEQUENCE(3),0)"
           },
           {
@@ -14269,6 +14269,8 @@
           "=SUM(IF(A1:A2,B1,SEQUENCE(C1)+D1))",
           "=SUM(IF(A1:A2,B1,IF(C1=3,SEQUENCE(C1),E1)))",
           "=SEQUENCE(A1)",
+          "=SEQUENCE(2)",
+          "=SEQUENCE(1,2)",
           "=SEQUENCE(A1)",
           "=SEQUENCE(3)",
           "=IF(A1,SEQUENCE(3),0)",
@@ -14328,9 +14330,11 @@
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L99",
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L100",
         "packages/core/src/tests/formula/calculation-session/manual.test.ts#L85",
-        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L126",
-        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L145",
-        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L163",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L40",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L55",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L164",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L183",
+        "packages/core/src/tests/formula/calculation-session/targeted.test.ts#L201",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L17",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L31",
         "packages/core/src/tests/formula/dynamic-array.test.ts#L70",
@@ -14374,7 +14378,7 @@
         "packages/core/src/tests/formula/workbook-spill.test.ts#L40",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L62"
       ],
-      "existingScenarioCount": 52,
+      "existingScenarioCount": 54,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
