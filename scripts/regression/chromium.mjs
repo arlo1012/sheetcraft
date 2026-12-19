@@ -87,9 +87,13 @@ export async function launchBrowser({
   ports,
   report = {},
   timeoutMs = 15_000,
+  preciseHeapProbe = false,
 }) {
   if (!ports.length || ports.some((p) => !Number.isInteger(p) || p < 1 || p > 65535)) {
     throw new Error("Provide the listening ports of the local browser fixtures.");
+  }
+  if (typeof preciseHeapProbe !== "boolean") {
+    throw new TypeError("preciseHeapProbe must be a boolean.");
   }
   const profile = mkdtempSync(join(realpathSync(tmpdir()), "sheetcraft-regression-"));
   let child, socket, send;
@@ -132,6 +136,9 @@ export async function launchBrowser({
         `--proxy-bypass-list=<-loopback>;${ports.map((port) => `${host}:${port}`).join(";")}`,
         "--remote-debugging-port=0",
         `--remote-debugging-address=${host}`,
+        ...(preciseHeapProbe
+          ? ["--enable-precise-memory-info", "--js-flags=--expose-gc --max-old-space-size=1280"]
+          : []),
         "about:blank",
       ],
       { stdio: "ignore", windowsHide: true },
