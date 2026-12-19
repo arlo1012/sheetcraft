@@ -34,10 +34,11 @@ node --test tools/collaboration-server/server.test.mjs
 | 方法和路径                                               | 行为                                                                                                                                   |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/session`                                        | 返回当前操作者和租户 ID。                                                                                                              |
-| `GET /v1/documents/{id}/snapshot`                        | 返回规范化基线、检查点游标、服务修订和当前操作者 ID。                                                                                  |
+| `GET /v1/documents/{id}/snapshot`                        | 返回规范化基线、检查点游标、服务修订、当前操作者 ID 和文档角色。                                                                       |
 | `PUT /v1/documents/{id}/snapshot`                        | 接受 `baseline`、`expectedRevision` 和 `confirmedOperationIds`。创建传 `null` 修订与空确认集合，更新检查点需要当前修订并覆盖全部操作。 |
 | `GET /v1/documents/{id}/operations?baselineId=…&after=…` | 按服务游标分页返回操作；从检查点游标开始拉取，`nextCursor` 只跨过已返回的操作。                                                        |
 | `POST /v1/documents/{id}/operations`                     | 接受 `baselineId` 和最多 256 条操作，持久化后返回确认的操作 ID。载荷相同的重复 ID 返回同一确认，不同载荷被拒绝。                       |
+| `PUT /v1/documents/{id}/presence`                        | 接受基线 ID、副本 ID 和临时单元格坐标，返回同租户、同文档、同基线的在线位置及当前角色。位置十二秒后过期，只保存在进程内存。            |
 
 游标只表示接收进度，因果排序由 Core 决定。断线后可重复提交，无依赖操作先保存在日志中，收到前置操作后才进入投影。旧基线返回 `checkpoint-required`，客户端需另外获取服务检查点并处理原日志。服务会拒绝与凭据身份不匹配的写入、未知版本、因果环、当前投影不完整的检查点，以及与当前工作簿不同的检查点内容。
 

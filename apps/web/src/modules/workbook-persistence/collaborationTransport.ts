@@ -11,6 +11,12 @@ type Checkpoint = Readonly<{
   checkpointCursor: number;
   revision: number;
   actorId: string;
+  role: "reader" | "writer" | "owner";
+}>;
+export type CollaborationPresence = Readonly<{
+  actorId: string;
+  replicaId: string;
+  selection: Readonly<{ sheetId: string; row: number; column: number }>;
 }>;
 type Increment = Readonly<{
   baselineId: string;
@@ -121,7 +127,7 @@ export function createCollaborationTransport(
     return value;
   }
 
-  const documentPath = (documentId: string, resource: "snapshot" | "operations") =>
+  const documentPath = (documentId: string, resource: "snapshot" | "operations" | "presence") =>
     `/v1/documents/${encodeURIComponent(documentId)}/${resource}`;
 
   function checkpoint(value: Record<string, unknown>): Checkpoint {
@@ -131,7 +137,8 @@ export function createCollaborationTransport(
       !baseline.snapshot ||
       !isCursor(value.checkpointCursor) ||
       !isCursor(value.revision) ||
-      !isId(value.actorId)
+      !isId(value.actorId) ||
+      (value.role !== "owner" && value.role !== "writer" && value.role !== "reader")
     ) {
       throw new CollaborationTransportError("invalid-response");
     }
@@ -148,6 +155,51 @@ export function createCollaborationTransport(
 
     async getSnapshot(documentId: string, signal?: AbortSignal): Promise<Checkpoint> {
       return checkpoint(await request(documentPath(documentId, "snapshot"), "GET", signal));
+    },
+
+    async publishSelection(
+      documentId: string,
+      input: Readonly<{
+        baselineId: string;
+        replicaId: string;
+        selection: CollaborationPresence["selection"];
+      }>,
+      signal?: AbortSignal,
+    ): Promise<
+      Readonly<{ role: Checkpoint["role"]; positions: readonly CollaborationPresence[] }>
+    > {
+      const value = await request(documentPath(documentId, "presence"), "PUT", signal, input);
+      if (
+        !Array.isArray(value.positions) ||
+        value.positions.length > 128 ||
+        (value.role !== "reader" && value.role !== "writer" && value.role !== "owner")
+      )
+        throw new CollaborationTransportError("invalid-response");
+      const positions = value.positions.map((candidate: unknown) => {
+        const position = recordOf(candidate);
+        const selection = recordOf(position.selection);
+        if (
+          !isId(position.actorId) ||
+          !isId(position.replicaId) ||
+          !isId(selection.sheetId) ||
+          !isCursor(selection.row) ||
+          selection.row >= 1048576 ||
+          !isCursor(selection.column) ||
+          selection.column >= 16384
+        ) {
+          throw new CollaborationTransportError("invalid-response");
+        }
+        return {
+          actorId: position.actorId,
+          replicaId: position.replicaId,
+          selection: {
+            sheetId: selection.sheetId,
+            row: selection.row,
+            column: selection.column,
+          },
+        };
+      });
+      return { role: value.role, positions };
     },
 
     async putSnapshot(

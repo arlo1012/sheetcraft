@@ -47,17 +47,25 @@ function auth(request, identities) {
   return principal;
 }
 
-function access(config, principal, documentId, method, resource) {
+function roleFor(config, principal, documentId) {
   const documents = config.documents ?? {};
   const tenant = Object.hasOwn(documents, principal.tenantId)
     ? documents[principal.tenantId]
     : undefined;
   const roles = tenant && Object.hasOwn(tenant, documentId) ? tenant[documentId] : undefined;
-  const role =
-    roles && Object.hasOwn(roles, principal.actorId) ? roles[principal.actorId] : undefined;
-  if (method === "GET" && ["reader", "writer", "owner"].includes(role)) return;
-  if (method === "POST" && resource === "operations" && ["writer", "owner"].includes(role)) return;
-  if (method === "PUT" && resource === "snapshot" && role === "owner") return;
+  return roles && Object.hasOwn(roles, principal.actorId) ? roles[principal.actorId] : undefined;
+}
+
+function access(config, principal, documentId, method, resource) {
+  const role = roleFor(config, principal, documentId);
+  if (
+    (method === "GET" || (method === "PUT" && resource === "presence")) &&
+    ["reader", "writer", "owner"].includes(role)
+  )
+    return role;
+  if (method === "POST" && resource === "operations" && ["writer", "owner"].includes(role))
+    return role;
+  if (method === "PUT" && resource === "snapshot" && role === "owner") return role;
   reject(403, "forbidden");
 }
 
@@ -107,12 +115,13 @@ function hasKnownState(state) {
   return state;
 }
 
-function snapshotOf(state, actorId) {
+function snapshotOf(state, actorId, role) {
   return {
     baseline: state.baseline,
     checkpointCursor: state.checkpointCursor,
     revision: state.revision,
     actorId,
+    role,
   };
 }
 
@@ -133,11 +142,11 @@ function checkpoint(current, body, documentId, actorId) {
       cursor: 0,
       entries: [],
     };
-    return { state, response: snapshotOf(state, actorId) };
+    return { state, response: snapshotOf(state, actorId, "owner") };
   }
   hasKnownState(current);
   if (current.baseline.id === baseline.id && isDeepStrictEqual(current.baseline, baseline)) {
-    return { response: snapshotOf(current, actorId) };
+    return { response: snapshotOf(current, actorId, "owner") };
   }
   if (body.expectedRevision !== current.revision || baseline.id === current.baseline.id)
     reject(409, "revision-conflict");
@@ -160,7 +169,7 @@ function checkpoint(current, body, documentId, actorId) {
     checkpointCursor: current.cursor,
     entries: [],
   };
-  return { state, response: snapshotOf(state, actorId) };
+  return { state, response: snapshotOf(state, actorId, "owner") };
 }
 
 function submit(current, body, documentId, actorId) {
@@ -245,7 +254,61 @@ function send(response, status, body, corsOrigin) {
   response.end(JSON.stringify(body));
 }
 
-export function createCollaborationServer({ readConfig, storage, maxBodyBytes = 8 * 1024 * 1024 }) {
+export function createCollaborationServer({
+  readConfig,
+  storage,
+  maxBodyBytes = 8 * 1024 * 1024,
+  now = Date.now,
+}) {
+  const presence = new Map();
+
+  function updatePresence(config, principal, documentId, state, body) {
+    hasKnownState(state);
+    if (body.baselineId !== state.baseline.id) reject(409, "checkpoint-required");
+    const { replicaId, selection } = body;
+    if (
+      typeof replicaId !== "string" ||
+      !ID.test(replicaId) ||
+      !selection ||
+      !state.baseline.snapshot.sheets.some(({ id }) => id === selection.sheetId) ||
+      !Number.isInteger(selection.row) ||
+      selection.row < 0 ||
+      selection.row >= 1048576 ||
+      !Number.isInteger(selection.column) ||
+      selection.column < 0 ||
+      selection.column >= 16384
+    ) {
+      reject(400, "invalid-presence");
+    }
+    const { tenantId, actorId } = principal;
+    const time = now();
+    for (const [key, entry] of presence) if (entry.expiresAt <= time) presence.delete(key);
+    const key = JSON.stringify([tenantId, documentId, state.baseline.id, actorId, replicaId]);
+    if (presence.size >= 4096 && !presence.has(key)) reject(429, "presence-limit");
+    presence.set(key, {
+      tenantId,
+      documentId,
+      baselineId: state.baseline.id,
+      expiresAt: time + 12000,
+      actorId,
+      replicaId,
+      selection: { sheetId: selection.sheetId, row: selection.row, column: selection.column },
+    });
+    return {
+      role: roleFor(config, principal, documentId),
+      positions: [...presence.values()]
+        .filter(
+          (entry) =>
+            entry.tenantId === tenantId &&
+            entry.documentId === documentId &&
+            entry.baselineId === state.baseline.id &&
+            ["reader", "writer", "owner"].includes(roleFor(config, entry, documentId)),
+        )
+        .slice(0, 128)
+        .map(({ actorId, replicaId, selection }) => ({ actorId, replicaId, selection })),
+    };
+  }
+
   return createServer(async (request, response) => {
     let origin;
     try {
@@ -270,7 +333,7 @@ export function createCollaborationServer({ readConfig, storage, maxBodyBytes = 
         send(response, 200, { actorId: principal.actorId, tenantId: principal.tenantId }, origin);
         return;
       }
-      const match = /^\/v1\/documents\/([^/]+)\/(snapshot|operations)$/.exec(url.pathname);
+      const match = /^\/v1\/documents\/([^/]+)\/(snapshot|operations|presence)$/.exec(url.pathname);
       if (!match) reject(404, "unknown-route");
       const [, encoded, resource] = match;
       let documentId;
@@ -280,14 +343,24 @@ export function createCollaborationServer({ readConfig, storage, maxBodyBytes = 
         reject(400, "invalid-document");
       }
       if (!ID.test(documentId)) reject(400, "invalid-document");
-      access(config, principal, documentId, request.method, resource);
+      const role = access(config, principal, documentId, request.method, resource);
       const { tenantId, actorId } = principal;
       let result;
-      if (request.method === "GET") {
+      if (resource === "presence") {
+        if (request.method !== "PUT") reject(405, "method-not-allowed");
+        const body = await bodyOf(request, 4096);
+        result = updatePresence(
+          config,
+          principal,
+          documentId,
+          await storage.read(tenantId, documentId),
+          body,
+        );
+      } else if (request.method === "GET") {
         const current = await storage.read(tenantId, documentId);
         result =
           resource === "snapshot"
-            ? snapshotOf(hasKnownState(current), actorId)
+            ? snapshotOf(hasKnownState(current), actorId, role)
             : pull(current, url);
       } else {
         const body = await bodyOf(request, maxBodyBytes);

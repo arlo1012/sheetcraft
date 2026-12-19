@@ -41,10 +41,11 @@ function stateValue(checkpoint) {
   return checkpoint.baseline.snapshot.sheets[0].cells[0].content.value;
 }
 
-async function service(context, root, config) {
+async function service(context, root, config, options = {}) {
   const server = createCollaborationServer({
     readConfig: async () => config,
     storage: createFileStorage(root),
+    ...options,
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -390,4 +391,62 @@ test("runs self-hosted from an explicit config, restores a cold backup and prote
     status: 500,
     body: { code: "invalid-config" },
   });
+});
+
+test("shares temporary coordinates only inside the current tenant and never journals them", async (t) => {
+  const config = configuration();
+  const root = await mkdtemp(join(tmpdir(), "sheetcraft-presence-test-"));
+  let clock = 1000;
+  const { url } = await service(t, root, config, { now: () => clock });
+  const owner = "test-a-owner";
+  const writer = "test-a-writer";
+  const other = "test-b-owner";
+  const base = baseline("private-first");
+  const path = `documents/${documentId}/presence`;
+  await call(url, snapshots, owner, "PUT", create(base));
+  await call(url, snapshots, other, "PUT", create(baseline("private-second")));
+  const position = {
+    baselineId: base.id,
+    replicaId: alice.replicaId,
+    selection: { sheetId, row: 1, column: 2, content: "never transmit" },
+  };
+  const first = await call(url, path, owner, "PUT", position);
+  assert.deepEqual(first.body.positions, [
+    {
+      actorId: alice.actorId,
+      replicaId: alice.replicaId,
+      selection: { sheetId, row: 1, column: 2 },
+    },
+  ]);
+  const otherPosition = { ...position, replicaId: bob.replicaId };
+  assert.deepEqual(
+    (await call(url, path, writer, "PUT", otherPosition)).body.positions.map(
+      ({ actorId }) => actorId,
+    ),
+    ["alice", "bob"],
+  );
+  assert.deepEqual(
+    (await call(url, path, other, "PUT", position)).body.positions.map(({ actorId }) => actorId),
+    ["alice"],
+  );
+  assert.deepEqual(
+    (await call(url, `${operations}?baselineId=${base.id}`, owner)).body.operations,
+    [],
+  );
+  assert.equal((await call(url, snapshots, writer)).body.role, "writer");
+  config.documents.first[documentId].bob = "reader";
+  assert.equal((await call(url, snapshots, writer)).body.role, "reader");
+  clock += 13000;
+  assert.deepEqual(
+    (await call(url, path, writer, "PUT", otherPosition)).body.positions.map(
+      ({ actorId }) => actorId,
+    ),
+    ["bob"],
+  );
+  delete config.documents.first[documentId].bob;
+  assert.deepEqual(
+    (await call(url, path, owner, "PUT", position)).body.positions.map(({ actorId }) => actorId),
+    ["alice"],
+  );
+  assert.equal((await call(url, path, writer, "PUT", otherPosition)).status, 403);
 });
