@@ -82,10 +82,19 @@ test("rejects paths outside the selected source root", () => {
 
 test("rejects an in-root symlink that resolves outside the source root", () => {
   fixture(({ root, manifest }) => {
-    symlinkSync(tmpdir(), join(root, "outside"));
-    manifest.files[0].path = "outside";
-    const result = run(root, manifest);
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /Unsafe manifest path/);
+    const sibling = mkdtempSync(join(tmpdir(), "sheetcraft-source-outside-"));
+    const link = join(root, "outside");
+    try {
+      symlinkSync(sibling, link, process.platform === "win32" ? "junction" : "dir");
+      manifest.files[0].path = "outside/fixture.xlsx";
+      // The file exists so the verifier must check its real location.
+      writeFileSync(join(sibling, "fixture.xlsx"), "external sample");
+      const result = run(root, manifest);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /Unsafe manifest path/);
+    } finally {
+      rmSync(link, { force: true });
+      rmSync(sibling, { recursive: true, force: true });
+    }
   });
 });

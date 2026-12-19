@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile, realpath, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -20,22 +20,25 @@ const result = {
   mismatches: [],
 };
 
+function outsideRoot(directory, candidate) {
+  const rel = relative(directory, candidate);
+  return isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`);
+}
+
 for (const entry of manifest.files) {
   const path = resolve(root, entry.path);
-  const rel = relative(root, path);
-  if (isAbsolute(entry.path) || rel === ".." || rel.startsWith("../")) {
+  if (isAbsolute(entry.path) || outsideRoot(root, path)) {
     throw new Error(`Unsafe manifest path: ${entry.path}`);
   }
   let bytes;
   try {
     const realFile = await realpath(path);
-    const realRelative = relative(realRoot, realFile);
-    if (realRelative === ".." || realRelative.startsWith("../")) {
+    if (outsideRoot(realRoot, realFile)) {
       throw new Error(`Unsafe manifest path: ${entry.path}`);
     }
-    const info = await stat(path);
+    const info = await stat(realFile);
     if (!info.isFile()) throw new Error("Expected a regular file");
-    bytes = await readFile(path);
+    bytes = await readFile(realFile);
   } catch (error) {
     if (error.code === "ENOENT") {
       result.missing.push(entry.path);
