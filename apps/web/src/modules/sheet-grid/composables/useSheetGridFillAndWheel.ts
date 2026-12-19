@@ -1,4 +1,5 @@
 import { computed, watch, type ComputedRef, type Ref } from "vue";
+import type { HiddenRowInterval } from "@sheetcraft/sheet-engine/visibility";
 import type { CellFillMode, CellFillPlan } from "@sheetcraft/core/cell-autofill";
 import type { GridPasteSpecialOptions } from "@sheetcraft/core/clipboard";
 import {
@@ -84,6 +85,7 @@ export type UseSheetGridFillAndWheelOptions = {
   scale: ComputedRef<number>;
   contentExtent: ComputedRef<{ rowCount: number; columnCount: number }>;
   sheetEvaluator: ComputedRef<SheetEvaluator>;
+  getHiddenRowIntervals: () => readonly HiddenRowInterval[];
   getPictureFrameContext: () => PictureFrameLayoutContext | undefined;
   getCellAtClientPoint: (x: number, y: number) => CellAddress | null;
   getIsEditing: () => boolean;
@@ -182,6 +184,7 @@ export function useSheetGridFillAndWheel(options: UseSheetGridFillAndWheelOption
     getWorkbook: () => props.workbook,
     resolveSheetName: (sheetId) => props.workbook?.sheets.get(sheetId)?.name,
     getEvaluator: () => options.sheetEvaluator.value,
+    getHiddenRowIntervals: options.getHiddenRowIntervals,
     getSelection: () => options.selection.value,
     getRevision: () => props.workbookRevision ?? 0,
     isEditing: options.getIsEditing,

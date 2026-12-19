@@ -569,6 +569,7 @@ const fillAndWheel = useSheetGridFillAndWheel({
   scale,
   contentExtent,
   sheetEvaluator,
+  getHiddenRowIntervals: () => layoutMetrics.outlineHiddenRows.value,
   getPictureFrameContext: () => pictureBridge.pictureFrameContext.value,
   getCellAtClientPoint,
   getIsEditing: () => isEditing.value,

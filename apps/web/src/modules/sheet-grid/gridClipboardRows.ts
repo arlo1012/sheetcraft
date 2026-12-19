@@ -15,6 +15,7 @@ import {
 } from "@sheetcraft/core/workbook";
 import {
   createRowVisibilityIndex,
+  type HiddenRowInterval,
   type RowVisibilityIndex,
 } from "@sheetcraft/sheet-engine/visibility";
 import type { GridPastePlan } from "./useGridClipboard";
@@ -97,12 +98,13 @@ function createFilteredPlan(
 export function createGridClipboardRowVisibility(
   sheet: Sheet,
   evaluator?: SheetEvaluator,
+  hiddenIntervals: readonly HiddenRowInterval[] = createSheetHiddenRowIntervals(sheet, evaluator),
 ): RowVisibilityIndex {
   return createRowVisibilityIndex({
     rowCount: MAX_SHEET_ROWS,
     defaultRowHeight: 1,
     hiddenRows: sheet.hiddenRows,
-    hiddenIntervals: createSheetHiddenRowIntervals(sheet, evaluator),
+    hiddenIntervals,
   });
 }
 

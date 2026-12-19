@@ -52,6 +52,7 @@ import {
   isMultiRangeSelection,
   type CellSelection,
 } from "@sheetcraft/sheet-engine/selection";
+import type { HiddenRowInterval } from "@sheetcraft/sheet-engine/visibility";
 import { createBrowserGridClipboardPort } from "./gridClipboardPort";
 import {
   areGridClipboardTextsEqual,
@@ -288,6 +289,7 @@ export function useGridClipboard(options: {
   resolveSheetName?: (sheetId: string) => string | undefined;
   /** Uses workbook-scoped calculation when the caller owns a workbook. */
   getEvaluator?: () => SheetEvaluator;
+  getHiddenRowIntervals?: () => readonly HiddenRowInterval[];
   getSelection: () => CellSelection;
   getRevision?: () => number;
   isEditing: () => boolean;
@@ -312,7 +314,11 @@ export function useGridClipboard(options: {
   const pasteSpecialDialogOpen = ref(false);
   const rowVisibility = computed(() => {
     void options.getRevision?.();
-    return createGridClipboardRowVisibility(options.getSheet(), options.getEvaluator?.());
+    return createGridClipboardRowVisibility(
+      options.getSheet(),
+      options.getEvaluator?.(),
+      options.getHiddenRowIntervals?.(),
+    );
   });
   const getRevision = () => options.getRevision?.() ?? 0;
   let clipboardOperation = 0;

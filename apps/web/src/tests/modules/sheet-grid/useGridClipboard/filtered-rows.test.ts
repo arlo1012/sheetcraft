@@ -40,7 +40,10 @@ function createFilteredSheet(): Sheet {
   return sheet;
 }
 
-function createFixture(options?: { filtered?: boolean }) {
+function createFixture(options?: {
+  filtered?: boolean;
+  getHiddenRowIntervals?: () => { start: number; end: number }[];
+}) {
   const sheet = options?.filtered
     ? createFilteredSheet()
     : getActiveSheet(createWorkbook({ id: "workbook-plain", sheetId: "sheet-plain" }));
@@ -59,6 +62,7 @@ function createFixture(options?: { filtered?: boolean }) {
     read: vi.fn(async () => transfer),
   };
   const clipboard = useGridClipboard({
+    getHiddenRowIntervals: options?.getHiddenRowIntervals,
     getSheet: () => sheetRef.value,
     getSelection: () => selection,
     getRevision: () => revision,
@@ -103,6 +107,18 @@ function selectRows(start: number, end: number): CellSelection {
 }
 
 describe("useGridClipboard filtered rows", () => {
+  test("uses the grid's full hidden-row intervals, including after a filter changes", () => {
+    const hidden = shallowRef([{ start: 2, end: 2 }]);
+    const fixture = createFixture({ filtered: true, getHiddenRowIntervals: () => hidden.value });
+    fixture.setSelection(selectRows(1, 3));
+    const scan = vi.spyOn(fixture.sheet.cells, "keys");
+    expect(fixture.clipboard.cutDisabledReason.value).toBe("filteredCutUnsupported");
+    fixture.sheet.filter = null;
+    hidden.value = [];
+    expect(fixture.clipboard.cutDisabledReason.value).toBeUndefined();
+    expect(scan).not.toHaveBeenCalled();
+  });
+
   test("copies only visible source rows while retaining their physical source rows", async () => {
     const fixture = createFixture({ filtered: true });
     fixture.setSelection(selectRows(1, 4));
