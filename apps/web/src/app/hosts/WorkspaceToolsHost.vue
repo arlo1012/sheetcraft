@@ -89,7 +89,7 @@ onErrorCaptured(() => {
     @close="emit('close')"
   >
     <template #footer>
-      <Button data-cancel-tool-load variant="outline" @click="emit('close')">
+      <Button data-cancel-tool-load variant="base" theme="default" @click="emit('close')">
         {{ t("extensions.cancel") }}
       </Button>
     </template>
