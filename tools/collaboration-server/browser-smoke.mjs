@@ -12,6 +12,8 @@ const importRoot = (file) => import(pathToFileURL(join(workspace, file)));
 const { createServer } = await importRoot("node_modules/vite/dist/node/index.js");
 const { createCollaborationServer } = await importRoot("tools/collaboration-server/server.mjs");
 const { createFileStorage } = await importRoot("tools/collaboration-server/storage.mjs");
+const { replayCollaboration } = await importRoot("packages/core/dist/collaboration/index.js");
+const { serializeWorkbook } = await importRoot("packages/core/dist/serialization.js");
 const mount = `
 import { createApp, h } from "vue";
 import { createWorkbook, getActiveSheet, getCellValue, setCellValue } from "@sheetcraft/core/workbook";
@@ -65,6 +67,7 @@ await vite.listen();
 const appOrigin = "http://127.0.0.1:" + vite.httpServer.address().port;
 let serviceRequests = 0;
 let backgroundAutomation;
+let bobTokenGranted = true;
 const scheduledAt = 2_000_000;
 const storageDirectory = mkdtempSync(join(realpathSync(tmpdir()), "sheetcraft-collab-local-"));
 const service = createCollaborationServer({
@@ -74,9 +77,10 @@ const service = createCollaborationServer({
       allowedOrigins: [appOrigin],
       identities: [
         { token: "alice-local", actorId: "alice", tenantId: "local" },
-        { token: "bob-local", actorId: "bob", tenantId: "local" },
+        ...(bobTokenGranted ? [{ token: "bob-local", actorId: "bob", tenantId: "local" }] : []),
+        { token: "carol-local", actorId: "carol", tenantId: "local" },
       ],
-      documents: { local: { testdoc: { alice: "owner", bob: "writer" } } },
+      documents: { local: { testdoc: { alice: "owner", bob: "writer", carol: "reader" } } },
       backgroundAutomation,
     };
   },
@@ -145,6 +149,13 @@ try {
   await credentials(bob, "bob-local");
   await alice.click("Share a copy of this workbook");
   await alice.wait("document.querySelector('.collaboration-sheet') !== null");
+  const initialReader = await newTab();
+  await credentials(initialReader, "carol-local");
+  await initialReader.click("Open shared workbook");
+  await initialReader.wait(
+    "document.querySelector('.collaboration-sheet') !== null && document.body.innerText.includes('Up to date with the service')",
+  );
+  await initialReader.close();
   await bob.click("Open shared workbook");
   await bob.wait("document.querySelector('.collaboration-sheet') !== null");
   await bob.evaluate("document.querySelector('button[aria-label^=\"B2 \"]').click()");
@@ -195,6 +206,32 @@ try {
     "document.querySelector('button[aria-label=\"B1 11\"]') !== null && document.body.innerText.includes('Waiting to send')",
   );
   await offline.close();
+  bobTokenGranted = false;
+  const recovery = await newTab();
+  await credentials(recovery, "bob-local");
+  await recovery.click("Open shared workbook");
+  await recovery.wait("document.body.innerText.includes('The service denied access')");
+  const beforeRecovery = serviceRequests;
+  await recovery.setOffline(true);
+  await recovery.click("Find local copies");
+  await recovery.wait("document.body.innerText.includes('Anyone using this browser profile')");
+  assert.equal(
+    await recovery.evaluate("document.querySelector('.collaboration-sheet') === null"),
+    true,
+  );
+  await recovery.click("Tenant local · Identity bob");
+  await recovery.wait(
+    "document.querySelector('button[aria-label=\"B1 11\"]') !== null && document.body.innerText.includes('Local recovery only')",
+  );
+  assert.equal(
+    await recovery.evaluate(
+      "document.body.innerText.includes('Download original collaboration journal') && !document.body.innerText.includes('Sync now')",
+    ),
+    true,
+  );
+  assert.equal(serviceRequests, beforeRecovery);
+  await recovery.close();
+  bobTokenGranted = true;
   const openTabs = await browser.targets();
   assert.ok(openTabs.every(({ url }) => !url.includes("/__collaboration-smoke")));
 
@@ -262,16 +299,40 @@ try {
     operations.some(({ actorId, intent }) => actorId === "bob" && intent.value.value === 11),
   );
   await reopened.close();
+  const observed = await (await fetch(`${serviceEndpoint}/snapshot`, { headers: auth })).json();
+  const checkpointSnapshot = serializeWorkbook(
+    replayCollaboration(observed.baseline, operations).workbook,
+  );
+  const checkpoint = await fetch(`${serviceEndpoint}/snapshot`, {
+    method: "PUT",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({
+      baseline: { id: "next-checkpoint", snapshot: checkpointSnapshot },
+      expectedRevision: observed.revision,
+      confirmedOperationIds: operations.map(({ id }) => id),
+    }),
+  });
+  assert.equal(checkpoint.status, 200);
+  const reader = await newTab();
+  await credentials(reader, "carol-local");
+  await reader.click("Open shared workbook");
+  await reader.wait(
+    `document.querySelector('button[aria-label="A1 ${browserResult}"]') !== null && document.querySelector('button[aria-label="B1 11"]') !== null && document.body.innerText.includes('Up to date with the service')`,
+  );
+  assert.equal(await reader.evaluate("document.body.innerText.includes('Sync paused')"), false);
+  await reader.close();
   console.log(
     JSON.stringify({
       browser: browser.version,
-      participants: 2,
+      participants: 3,
       cellRoundTrip: true,
       selectionRoundTrip: true,
       offlineRoundTrip: true,
       backgroundWithAllPagesClosed: true,
       browserCommandParity: browserResult,
       reopenedOfflineReplicaRoundTrip: true,
+      revokedIdentityReadOnlyRecovery: true,
+      readerMissedCheckpointRecovered: true,
       noCallsBeforeEnable: true,
       noCallsAfterDisconnect: true,
     }),
