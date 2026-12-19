@@ -315,6 +315,138 @@ test("rejects unsupported versions, inconsistent checkpoints and causal cycles w
   );
 });
 
+test("rejects an unknown intent before its predecessor arrives and accepts the valid edits afterward", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "sheetcraft-unknown-intent-test-"));
+  const { url } = await service(t, root, configuration());
+  const owner = "test-a-owner";
+  const base = baseline("start");
+  assert.equal((await call(url, snapshots, owner, "PUT", create(base))).status, 200);
+  const predecessor = edit(base, alice, "known-predecessor");
+  const dependent = edit(base, alice, "known-dependent", [predecessor], 1);
+  const unknown = { ...dependent, id: "future-intent", intent: { kind: "future-edit" } };
+  assert.deepEqual(
+    await call(url, operations, owner, "POST", { baselineId: base.id, operations: [unknown] }),
+    { status: 422, body: { code: "invalid-operations" } },
+  );
+  const path = `${operations}?baselineId=${base.id}`;
+  assert.deepEqual((await call(url, path, owner)).body.operations, []);
+  for (const operation of [dependent, predecessor]) {
+    const accepted = await call(url, operations, owner, "POST", {
+      baselineId: base.id,
+      operations: [operation],
+    });
+    assert.deepEqual(accepted.body.confirmedOperationIds, [operation.id]);
+  }
+  const log = (await call(url, path, owner)).body.operations;
+  assert.deepEqual(
+    log.map(({ id }) => id),
+    [dependent.id, predecessor.id],
+  );
+  assert.deepEqual(replayCollaboration(base, log).pendingOperationIds, []);
+});
+
+test("converges deleted-anchor insertion in either delivery order and checkpoints the new row", async (t) => {
+  const workbook = createWorkbook({ id: documentId, sheetId });
+  setCellValue(getActiveSheet(workbook), address, "removed");
+  setCellValue(getActiveSheet(workbook), { row: 1, column: 0 }, "survivor");
+  const base = { id: "baseline-1", snapshot: serializeWorkbook(workbook) };
+  const deletion = createCollaborationOperation(base, [], alice, "delete-anchor", {
+    kind: "delete-rows",
+    sheetId,
+    index: 0,
+    count: 1,
+  });
+  const insertion = createCollaborationOperation(base, [], bob, "insert-before-deleted", {
+    kind: "insert-rows",
+    sheetId,
+    index: 0,
+    count: 1,
+  });
+  const dependent = edit(base, bob, "inserted-value", [insertion]);
+  let expectedSnapshot;
+  for (const delivery of [
+    [deletion, dependent, insertion],
+    [dependent, insertion, deletion],
+  ]) {
+    const root = await mkdtemp(join(tmpdir(), "sheetcraft-deleted-anchor-"));
+    const { url } = await service(t, root, configuration());
+    const owner = "test-a-owner";
+    assert.equal((await call(url, snapshots, owner, "PUT", create(base))).status, 200);
+    const path = `${operations}?baselineId=${base.id}`;
+    for (const operation of delivery) {
+      const author = operation.actorId === alice.actorId ? owner : "test-a-writer";
+      const accepted = await call(url, operations, author, "POST", {
+        baselineId: base.id,
+        operations: [operation, operation],
+      });
+      assert.deepEqual(accepted.body.confirmedOperationIds, [operation.id]);
+      if (operation === dependent) {
+        const state = (await call(url, snapshots, owner)).body;
+        const partial = (await call(url, path, owner)).body.operations;
+        const partialSnapshot = JSON.parse(
+          JSON.stringify(serializeWorkbook(replayCollaboration(base, partial).workbook)),
+        );
+        assert.deepEqual(
+          await call(url, snapshots, owner, "PUT", {
+            baseline: { id: "early-checkpoint", snapshot: partialSnapshot },
+            expectedRevision: state.revision,
+            confirmedOperationIds: partial.map(({ id }) => id),
+          }),
+          { status: 409, body: { code: "checkpoint-incomplete" } },
+        );
+      }
+    }
+    const log = (await call(url, path, owner)).body.operations;
+    const merged = replayCollaboration(base, log);
+    assert.deepEqual(merged.pendingOperationIds, []);
+    assert.deepEqual(merged.conflicts, []);
+    const snapshot = JSON.parse(JSON.stringify(serializeWorkbook(merged.workbook)));
+    assert.deepEqual(
+      snapshot.sheets[0].cells.map(({ content }) => content.value),
+      ["inserted-value", "survivor"],
+    );
+    if (expectedSnapshot) assert.deepEqual(snapshot, expectedSnapshot);
+    else expectedSnapshot = snapshot;
+    const state = (await call(url, snapshots, owner)).body;
+    const checkpoint = { id: "baseline-2", snapshot };
+    assert.equal(
+      (
+        await call(url, snapshots, owner, "PUT", {
+          baseline: checkpoint,
+          expectedRevision: state.revision,
+          confirmedOperationIds: log.map(({ id }) => id),
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await call(url, operations, "test-a-writer", "POST", {
+          baselineId: base.id,
+          operations: [insertion],
+        })
+      ).body.code,
+      "checkpoint-required",
+    );
+    const postCheckpoint = edit(checkpoint, bob, "still-inserted");
+    assert.equal(
+      (
+        await call(url, operations, "test-a-writer", "POST", {
+          baselineId: checkpoint.id,
+          operations: [postCheckpoint],
+        })
+      ).status,
+      200,
+    );
+    const next = (await call(url, `${operations}?after=3&baselineId=${checkpoint.id}`, owner)).body
+      .operations;
+    assert.equal(
+      getActiveSheet(replayCollaboration(checkpoint, next).workbook).cells.get("0:0").content.value,
+      "still-inserted",
+    );
+  }
+});
+
 test("runs self-hosted from an explicit config, restores a cold backup and protects a newer on-disk version", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "sheetcraft-recovery-test-"));
   const original = join(root, "data");

@@ -297,6 +297,155 @@ describe("collaboration protocol", () => {
     expect(projection.conflicts).toEqual([]);
   });
 
+  test.each([
+    [alice, bob],
+    [bob, alice],
+  ])(
+    "keeps the insertion gap, cross-sheet references and a deleted value with either actor order",
+    (deleter, inserter) => {
+      const base = baseline();
+      const op = operationFactory(base);
+      const carol = { actorId: "carol", replicaId: "tablet" };
+      const deletion = op(deleter, "delete-anchor", {
+        kind: "delete-rows",
+        sheetId: dataId,
+        index: 1,
+        count: 1,
+      });
+      const insertion = op(inserter, "insert-at-anchor", {
+        kind: "insert-rows",
+        sheetId: dataId,
+        index: 1,
+        count: 1,
+      });
+      const inserted = op(
+        inserter,
+        "inserted-value",
+        {
+          kind: "write-cell",
+          sheetId: dataId,
+          address: a2,
+          value: 27,
+        },
+        insertion,
+      );
+      const deletedEdit = op(carol, "deleted-value", {
+        kind: "write-cell",
+        sheetId: dataId,
+        address: a2,
+        value: 42,
+      });
+      const reference = op(
+        carol,
+        "inserted-reference",
+        {
+          kind: "write-reference",
+          sheetId: summaryId,
+          address: a2,
+          source: "='Sales Data'!A$2",
+        },
+        insertion,
+        inserted,
+      );
+      const removedReference = op(carol, "deleted-reference", {
+        kind: "write-reference",
+        sheetId: summaryId,
+        address: a3,
+        source: "='Sales Data'!A$2",
+      });
+      const projection = expectConvergence(base, [
+        reference,
+        deletion,
+        removedReference,
+        inserted,
+        deletedEdit,
+        insertion,
+        structuredClone(insertion),
+      ]);
+      expect(value(projection, a2)).toBe(27);
+      expect(value(projection, a3)).toBe(99);
+      expectReference(projection, a2, "='Sales Data'!A$2", 27);
+      const evaluator = createWorkbookEvaluator(projection.workbook, summaryId);
+      expect(evaluator.getComputedValue(a1)).toMatchObject({ code: "REF" });
+      expect(evaluator.getComputedValue(a3)).toMatchObject({ code: "REF" });
+      expect(projection.conflicts).toMatchObject([
+        {
+          kind: "deleted-row-write",
+          candidate: {
+            id: deletedEdit.id,
+            actorId: carol.actorId,
+            value: { kind: "literal", value: 42 },
+          },
+          deletions: [{ id: deletion.id, actorId: deleter.actorId }],
+        },
+      ]);
+    },
+  );
+
+  test("keeps same-anchor and distinct gaps ordered inside one deleted span", () => {
+    const base = baseline();
+    const op = operationFactory(base);
+    const carol = { actorId: "carol", replicaId: "tablet" };
+    const dana = { actorId: "dana", replicaId: "phone" };
+    const deletion = op(alice, "delete-span", {
+      kind: "delete-rows",
+      sheetId: dataId,
+      index: 1,
+      count: 2,
+    });
+    const firstGap = op(carol, "first-gap", {
+      kind: "insert-rows",
+      sheetId: dataId,
+      index: 1,
+      count: 1,
+    });
+    const secondGap = op(bob, "second-gap", {
+      kind: "insert-rows",
+      sheetId: dataId,
+      index: 2,
+      count: 1,
+    });
+    const sameGap = op(dana, "same-first-gap", {
+      kind: "insert-rows",
+      sheetId: dataId,
+      index: 1,
+      count: 1,
+    });
+    const firstValue = op(
+      carol,
+      "first-value",
+      { kind: "write-cell", sheetId: dataId, address: a2, value: 21 },
+      firstGap,
+    );
+    const secondValue = op(
+      bob,
+      "second-value",
+      { kind: "write-cell", sheetId: dataId, address: a3, value: 32 },
+      secondGap,
+    );
+    const sameGapValue = op(
+      dana,
+      "same-first-value",
+      { kind: "write-cell", sheetId: dataId, address: a2, value: 23 },
+      sameGap,
+    );
+    const projection = expectConvergence(base, [
+      firstValue,
+      secondValue,
+      deletion,
+      firstGap,
+      secondGap,
+      sameGapValue,
+      sameGap,
+    ]);
+    expect(value(projection, a2)).toBe(21);
+    expect(value(projection, a3)).toBe(23);
+    expect(value(projection, a4)).toBe(32);
+    expect(() =>
+      replayCollaboration(base, [{ ...firstGap, dependencies: [deletion.id] }, deletion]),
+    ).toThrow(expect.objectContaining({ code: "unavailable-row" }));
+  });
+
   test("undoes only the actor's selected operation and leaves collaborators' edits visible", () => {
     const base = baseline();
     const op = operationFactory(base);
@@ -405,5 +554,39 @@ describe("collaboration protocol", () => {
         { ...a, dependencies: [b.id] },
       ]),
     ).toThrow(expect.objectContaining({ code: "causal-cycle" }));
+  });
+
+  test("rejects an unknown intent before sorting unresolved dependencies", () => {
+    const base = baseline();
+    const write = operationFactory(base)(alice, "known-write", {
+      kind: "write-cell",
+      sheetId: dataId,
+      address: a2,
+      value: 20,
+    });
+    const unknown = {
+      ...write,
+      id: "unknown-intent",
+      dependencies: [write.id],
+      intent: { kind: "future-edit" },
+    } as unknown as CollaborationOperation;
+    for (const operations of [[unknown], [unknown, write]]) {
+      expect(() => replayCollaboration(base, operations)).toThrow(
+        expect.objectContaining({ code: "invalid-operation" }),
+      );
+    }
+    const supported = operationFactory(base)(
+      bob,
+      "known-later-edit",
+      {
+        kind: "write-cell",
+        sheetId: dataId,
+        address: a3,
+        value: 30,
+      },
+      write,
+    );
+    expect(replayCollaboration(base, [supported]).pendingOperationIds).toEqual([supported.id]);
+    expect(value(expectConvergence(base, [supported, write]), a2)).toBe(20);
   });
 });

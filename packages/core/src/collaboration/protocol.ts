@@ -44,6 +44,15 @@ export type CollaborationIntent =
   | Readonly<{ kind: "undo-write"; sourceOperationId: string }>
   | (Readonly<{ kind: "threaded-comment-reply"; target: CollaborationCell }> & Reply);
 
+const supportedIntents: Record<CollaborationIntent["kind"], true> = {
+  "insert-rows": true,
+  "delete-rows": true,
+  "write-cell": true,
+  "restore-write": true,
+  "undo-write": true,
+  "threaded-comment-reply": true,
+};
+
 export type CollaborationOperation = CollaborationOrigin &
   Readonly<{
     protocolVersion: typeof COLLABORATION_PROTOCOL_VERSION;
@@ -181,6 +190,10 @@ export function arrangeOperations(
     ) {
       invalidOperation("Operation must include dependencies and an intent.");
     }
+    // Validate every discriminator before scheduling. A future operation with a missing
+    // predecessor must not enter the log as an accepted but permanently unapplied edit.
+    if (!Object.hasOwn(supportedIntents, operation.intent.kind))
+      invalidOperation("Unsupported collaboration intent.");
     const dependencies = new Set<string>();
     for (const dependency of operation.dependencies) {
       assertIdentifier(dependency, "Dependency ID");

@@ -158,13 +158,17 @@ export function replayProjection(
       case "insert-rows": {
         validateIdentity(intent.before, intent.sheetId, operation, byId);
         const rows = rowsFor(intent.sheetId);
-        const index = rows.indexOf(intent.before);
+        const index = rows.insertBefore(
+          intent.before,
+          intent.count,
+          operation.id,
+          (deletionId) => !dependsOn(operation, deletionId, byId),
+        );
         if (index === undefined) unavailableRow("The insertion anchor is no longer available.");
         applyWorkbookCommand(
           workbook,
           createInsertSheetAxisCommand(intent.sheetId, "row", index, intent.count),
         );
-        rows.insert(index, intent.count, operation.id);
         break;
       }
       case "delete-rows": {
