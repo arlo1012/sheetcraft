@@ -1,30 +1,12 @@
 // Exercises the fixed interpreter and browser restrictions against a synthetic loopback fixture.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { join } from "node:path";
+import { launchBrowser } from "../regression/chromium.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const browser = [
-  process.env.SHEETCRAFT_BROWSER_PATH,
-  ...[process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA]
-    .filter(Boolean)
-    .flatMap((base) => [
-      join(base, "Google/Chrome/Application/chrome.exe"),
-      join(base, "Microsoft/Edge/Application/msedge.exe"),
-    ]),
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-].find((path) => path && existsSync(path));
-assert.ok(browser, "Set SHEETCRAFT_BROWSER_PATH to an installed Chromium browser.");
-
 // A separate, first-party diagnostic script uses the same document policy. It never reads cell data.
 const diagnostic = String.raw`
 addEventListener("message", async (event) => {
@@ -160,115 +142,44 @@ const vite = await createServer({
 });
 await vite.listen();
 const appUrl = `http://127.0.0.1:${vite.httpServer.address().port}/__plugin-sandbox-smoke`;
-const profileRoot = realpathSync(tmpdir());
-const profile = mkdtempSync(join(profileRoot, "sheetcraft-plugin-sandbox-"));
-const chrome = spawn(
-  browser,
-  [
-    "--headless=new",
-    "--no-first-run",
-    "--disable-gpu",
-    "--disable-background-networking",
-    "--remote-debugging-port=0",
-    `--user-data-dir=${profile}`,
-    "about:blank",
-  ],
-  { windowsHide: true, stdio: "ignore" },
-);
+let browser;
 try {
-  const portFile = join(profile, "DevToolsActivePort");
-  for (let attempt = 0; !existsSync(portFile) && attempt < 120; attempt += 1) await delay(100);
-  const port = readFileSync(portFile, "utf8").split(/\r?\n/u)[0];
-  const endpoint = `http://127.0.0.1:${port}`;
-  const { Browser } = await (await fetch(endpoint + "/json/version")).json();
-  const tab = await (await fetch(`${endpoint}/json/new?${appUrl}`, { method: "PUT" })).json();
-  const socket = new WebSocket(tab.webSocketDebuggerUrl);
-  await once(socket, "open", { signal: AbortSignal.timeout(5000) });
-  let next = 0;
-  const pending = new Map();
-  socket.onmessage = ({ data }) => {
-    const reply = JSON.parse(data);
-    pending.get(reply.id)?.resolve(reply);
-  };
-  async function evaluate(expression) {
-    const id = ++next;
-    const result = Promise.withResolvers();
-    pending.set(id, result);
-    const timeout = setTimeout(
-      () => result.reject(new Error("Plugin browser probe timed out.")),
-      15000,
-    );
-    try {
-      socket.send(
-        JSON.stringify({
-          id,
-          method: "Runtime.evaluate",
-          params: { expression, awaitPromise: true, returnByValue: true },
-        }),
-      );
-      const reply = await result.promise;
-      if (reply.error || reply.result.exceptionDetails)
-        throw new Error(
-          reply.error?.message ??
-            reply.result.exceptionDetails.exception?.description ??
-            reply.result.exceptionDetails.text,
-        );
-      return reply.result.result.value;
-    } finally {
-      clearTimeout(timeout);
-      pending.delete(id);
-    }
+  browser = await launchBrowser({ ports: [vite.httpServer.address().port] });
+  const { send, evaluate } = await browser.newPage();
+  await send("Page.navigate", { url: appUrl });
+  for (let attempt = 0; !(await evaluate("typeof window.runProbe === 'function'")); attempt += 1) {
+    if (attempt > 120) throw new Error("Plugin test page failed to load.");
+    await delay(100);
   }
-  try {
-    for (
-      let attempt = 0;
-      !(await evaluate("typeof window.runProbe === 'function'"));
-      attempt += 1
-    ) {
-      if (attempt > 120) throw new Error("Plugin test page failed to load.");
-      await delay(100);
-    }
-    const result = await evaluate("window.runProbe()");
-    assert.deepEqual(result, {
-      flags: "allow-scripts",
-      statistics: { count: 3, sum: 3, min: -4, max: 5, mean: 1 },
-      truncate: { kind: "truncate" },
-      frozenTruncate: true,
-      statisticFromPreview: "invalid-manifest",
-      truncateFromStatistics: "invalid-manifest",
-      invalidTruncate: "invalid-manifest",
-      reads: 1,
-      unauthorized: "unauthorized",
-      wrongVersion: "unsupported-manifest-version",
-      incompatibleProtocol: true,
-      overflow: "numeric-overflow",
-      aborted: "aborted",
-      timedOut: "timeout",
-      disabled: "disabled",
-      destroyed: true,
-      restrictions: {
-        ancestorDom: true,
-        localStorage: true,
-        sessionStorage: true,
-        indexedDb: true,
-        network: true,
-        inlineWithoutNonce: true,
-      },
-    });
-    assert.equal(networkHits, 0);
-    console.log(JSON.stringify({ browser: Browser, networkHits, ...result }, null, 2));
-  } finally {
-    socket.close();
-  }
+  const result = await evaluate("window.runProbe()");
+  assert.deepEqual(result, {
+    flags: "allow-scripts",
+    statistics: { count: 3, sum: 3, min: -4, max: 5, mean: 1 },
+    truncate: { kind: "truncate" },
+    frozenTruncate: true,
+    statisticFromPreview: "invalid-manifest",
+    truncateFromStatistics: "invalid-manifest",
+    invalidTruncate: "invalid-manifest",
+    reads: 1,
+    unauthorized: "unauthorized",
+    wrongVersion: "unsupported-manifest-version",
+    incompatibleProtocol: true,
+    overflow: "numeric-overflow",
+    aborted: "aborted",
+    timedOut: "timeout",
+    disabled: "disabled",
+    destroyed: true,
+    restrictions: {
+      ancestorDom: true,
+      localStorage: true,
+      sessionStorage: true,
+      indexedDb: true,
+      network: true,
+      inlineWithoutNonce: true,
+    },
+  });
+  assert.equal(networkHits, 0);
+  console.log(JSON.stringify({ browser: browser.version, networkHits, ...result }, null, 2));
 } finally {
-  if (chrome.exitCode === null && chrome.signalCode === null) {
-    const exited = once(chrome, "exit");
-    chrome.kill();
-    await exited;
-  }
-  await vite.close();
-  const disposable = realpathSync(profile);
-  assert.equal(dirname(disposable), profileRoot);
-  assert.ok(basename(disposable).startsWith("sheetcraft-plugin-sandbox-"));
-  await rm(disposable, { recursive: true, maxRetries: 5, retryDelay: 100 });
+  await Promise.all([browser?.close(), vite.close()]);
 }

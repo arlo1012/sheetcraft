@@ -1,26 +1,14 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { launchBrowser } from "../../scripts/regression/chromium.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 const workspace = fileURLToPath(new URL("../../", import.meta.url));
 const importRoot = (file) => import(pathToFileURL(join(workspace, file)));
-const executable = [
-  process.env.SHEETCRAFT_BROWSER_PATH,
-  ...[process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA]
-    .filter(Boolean)
-    .flatMap((root) => [
-      join(root, "Google/Chrome/Application/chrome.exe"),
-      join(root, "Microsoft/Edge/Application/msedge.exe"),
-    ]),
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-].find((path) => path && existsSync(path));
-assert.ok(executable, "Set SHEETCRAFT_BROWSER_PATH to an installed Chrome, Edge or Chromium.");
 const { createServer } = await importRoot("node_modules/vite/dist/node/index.js");
 const { createCollaborationServer } = await importRoot("tools/collaboration-server/server.mjs");
 const { createFileStorage } = await importRoot("tools/collaboration-server/storage.mjs");
@@ -78,6 +66,7 @@ const appOrigin = "http://127.0.0.1:" + vite.httpServer.address().port;
 let serviceRequests = 0;
 let backgroundAutomation;
 const scheduledAt = 2_000_000;
+const storageDirectory = mkdtempSync(join(realpathSync(tmpdir()), "sheetcraft-collab-local-"));
 const service = createCollaborationServer({
   readConfig: async () => {
     serviceRequests++;
@@ -91,69 +80,20 @@ const service = createCollaborationServer({
       backgroundAutomation,
     };
   },
-  storage: createFileStorage(mkdtempSync(join(tmpdir(), "sheetcraft-collab-local-"))),
+  storage: createFileStorage(storageDirectory),
   now: () => scheduledAt,
 });
-service.listen(0, "127.0.0.1");
-await once(service, "listening");
-const serviceUrl = "http://127.0.0.1:" + service.address().port;
-const profile = mkdtempSync(join(tmpdir(), "sheetcraft-collab-chrome-"));
-const chrome = spawn(
-  executable,
-  [
-    "--headless=new",
-    "--no-first-run",
-    "--disable-gpu",
-    "--disable-background-networking",
-    "--remote-debugging-port=0",
-    "--user-data-dir=" + profile,
-    "about:blank",
-  ],
-  { windowsHide: true, stdio: "ignore" },
-);
+let browser;
 try {
-  const portFile = join(profile, "DevToolsActivePort");
-  for (let loop = 0; !existsSync(portFile) && loop < 100; loop++) await delay(100);
-  const port = readFileSync(portFile, "utf8").split(/\r?\n/)[0];
-  const endpoint = "http://127.0.0.1:" + port;
+  service.listen(0, "127.0.0.1");
+  await once(service, "listening");
+  const serviceUrl = "http://127.0.0.1:" + service.address().port;
+  browser = await launchBrowser({
+    ports: [vite.httpServer.address().port, service.address().port],
+  });
   async function newTab() {
-    const tab = await (
-      await fetch(endpoint + "/json/new?" + encodeURI(appOrigin + "/__collaboration-smoke"), {
-        method: "PUT",
-      })
-    ).json();
-    const socket = new WebSocket(tab.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
-      socket.onopen = resolve;
-      socket.onerror = reject;
-    });
-    let serial = 0;
-    const requests = new Map();
-    socket.onmessage = ({ data }) => {
-      const response = JSON.parse(data);
-      const call = requests.get(response.id);
-      if (!call) return;
-      requests.delete(response.id);
-      if (response.error) call.reject(Error(response.error.message));
-      else call.resolve(response.result);
-    };
-    const send = (method, params) => {
-      const id = ++serial;
-      const promise = Promise.withResolvers();
-      requests.set(id, promise);
-      socket.send(JSON.stringify({ id, method, params }));
-      return promise.promise;
-    };
-    const evaluate = async (expression) => {
-      const result = await send("Runtime.evaluate", {
-        expression,
-        awaitPromise: true,
-        returnByValue: true,
-      });
-      if (result.exceptionDetails)
-        throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
-      return result.result.value;
-    };
+    const { send, evaluate, close } = await browser.newPage();
+    await send("Page.navigate", { url: appOrigin + "/__collaboration-smoke" });
     const wait = async (expression) => {
       for (let index = 0; index < 165; index++) {
         if (await evaluate(expression)) return;
@@ -190,18 +130,7 @@ try {
       click,
       set,
       setOffline,
-      close: async () => {
-        // Keep CDP offline emulation in force until the target itself closes.
-        const reply = await fetch(endpoint + "/json/close/" + tab.id);
-        assert.equal(reply.status, 200);
-        for (let attempt = 0; attempt < 50; attempt += 1) {
-          const open = await (await fetch(endpoint + "/json/list")).json();
-          if (!open.some(({ id }) => id === tab.id)) break;
-          assert.ok(attempt < 49, "Chrome did not close the test page.");
-          await delay(50);
-        }
-        socket.close();
-      },
+      close,
     };
   }
   const alice = await newTab();
@@ -266,7 +195,7 @@ try {
     "document.querySelector('button[aria-label=\"B1 11\"]') !== null && document.body.innerText.includes('Waiting to send')",
   );
   await offline.close();
-  const openTabs = await (await fetch(endpoint + "/json/list")).json();
+  const openTabs = await browser.targets();
   assert.ok(openTabs.every(({ url }) => !url.includes("/__collaboration-smoke")));
 
   const serviceEndpoint = `${serviceUrl}/v1/documents/testdoc`;
@@ -335,7 +264,7 @@ try {
   await reopened.close();
   console.log(
     JSON.stringify({
-      browser: executable,
+      browser: browser.version,
       participants: 2,
       cellRoundTrip: true,
       selectionRoundTrip: true,
@@ -348,7 +277,14 @@ try {
     }),
   );
 } finally {
-  chrome.kill();
-  await vite.close();
-  await new Promise((resolve) => service.close(resolve));
+  try {
+    await Promise.all([
+      browser?.close(),
+      vite.close(),
+      new Promise((resolve) => service.close(resolve)),
+    ]);
+  } finally {
+    assert.equal(realpathSync(storageDirectory), storageDirectory);
+    await rm(storageDirectory, { recursive: true, maxRetries: 5 });
+  }
 }
