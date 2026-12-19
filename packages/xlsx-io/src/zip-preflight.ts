@@ -1,3 +1,4 @@
+import { XMLValidator } from "fast-xml-parser";
 import type { ArchiveEntries } from "./ooxml-package.js";
 import { CompatibilityReportBuilder } from "./report.js";
 import { collectSupportedPivotParts } from "./pivot-package-parts.js";
@@ -26,6 +27,17 @@ const MAX_ENTRY_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
 const MAX_METADATA_ENTRY_BYTES = 2 * 1024 * 1024;
 const MAX_METADATA_TOTAL_BYTES = 8 * 1024 * 1024;
+const MACRO_CONTENT = /macroenabled|vbaproject|oleobject|activex|embeddedpackage/i;
+const PACKAGE_ATTRIBUTE_NAMES = new Set([
+  "contenttype",
+  "partname",
+  "extension",
+  "type",
+  "target",
+  "uri",
+  "progid",
+  "classid",
+]);
 
 type ZipEntry = Readonly<{
   name: string;
@@ -253,6 +265,31 @@ function hasXmlElement(xml: string, localName: string): boolean {
   return new RegExp(`<\\s*(?:[a-z_][\\w.-]*:)?${localName}(?:\\s|/|>)`, "i").test(xml);
 }
 
+function hasMacroDeclaration(xml: string): boolean {
+  // Scan raw tags so escaped text and quotes in attribute values cannot create markup.
+  const markup =
+    /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<([^\s<>"'!?=/]+)(?=[\s/>])((?:"[^"]*"|'[^']*'|[^"'<>])*)>/g;
+  const attributes = /\s+([^\s<>"'!?=/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  for (const [, name, fields] of xml.matchAll(markup)) {
+    if (name === undefined || fields === undefined) continue;
+    if (MACRO_CONTENT.test(name)) return true;
+    if (!MACRO_CONTENT.test(fields) && !fields.includes("&#")) continue;
+    for (const [, key, doubleQuoted, singleQuoted] of fields.matchAll(attributes)) {
+      const qualified = key!.toLowerCase();
+      if (MACRO_CONTENT.test(qualified)) return true;
+      const localName = qualified.split(":").at(-1)!;
+      if (
+        (PACKAGE_ATTRIBUTE_NAMES.has(localName) ||
+          qualified === "xmlns" ||
+          qualified.startsWith("xmlns:")) &&
+        MACRO_CONTENT.test(decodeXmlEntities(doubleQuoted ?? singleQuoted ?? ""))
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
 function inspectXmlPart(name: string, xml: string, report: CompatibilityReportBuilder): void {
   const normalized = decodeXmlEntities(xml);
   const externalRelationship = /<(?:[a-z_][\w.-]*:)?Relationship\b([^>]*)\/?\s*>/gi;
@@ -265,8 +302,10 @@ function inspectXmlPart(name: string, xml: string, report: CompatibilityReportBu
     },
   );
   if (hasExternalNonHyperlinkRelationship) report.add("external-content", "block", name);
-  if (/macroenabled|vbaproject|oleobject|activex|embeddedpackage/i.test(normalized))
-    report.add("macro-content", "block", name);
+  if (MACRO_CONTENT.test(normalized)) {
+    if (hasMacroDeclaration(xml)) report.add("macro-content", "block", name);
+    else if (XMLValidator.validate(xml) !== true) fail("archive-invalid", report, name);
+  }
 
   const lowerName = name.toLowerCase();
   const workbookPart = lowerName === "xl/workbook.xml";

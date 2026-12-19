@@ -1,6 +1,13 @@
 import { deflateRawSync } from "node:zlib";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate/browser";
+import {
+  createWorkbook,
+  getActiveSheet,
+  getCellContent,
+  setCellValue,
+} from "@sheetcraft/core/workbook";
 import { describe, expect, test } from "vitest";
-import { XlsxAbortError, XlsxCompatibilityError } from "../index.js";
+import { decodeXlsx, encodeXlsx, XlsxAbortError, XlsxCompatibilityError } from "../index.js";
 import { preflightXlsxArchive } from "../zip-preflight.js";
 
 function storedZip(
@@ -62,6 +69,125 @@ function storedZip(
 }
 
 describe("XLSX ZIP preflight", () => {
+  test.each(["inline", "shared"] as const)(
+    "keeps %s text mentioning macro vocabulary",
+    async (storage) => {
+      const value =
+        "VBAProject and macroEnabled are Excel terms such as ActiveX, <oleObject/>, and embeddedPackage";
+      const workbook = createWorkbook({ id: "macro-terms", sheetId: "sheet" });
+      const address = { row: 0, column: 0 };
+      setCellValue(getActiveSheet(workbook), address, value);
+      let { bytes } = await encodeXlsx(workbook);
+      if (storage === "shared") {
+        const parts = unzipSync(bytes);
+        const worksheet = "xl/worksheets/sheet1.xml";
+        const types = "[Content_Types].xml";
+        const rels = "xl/_rels/workbook.xml.rels";
+        const xml = strFromU8(parts[worksheet]!);
+        const inline = /<c r="A1"(?: s="\d+")? t="inlineStr"><is>([\s\S]+?)<\/is><\/c>/u.exec(xml);
+        if (!inline) throw new Error("Expected an inline string from the native writer.");
+        parts[worksheet] = strToU8(xml.replace(inline[0], '<c r="A1" t="s"><v>0</v></c>'));
+        parts["xl/sharedStrings.xml"] = strToU8(
+          '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="1" uniqueCount="1"><si>' +
+            inline[1] +
+            "</si></sst>",
+        );
+        parts[types] = strToU8(
+          strFromU8(parts[types]!).replace(
+            "</Types>",
+            '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>',
+          ),
+        );
+        parts[rels] = strToU8(
+          strFromU8(parts[rels]!).replace(
+            "</Relationships>",
+            '<Relationship Id="rIdStrings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>',
+          ),
+        );
+        bytes = zipSync(parts);
+      }
+      const decoded = await decodeXlsx(bytes);
+      expect(getCellContent(getActiveSheet(decoded.workbook), address)).toEqual({
+        kind: "literal",
+        value,
+      });
+    },
+  );
+
+  test("ignores macro spellings inside comments, CDATA, and ordinary attribute values", async () => {
+    const name = "xl/worksheets/sheet1.xml";
+    const content =
+      '<worksheet><!-- <oleObject/> --><sheetData><row><c t="inlineStr"><is><t><![CDATA[ActiveX <oleObject/>]]></t></is></c></row></sheetData><customProperty name="Label" value=\'ContentType="VBAProject" and oleObject\'/></worksheet>';
+    await expect(preflightXlsxArchive(storedZip([{ name, content }]))).resolves.toEqual({
+      issues: [],
+    });
+  });
+
+  test.each([
+    ["xl/vbaProject.bin", "macro-content"],
+    ["xl/activeX/control.bin", "macro-content"],
+    ["xl/embeddings/object.bin", "macro-content"],
+    ["companion.xlsm", "macro-content"],
+    ["xl/externalLinks/externalLink1.xml", "external-content"],
+  ])("keeps the structural ZIP name rejection for %s", async (name, code) => {
+    await expect(preflightXlsxArchive(storedZip([{ name, content: "" }]))).rejects.toMatchObject({
+      report: {
+        issues: expect.arrayContaining([expect.objectContaining({ code, severity: "block" })]),
+      },
+    });
+  });
+
+  test.each([
+    [
+      "[Content_Types].xml",
+      '<Types><Default Extension="bin" ContentType="application/vnd.ms-office.vb&#97;Project"/></Types>',
+    ],
+    [
+      "[Content_Types].xml",
+      '<ct:Types xmlns:ct="http://schemas.openxmlformats.org/package/2006/content-types"><ct:Override PartName="/xl/workbook.xml" ContentType="application/vnd.ms-excel.sheet.macroEnabled.main+xml"/></ct:Types>',
+    ],
+    [
+      "[Content_Types].xml",
+      '<Types><Override PartName="/xl/vbaProject.bin" ContentType="application/octet-stream"/></Types>',
+    ],
+    [
+      "xl/_rels/workbook.xml.rels",
+      '<Relationships><Relationship Id="rId1" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="project.bin"/></Relationships>',
+    ],
+    [
+      "xl/worksheets/_rels/sheet1.xml.rels",
+      '<r:Relationships xmlns:r="http://schemas.openxmlformats.org/package/2006/relationships"><r:Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="../embeddings/package.bin"/></r:Relationships>',
+    ],
+    [
+      "xl/worksheets/sheet1.xml",
+      '<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:oleObjects/></x:worksheet>',
+    ],
+    [
+      "xl/worksheets/sheet1.xml",
+      '<表:worksheet xmlns:表="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><表:oleObjects/></表:worksheet>',
+    ],
+  ])("blocks macro and object declarations in %s", async (name, content) => {
+    await expect(preflightXlsxArchive(storedZip([{ name, content }]))).rejects.toMatchObject({
+      report: {
+        issues: expect.arrayContaining([
+          expect.objectContaining({
+            code: "macro-content",
+            severity: "block",
+            locations: [name.toLowerCase()],
+          }),
+        ]),
+      },
+    });
+  });
+
+  test("still accepts a regular external hyperlink relationship", async () => {
+    const name = "xl/worksheets/_rels/sheet1.xml.rels";
+    const content =
+      '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.test/guide" TargetMode="External"/></Relationships>';
+    await expect(preflightXlsxArchive(storedZip([{ name, content }]))).resolves.toEqual({
+      issues: [],
+    });
+  });
   test("blocks external relationships and macro content types before workbook parsing", async () => {
     await expect(
       preflightXlsxArchive(
@@ -77,7 +203,9 @@ describe("XLSX ZIP preflight", () => {
       preflightXlsxArchive(
         storedZip([{ name: "[Content_Types].xml", content: "macroEnabled vbaProject" }]),
       ),
-    ).rejects.toBeInstanceOf(XlsxCompatibilityError);
+    ).rejects.toMatchObject({
+      report: { issues: [expect.objectContaining({ code: "archive-invalid", severity: "block" })] },
+    });
   });
 
   test("rejects central-directory declarations that disagree with actual inflated bytes", async () => {
