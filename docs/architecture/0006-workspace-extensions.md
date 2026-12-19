@@ -142,6 +142,22 @@ or command executor to a model. Connecting a remote agent still requires a
 transport, authorization, explicit disclosure of any outbound data and a
 host-owned confirmation UI. No model or network service runs through this API.
 
+## Workspace feedback
+
+A controller takes a `WorkspaceNotifier` function. The workspace delivers
+`feedback:notify` through its [scoped event bus](../../apps/web/src/shared/runtime/workspace-runtime.ts).
+A rejected callback or thrown view error is reported independently of the
+command that already changed the workbook. Closing the workspace releases the
+feedback subscription.
+
+An embedding host can supply the `notify` prop on
+[SpreadsheetWorkspace](../../apps/web/src/app/SpreadsheetWorkspace.vue).
+Changing that prop redirects the next message without remounting the
+document. The [default adapter](../../apps/web/src/shared/tdesign/feedback.ts)
+also serves print and sort dialogs outside a workspace. Controllers pass
+a level and a localized message. Keep component-specific event types in Vue views, as
+in the [number format panel](../../apps/web/src/modules/cell-format/components/CellFormatNumberPanel.vue).
+
 ## Shipped integrations
 
 - [Workspace layouts](../features/extensions.md) use explicit Vue composition.

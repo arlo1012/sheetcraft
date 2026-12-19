@@ -2,7 +2,9 @@
 
 记录日期为 2026-12-19 UTC。原生样本使用 Windows 上的 WPS Spreadsheets 12.1.0.29690，COM 返回版本 12.0。本机的 Excel.Application 和 Ket.Application 均启动 WPS 的 et.exe。桌面 Microsoft Excel 尚未实测。样本均使用合成数据，在独立隐藏实例中创建，打开样本副本时禁用自动化宏。
 
-本轮 XLSX 包全量回归 156 个测试文件，2540 项通过，2 项跳过。公开兼容性探针 11 项通过。
+XLSX 包回归更新到 `cdd4b8d4`，157 个测试文件中 2,580 项通过，2 项按条件跳过。公开兼容性探针 11 项通过。
+
+跳过的是[坐标轴角度](../../packages/xlsx-io/src/tests/charts/native-axis-angle.test.ts)和[多文字系统字体绑定](../../packages/xlsx-io/src/tests/charts/native-script-fonts.test.ts)两项实文件对照。两者都要求 `textbox-mixed-wps-online-edited-20261018.xlsx` 且摘要匹配。当前环境缺少该文件，仓库内名称相似的 `textbox-mixed-wps-reference.xlsx` 摘要不同。保留这两项待验。
 
 ## S02 和 S03 数据验证及扩展
 
