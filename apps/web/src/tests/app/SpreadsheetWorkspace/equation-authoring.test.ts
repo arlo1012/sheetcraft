@@ -89,14 +89,14 @@ async function fixture(drawings: SheetDrawing[] = []) {
 }
 async function insertBlank(wrapper: VueWrapper) {
   await wrapper.get('[data-ribbon-category="insert"]').trigger("click");
-  await vi.waitFor(() =>
-    expect(wrapper.find('[data-insert-tool="equation"] [data-ribbon-split-menu]').exists()).toBe(
-      true,
-    ),
-  );
+  // The insert toolbar and equation tools are separate lazy ribbon components.
+  await vi.dynamicImportSettled();
+  await nextTick();
   await wrapper.get('[data-insert-tool="equation"] [data-ribbon-split-menu]').trigger("click");
   document.body.querySelector<HTMLElement>("[data-equation-new]")!.click();
-  await vi.waitFor(() => expect(wrapper.findComponent(EquationTools).exists()).toBe(true));
+  await vi.dynamicImportSettled();
+  await nextTick();
+  expect(wrapper.findComponent(EquationTools).exists()).toBe(true);
 }
 test("real Workspace initializes, inserts inline math from actual menu, keeps private history, finishes/Undo and reopens", async () => {
   const { wrapper, current } = await fixture();
