@@ -5,6 +5,7 @@ import { browserPath, launchBrowser } from "./chromium.mjs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { exerciseGrid } from "./browser-grid.mjs";
+import { exerciseConcurrentRecovery } from "./browser-recovery.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -115,7 +116,13 @@ async function run() {
     const run = values.clipboard
       ? (await import("./browser-clipboard.mjs")).exerciseClipboard
       : (scenario?.run ?? exerciseGrid);
-    await run(page, `http://${host}:${port}/`, report);
+    const url = `http://${host}:${port}/`;
+    await run(page, url, report);
+    if (!selected.length) {
+      await exerciseConcurrentRecovery(browser, url, report, (send) => {
+        page = send;
+      });
+    }
     if (report.pageError) throw new Error(report.pageError);
   } catch (error) {
     if (page) {
