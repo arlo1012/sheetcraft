@@ -38,8 +38,10 @@ function auth(request, identities) {
   let principal;
   for (const identity of identities) {
     const expected = Buffer.from(identity.token);
-    if (supplied.length === expected.length && timingSafeEqual(supplied, expected))
+    if (supplied.length === expected.length && timingSafeEqual(supplied, expected)) {
+      if (principal) reject(500, "invalid-config");
       principal = identity;
+    }
   }
   if (!principal) reject(401, "unauthenticated");
   return principal;

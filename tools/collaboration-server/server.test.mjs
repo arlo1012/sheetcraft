@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp } from "node:fs/promises";
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   createCollaborationOperation,
   replayCollaboration,
@@ -51,6 +54,31 @@ async function service(context, root, config) {
     server.listening ? new Promise((resolve) => server.close(resolve)) : Promise.resolve();
   context.after(close);
   return { url, close };
+}
+
+async function cliService(context, configFile, root) {
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL("./server.mjs", import.meta.url)), configFile, root, "0"],
+    {
+      env: process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {},
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  const close = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, "exit");
+    child.kill();
+    await exited;
+  };
+  context.after(close);
+  const lines = createInterface({ input: child.stdout });
+  const deadline = AbortSignal.timeout(10_000);
+  const [line] = await once(lines, "line", { signal: deadline });
+  const match = /^Collaboration service listening on 127\.0\.0\.1:(\d+)$/.exec(line);
+  assert.ok(match, "CLI starts on an isolated loopback port without a cloud environment");
+  return { url: `http://127.0.0.1:${match[1]}`, close };
 }
 
 function configuration() {
@@ -284,4 +312,82 @@ test("rejects unsupported versions, inconsistent checkpoints and causal cycles w
     (await call(url, `${operations}?baselineId=${base.id}`, owner)).body.operations,
     [left],
   );
+});
+
+test("runs self-hosted from an explicit config, restores a cold backup and protects a newer on-disk version", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "sheetcraft-recovery-test-"));
+  const original = join(root, "data");
+  const backup = join(root, "backup");
+  const restored = join(root, "restored");
+  const configFile = join(root, "config.json");
+  const config = configuration();
+  await writeFile(configFile, JSON.stringify(config), { mode: 0o600 });
+  const owner = "test-a-owner";
+  const other = "test-b-owner";
+  const base = baseline("private-first");
+  const otherBase = baseline("private-second");
+  const first = await cliService(t, configFile, original);
+  assert.equal((await call(first.url, snapshots, owner, "PUT", create(base))).status, 200);
+  assert.equal((await call(first.url, snapshots, other, "PUT", create(otherBase))).status, 200);
+  const operation = edit(base, alice, "confirmed-before-backup");
+  assert.equal(
+    (
+      await call(first.url, operations, owner, "POST", {
+        baselineId: base.id,
+        operations: [operation],
+      })
+    ).status,
+    200,
+  );
+  const checkpointAtBackup = await call(first.url, snapshots, owner);
+  const operationsAtBackup = await call(
+    first.url,
+    `${operations}?after=0&baselineId=${base.id}`,
+    owner,
+  );
+  await first.close();
+  await cp(original, backup, { recursive: true });
+
+  const stateFile = join(
+    original,
+    Buffer.from("first").toString("base64url"),
+    `${Buffer.from(documentId).toString("base64url")}.json`,
+  );
+  const state = JSON.parse(await readFile(stateFile, "utf8"));
+  const future = JSON.stringify({ ...state, version: 99, futurePayload: { retain: true } });
+  await writeFile(stateFile, future);
+  const olderService = await cliService(t, configFile, original);
+  assert.equal((await call(olderService.url, snapshots, owner)).body.code, "unsupported-version");
+  assert.equal(
+    (
+      await call(olderService.url, operations, owner, "POST", {
+        baselineId: base.id,
+        operations: [operation],
+      })
+    ).body.code,
+    "unsupported-version",
+  );
+  assert.equal(
+    (await call(olderService.url, snapshots, owner, "PUT", create(base))).body.code,
+    "unsupported-version",
+  );
+  assert.equal(await readFile(stateFile, "utf8"), future);
+  assert.equal(stateValue((await call(olderService.url, snapshots, other)).body), "private-second");
+  await olderService.close();
+
+  await cp(backup, restored, { recursive: true });
+  const recovery = await cliService(t, configFile, restored);
+  assert.deepEqual(await call(recovery.url, snapshots, owner), checkpointAtBackup);
+  assert.deepEqual(
+    await call(recovery.url, `${operations}?after=0&baselineId=${base.id}`, owner),
+    operationsAtBackup,
+  );
+  assert.equal(stateValue((await call(recovery.url, snapshots, other)).body), "private-second");
+
+  config.identities[2].token = owner;
+  await writeFile(configFile, JSON.stringify(config), { mode: 0o600 });
+  assert.deepEqual(await call(recovery.url, snapshots, owner), {
+    status: 500,
+    body: { code: "invalid-config" },
+  });
 });
