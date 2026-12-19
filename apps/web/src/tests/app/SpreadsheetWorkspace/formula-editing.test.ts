@@ -11,6 +11,9 @@ import {
   getActiveSheet,
   getCellComputedValue,
   getCellContent,
+  getCellStyle,
+  setCellContent,
+  setCellStyle,
   setCellValue,
 } from "@sheetcraft/core/workbook";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
@@ -19,6 +22,9 @@ import SpreadsheetWorkspace from "../../../app/SpreadsheetWorkspace.vue";
 import SheetSurface from "../../../modules/sheet-grid/components/SheetSurface.vue";
 import type { WorkbookStore } from "../../../modules/workbook-persistence/workbookStore";
 import { createAppI18n } from "../../../shared/i18n";
+import { readTextDomSelection } from "../../../shared/cell-editing/text-dom-selection";
+import { browserCellTextMeasurer } from "../../../shared/cell-text/text-metrics";
+import { layoutCellText } from "../../../shared/cell-text/text-presentation";
 import { createTestClipboardEvent } from "../../modules/sheet-grid/components/SheetGrid/clipboard-fixture";
 import { triggerCanvasCell } from "../canvas-interaction";
 
@@ -77,6 +83,66 @@ afterEach(() => {
 });
 
 describe("workspace formula authoring", () => {
+  test.each([100, 125, 150])(
+    "hits a mixed-script rich-text caret in a frozen cell at zoom %i and preserves the formula bar and undo",
+    async (zoom) => {
+      const workbook = createWorkbook({ idFactory: createSequentialIdFactory() });
+      const sheet = getActiveSheet(workbook);
+      const address = { row: 0, column: 0 };
+      const text = "Ae\u0301中 longer text that can wrap or overflow";
+      const fontRuns = [{ start: 1, end: 3, bold: true }];
+      const wrapped = zoom === 125;
+      sheet.freezePanes = { rows: 1, columns: 1 };
+      sheet.rowHeights.set(0, wrapped ? 68 : 28);
+      setCellStyle(sheet, address, { verticalAlign: "top", wrapText: wrapped });
+      setCellContent(sheet, address, { kind: "literal", value: text, fontRuns });
+      const wrapper = await mountWorkspace(createMemoryStore(serializeWorkbook(workbook)).store);
+      await wrapper.get<HTMLInputElement>('input[type="range"]').setValue(String(zoom));
+
+      const surface = wrapper.getComponent(SheetSurface);
+      const frame = surface.props("frame");
+      const rect = frame.layout.getCellViewportRect(address)!;
+      expect(frame.scale).toBe(zoom / 100);
+      expect(wrapper.get("[data-editor-pane]").attributes("data-editor-pane")).toBe("topLeft");
+      const anchor = wrapper.get<HTMLElement>("[data-cell-editor-anchor]").element;
+      const left = (frame.body.x + rect.x) * frame.scale;
+      const top = (frame.body.y + rect.y) * frame.scale;
+      vi.spyOn(anchor, "getBoundingClientRect").mockReturnValue(new DOMRect(left, top, 0, 0));
+      const layout = layoutCellText({
+        text,
+        style: getCellStyle(sheet, address),
+        fontRuns,
+        width: rect.width - 1,
+        height: rect.height - 1,
+        measurer: browserCellTextMeasurer,
+      });
+      const firstLine = layout.lines[0]!;
+      expect(layout.lines.length > 1).toBe(wrapped);
+      if (!wrapped) expect(layout.width).toBeGreaterThan(rect.width);
+      const prefixWidth = firstLine.segments![0]!.width + firstLine.segments![1]!.width;
+      await surface.get("[data-sheet-surface]").trigger("dblclick", {
+        button: 0,
+        clientX: left + (layout.x + prefixWidth) * frame.scale,
+        clientY: top + (layout.y + firstLine.y + 5) * frame.scale,
+      });
+      await flushPromises();
+      const editor = wrapper.get<HTMLElement>('[data-cell-editor="A1"]');
+      expect(readTextDomSelection(editor.element)).toMatchObject({ start: 3, end: 3 });
+
+      const { event } = createTestClipboardEvent("paste", new Map([["text/plain", "X"]]));
+      editor.element.dispatchEvent(event);
+      await flushPromises();
+      const changed = "Ae\u0301X中 longer text that can wrap or overflow";
+      expect(editor.element.textContent).toBe(changed);
+      expect(wrapper.get("[data-formula-input]").element.textContent).toBe(changed);
+      await editor.trigger("keydown", { key: "Enter", ctrlKey: true });
+      expect(surface.props("display").getComputedValue(address)).toBe(changed);
+      await wrapper.get("textarea.cell-editor").trigger("keydown", { key: "z", ctrlKey: true });
+      expect(surface.props("display").getComputedValue(address)).toBe(text);
+      expect(wrapper.get("[data-formula-input]").element.textContent).toBe(text);
+    },
+  );
+
   test.each([{ ctrlKey: true }, { metaKey: true }])(
     "never clears a selected range on idle Ctrl+Enter (%o)",
     async (modifier) => {

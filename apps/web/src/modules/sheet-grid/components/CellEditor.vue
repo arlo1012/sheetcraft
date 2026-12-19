@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch, type CSSProperties } from "vue";
 import type { CellTextLayout } from "../../../shared/cell-text/text-presentation";
-import { browserCellTextMeasurer } from "../../../shared/cell-text/text-metrics";
+import {
+  browserCellTextMeasurer,
+  cellTextFontRevision,
+} from "../../../shared/cell-text/text-metrics";
 import { cellTextFormatShortcut } from "../../../shared/cell-editing/cell-text-format-shortcut";
+import { createTextCaret } from "../../../shared/cell-editing/text-caret";
 import { cellCaretAtPoint } from "../cell-caret";
 import { useAppI18n } from "../../../shared/i18n";
 import { insertTextAtSelection } from "../../../shared/forms/text-selection";
@@ -74,6 +78,16 @@ const edge = computed(() => props.gridLineWidth ?? 1);
 const EDITOR_TRAILING_SAFETY_SPACE = 6;
 let measurementSequence = 0;
 let caretMeasureContext: CanvasRenderingContext2D | null | undefined;
+let nativeCaret:
+  | {
+      value: string;
+      line: number;
+      font: string;
+      scale: number;
+      fontRevision: number;
+      atX: ReturnType<typeof createTextCaret>;
+    }
+  | undefined;
 
 const minimumFrameSize = computed(() => ({
   width: props.cellRect.width + edge.value,
@@ -139,6 +153,7 @@ const formulaAssistActive = computed(
 
 async function measureEditor(): Promise<void> {
   const sequence = ++measurementSequence;
+  if (!props.editing) nativeCaret = undefined;
   // A DOM scrollWidth rounded differently must not expand a draft that fits the grid.
   if (!props.editing || props.draftLayout) {
     measuredWidth.value = minimumFrameSize.value.width;
@@ -269,16 +284,25 @@ function getCaretIndex(clientX: number, clientY?: number): number {
   );
   if (style.textAlign === "right") contentX -= freeWidth;
   if (style.textAlign === "center") contentX -= freeWidth / 2;
-  let previousWidth = 0;
-  for (let index = 1; index <= line.length; index += 1) {
-    const width = context.measureText(line.slice(0, index)).width;
-    if (contentX < (previousWidth + width) / 2) {
-      return lineStartOffset + index - 1;
-    }
-    previousWidth = width;
+  const fontRevision = cellTextFontRevision.value;
+  if (
+    !nativeCaret ||
+    nativeCaret.value !== input.value ||
+    nativeCaret.line !== targetLineIndex ||
+    nativeCaret.font !== context.font ||
+    nativeCaret.scale !== scale ||
+    nativeCaret.fontRevision !== fontRevision
+  ) {
+    nativeCaret = {
+      value: input.value,
+      line: targetLineIndex,
+      font: context.font,
+      scale,
+      fontRevision,
+      atX: createTextCaret(line, (text) => context.measureText(text).width),
+    };
   }
-
-  return lineStartOffset + line.length;
+  return lineStartOffset + nativeCaret.atX(contentX);
 }
 
 function focus(options?: {
