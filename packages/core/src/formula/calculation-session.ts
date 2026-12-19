@@ -269,7 +269,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
     return false;
   }
 
-  function invalidateCycle(target?: TargetedInvalidation): void {
+  function invalidateCycle(target?: TargetedInvalidation): Set<string> | undefined {
     evaluators.clear();
     prunePriorIterativeValues();
     if (workbook.calculation.mode === "manual") {
@@ -303,7 +303,9 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
       clearCycle();
       return;
     }
-    for (const key of dependencyGraph.collectDirty(target.cells ?? [], target.ranges)) forget(key);
+    const dirty = dependencyGraph.collectDirty(target.cells ?? [], target.ranges);
+    for (const key of dirty) forget(key);
+    return dirty;
   }
 
   /** Target only complete cell-content edits. Structural and metadata changes need a full cycle. */
@@ -311,8 +313,18 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
     invalidateCycle(target?.cells?.length || target?.ranges?.length ? target : undefined);
   }
 
-  function invalidateCells(cells: ReadonlyArray<{ sheetId: string; address: CellAddress }>): void {
-    invalidateCycle({ cells });
+  /** Report a bounded set of invalidated values, including inputs, when all dependencies
+   * of previously evaluated formulas are known. An absent report requires a full refresh. */
+  function invalidateCells(
+    cells: ReadonlyArray<{ sheetId: string; address: CellAddress }>,
+    reportLimit?: number,
+  ) {
+    const dirty = invalidateCycle({ cells });
+    if (!dirty || reportLimit === undefined || dirty.size > reportLimit) return undefined;
+    return Array.from(dirty, (key) => ({
+      sheetId: key.slice(0, key.lastIndexOf("|")),
+      address: addressFromKey(key),
+    }));
   }
 
   function invalidateRange(sheetId: string, range: CellRange): void {

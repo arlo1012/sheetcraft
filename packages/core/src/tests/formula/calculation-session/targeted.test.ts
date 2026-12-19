@@ -23,6 +23,24 @@ function fixture() {
 }
 
 describe("targeted formula invalidation", () => {
+  test("reports transitive cached dependents only when the whole change fits the budget", () => {
+    const { sheet, session, formula, read } = fixture();
+    const change = (column: number) => ({ sheetId: sheet.id, address: at(column) });
+    setCellValue(sheet, at(0), 1);
+    formula(1, "=A1*2");
+    formula(2, "=B1+3");
+    formula(3, "=E1+1");
+    expect(read(2, 3)).toEqual([5, 1]);
+    setCellValue(sheet, at(0), 4);
+    expect(session.invalidateCells([change(0)], 3)).toEqual([change(0), change(1), change(2)]);
+    expect(read(2)).toEqual([11]);
+    setCellValue(sheet, at(0), 5);
+    expect(session.invalidateCells([change(0)], 2)).toBeUndefined();
+    expect(read(2)).toEqual([13]);
+    formula(0, "=SEQUENCE(2)");
+    expect(session.invalidateCells([change(0)], 99)).toBeUndefined();
+  });
+
   test("budgets large edits using the current cache and tracked ranges", () => {
     const { session, formula, read } = fixture();
     expect(session.shouldTargetCells(1)).toBe(false);
