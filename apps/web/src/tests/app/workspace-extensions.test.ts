@@ -6,7 +6,7 @@ import {
   setCellValue,
 } from "@sheetcraft/core/workbook";
 import { flushPromises, mount } from "@vue/test-utils";
-import { defineComponent } from "vue";
+import { defineComponent, reactive } from "vue";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { useSpreadsheetWorkspaceController } from "../../app/composables/useSpreadsheetWorkspaceController";
 import { createWorkspaceExtensions } from "../../app/workspace-extensions";
@@ -27,7 +27,7 @@ function setupWorkspace() {
   const sheet = c.activeSheet.value;
   setCellValue(sheet, first, 3.75);
   setCellValue(sheet, second, -2.5);
-  const state = { range: { start: first, end: second }, stable: true, busy: false };
+  const state = reactive({ range: { start: first, end: second }, stable: true, busy: false });
   const runtime = createWorkspaceRuntime({
     events,
     getWorkbook: () => c.session.workbook,
@@ -137,6 +137,59 @@ describe("number selection agent protocol", () => {
 });
 
 describe("workspace extensions", () => {
+  test("binds concurrent approvals to subject, instance and task", () => {
+    const { c, extensions } = workspace();
+    const permissions = ["read", "preview", "commit"] as const;
+    const a = extensions.authorize("rounding", permissions);
+    const b = extensions.authorize("rounding", permissions);
+    const other = extensions.authorize("report", permissions);
+    const left = a.openNumberSelection("one");
+    const right = b.openNumberSelection("one");
+    const parallel = a.openNumberSelection("two");
+    const separate = other.openNumberSelection("one");
+    expect(left.task.instanceId).not.toBe(right.task.instanceId);
+    const firstPlan = left.tools.previewTruncate(0)!;
+    const ownPlan = right.tools.previewTruncate(0)!;
+    const thirdPlan = parallel.tools.previewTruncate(0)!;
+    expect(() => right.approve(firstPlan.planId)).toThrow("missing-plan");
+    expect(() => left.approve(thirdPlan.planId)).toThrow("missing-plan");
+    expect(() => separate.approve(firstPlan.planId)).toThrow("missing-plan");
+    a.revoke();
+    expect(() => a.openNumberSelection("three")).toThrow("closed");
+    expect(left.tools.readNumbers).toThrow("expired");
+    expect(parallel.review).toThrow("expired");
+    expect(right.review()).toBe(ownPlan);
+    expect(right.approve(ownPlan.planId)).toBe(right.approve(ownPlan.planId));
+    expect(c.session.history.undoStack).toHaveLength(1);
+    expect(separate.tools.readNumbers).toThrow("stale");
+  });
+
+  test("permissions are copied at activation and enforced again before each operation", () => {
+    const { extensions, c } = workspace();
+    const denied = extensions.authorize("disabled", []);
+    expect(() => denied.openNumberSelection("read")).toThrow("permission-denied");
+    const permissions: ("read" | "preview")[] = ["read"];
+    const reader = extensions.authorize("viewer", permissions);
+    permissions.push("preview");
+    const read = reader.openNumberSelection("statistics");
+    expect(read.tools.readNumbers().cells).toHaveLength(2);
+    expect(() => read.tools.previewTruncate(0)).toThrow("permission-denied");
+    expect(read.review).toThrow("permission-denied");
+    const preview = extensions.authorize("assistant", permissions).openNumberSelection("round");
+    const plan = preview.tools.previewTruncate(0)!;
+    expect(() => preview.approve(plan.planId)).toThrow("permission-denied");
+    expect(c.session.history.undoStack).toHaveLength(0);
+  });
+
+  test("the original selection cannot revive a superseded preview", () => {
+    const { extensions, state } = workspace();
+    const grant = extensions.openNumberSelection();
+    const plan = grant.tools.previewTruncate(0)!;
+    state.range = { start: first, end: first };
+    state.range = { start: first, end: second };
+    expect(() => grant.approve(plan.planId)).toThrow("stale");
+  });
+
   test.each(["unsubscribe", "unmount"])(
     "detaches a retained listener handle once after %s",
     (exit) => {

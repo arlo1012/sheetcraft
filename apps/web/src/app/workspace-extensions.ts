@@ -1,4 +1,4 @@
-import { onScopeDispose } from "vue";
+import { onScopeDispose, watch } from "vue";
 import {
   createBatchSetCellContentsCommand,
   type SetCellContentsCommand,
@@ -22,6 +22,8 @@ type HostActions = {
 };
 type Revision = Readonly<{ generation: number; revision: number }>;
 type Receipt = Readonly<{ planId: string; count: number; revision: number }>;
+export type SelectionPermission = "read" | "preview" | "commit";
+type Task = Readonly<{ subject: string; instanceId: string; taskId: string }>;
 
 function requireCondition(condition: unknown, reason: string): asserts condition {
   if (!condition) throw new Error(reason);
@@ -122,27 +124,46 @@ function captureNumberSelection(
 }
 
 // Retained tool references must release the sheet, snapshot and host together on revocation.
-function createNumberGrant(initial: ReturnType<typeof captureNumberSelection>) {
+function createNumberGrant(
+  initial: ReturnType<typeof captureNumberSelection>,
+  task: Task,
+  permissions: ReadonlySet<SelectionPermission>,
+  cleanup: () => void,
+) {
   let state: typeof initial | "expired" | "stale" = initial;
   const { expiresAt } = initial;
   let receipt: Receipt | undefined;
   let submitting = false;
   let proposed = false;
   const timer = setTimeout(dispose, Math.max(0, expiresAt - Date.now()));
+  const unsubscribe = unsubscribeOnce(
+    watch(
+      () => {
+        const { start, end } = initial.runtime.getSelectionRange();
+        return [start.row, start.column, end.row, end.column].join(",");
+      },
+      () => revoke("stale"),
+      { flush: "sync" },
+    ),
+  );
+  const release = unsubscribeOnce(cleanup);
 
   function revoke(error: "expired" | "stale") {
-    if (state === "expired") return;
-    if (state !== "stale") clearTimeout(timer);
+    if (typeof state === "string") return;
     state = error;
+    clearTimeout(timer);
+    unsubscribe();
+    release();
   }
 
   function dispose() {
     revoke("expired");
   }
 
-  function checkAccess() {
+  function checkAccess(permission: SelectionPermission) {
     if (Date.now() >= expiresAt) dispose();
     if (typeof state === "string") throw new Error(state);
+    requireCondition(permissions.has(permission), "permission-denied");
     const { runtime, sheet, snapshot } = state;
     requireCondition(
       snapshot.generation === runtime.workbookGeneration.value &&
@@ -153,7 +174,7 @@ function createNumberGrant(initial: ReturnType<typeof captureNumberSelection>) {
   }
 
   function readSelection() {
-    const selectionState = checkAccess();
+    const selectionState = checkAccess("read");
     const {
       runtime,
       actions,
@@ -182,6 +203,7 @@ function createNumberGrant(initial: ReturnType<typeof captureNumberSelection>) {
   }
 
   function previewTruncate(baseRevision: number) {
+    checkAccess("preview");
     const { snapshot, plan } = readSelection();
     requireCondition(snapshot.revision === baseRevision, "stale");
     proposed = true;
@@ -189,7 +211,7 @@ function createNumberGrant(initial: ReturnType<typeof captureNumberSelection>) {
   }
 
   function approve(planId: string) {
-    const { runtime, actions, plan } = checkAccess();
+    const { runtime, actions, plan } = checkAccess("commit");
     requireCondition(proposed && plan && plan.planId === planId, "missing-plan");
     if (receipt) return receipt;
     readSelection();
@@ -216,8 +238,10 @@ function createNumberGrant(initial: ReturnType<typeof captureNumberSelection>) {
   }
 
   const grant = Object.freeze({
+    task,
     tools: Object.freeze({ readNumbers: () => readSelection().snapshot, previewTruncate }),
     review: () => {
+      checkAccess("preview");
       const { plan } = readSelection();
       return proposed ? plan : undefined;
     },
@@ -241,13 +265,13 @@ export function createWorkspaceExtensions(runtime: WorkspaceRuntime, actions: Ho
   const nextId = createBrowserIdFactory();
   const subscriptions = new Set<() => void>();
   let closed = false;
-  let currentGrant: ReturnType<typeof createNumberGrant> | undefined;
+  const grants = new Map<string, ReturnType<typeof createNumberGrant>>();
   const stopReplacement = runtime.events.on("workbook:replaced", ({ generation }) => {
-    if (currentGrant && currentGrant.generation !== generation) currentGrant.revoke("stale");
+    for (const grant of grants.values()) if (grant.generation !== generation) grant.revoke("stale");
   });
   onScopeDispose(() => {
     closed = true;
-    currentGrant?.revoke("expired");
+    for (const grant of grants.values()) grant.revoke("expired");
     stopReplacement();
     for (const off of subscriptions) off();
     subscriptions.clear();
@@ -270,13 +294,38 @@ export function createWorkspaceExtensions(runtime: WorkspaceRuntime, actions: Ho
     return stop;
   }
 
-  function openNumberSelection() {
+  /** Trusted host only. A tool receives its own closed-over methods, never this factory. */
+  function authorize(subject: string, permissions: readonly SelectionPermission[]) {
     requireCondition(!closed, "closed");
-    const selection = captureNumberSelection(runtime, actions, nextId);
-    currentGrant?.revoke("expired");
-    currentGrant = createNumberGrant(selection);
-    return currentGrant.grant;
+    requireCondition(subject.trim() && subject.length <= 128, "invalid-subject");
+    const instanceId = nextId("extension");
+    const allowed = new Set(permissions);
+    let revoked = false;
+    function openNumberSelection(taskId: string) {
+      requireCondition(!closed && !revoked, "closed");
+      requireCondition(taskId.trim() && taskId.length <= 128, "invalid-task");
+      requireCondition(allowed.has("read"), "permission-denied");
+      const key = instanceId + "/" + taskId;
+      const selection = captureNumberSelection(runtime, actions, nextId);
+      grants.get(key)?.revoke("expired");
+      const task = Object.freeze({ subject, instanceId, taskId });
+      const next = createNumberGrant(selection, task, allowed, () => grants.delete(key));
+      grants.set(key, next);
+      return next.grant;
+    }
+    function revoke() {
+      revoked = true;
+      for (const current of grants.values()) {
+        if (current.grant.task.instanceId === instanceId) current.revoke("expired");
+      }
+    }
+    return Object.freeze({ instanceId, openNumberSelection, revoke });
   }
 
-  return Object.freeze({ watchChanges, openNumberSelection });
+  const host = authorize("workspace", ["read", "preview", "commit"]);
+  return Object.freeze({
+    watchChanges,
+    authorize,
+    openNumberSelection: () => host.openNumberSelection("numeric-selection"),
+  });
 }
