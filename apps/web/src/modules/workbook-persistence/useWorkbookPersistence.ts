@@ -110,7 +110,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   savedAt: Ref<number | undefined>;
   saveNow: () => Promise<boolean>;
   reload: () => Promise<boolean>;
-  replaceDocument: (workbook: Workbook) => Promise<void>;
+  replaceDocument: (workbook: Workbook, prepare?: () => Promise<void>) => Promise<void>;
   resetDocument: () => Promise<boolean>;
   history?: {
     list: () => Promise<WorkbookHistoryEntry[]>;
@@ -456,73 +456,40 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     });
   }
 
-  async function replaceDocument(workbook: Workbook): Promise<void> {
+  async function replaceDocument(workbook: Workbook, prepare?: () => Promise<void>): Promise<void> {
     assertStoredPictureRecoveryCanBeReplaced();
     assertWorkbookShapeSupport(workbook);
     assertWorkbookPictureSupport(workbook);
     await queueDocumentOperation(async () => {
-      if (disposed) {
-        return;
-      }
       await waitForActiveSave();
-      if (disposed) return;
+      if (disposed) throw new DOMException("Document replacement was cancelled.", "AbortError");
       assertStoredPictureRecoveryCanBeReplaced();
       assertWorkbookShapeSupport(workbook);
       assertWorkbookPictureSupport(workbook);
       loading.value = true;
       cancelQueuedSave();
-      if (disposed) {
-        return;
-      }
-      if (history) {
-        try {
-          if (!(await saveBeforeSwitch())) throw new WorkbookStoreError("unavailable");
-          if (disposed) return;
-          const start = options.getRevision();
-          const receipt = await options.store.replace(serializeWorkbook(workbook));
-          if (disposed) return;
-          if (start !== options.getRevision()) {
-            blockAutomaticSaving("conflict");
-            throw new WorkbookStoreError("conflict");
-          }
-          acceptStoredWorkbook(workbook, receipt);
-        } finally {
-          if (!disposed) loading.value = false;
-        }
-        return;
-      }
       try {
-        replaceFromPersistence(workbook);
-        dirty.value = true;
-        savedAt.value = undefined;
-        const request: SaveRequest = {
-          revision: options.getRevision(),
-          snapshot: serializeWorkbook(options.getWorkbook()),
-        };
-        const receipt = await options.store.replace(request.snapshot);
-        if (disposed) {
-          return;
+        if (history && !(await saveBeforeSwitch())) throw new WorkbookStoreError("unavailable");
+        if (disposed) throw new DOMException("Document replacement was cancelled.", "AbortError");
+        const start = options.getRevision();
+        const snapshot = serializeWorkbook(workbook);
+        if (prepare) {
+          await prepare();
+          if (disposed) throw new DOMException("Document replacement was cancelled.", "AbortError");
+          if (start !== options.getRevision()) throw new WorkbookStoreError("conflict");
         }
-        expectedRevision = receipt.revision;
-        savedAt.value = receipt.savedAt;
-        error.value = undefined;
-        automaticSavingBlocked = false;
-        if (options.getRevision() === request.revision) {
-          dirty.value = false;
-        } else {
-          dirty.value = true;
+        const receipt = await options.store.replace(snapshot);
+        if (disposed) return;
+        if (start !== options.getRevision()) {
+          // The new snapshot committed, but the user has since made edits to the open document.
+          blockAutomaticSaving("conflict");
+          throw new WorkbookStoreError("conflict");
         }
-      } catch (cause) {
-        if (!disposed) {
-          blockAutomaticSaving(toPersistenceError(cause, "unavailable"));
-          dirty.value = true;
-        }
+        acceptStoredWorkbook(workbook, receipt);
       } finally {
         if (!disposed) {
           loading.value = false;
-          if (dirty.value && error.value === undefined) {
-            scheduleSave();
-          }
+          if (dirty.value) scheduleSave();
         }
       }
     });

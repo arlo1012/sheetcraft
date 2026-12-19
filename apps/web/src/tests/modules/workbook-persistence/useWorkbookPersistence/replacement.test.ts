@@ -69,7 +69,7 @@ describe("useWorkbookPersistence replacement", () => {
     fixture.wrapper.unmount();
   });
 
-  test("automatically saves an edit made while replacement confirmation is pending", async () => {
+  test("keeps an edit made while the replacement is committing and reports the conflict", async () => {
     vi.useFakeTimers();
     const confirmation = deferred<ReturnType<typeof asReceipt>>();
     const replace = vi.fn(() => confirmation.promise);
@@ -79,7 +79,9 @@ describe("useWorkbookPersistence replacement", () => {
     const fixture = mountPersistence({ store: createStore({ replace, save }), debounceMs: 1 });
     await fixture.persistence.ready;
 
-    const replacing = fixture.persistence.replaceDocument(createWorkbookWithValue("imported"));
+    const replacing = expect(
+      fixture.persistence.replaceDocument(createWorkbookWithValue("imported")),
+    ).rejects.toMatchObject({ code: "conflict" });
     await Promise.resolve();
     await Promise.resolve();
     expect(replace).toHaveBeenCalledTimes(1);
@@ -90,10 +92,10 @@ describe("useWorkbookPersistence replacement", () => {
     expect(save).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
 
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(save.mock.calls[0]?.[1]).toBe(5);
-    expect(savedCellValue(save, 0)).toBe("edited during confirmation");
-    expect(fixture.persistence.dirty.value).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    expect(fixture.value()).toBe("edited during confirmation");
+    expect(fixture.persistence.error.value).toBe("conflict");
+    expect(fixture.persistence.dirty.value).toBe(true);
     fixture.wrapper.unmount();
   });
 
@@ -128,21 +130,22 @@ describe("useWorkbookPersistence replacement", () => {
     },
   );
 
-  test("keeps an imported document dirty when confirmed replacement fails", async () => {
+  test("keeps the active document when its replacement fails", async () => {
     const replace = vi.fn(async () => {
       throw new WorkbookStoreError("quota");
     });
     const fixture = mountPersistence({ store: createStore({ replace }) });
     await fixture.persistence.ready;
 
+    const original = fixture.getWorkbook();
     const imported = createWorkbookWithValue("imported");
-    await fixture.persistence.replaceDocument(imported);
+    await expect(fixture.persistence.replaceDocument(imported)).rejects.toMatchObject({
+      code: "quota",
+    });
 
     expect(replace).toHaveBeenCalledTimes(1);
-    expect(fixture.getWorkbook()).toBe(imported);
-    expect(fixture.value()).toBe("imported");
-    expect(fixture.persistence.error.value).toBe("quota");
-    expect(fixture.persistence.dirty.value).toBe(true);
+    expect(fixture.getWorkbook()).toBe(original);
+    expect(fixture.persistence.dirty.value).toBe(false);
     fixture.wrapper.unmount();
   });
 });
