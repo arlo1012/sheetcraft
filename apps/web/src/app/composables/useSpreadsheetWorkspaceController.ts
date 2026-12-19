@@ -981,6 +981,7 @@ export function useSpreadsheetWorkspaceController(
     executeReplaceableCommand,
     recalculate,
     workbookRevision: readonly(workbookVersion),
+    calculationRevision: readonly(calculationVersion),
     structureRevision: readonly(structureRevision),
     workbookGeneration: readonly(workbookGeneration),
     historyRevision: readonly(historyRevision),

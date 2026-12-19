@@ -936,6 +936,8 @@ const cellFormatting = useWorkspaceCellFormatting({
 const { cellFormatSelection } = cellFormatting;
 
 const cellErrorBridge = useWorkspaceCellErrorBridge({
+  getMutationDelta: controller.getSheetMutationDelta,
+  getCalculationRevision: () => controller.calculationRevision.value,
   getWorkbook: () => session.workbook,
   getActiveSheet: () => activeSheet.value,
   getActiveAddress: () => activeAddress.value,
