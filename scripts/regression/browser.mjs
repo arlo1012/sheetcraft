@@ -18,32 +18,25 @@ const { values } = parseArgs({
     clipboard: { type: "boolean" },
     extensions: { type: "boolean" },
     assistant: { type: "boolean" },
+    layout: { type: "boolean" },
   },
 });
 if (values.benchmark !== undefined && !/^(ledger|formula|sparse)$/.test(values.benchmark))
   throw new Error("Expected --benchmark ledger, formula or sparse");
-if (values.benchmark && values.clipboard)
-  throw new Error("Run --clipboard and --benchmark separately");
+const selected = ["benchmark", "clipboard", "extensions", "assistant", "layout"].filter(
+  (key) => values[key],
+);
+if (selected.length > 1) throw new Error("Run browser scenarios separately");
 if (
   values.plugin !== undefined &&
   (!values.benchmark || !/^(off|active|stopped)$/.test(values.plugin))
 )
   throw new Error("Expected --plugin off, active or stopped together with --benchmark");
-if (values.extensions && (values.clipboard || values.benchmark))
-  throw new Error("Run --extensions separately");
-if (values.assistant && (values.clipboard || values.benchmark || values.extensions))
-  throw new Error("Run --assistant separately");
 const output = resolve(
   values["out-dir"] ??
     (values.benchmark
       ? "test-results/performance/" + (values.plugin ? values.plugin + "/" : "") + values.benchmark
-      : values.clipboard
-        ? "test-results/regression/clipboard"
-        : values.extensions
-          ? "test-results/regression/extensions"
-          : values.assistant
-            ? "test-results/regression/assistant"
-            : "test-results/regression/browser"),
+      : "test-results/regression/" + (selected[0] ?? "browser")),
 );
 const root = fileURLToPath(new URL("../../apps/web/", import.meta.url));
 const host = "127.0.0.1";
@@ -138,18 +131,18 @@ async function run() {
   const outDir = values["build-dir"] ? resolve(values["build-dir"]) : join(root, "dist");
   if (!existsSync(join(outDir, "index.html"))) throw new Error("Run bun run build first.");
   const { preview } = await import("vite");
-  const scenario = values.benchmark
-    ? (await import("../performance/office-browser.mjs")).prepareBenchmark(
-        values.benchmark,
-        report,
-        values.plugin,
-        outDir,
-      )
-    : values.extensions
-      ? (await import("./browser-extensions.mjs")).prepareExtensionTest(outDir)
-      : values.assistant
-        ? (await import("./browser-assistant.mjs")).prepareAssistantTest()
-        : undefined;
+  let scenario;
+  if (values.benchmark)
+    scenario = (await import("../performance/office-browser.mjs")).prepareBenchmark(
+      values.benchmark,
+      report,
+      values.plugin,
+      outDir,
+    );
+  if (values.extensions)
+    scenario = (await import("./browser-extensions.mjs")).prepareExtensionTest(outDir);
+  if (values.assistant) scenario = (await import("./browser-assistant.mjs")).prepareAssistantTest();
+  if (values.layout) scenario = (await import("./browser-layout.mjs")).prepareLayoutTest();
   let server, child, socket, send, page;
   const profile = mkdtempSync(join(tmpdir(), "sheetcraft-regression-"));
   function interrupt() {

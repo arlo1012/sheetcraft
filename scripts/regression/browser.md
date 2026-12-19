@@ -53,3 +53,11 @@ node scripts/regression/browser.mjs --benchmark formula --plugin stopped
 运行 `node scripts/regression/browser.mjs --assistant`，在隔离浏览器中编辑 A1、B1，进入「文件 → AI 表格助手 → 清洗文本」。预览服务只在本机提供固定的测试应答。检查发送前请求数为零，发送后只含已确认的 A1 文本，第二次确认之前没有写入。应答 `=B1` 必须按普通文本落地。一次撤销后 A1、B1 均恢复到原值。报告在 `test-results/regression/assistant/report.json`，不记录请求头或模型密钥。
 
 真实模型的地址、跨域配置、协议适配与部署范围见[助手使用说明](../../docs/features/assistant.md)。
+
+## 工作台切换
+
+在生产构建上执行 `node scripts/regression/browser.mjs --layout`。从「文件 → 扩展管理」选择「全用精简版」，或只勾选功能区、文件菜单、公式栏、监视窗口、状态栏中的部分区域，再点击「应用界面」。顶部提供「恢复默认界面」。当前选择仅在本页生效。
+
+场景使用真实网格和本机预览服务。先仅换公式栏，再断网请求尚未加载的区域，检查原界面仍可用。随后在隔离预览服务内替换精简工具栏的响应，使其在挂载时抛出异常，核对默认界面恢复。最后用正常构建切换全部区域，检查网格节点、选区、双轴滚动、添加监视、单次撤销、本地保存和重开。测试产物不改写磁盘上的生产包。
+
+在 360 × 660 的 CSS 视口和 1.25 倍设备像素比下，检测文件入口及恢复按钮的实际点击位置，并检查 Chromium 的无障碍树。该项不覆盖屏幕阅读器朗读、操作系统缩放或中文输入法实机验收。报告位置为 `test-results/regression/layout/report.json`。
