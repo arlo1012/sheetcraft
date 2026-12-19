@@ -9,6 +9,20 @@ afterEach(() => {
 });
 
 describe("IndexedDB workbook store", () => {
+  test("exports an unreadable snapshot verbatim without changing the recovery record", async () => {
+    const { rows, put } = installDatabase();
+    const store = createIndexedDbWorkbookStore();
+    const damaged = { revision: 4, savedAt: 10, snapshot: '{"version":117,' };
+    rows.set("current", damaged);
+    await expect(store.load()).rejects.toMatchObject({ code: "invalid-record" });
+    expect(await store.readRecoverySnapshot!()).toBe(damaged.snapshot);
+    expect(rows.get("current")).toEqual(damaged);
+    const envelope = { revision: -1, extra: "unrecognized" };
+    rows.set("current", envelope);
+    expect(await store.readRecoverySnapshot!()).toEqual(envelope);
+    expect(put).not.toHaveBeenCalled();
+  });
+
   test("reopens an unexpectedly closed connection and retains revision checks", async () => {
     const { database } = installDatabase(validRecord(3));
     const store = createIndexedDbWorkbookStore();

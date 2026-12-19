@@ -965,6 +965,9 @@ export const enUS = {
     save: "Save locally",
     importJson: "Import JSON",
     exportJson: "Export JSON",
+    exportOriginal: "Download original snapshot (excludes image files)",
+    originalUnavailable:
+      "The original local copy could not be downloaded. It has not been replaced.",
     reloadSaved: "Reload local copy",
     historyTitle: "Local version history",
     historyDescription:

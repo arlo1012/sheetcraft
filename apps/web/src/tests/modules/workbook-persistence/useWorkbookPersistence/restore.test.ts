@@ -9,6 +9,22 @@ import {
 } from "./fixture";
 
 describe("useWorkbookPersistence restoration", () => {
+  test("exposes the saved snapshot, not the local draft, if a newer version arrives mid-edit", async () => {
+    const snapshot = { version: 999, retained: { future: "original" } };
+    const save = vi.fn(async () => asReceipt(2));
+    const store = createStore({ load: async () => ({ revision: 1, savedAt: 1, snapshot }), save });
+    const fixture = mountPersistence({ store });
+    fixture.edit("unsaved draft");
+    await fixture.persistence.ready;
+    expect(fixture.persistence.error.value).toBe("invalid-snapshot");
+    expect(fixture.persistence.dirty.value).toBe(true);
+    expect(await fixture.persistence.readRecoverySnapshot()).toEqual(snapshot);
+    expect(fixture.value()).toBe("unsaved draft");
+    expect(await fixture.persistence.saveNow()).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    fixture.wrapper.unmount();
+  });
+
   test("restores a validated snapshot once without creating a save", async () => {
     const save = vi.fn(async () => asReceipt(1));
     const store = createStore({

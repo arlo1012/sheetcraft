@@ -109,6 +109,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   error: Ref<WorkbookPersistenceError | undefined>;
   savedAt: Ref<number | undefined>;
   saveNow: () => Promise<boolean>;
+  readRecoverySnapshot: () => Promise<unknown>;
   reload: () => Promise<boolean>;
   replaceDocument: (workbook: Workbook, prepare?: () => Promise<void>) => Promise<void>;
   resetDocument: () => Promise<boolean>;
@@ -269,11 +270,13 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       if (options.getRevision() !== revisionAtStart) {
         // A local draft conflict cannot make an unsupported saved document replaceable.
         // Inspect a valid record read-only before reporting the draft conflict.
+        dirty.value = true;
         if (isPersistedWorkbook(record)) {
           try {
             readSupportedWorkbook(record);
           } catch (cause) {
             if (
+              cause instanceof WorkbookDomainError ||
               cause instanceof UnsupportedShapeFrameDocumentError ||
               cause instanceof UnsupportedPictureDocumentError ||
               cause instanceof UnsupportedPicturePaintError
@@ -282,7 +285,6 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
           }
         }
         blockAutomaticSaving("conflict");
-        dirty.value = true;
         return "failed";
       }
       if (record === undefined) {
@@ -428,11 +430,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
         if (start !== options.getRevision()) return "conflict";
         if (!(await saveBeforeSwitch())) return "unsaved";
         if (disposed || start !== options.getRevision()) return "conflict";
-        const receipt = await history.restore(
-          id,
-          expectedRevision,
-          error.value === "invalid-snapshot",
-        );
+        const receipt = await history.restore(id, expectedRevision);
         if (disposed) return "failed";
         if (start !== options.getRevision()) {
           blockAutomaticSaving("conflict");
@@ -542,6 +540,11 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     error,
     savedAt,
     saveNow,
+    async readRecoverySnapshot() {
+      if (disposed || loading.value) throw new WorkbookStoreError("unavailable");
+      if (options.store.readRecoverySnapshot) return options.store.readRecoverySnapshot();
+      return (await options.store.load())?.snapshot;
+    },
     reload,
     replaceDocument,
     resetDocument,

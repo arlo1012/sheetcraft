@@ -260,14 +260,14 @@ export async function stageWorkbookBundleImages(
   }
 }
 
-function downloadJsonBlob(blob: Blob): void {
+function downloadJsonBlob(blob: Blob, name = "sheetcraft-workbook.json"): void {
   let url: string | undefined;
   let anchor: HTMLAnchorElement | undefined;
   try {
     url = URL.createObjectURL(blob);
     anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "sheetcraft-workbook.json";
+    anchor.download = name;
     anchor.style.display = "none";
     document.body.append(anchor);
     anchor.click();
@@ -280,6 +280,13 @@ function downloadJsonBlob(blob: Blob): void {
       setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
     }
   }
+}
+
+export function downloadRecoverySnapshot(snapshot: unknown): void {
+  // Do not parse, repair or upgrade the only remaining copy of a damaged document.
+  const raw = typeof snapshot === "string" ? snapshot : JSON.stringify(snapshot);
+  if (raw === undefined) throw new WorkbookFileError("invalid-snapshot");
+  downloadJsonBlob(new Blob([raw], { type: "application/json" }), "sheetcraft-recovery.json");
 }
 
 export function downloadWorkbookJson(workbook: Workbook): void {

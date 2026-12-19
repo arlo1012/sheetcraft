@@ -291,7 +291,7 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
   function replace(
     change:
       | { reason: "replace"; snapshot: WorkbookSnapshot }
-      | { reason: "restore"; id: string; expectedRevision?: number; skipBackup?: boolean },
+      | { reason: "restore"; id: string; expectedRevision?: number },
   ): Promise<WorkbookSaveReceipt> {
     return transact("readwrite", async (store) => {
       const record = await read(store, CURRENT_WORKBOOK_KEY);
@@ -313,12 +313,12 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
       }
 
       const savedAt = Date.now();
-      const backup = current && (change.reason === "replace" || !change.skipBackup);
-      if (backup) backUp(store, index, current, change.reason);
+      // A snapshot this build cannot open may still be valid in another version.
+      if (current) backUp(store, index, current, change.reason);
       const revision =
         current?.revision ??
         (isPersistedWorkbookMeta(meta) ? meta.revision : (index[0]?.revision ?? 0));
-      return writeCurrent(store, snapshot, revision, savedAt, backup ? savedAt : undefined);
+      return writeCurrent(store, snapshot, revision, savedAt, current ? savedAt : undefined);
     });
   }
 
@@ -326,12 +326,21 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
     list: () => transact("readonly", readIndex),
     read: (id) =>
       transact("readonly", async (store) => readVersion(store, await readIndex(store), id)),
-    restore: (id, expectedRevision, skipBackup) =>
-      replace({ reason: "restore", id, expectedRevision, skipBackup }),
+    restore: (id, expectedRevision) => replace({ reason: "restore", id, expectedRevision }),
   };
 
   return {
     load: () => transact("readonly", readCurrent),
+    readRecoverySnapshot: () =>
+      transact("readonly", async (store) => {
+        const record = await read(store, CURRENT_WORKBOOK_KEY);
+        return record &&
+          typeof record === "object" &&
+          "snapshot" in record &&
+          record.snapshot != null
+          ? record.snapshot
+          : record;
+      }),
     save,
     replace: (snapshot) => replace({ reason: "replace", snapshot }),
     history,

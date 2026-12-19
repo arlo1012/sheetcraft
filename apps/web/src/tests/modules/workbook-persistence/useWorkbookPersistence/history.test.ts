@@ -80,7 +80,7 @@ describe("local version recovery", () => {
     expect(await f.persistence.history!.list()).toEqual([expect.objectContaining({ revision: 3 })]);
     f.edit("draft");
     const restore = f.persistence.history!.restore("previous");
-    await vi.waitFor(() => expect(history.restore).toHaveBeenCalledWith("previous", 8, false));
+    await vi.waitFor(() => expect(history.restore).toHaveBeenCalledWith("previous", 8));
     expect(savedCellValue(save, 0)).toBe("draft");
     expect(f.value()).toBe("draft");
     expect(f.persistence.loading.value).toBe(true);
@@ -95,7 +95,7 @@ describe("local version recovery", () => {
     f.wrapper.unmount();
   });
 
-  test("recovers a broken current snapshot without archiving it", async () => {
+  test("requests a revision-checked restore even when this build cannot read the snapshot", async () => {
     const { store, history, load } = historyStore();
     load.mockResolvedValueOnce({
       ...createPersistedWorkbook("broken", 7),
@@ -105,7 +105,7 @@ describe("local version recovery", () => {
     await f.persistence.ready;
     expect(f.persistence.error.value).toBe("invalid-snapshot");
     expect(await f.persistence.history!.restore("previous")).toBe("restored");
-    expect(history.restore).toHaveBeenCalledWith("previous", 7, true);
+    expect(history.restore).toHaveBeenCalledWith("previous", 7);
     expect(f.persistence.error.value).toBeUndefined();
     expect(f.value()).toBe("previous");
     f.wrapper.unmount();
@@ -119,7 +119,7 @@ describe("local version recovery", () => {
     expect(await f.persistence.reload()).toBe(false);
     expect(f.value()).toBe("current");
     expect(await f.persistence.history!.restore("previous")).toBe("restored");
-    expect(history.restore).toHaveBeenCalledWith("previous", undefined, false);
+    expect(history.restore).toHaveBeenCalledWith("previous", undefined);
     f.wrapper.unmount();
   });
 

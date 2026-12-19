@@ -107,15 +107,17 @@ describe("IndexedDB workbook history", () => {
     expect(await history.list()).toEqual([entry]);
   });
 
-  test("skips a known broken snapshot only after verifying its envelope revision", async () => {
+  test("preserves an unrecognized snapshot only after verifying its envelope revision", async () => {
     installDatabase(validRecord(1));
     const store = createIndexedDbWorkbookStore();
-    await store.save(snapshot("Invalid content"), 1);
+    const newer = { ...snapshot("Newer app"), version: 999 } as unknown as WorkbookSnapshot;
+    await store.save(newer, 1);
     const history = store.history!;
     const [entry] = await history.list();
-    await expect(history.restore(entry!.id, 1, true)).rejects.toMatchObject({ code: "conflict" });
-    expect((await history.restore(entry!.id, 2, true)).revision).toBe(3);
-    expect(await history.list()).toEqual([entry]);
+    await expect(history.restore(entry!.id, 1)).rejects.toMatchObject({ code: "conflict" });
+    expect((await history.restore(entry!.id, 2)).revision).toBe(3);
+    const [backup] = await history.list();
+    expect((await history.read(backup!.id))?.snapshot).toEqual(newer);
   });
 
   test("rejects a damaged history record before touching the current copy", async () => {

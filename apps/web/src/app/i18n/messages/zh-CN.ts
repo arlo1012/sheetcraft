@@ -926,6 +926,8 @@ export const zhCN = {
     save: "保存到本地",
     importJson: "导入 JSON",
     exportJson: "导出 JSON",
+    exportOriginal: "下载原始快照（不含图片文件）",
+    originalUnavailable: "无法下载原始快照，本地副本未被替换。",
     reloadSaved: "重新加载本地副本",
     historyTitle: "本地历史版本",
     historyDescription:

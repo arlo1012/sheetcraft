@@ -904,6 +904,7 @@ const ribbonStyle = computed(() => {
         @save="fileActions.save"
         @import-json="fileActions.importJson"
         @export-json="fileActions.exportJson"
+        @export-original="fileActions.exportOriginal"
         @reload="fileActions.requestReload"
         @reset="fileActions.requestReset"
         @history="fileActions.requestHistory"

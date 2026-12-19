@@ -54,6 +54,30 @@ afterEach(() => {
 });
 
 describe("workspace persistence integration", () => {
+  test("downloads the original unreadable snapshot without exporting the blank workspace", async () => {
+    const store = createStore();
+    store.load.mockRejectedValue(new WorkbookStoreError("invalid-record"));
+    const original = '{"version":999,"unrecognized":"raw"';
+    const readRecoverySnapshot = vi.fn(async () => original);
+    const wrapper = await mountWorkspace({ ...store, readRecoverySnapshot });
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:recovery");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      await wrapper.get('[data-workbook-file="recover"]').trigger("click");
+      await flushPromises();
+      document.querySelector<HTMLElement>('[data-workbook-file="original"]')!.click();
+      await flushPromises();
+      expect(readRecoverySnapshot).toHaveBeenCalledOnce();
+      expect(click).toHaveBeenCalledOnce();
+      expect(await (create.mock.calls[0]![0] as Blob).text()).toBe(original);
+      expect(store.save).not.toHaveBeenCalled();
+      expect(store.replace).not.toHaveBeenCalled();
+    } finally {
+      create.mockRestore();
+      click.mockRestore();
+    }
+  });
+
   test("allows a local version to be selected and confirmed from the damaged document menu", async () => {
     const store = createStore();
     store.load.mockRejectedValue(new WorkbookStoreError("invalid-record"));
@@ -91,7 +115,7 @@ describe("workspace persistence integration", () => {
     expect(confirm?.disabled).toBe(false);
     confirm!.click();
     await flushPromises();
-    expect(history.restore).toHaveBeenCalledWith("prior", undefined, false);
+    expect(history.restore).toHaveBeenCalledWith("prior", undefined);
     expect(wrapper.get<HTMLTextAreaElement>("[data-formula-input]").element.value).toBe(
       "recovered",
     );

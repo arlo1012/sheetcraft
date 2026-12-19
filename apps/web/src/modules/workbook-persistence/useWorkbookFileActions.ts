@@ -10,6 +10,7 @@ import type { WorkbookHistoryEntry } from "./workbookStore";
 import {
   downloadWorkbookBundle,
   downloadWorkbookJson,
+  downloadRecoverySnapshot,
   prepareWorkbookBundleFile,
   stageWorkbookBundleImages,
   WorkbookFileError,
@@ -93,6 +94,28 @@ export function useWorkbookFileActions(options: {
     if (busy.value || persistence.loading.value || confirmation.value || !flushEdits()) return;
     feedback.value = undefined;
     await persistence.saveNow();
+  }
+
+  async function exportOriginal(): Promise<void> {
+    if (
+      !canReset.value ||
+      options.isBlocked?.() ||
+      busy.value ||
+      persistence.loading.value ||
+      confirmation.value
+    )
+      return;
+    busy.value = true;
+    try {
+      const snapshot = await persistence.readRecoverySnapshot();
+      if (disposed) return;
+      downloadRecoverySnapshot(snapshot);
+      feedback.value = { key: "persistence.exportStarted", error: false };
+    } catch {
+      if (!disposed) feedback.value = { key: "persistence.originalUnavailable", error: true };
+    } finally {
+      busy.value = false;
+    }
   }
 
   async function exportJson(): Promise<void> {
@@ -324,6 +347,7 @@ export function useWorkbookFileActions(options: {
     requestHistory,
     save,
     exportJson,
+    exportOriginal,
     importJson,
     requestReload,
     requestReset,

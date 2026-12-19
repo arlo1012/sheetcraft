@@ -21,17 +21,15 @@ export type WorkbookHistoryEntry = {
 export type WorkbookHistoryStore = {
   list: () => Promise<WorkbookHistoryEntry[]>;
   read: (id: string) => Promise<PersistedWorkbook | undefined>;
-  /** Call after validating the selected snapshot. Skip backup only for corrupt current content. */
-  restore: (
-    id: string,
-    expectedRevision: number | undefined,
-    skipBackup?: boolean,
-  ) => Promise<WorkbookSaveReceipt>;
+  /** Validate the selected version before calling. Preserve any current snapshot on restore. */
+  restore: (id: string, expectedRevision: number | undefined) => Promise<WorkbookSaveReceipt>;
 };
 
 export type WorkbookStore = {
   history?: WorkbookHistoryStore;
   load: () => Promise<PersistedWorkbook | undefined>;
+  /** Read a damaged local copy for recovery only, without validating or migrating it. */
+  readRecoverySnapshot?: () => Promise<unknown>;
   save: (
     snapshot: WorkbookSnapshot,
     expectedRevision: number | undefined,

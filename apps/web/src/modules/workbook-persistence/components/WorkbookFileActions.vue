@@ -34,6 +34,7 @@ const emit = defineEmits<{
   save: [];
   importJson: [file: File];
   exportJson: [];
+  exportOriginal: [];
   reload: [];
   reset: [];
   history: [];
@@ -183,6 +184,13 @@ function onFileChange(event: Event): void {
       :aria-hidden="!open"
     >
       <template v-if="canReset">
+        <MenuItem
+          data-workbook-file="original"
+          @select="runAfterClose(() => emit('exportOriginal'))"
+        >
+          <template #icon><Download :size="15" /></template>
+          {{ t("persistence.exportOriginal") }}
+        </MenuItem>
         <MenuItem data-workbook-file="reload" @select="runAfterClose(() => emit('reload'))">
           <template #icon><RotateCcw :size="15" /></template>
           {{ t("persistence.retryOpen") }}
