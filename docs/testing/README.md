@@ -23,6 +23,15 @@
 - `bun run test` 构建包并运行包和 Web 套件。独立执行 `bun run test:scripts` 前确保已构建最新包。该组检查覆盖回归入口、原始文件校验、性能样本一致性、同步服务和后台任务，不会运行大表压力测试。性能复现见[工作簿基准](../../scripts/performance/workbook.md)。
 - `bun run ci` 依次覆盖格式、静态检查、类型、测试、依赖边界、[兼容性检查](../compatibility/README.md)、公开接口、Worker 和[构建体积预算](../../config/bundle-budgets.json)。Worker 检查在 Bun 中执行，浏览器交互另行验证。
 
+## 专项结果
+
+| 核对目标         | 验收材料                                                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 编辑、文件和模板 | [编辑、数据与打印](editing-data-print-verification.md) · [原生 XLSX 和 XLSM](xlsx-compatibility-verification.md) · [本地目录与模板](local-documents.md)                         |
+| 大表和插件成本   | [生产浏览器交互与包体](office-interaction.md) · [Core 运算与样本](office-scale.md) · [观察者](office-observers.md) · [词典对照](review-dictionary-bundle.md)                    |
+| 保存、容量和内存 | [保存分段](office-storage.md) · [密集容量和分块试验](office-capacity.md) · [稀疏表长会话](browser-heap.md)                                                                      |
+| 权限、重连和回退 | [浏览器场景](../../scripts/regression/browser.md) · [选区隔离](../development/selection-plugin-sandbox.md) · [协作、冷备与后台执行](../../tools/collaboration-server/README.md) |
+
 ## 手工验收
 
 使用[工作区验收清单](sheet-runtime.md)逐项记录环境和结果。Excel、WPS 互操作需分别记录应用与版本、最小样本、操作及实际结果。涉及文件差异时对比原生导出和产品导出的 OOXML，再以目标应用重新打开复核。[历史报告](../archive/acceptance/)仅说明当次验证范围。

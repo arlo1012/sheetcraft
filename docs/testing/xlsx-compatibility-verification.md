@@ -12,6 +12,11 @@
 - [Web 导出回归](../../apps/web/src/tests/modules/workbook-xlsx/useWorkbookXlsxActions.test.ts)覆盖导出前确认、取消和独立副本下载。确认 XLSX 导入时，扩展丢失告警随本地记录及历史保存。另有专门回归覆盖自动保存、刷新、恢复历史、同 ID 替换、配额失败和损坏元数据。来源告警由本地记录独立管理，普通 JSON 仍按现有格式导入。[本地来源回归](../../apps/web/src/tests/modules/workbook-xlsx/useWorkbookXlsxActions/xlsx-origin.test.ts)
 - 隔离 Chrome 导入含合成工作表扩展的 XLSX 后刷新。IndexedDB 保留 V116 快照和独立告警字段，重新导出时仍显示扩展位置，确认后发起 `workbook-copy.xlsx` 下载。用于生成导入文件的磁盘样本 SHA-256 保持一致。
 
+### 补充的合成样本
+
+- [验证规则导出检查](../../packages/xlsx-io/src/tests/data-tools-metadata/validation-export-loss.test.ts)覆盖跨表和普通列表的相同区域及部分交叠、不同来源的同范围跨表规则、等效规则和含逗号的枚举。输出可能丢项、改变优先级或拆分枚举时，按工作表报告风险。告警能让用户取消导出，不能消除目标格式自身的差异。
+- 保持扩展命名空间不变，将 `3Triangles` 条件格式的前缀改成 `x14ac` 后可以读回。不能解析的其他前缀需报告来源。见[条件格式回归](../../packages/xlsx-io/src/tests/conditional-formatting-x14.test.ts)与[扩展回归](../../packages/xlsx-io/src/tests/native/worksheet-extensions.test.ts)。这两组补充场景尚未用 WPS 或 Excel 重新制样。
+
 ## A05 宏启用工作簿
 
 在 WPS 用文件格式 52 保存无 VBA 项目的 XLSM。只读打开 ZIP 可见宏启用工作簿内容类型，原件摘要与字节一致。普通导入入口给出宏内容阻断。合成样本加入不可执行的二进制替身，独立核对工作簿到 VBA 项目、项目到签名部件的关系和字节。仅改工作表的实验副本保持这些条目一致。该结果覆盖包结构，真实 VBA 运行与签名有效性尚待实测。XLSX 写入入口拒绝 XLSM 输出文件名。[包与输出防护回归](../../packages/xlsx-io/src/tests/native/xlsm-macro-associations.test.ts)
