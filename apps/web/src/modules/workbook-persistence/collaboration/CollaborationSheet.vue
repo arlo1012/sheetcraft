@@ -1,0 +1,457 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { Button } from "tdesign-vue-next/es/button";
+import { Input } from "tdesign-vue-next/es/input";
+import { Select } from "tdesign-vue-next/es/select";
+import { formatFormulaAddress, parseA1FormulaReference } from "@sheetcraft/core/formula";
+import {
+  createWorkbookEvaluator,
+  getCellContent,
+  getCellThreadedComments,
+  MAX_SHEET_COLUMNS,
+  MAX_SHEET_ROWS,
+  type CellAddress,
+  type Workbook,
+} from "@sheetcraft/core/workbook";
+import type {
+  CollaborationConflict,
+  CollaborationEdit,
+  CollaborationOperation,
+  CollaborationValue,
+} from "@sheetcraft/core/collaboration";
+import type { CollaborationPresence } from "../collaborationTransport";
+import { useCollaborationMessages } from "./messages";
+
+const props = defineProps<{
+  workbook: Workbook;
+  actorId: string;
+  operations: readonly CollaborationOperation[];
+  conflicts: readonly CollaborationConflict[];
+  presence: readonly CollaborationPresence[];
+  editable: boolean;
+  saving: boolean;
+  applyEdit(edit: CollaborationEdit): Promise<boolean>;
+}>();
+const emit = defineEmits<{ selection: [selection: CollaborationPresence["selection"]] }>();
+const messages = useCollaborationMessages();
+const sheetId = ref(props.workbook.activeSheetId);
+const selected = ref<CellAddress>({ row: 0, column: 0 });
+const addressText = ref("A1");
+const draft = ref("");
+const dirty = ref(false);
+const newer = ref(false);
+const reply = ref("");
+const parentId = ref("");
+const hasDraft = computed(() => dirty.value || Boolean(reply.value.trim()));
+const largeRow = 10;
+const largeColumn = 6;
+const sheet = computed(() => props.workbook.sheets.get(sheetId.value)!);
+const sheetItems = computed(() =>
+  [...props.workbook.sheets.values()]
+    .filter(({ properties }) => !properties.hidden)
+    .map(({ id, name }) => ({ value: id, label: name })),
+);
+const evaluator = computed(() => createWorkbookEvaluator(props.workbook, sheetId.value));
+const startRow = computed(() =>
+  Math.min(Math.floor(selected.value.row / largeRow) * largeRow, MAX_SHEET_ROWS - largeRow),
+);
+const startColumn = computed(() =>
+  Math.min(
+    Math.floor(selected.value.column / largeColumn) * largeColumn,
+    MAX_SHEET_COLUMNS - largeColumn,
+  ),
+);
+const rows = computed(() => Array.from({ length: largeRow }, (_, index) => startRow.value + index));
+const columns = computed(() =>
+  Array.from({ length: largeColumn }, (_, index) => startColumn.value + index),
+);
+const selectedContent = computed(() => getCellContent(sheet.value, selected.value));
+const comments = computed(() => getCellThreadedComments(sheet.value, selected.value) ?? []);
+const roots = computed(() => comments.value.filter((comment) => !comment.parentId));
+const undo = computed(() => {
+  const reversed = [...props.operations].reverse();
+  const undone = new Set(
+    reversed.flatMap(({ intent }) =>
+      intent.kind === "undo-write" ? [intent.sourceOperationId] : [],
+    ),
+  );
+  return reversed.find(
+    ({ actorId, id, intent }) =>
+      actorId === props.actorId &&
+      !undone.has(id) &&
+      (intent.kind === "restore-write" || intent.kind === "write-cell"),
+  );
+});
+
+function rawValue(): string {
+  const content = selectedContent.value;
+  if (content?.kind === "formula") return content.formula.source;
+  return content?.kind === "literal" ? String(content.value) : "";
+}
+
+function cellValue(row: number, column: number): string {
+  const value = evaluator.value.getComputedValue({ row, column });
+  return typeof value === "object" ? (value?.code ?? "") : String(value);
+}
+
+function peers(row: number, column: number): readonly string[] {
+  return props.presence
+    .filter(
+      ({ selection }) =>
+        selection.sheetId === sheetId.value && selection.row === row && selection.column === column,
+    )
+    .map(({ actorId }) => actorId);
+}
+
+function selectCell(address: CellAddress, nextSheet = sheetId.value): void {
+  if (hasDraft.value || props.saving) return;
+  sheetId.value = nextSheet;
+  selected.value = address;
+  addressText.value = formatFormulaAddress(address);
+  dirty.value = false;
+  newer.value = false;
+  draft.value = rawValue();
+  parentId.value = "";
+  reply.value = "";
+  emit("selection", { sheetId: nextSheet, ...address });
+}
+
+function discardDraft(): void {
+  dirty.value = false;
+  newer.value = false;
+  draft.value = rawValue();
+  reply.value = "";
+}
+
+function jump(): void {
+  const parsed = parseA1FormulaReference(addressText.value.trim());
+  if (parsed) selectCell({ row: parsed.row, column: parsed.column });
+  else addressText.value = formatFormulaAddress(selected.value);
+}
+
+function pageRows(delta: number) {
+  selectCell({
+    ...selected.value,
+    row: Math.max(0, Math.min(MAX_SHEET_ROWS - 1, startRow.value + delta * largeRow)),
+  });
+}
+
+function displayValue(value: CollaborationValue): string {
+  if (value.kind === "blank") return messages.value.blank;
+  return value.kind === "reference" ? `=${value.reference.source.text}` : String(value.value);
+}
+
+async function write(): Promise<void> {
+  if (!dirty.value || newer.value) return;
+  const target = { sheetId: sheetId.value, address: selected.value };
+  const text = draft.value;
+  let edit: CollaborationEdit;
+  if (text.startsWith("=")) edit = { ...target, kind: "write-reference", source: text };
+  else {
+    const value = text.startsWith("'")
+      ? text.slice(1)
+      : /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)
+        ? Number(text)
+        : text;
+    edit = { ...target, kind: "write-cell", value: text === "" ? null : value };
+  }
+  if (await props.applyEdit(edit)) {
+    dirty.value = false;
+    newer.value = false;
+  }
+}
+
+async function sendReply(): Promise<void> {
+  if (!parentId.value || !reply.value.trim()) return;
+  if (
+    await props.applyEdit({
+      kind: "threaded-comment-reply",
+      sheetId: sheetId.value,
+      address: selected.value,
+      parentId: parentId.value,
+      displayName: props.actorId,
+      text: reply.value,
+      createdAt: new Date().toISOString(),
+    })
+  )
+    reply.value = "";
+}
+
+watch(
+  () => props.operations.length,
+  () => {
+    if (dirty.value && !props.saving) newer.value = true;
+    else if (!dirty.value) draft.value = rawValue();
+  },
+);
+selectCell(selected.value);
+</script>
+
+<template>
+  <div class="collaboration-sheet">
+    <div class="collaboration-sheet__tools">
+      <Select
+        :value="sheetId"
+        :options="sheetItems"
+        :disabled="hasDraft || saving"
+        :aria-label="messages.sheet"
+        @change="(value) => selectCell({ row: 0, column: 0 }, String(value))"
+      />
+      <Input
+        v-model="addressText"
+        :aria-label="messages.cell"
+        :disabled="hasDraft || saving"
+        @enter="jump"
+      />
+      <Button variant="outline" :disabled="hasDraft || saving" @click="jump">{{
+        messages.go
+      }}</Button>
+    </div>
+    <div class="collaboration-sheet__table">
+      <table :aria-label="sheet.name">
+        <thead>
+          <tr>
+            <th scope="col"></th>
+            <th v-for="column in columns" :key="column" scope="col">
+              {{ formatFormulaAddress({ row: 0, column }).slice(0, -1) }}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in rows" :key="row">
+            <th scope="row">{{ row + 1 }}</th>
+            <td v-for="column in columns" :key="column">
+              <button
+                type="button"
+                :aria-label="`${formatFormulaAddress({ row, column })} ${cellValue(row, column)}`"
+                :aria-pressed="selected.row === row && selected.column === column"
+                :title="
+                  peers(row, column).length
+                    ? `${messages.otherEditors}: ${peers(row, column).join(', ')}`
+                    : undefined
+                "
+                @click="selectCell({ row, column })"
+              >
+                {{ cellValue(row, column)
+                }}<span v-if="peers(row, column).length" class="collaboration-sheet__peers">{{
+                  peers(row, column).join(", ")
+                }}</span>
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="collaboration-sheet__tools">
+      <Button
+        size="small"
+        variant="text"
+        :disabled="startRow === 0 || hasDraft || saving"
+        @click="pageRows(-1)"
+        >{{ messages.previous }}</Button
+      >
+      <Button
+        size="small"
+        variant="text"
+        :disabled="rows.at(-1) === MAX_SHEET_ROWS - 1 || hasDraft || saving"
+        @click="pageRows(1)"
+        >{{ messages.next }}</Button
+      >
+    </div>
+    <div v-if="editable || dirty" class="collaboration-sheet__tools">
+      <Input
+        :value="draft"
+        :label="messages.value"
+        :disabled="saving || !editable"
+        @change="
+          (value) => {
+            draft = String(value);
+            dirty = true;
+          }
+        "
+        @enter="write"
+      />
+      <Button
+        v-if="editable"
+        theme="primary"
+        :disabled="!dirty || newer || saving"
+        @click="write"
+        >{{ messages.write }}</Button
+      >
+      <Button
+        v-if="editable"
+        variant="outline"
+        :disabled="saving || hasDraft"
+        @click="applyEdit({ kind: 'write-cell', sheetId, address: selected, value: null })"
+        >{{ messages.clear }}</Button
+      >
+      <Button v-if="hasDraft" variant="text" :disabled="saving" @click="discardDraft">{{
+        messages.discard
+      }}</Button>
+      <span v-if="dirty" role="status">{{ messages.unsaved }}</span>
+    </div>
+    <div v-if="editable && newer" role="status">
+      {{ messages.newer }}
+      <Button variant="text" @click="newer = false">{{ messages.review }}</Button>
+    </div>
+    <div v-if="editable" class="collaboration-sheet__tools">
+      <Button
+        variant="outline"
+        :disabled="saving || hasDraft"
+        @click="applyEdit({ kind: 'insert-rows', sheetId, index: selected.row, count: 1 })"
+        >{{ messages.insert }}</Button
+      >
+      <Button
+        variant="outline"
+        theme="danger"
+        :disabled="saving || hasDraft"
+        @click="applyEdit({ kind: 'delete-rows', sheetId, index: selected.row, count: 1 })"
+        >{{ messages.delete }}</Button
+      >
+      <Button
+        v-if="undo"
+        variant="text"
+        :disabled="saving || dirty"
+        @click="applyEdit({ kind: 'undo-write', sourceOperationId: undo.id })"
+        >{{ messages.undo }}</Button
+      >
+    </div>
+    <section v-if="comments.length" class="collaboration-sheet__section">
+      <h3>{{ messages.comments }}</h3>
+      <ul>
+        <li v-for="comment in comments" :key="comment.id">
+          {{
+            workbook.persons?.find(({ id }) => id === comment.personId)?.displayName ??
+            comment.personId
+          }}
+          · {{ comment.text }}
+        </li>
+      </ul>
+      <div v-if="editable" class="collaboration-sheet__tools">
+        <Select
+          v-model="parentId"
+          :placeholder="messages.thread"
+          :aria-label="messages.thread"
+          :options="roots.map(({ id, text }) => ({ value: id, label: text }))"
+        />
+        <Input v-model="reply" :aria-label="messages.reply" @enter="sendReply" />
+        <Button
+          variant="outline"
+          :disabled="!parentId || !reply.trim() || saving"
+          @click="sendReply"
+          >{{ messages.reply }}</Button
+        >
+      </div>
+    </section>
+    <section v-if="conflicts.length" class="collaboration-sheet__section">
+      <h3>{{ messages.conflict }}</h3>
+      <div
+        v-for="conflict in conflicts"
+        :key="
+          conflict.kind === 'concurrent-writes'
+            ? conflict.visibleOperationId
+            : conflict.candidate.id
+        "
+        class="collaboration-sheet__section"
+      >
+        <strong>{{
+          messages[conflict.kind === "concurrent-writes" ? "concurrent" : "deleted"]
+        }}</strong>
+        <div
+          v-for="candidate in conflict.kind === 'concurrent-writes'
+            ? conflict.candidates
+            : [conflict.candidate]"
+          :key="candidate.id"
+          class="collaboration-sheet__tools"
+        >
+          <span
+            >{{ candidate.actorId }} · {{ candidate.replicaId }} ·
+            {{ displayValue(candidate.value) }}</span
+          >
+          <Button
+            v-if="editable"
+            variant="text"
+            :disabled="saving || dirty"
+            @click="
+              applyEdit({
+                kind: 'restore-write',
+                sheetId,
+                address: selected,
+                sourceOperationId: candidate.id,
+              })
+            "
+            >{{ messages.restore }}</Button
+          >
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped lang="scss">
+.collaboration-sheet {
+  display: grid;
+  gap: 12px;
+}
+.collaboration-sheet__tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.collaboration-sheet__tools :deep(.t-input__wrap),
+.collaboration-sheet__tools :deep(.t-select__wrap) {
+  width: auto;
+  min-width: 100px;
+  flex: 1 1 120px;
+}
+.collaboration-sheet__table {
+  overflow: auto;
+}
+table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+th,
+td {
+  border: 1px solid var(--td-border-level-1-color);
+}
+th {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  background: var(--td-bg-color-container-hover);
+}
+th:first-child {
+  width: 58px;
+}
+td button {
+  display: block;
+  width: 100%;
+  min-height: 30px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: start;
+}
+td button[aria-pressed="true"] {
+  outline: 2px solid var(--td-brand-color);
+  outline-offset: -2px;
+}
+.collaboration-sheet__peers {
+  margin-inline-start: 4px;
+  color: var(--td-brand-color);
+  font-size: 11px;
+}
+.collaboration-sheet__section {
+  display: grid;
+  gap: 6px;
+  h3,
+  ul {
+    margin: 0;
+  }
+}
+</style>
