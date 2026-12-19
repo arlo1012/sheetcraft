@@ -32,6 +32,7 @@ node scripts/regression/browser.mjs --benchmark sparse
 node scripts/regression/browser.mjs --benchmark formula --plugin off
 node scripts/regression/browser.mjs --benchmark formula --plugin active
 node scripts/regression/browser.mjs --benchmark formula --plugin stopped
+node scripts/regression/browser.mjs --benchmark formula --long
 ```
 
 剪贴板场景在临时页面中用 `ClipboardEvent` 和 `DataTransfer` 检查公式、TSV 和撤销重做。脚本禁用系统剪贴板访问。Excel 和 WPS 的跨应用粘贴另行验收。
@@ -39,6 +40,8 @@ node scripts/regression/browser.mjs --benchmark formula --plugin stopped
 性能报告默认写入 `test-results/performance/<样本>/report.json`。台账和公式表各 10 万行、8 列，公式表含 20 万个公式和一条条件格式。稀疏表跨 100 万行，实际填充 1,000 行。生成数据及写入初始快照在计时前完成。报告包含设备、浏览器、构建资产、运行时仓库版本、工作区是否有未提交变更、样本摘要、冷启动与重开时间。
 
 预热时核对 H1 的联动计算和撤销。每轮 100 次原生按键，共 5 轮。每次都核对上一次提交值。每轮结束等待本地保存，核对 H1。最后滚动并重开验证。编辑从捕获 Enter 到第二次动画帧回调，近似上一次绘制完成的上限。保存等待包含剩余防抖和轮询时间。滚动长帧按超过 33.34 毫秒统计。堆内存每 10 次编辑及每轮结束采样，另记轮间主动回收后的值，不能代表进程真实内存峰值。
+
+需要核对长会话时加 `--long`。脚本改为 15 轮，共 1,500 次输入，逐轮记录主动回收后的堆用量、文档数、节点数与事件监听器数，默认存到 `test-results/performance/long/` 下。常规五轮报告保持独立。
 
 脚本通过表示场景和结果校验成功。对比相同样本摘要、相同机器上各轮 p95、长帧比例、保存时间和堆内存趋势。若 `retainedHeapGrewEveryRound` 为真，先检查历史栈和资源释放。四核、8 GB、集显机器上的目标仍须单独测试。
 

@@ -49,7 +49,7 @@ function observeScroll() {
   requestAnimationFrame(tick);
 }
 
-export function prepareBenchmark(workload, report, pluginState, outDir) {
+export function prepareBenchmark(workload, report, pluginState, outDir, long = false) {
   const release =
     pluginState &&
     JSON.parse(readFileSync(join(outDir, "extensions/proofreading/release.json"), "utf8"));
@@ -68,11 +68,11 @@ export function prepareBenchmark(workload, report, pluginState, outDir) {
   report.fixture = description;
   return {
     plugin: serveFixture(json),
-    run: (send, url, info) => runBenchmark(send, url, info, pluginState, release),
+    run: (send, url, info) => runBenchmark(send, url, info, pluginState, release, long),
   };
 }
 
-async function runBenchmark(send, url, report, pluginState, release) {
+async function runBenchmark(send, url, report, pluginState, release, long) {
   async function evaluate(expression) {
     const { result, exceptionDetails } = await send("Runtime.evaluate", {
       expression,
@@ -149,7 +149,8 @@ async function runBenchmark(send, url, report, pluginState, release) {
   await evaluate(`(${observeInput})()`);
   report.rounds = [];
   let previous = "1";
-  for (let round = 0; round < 5; round++) {
+  const rounds = long ? 15 : 5;
+  for (let round = 0; round < rounds; round++) {
     for (let i = 0; i < 100; i++) {
       const next = i % 2 ? "4" : "7";
       await edit(next, previous);
@@ -168,7 +169,8 @@ async function runBenchmark(send, url, report, pluginState, release) {
     const usedHeapBytes = await sampleMemory();
     await send("HeapProfiler.collectGarbage");
     const retainedHeapBytes = await sampleMemory();
-    report.rounds.push({ ...summary, saveWaitMs, usedHeapBytes, retainedHeapBytes });
+    const dom = long ? await send("Memory.getDOMCounters") : undefined;
+    report.rounds.push({ ...summary, saveWaitMs, usedHeapBytes, retainedHeapBytes, dom });
     console.log(
       `Round ${round + 1}: p95=${summary.p95Ms.toFixed(1)}ms; save wait=${saveWaitMs.toFixed(1)}ms`,
     );

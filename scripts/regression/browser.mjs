@@ -11,6 +11,7 @@ const { values } = parseArgs({
     "out-dir": { type: "string" },
     "build-dir": { type: "string" },
     benchmark: { type: "string" },
+    long: { type: "boolean" },
     plugin: { type: "string" },
     clipboard: { type: "boolean" },
     extensions: { type: "boolean" },
@@ -21,6 +22,7 @@ const { values } = parseArgs({
 });
 if (values.benchmark !== undefined && !/^(ledger|formula|sparse)$/.test(values.benchmark))
   throw new Error("Expected --benchmark ledger, formula or sparse");
+if (values.long && !values.benchmark) throw new Error("Expected --benchmark together with --long");
 const selected = [
   "benchmark",
   "clipboard",
@@ -38,7 +40,10 @@ if (
 const output = resolve(
   values["out-dir"] ??
     (values.benchmark
-      ? "test-results/performance/" + (values.plugin ? values.plugin + "/" : "") + values.benchmark
+      ? "test-results/performance/" +
+        (values.long ? "long/" : "") +
+        (values.plugin ? values.plugin + "/" : "") +
+        values.benchmark
       : "test-results/regression/" + (selected[0] ?? "browser")),
 );
 const root = fileURLToPath(new URL("../../apps/web/", import.meta.url));
@@ -65,6 +70,7 @@ async function run() {
       report,
       values.plugin,
       outDir,
+      values.long,
     );
   if (values.extensions)
     scenario = (await import("./browser-extensions.mjs")).prepareExtensionTest(outDir);
