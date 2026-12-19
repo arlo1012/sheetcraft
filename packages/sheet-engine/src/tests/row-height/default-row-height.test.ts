@@ -33,6 +33,31 @@ function input(defaultRowHeight?: number): AutoRowHeightInput {
 }
 
 describe("sheet-owned automatic row-height baseline", () => {
+  test("a projection that already fits skips fallback formatting and can become tall again", () => {
+    const calculator = createAutoRowHeightCalculator(measurer);
+    const changedCells = [{ row: 0, column: 0 }];
+    let result: string | number = 7;
+    const getCellStyle = vi.fn(() => undefined);
+    const formatValue = vi.fn(() => "fallback\ntext");
+    const layout: AutoRowHeightInput = {
+      ...input(),
+      cells: new Map([["0:0", { content: { kind: "formula", formula: { source: "=B1" } } }]]),
+      getComputedValue: () => result,
+      formatPresentation: (_address, _cell, value) =>
+        typeof value === "number" ? null : { text: String(value) },
+      getCellStyle,
+      formatValue,
+    };
+    expect(calculator.reconcile(layout).size).toBe(0);
+    expect(getCellStyle).not.toHaveBeenCalled();
+    result = "first\nsecond";
+    expect(calculator.reconcileIncremental(layout, { changedCells }).get(0)).toBeGreaterThan(24);
+    result = 8;
+    expect(calculator.reconcileIncremental(layout, { changedCells }).size).toBe(0);
+    expect(getCellStyle).toHaveBeenCalledTimes(1);
+    expect(formatValue).not.toHaveBeenCalled();
+  });
+
   test("keeps legacy callers at 24 and uses 20 for short and empty text", () => {
     expect(measureWrappedCellHeight("a", 96, font, measurer)).toBe(24);
     expect(measureWrappedCellHeight("a", 96, font, measurer, true, 20)).toBe(20);

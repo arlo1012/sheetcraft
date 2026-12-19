@@ -82,6 +82,15 @@ export function conditionalFormatsAffectRowHeight(sheet: Sheet): boolean {
   );
 }
 
+export function plainSingleLinesFitDefaultHeight(sheet: Sheet): boolean {
+  return (
+    !sheet.tables?.length &&
+    !sheet.duplicateRules?.length &&
+    !conditionalFormatsAffectRowHeight(sheet) &&
+    getDefaultRowHeight(sheet) >= DEFAULT_ROW_HEIGHT
+  );
+}
+
 export type SheetMutationDelta = {
   fromRevision: number;
   toRevision: number;
@@ -142,11 +151,7 @@ function buildDisplay(
   const hasTables = Boolean(options.sheet.tables?.length);
   const hasDuplicates = Boolean(options.sheet.duplicateRules?.length);
   const hasConditionalFormats = Boolean(options.sheet.conditionalFormats?.length);
-  const supportsSparseHeightCells =
-    !hasTables &&
-    !hasDuplicates &&
-    !conditionalFormatsAffectRowHeight(options.sheet) &&
-    getDefaultRowHeight(options.sheet) >= DEFAULT_ROW_HEIGHT;
+  const supportsSparseHeightCells = plainSingleLinesFitDefaultHeight(options.sheet);
 
   const prevCache = previous ? snapshotCache.get(previous) : undefined;
   const isReuse = Boolean(options.reuse && previous && prevCache);

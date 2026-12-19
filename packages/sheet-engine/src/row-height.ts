@@ -55,12 +55,12 @@ export type AutoRowHeightInput = {
    * same presentation text as their rendered cell layer.
    */
   formatValue?: (address: CellAddress, cell: Readonly<Cell>, value: FormulaValue) => string;
-  /** Formatted display text and projected font runs, shared with the rendered cell layer. */
+  /** Return the displayed text and runs, or null when the current value fits the row floor. */
   formatPresentation?: (
     address: CellAddress,
     cell: Readonly<Cell>,
     value: FormulaValue,
-  ) => CellTextDocument;
+  ) => CellTextDocument | null;
   /** Display-only table/theme/rule formatting, without changing stored cells. */
   getCellStyle?: (address: CellAddress, cell: Readonly<Cell>) => Readonly<CellStyle> | undefined;
   columnWidths: ReadonlyMap<number, number>;
@@ -567,8 +567,10 @@ function measureEligibleCellHeight(
 ): number | null {
   if (cell.content?.kind === "image") return null;
   const value = input.getComputedValue(address, cell);
+  const presentation = input.formatPresentation?.(address, cell, value);
+  if (presentation === null) return null;
   const textDocument =
-    input.formatPresentation?.(address, cell, value) ??
+    presentation ??
     (() => {
       const text =
         input.formatValue?.(address, cell, value) ?? formatComputedValueForDisplay(value);

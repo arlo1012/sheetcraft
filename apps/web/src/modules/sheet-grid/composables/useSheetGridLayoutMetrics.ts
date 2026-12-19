@@ -38,6 +38,7 @@ import { createSheetRenderFrame } from "../../sheet-rendering/sheet-render-frame
 import {
   conditionalFormatsAffectRowHeight,
   getSnapshotFormulaAddresses,
+  plainSingleLinesFitDefaultHeight,
   useSheetDisplaySnapshot,
   type SheetDisplaySnapshot,
   type SheetMutationDelta,
@@ -487,17 +488,21 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
       }
     }
 
+    const plainLinesFit = plainSingleLinesFitDefaultHeight(sheet);
     const autoHeightInput: AutoRowHeightInput = {
       cells: snapshot.autoRowHeightCells,
       getComputedValue: snapshot.getComputedValue,
       formatPresentation: (address, cell, value) =>
-        getCellValuePresentationForGrid(
-          value,
-          snapshot.getCellStyle(address),
-          currentLocale,
-          currentDateSystem,
-          cell.content,
-        ),
+        // Keep formula addresses in the height index. Their next result may contain newlines.
+        plainLinesFit && typeof value === "number" && !cell.style && !cell.namedStyle
+          ? null
+          : getCellValuePresentationForGrid(
+              value,
+              snapshot.getCellStyle(address),
+              currentLocale,
+              currentDateSystem,
+              cell.content,
+            ),
       getCellStyle: snapshot.getCellStyle,
       columnWidths: effectiveColumnWidths.value,
       defaultColumnWidth:

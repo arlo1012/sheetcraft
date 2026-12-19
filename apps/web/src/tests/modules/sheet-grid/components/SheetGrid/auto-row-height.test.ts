@@ -31,9 +31,12 @@ function renderedRowHeight(
 }
 
 describe("SheetGrid automatic row height", () => {
-  test("consumes a shared display revision atomically during synchronous geometry updates", async () => {
+  test.each([
+    { mode: "a wrapped formula", sourceRow: 0, input: "wrapped ".repeat(12) },
+    { mode: "a numeric formula becoming multiline", sourceRow: 1, input: "first\nsecond" },
+  ])("updates $mode atomically with a shared display revision", async ({ sourceRow, input }) => {
     let controller!: ReturnType<typeof useSpreadsheetWorkspaceController>;
-    const source = { row: 0, column: 0 };
+    const source = { row: sourceRow, column: 0 };
     const host = defineComponent({
       setup() {
         const c = (controller = useSpreadsheetWorkspaceController({
@@ -47,11 +50,22 @@ describe("SheetGrid automatic row height", () => {
             { row, column: 1 },
             {
               kind: "formula",
-              formula: { source: `=A${row + 1}` },
+              formula: { source: `=A${row === 0 ? sourceRow + 1 : row + 1}` },
             },
           );
         }
-        setCellStyle(sheet, { row: 0, column: 1 }, { wrapText: true });
+        const b1 = { row: 0, column: 1 };
+        if (sourceRow === 0) setCellStyle(sheet, b1, { wrapText: true });
+        else
+          sheet.conditionalFormats = [
+            {
+              id: "plain-fill",
+              anchor: b1,
+              ranges: [{ start: b1, end: b1 }],
+              condition: { kind: "cellValue", operator: "greaterThan", value: 0 },
+              style: { fillColor: "#FDE68A" },
+            },
+          ];
         const display = useSheetDisplaySnapshot({
           getSheet: () => sheet,
           getEvaluator: () => c.activeSheetEvaluator.value,
@@ -83,7 +97,7 @@ describe("SheetGrid automatic row height", () => {
       const grid = wrapper.getComponent(SheetGrid);
       const height = () => renderedRowHeight(grid as never, 0);
       expect(height()).toBe(DEFAULT_ROW_HEIGHT);
-      expect(controller.commitCell({ address: source, input: "wrapped ".repeat(12) })).toBe(true);
+      expect(controller.commitCell({ address: source, input })).toBe(true);
       const read = vi.spyOn(controller.activeSheetEvaluator.value, "getComputedValue");
       await nextTick();
       expect(height()).toBeGreaterThan(DEFAULT_ROW_HEIGHT);
