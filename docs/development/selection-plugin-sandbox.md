@@ -23,6 +23,41 @@ try {
 
 [模块入口](../../apps/web/src/modules/plugin-sandbox/index.ts)导出[统计示例](../../apps/web/src/modules/plugin-sandbox/selection-statistics-example.ts)和[截断预览示例](../../apps/web/src/modules/plugin-sandbox/selection-truncate-example.ts)。清单最多 4096 UTF-8 字节，清单和消息协议分别检查版本。每个实例同一时刻只运行一次，每个 iframe 只接受一条已握手的请求。默认运行期限为 2.5 秒，宿主最多可配置 5 秒。完成、超时、取消、协议错误或禁用时均关闭端口并移除 iframe。异常只向宿主返回固定错误码。
 
+## 安装、授权与回退
+
+打开「文件 → 扩展管理 → 选区插件」，可选内置示例或导入本机 UTF-8 JSON。以下清单可保存为 `statistics.json`。
+
+```json
+{
+  "format": "sheetcraft.selection-plugin",
+  "manifestVersion": 1,
+  "id": "office.totals",
+  "version": "1.0.0",
+  "name": "汇总",
+  "permissions": ["selection:read:numbers"],
+  "program": { "kind": "statistics", "metrics": ["count", "sum"] }
+}
+```
+
+| 清单 / 通信协议    | 程序与唯一权限                            | 插件收到的输入       | 宿主允许的结果                         |
+| ------------------ | ----------------------------------------- | -------------------- | -------------------------------------- |
+| 1 / 1              | `statistics` + `selection:read:numbers`   | 一次数字副本         | 声明的统计指标                         |
+| 1 / 1              | `truncate` + `selection:preview:truncate` | 固定意图，不含单元格 | 去小数的变更预览，用户另行确认整批写入 |
+| 未知版本或额外字段 | 拒绝安装或中止握手                        | 无                   | 无                                     |
+
+1. 核对名称、ID、版本、权限及统计指标，再确认安装。安装用合成数字预检。每个浏览器来源最多存 12 个声明，每个 ID 可保留一个上一版。插件名称和 ID 由作者自报，不代表发行人身份认证。
+2. 在同一工作表连续选中 1–100 个普通数字，排除隐藏行列、筛选、保护、合并及复杂单元格。点「授权并统计」或「预览取整」。例如 `3.75` 和 `-2.1` 将分别变为 `3` 和 `-2`。关闭、切换任务或点停止会丢弃预览。授权最长 60 秒，提交时重新检查版本和选区，成功后可一次撤销。
+3. 更新时导入相同 ID 的新清单。若要试用取整，把以上版本改为 `2.0.0`，权限改为 `["selection:preview:truncate"]`，程序改为 `{"kind":"truncate"}`。升级与回退均须重新确认，权限变化会显示警告。预检或存储失败保留旧版。卸载同时移除上一版。
+4. 浏览器只保留声明，授权和单元格内容不随插件持久化。其他标签修改插件库时，重新打开扩展管理再操作。版本比对可拦截已知旧状态，不能保证多个标签同时写入 localStorage 的原子性。
+
+## 部署与 CSP
+
+隔离页继承宿主的内容安全策略。若宿主已限制内联脚本，在构建工作目录用下列命令计算随此版本发布的[固定解释器](../../apps/web/src/modules/plugin-sandbox/interpreter.js)哈希，将输出作为一个来源添加到现有的 `script-src`，如另设 `script-src-elem` 则同时核对。保留其他来源限制，勿添加通用的内联脚本许可。解释器更新后需复核内容并同步更新哈希。阻止脚本或子帧时安装超时，文档仍可用。
+
+```powershell
+node --input-type=module -e "import {selectionScriptHash} from './scripts/regression/browser-extensions.mjs'; console.log(selectionScriptHash())"
+```
+
 ## 浏览器隔离依据
 
 - iframe 使用可信固定 `srcdoc` 和 `sandbox="allow-scripts"`。未授予 `allow-same-origin`，因此子文档采用不透明来源，默认沙箱也限制顶层导航和新窗口。解释器内部没有导航指令、链接、第三方代码或动态 HTML。该设计依赖解释器保持可信，浏览器沙箱并不把所有形式的 iframe 自导航变成不可能。 [HTML iframe 沙箱](https://html.spec.whatwg.org/multipage/iframe-embed-object.html#attr-iframe-sandbox) [HTML 导航算法](https://html.spec.whatwg.org/multipage/browsing-the-web.html#preventing-navigation)

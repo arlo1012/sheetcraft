@@ -2,7 +2,81 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readGrid, waitForGrid } from "./browser-grid.mjs";
+import { checkCell, press, readGrid, waitForGrid } from "./browser-grid.mjs";
+
+async function exerciseSelectionPlugin(step) {
+  const find = (selector) => document.querySelector(selector);
+  const until = async (predicate, name) => {
+    const deadline = performance.now() + 6500;
+    do {
+      if (predicate()) return;
+      await new Promise((r) => setTimeout(r, 20));
+    } while (performance.now() < deadline);
+    throw new Error(
+      "Selection plug-in timed out at " + name + ": " + find("[data-selection-plugins]")?.innerText,
+    );
+  };
+  const click = async (selector) => {
+    await until(() => find(selector) && !find(selector).disabled, selector);
+    find(selector).click();
+  };
+  const item = '[data-installed-plugin="selection-statistics"]';
+  if (step === "install") {
+    await click('[data-plugin-example="statistics"]');
+    await click("[data-plugin-install]");
+    await until(() => find(item), "statistics");
+    await click(item + " [data-plugin-run]");
+    await until(() => find("[data-plugin-results]"), "statistics result");
+    return [...document.querySelectorAll("[data-plugin-results] dd")].map((el) => el.textContent);
+  }
+  if (step === "upgrade") {
+    const manifest = {
+      format: "sheetcraft.selection-plugin",
+      manifestVersion: 1,
+      id: "selection-statistics",
+      version: "2.0.0",
+      name: "Controlled preview",
+      permissions: ["selection:preview:truncate"],
+      program: { kind: "truncate" },
+    };
+    const file = find("[data-plugin-file]");
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File([JSON.stringify(manifest)], "local.json", { type: "application/json" }),
+    );
+    file.files = transfer.files;
+    file.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => find('[data-selection-plugins] [role="alert"]'), "permission change");
+    if (find(item).textContent.includes("2.0.0"))
+      throw new Error("New permissions became active before consent");
+    await click("[data-plugin-install]");
+    await until(() => find(item).textContent.includes("2.0.0"), "upgrade");
+    await click(item + " [data-plugin-run]");
+    await until(() => find("[data-plugin-diff]"), "review");
+    return find("[data-plugin-diff]").textContent;
+  }
+  if (step === "commit") {
+    await click("[data-plugin-approve]");
+    await until(() => !find("[data-plugin-diff]"), "approval");
+    await click(item + " [data-plugin-revert]");
+    await click("[data-plugin-install]");
+    await until(() => find(item).querySelector("strong").textContent.includes("1.0.0"), "rollback");
+    await click(item + " [data-plugin-remove]");
+    await until(() => !find(item), "uninstall");
+    return document.querySelectorAll('iframe[sandbox="allow-scripts"]').length;
+  }
+}
+
+// srcdoc inherits the host policy. Only this reviewed, fixed interpreter may run inline.
+export function selectionScriptHash() {
+  const source = readFileSync(
+    new URL("../../apps/web/src/modules/plugin-sandbox/interpreter.js", import.meta.url),
+    "utf8",
+  );
+  return (
+    "'sha256-" + createHash("sha256").update(source.replace(/\r\n?/g, "\n")).digest("base64") + "'"
+  );
+}
 
 export function countWorkers() {
   const NativeWorker = Worker;
@@ -103,6 +177,7 @@ export function prepareExtensionTest(outDir) {
   };
   let state = "original";
   return {
+    scriptHash: selectionScriptHash(),
     plugin: {
       name: "local-proofreading-upgrade",
       configurePreviewServer(server) {
@@ -151,6 +226,39 @@ export function prepareExtensionTest(outDir) {
       await step("disable", 0, 2, version);
       await step("enable", 1, 3, version);
       await step("remove", 0, 3);
+      await step("close", 0, 3);
+      const read = () => evaluate(`(${readGrid})()`);
+      const { grid } = await read();
+      const clickFirst = async () => {
+        for (const type of ["mousePressed", "mouseReleased"])
+          await send("Input.dispatchMouseEvent", {
+            type,
+            button: "left",
+            clickCount: 1,
+            x: grid.x + grid.w / 2,
+            y: grid.y + grid.h / 2,
+          });
+      };
+      await clickFirst();
+      await press(send, "3");
+      await send("Input.insertText", { text: ".75" });
+      await press(send, "Enter");
+      await clickFirst();
+      checkCell(await read(), "A1", "3.75");
+      await step("open", 0, 3);
+      const plugin = (name) => evaluate(`(${exerciseSelectionPlugin})("${name}")`);
+      assert.deepEqual(await plugin("install"), ["1", "3.75", "3.75", "3.75", "3.75"]);
+      assert.match(await plugin("upgrade"), /A1.*3\.75.*→ 3/);
+      checkCell(await read(), "A1", "3.75");
+      assert.equal(await plugin("commit"), 0);
+      report.steps.push(
+        "Verify isolated statistics, permission upgrade, approved preview, rollback and uninstall",
+      );
+      await step("close", 0, 3);
+      await clickFirst();
+      checkCell(await read(), "A1", "3");
+      await press(send, "z", 2);
+      checkCell(await read(), "A1", "3.75");
     },
   };
 }

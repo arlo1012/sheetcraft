@@ -7,11 +7,14 @@ import { Button } from "tdesign-vue-next/es/button";
 import { Switch } from "tdesign-vue-next/es/switch";
 import DialogFooter from "../../shared/dialog/DialogFooter.vue";
 import { useAppI18n } from "../../shared/i18n";
+import WorkspaceSelectionPlugins from "./WorkspaceSelectionPlugins.vue";
+import type { OpenPluginSelection } from "../selection-plugin-library";
 import type { useProofreadingExtension } from "../../modules/text-proofreading/useProofreadingExtension";
 import type { useTextReviewExtension } from "../../modules/review-tools/useTextReviewExtension";
 
 const props = defineProps<{
   layout: ReturnType<typeof useWorkspaceLayout>;
+  openPluginSelection: OpenPluginSelection;
   review: Pick<ReturnType<typeof useTextReviewExtension>, "enabled" | "setEnabled">;
   proof: ReturnType<typeof useProofreadingExtension>;
 }>();
@@ -152,6 +155,7 @@ onScopeDispose(() => {
           </template>
         </div>
       </section>
+      <WorkspaceSelectionPlugins :open-selection="openPluginSelection" />
     </div>
     <template #footer>
       <DialogFooter

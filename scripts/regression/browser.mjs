@@ -165,7 +165,8 @@ async function run() {
         cors: false,
         headers: {
           "Content-Security-Policy":
-            "default-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:",
+            "default-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:" +
+            (scenario?.scriptHash ? "; script-src 'self' blob: " + scenario.scriptHash : ""),
         },
       },
     });

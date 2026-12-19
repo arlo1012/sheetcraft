@@ -48,6 +48,8 @@ node scripts/regression/browser.mjs --benchmark formula --plugin stopped
 
 该场景从「文件 → 扩展管理」安装本站校对包，在本地预览服务中模拟先损坏、再正确的更新。宿主构建保持不变。逐次核对版本及校对 Worker 数量，损坏包不得启动，成功切换后只保留一个，停用及卸载后恢复到零。测试不会改写磁盘上的发布包。发布和回退流程见[校对算法发布指南](../extensions/README.md)。
 
+同一场景还会在 A1 输入 `3.75`，安装隔离统计示例，从 JSON 选择同 ID 的取整版本，核对权限变更、确认前数值不变、确认后变为 `3`、回退、卸载、隔离页清理和一次撤销。预览服务器只为该场景添加[固定解释器的 CSP 哈希](../../docs/development/selection-plugin-sandbox.md)。
+
 ## AI 选区授权与一次撤销
 
 运行 `node scripts/regression/browser.mjs --assistant`，在隔离浏览器中编辑 A1、B1，进入「文件 → AI 表格助手 → 清洗文本」。预览服务只在本机提供固定的测试应答。检查发送前请求数为零，发送后只含已确认的 A1 文本，第二次确认之前没有写入。应答 `=B1` 必须按普通文本落地。一次撤销后 A1、B1 均恢复到原值。报告在 `test-results/regression/assistant/report.json`，不记录请求头或模型密钥。

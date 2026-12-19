@@ -2,6 +2,7 @@
 import { defineAsyncComponent, onErrorCaptured } from "vue";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { useWorkspaceLayout } from "../composables/useWorkspaceLayout";
+import type { OpenPluginSelection } from "../selection-plugin-library";
 import type {
   AssistantPurpose,
   AssistantSelection,
@@ -14,6 +15,7 @@ export type WorkspaceTool = "extensions" | "collaboration" | "documents" | "assi
 defineProps<{
   tool: WorkspaceTool;
   layout: ReturnType<typeof useWorkspaceLayout>;
+  openPluginSelection: OpenPluginSelection;
   openAssistantSelection: (purpose: AssistantPurpose) => AssistantSelection;
   workbook: Workbook;
   documents: Parameters<typeof useLocalWorkbookDocuments>[0];
@@ -58,6 +60,7 @@ onErrorCaptured(() => {
   <WorkspaceExtensionDialog
     v-if="tool === 'extensions'"
     :layout="layout"
+    :open-plugin-selection="openPluginSelection"
     :review="review"
     :proof="proof"
     @close="emit('close')"

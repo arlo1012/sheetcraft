@@ -1337,6 +1337,37 @@ export const enUS = {
     invalidTitleColumns: "Enter a column range such as $A:$C.",
   },
   extensions: {
+    plugins: {
+      title: "Selection plug-ins",
+      description:
+        "Install a local JSON declaration. Access to 1–100 plain numbers is granted only when you run it. Plug-ins cannot run custom code or use the network.",
+      pick: "Choose JSON file",
+      example: "Statistics example",
+      truncate: "Truncation example",
+      read: "Read permission. An isolated frame receives the selected numbers and returns statistics.",
+      preview:
+        "Preview permission. The host lists values with the fractional part removed. Applying edits requires separate confirmation.",
+      changed: "This release requests different permissions from the installed version.",
+      run: "Allow and calculate",
+      plan: "Preview truncation",
+      approve: "Confirm and apply",
+      rollback: "Revert to {version}",
+      stop: "Stop now",
+      count: "Count",
+      sum: "Sum",
+      mean: "Mean",
+      min: "Min",
+      max: "Max",
+      invalid: "Invalid or incompatible file. Choose a selection plug-in declaration up to 4 KiB.",
+      storage:
+        "Could not update local plug-ins. Reopen, check storage and the limit of 12 plug-ins.",
+      failed:
+        "Operation failed. Check the current selection, permissions and plug-in availability, then preview again.",
+      applied: "Selection updated. Undo once to restore.",
+      unchanged: "No changes needed.",
+      installed: "Checked and installed in this browser.",
+      removed: "The plug-in and its local versions were removed.",
+    },
     appearance: "Workspace layout",
     appearanceHelp:
       "Choose a preset or check individual areas to use compact controls. Reloading returns to the default layout.",

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from "vue";
 import { createWorkspaceExtensions } from "./workspace-extensions";
+import type { OpenPluginSelection } from "./selection-plugin-library";
 import { useWorkspaceLayout, workspaceLayout } from "./composables/useWorkspaceLayout";
 import WorkspaceLayoutBoundary from "./hosts/WorkspaceLayoutBoundary.vue";
 import CompactSelectionStatistics from "../modules/workbook/components/CompactSelectionStatistics.vue";
@@ -1057,6 +1058,12 @@ const extensions = createWorkspaceExtensions(workspaceRuntime, {
     !selectedShapeObjectPaths.value.length,
 });
 const workspaceTool = ref<WorkspaceTool>();
+const openPluginSelection: OpenPluginSelection = (id, operation) => {
+  if (workspaceTool.value !== "extensions") throw new Error("closed");
+  return extensions
+    .authorize("plugin:" + id, operation === "truncate" ? ["read", "preview", "commit"] : ["read"])
+    .openNumberSelection(operation);
+};
 const CompactToolbar = defineAsyncComponent(() => import("./compact/CompactToolbar.vue"));
 const CompactFormulaControls = defineAsyncComponent(
   () => import("./compact/CompactFormulaControls.vue"),
@@ -1744,6 +1751,7 @@ defineExpose({ extensions });
     :tool="workspaceTool"
     :layout="layout"
     :open-assistant-selection="openAssistantSelection"
+    :open-plugin-selection="openPluginSelection"
     :documents="documentOptions"
     @history="fileActions.requestHistory"
     :workbook="session.workbook"
