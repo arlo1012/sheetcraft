@@ -1,5 +1,5 @@
 import { effectScope } from "vue";
-import { createCollaborationOperation } from "@sheetcraft/core/collaboration";
+import { createCollaborationOperation, replayCollaboration } from "@sheetcraft/core/collaboration";
 import { expect, test, vi } from "vitest";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { createWorkbook, getActiveSheet, setCellContent } from "@sheetcraft/core/workbook";
@@ -10,6 +10,7 @@ import {
   type syncCollaborationJournal,
 } from "../../../modules/workbook-persistence/collaborationTransport";
 import { useCollaborationSession } from "../../../modules/workbook-persistence/collaboration/useCollaborationSession";
+import { listLocalReplicaIdentities } from "../../../modules/workbook-persistence/collaboration/localReplicas";
 import { createJournalDatabase } from "./collaboration-journal-fixture";
 
 const credentials = { baseUrl: "http://127.0.0.1:7358", documentId: "doc", token: "session-token" };
@@ -219,3 +220,141 @@ test.each([true, false])(
     }
   },
 );
+
+test.each(["network", "unauthenticated"])(
+  "opens the explicitly selected prior device copy after a failed re-open (%s)",
+  async (failure) => {
+    const f = fixture();
+    const identity = { tenantId: "team", actorId: "alice" };
+    const prefix = "sheetcraft.collaboration.replica:";
+    const original =
+      prefix + JSON.stringify([credentials.baseUrl, identity.tenantId, identity.actorId]);
+    const otherTenant =
+      prefix + JSON.stringify([credentials.baseUrl, "other-team", identity.actorId]);
+    const otherService = prefix + JSON.stringify(["http://127.0.0.1:8358", "team", "alice"]);
+    localStorage.setItem(original, key.replicaId);
+    localStorage.setItem(otherTenant, "other-replica");
+    localStorage.setItem(otherService, "other-service-replica");
+    const scope = effectScope();
+    try {
+      f.synchronize.mockRejectedValue(new CollaborationTransportError("network"));
+      expect(await f.session.connect(credentials)).toBe(true);
+      await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("offline"));
+      expect(await f.session.apply(edit)).toBe(true);
+      const saved = await f.journal.load(key);
+      expect(saved?.pendingOperationIds).toEqual(["operation-1"]);
+      f.close();
+
+      f.transport.getSession.mockRejectedValueOnce(
+        new CollaborationTransportError(failure, failure === "unauthenticated" ? 401 : undefined),
+      );
+      const reopened = scope.run(() =>
+        useCollaborationSession({
+          journal: f.journal,
+          makeTransport: f.makeTransport,
+          syncJournal: f.synchronize,
+        }),
+      )!;
+      expect(await reopened.connect(credentials)).toBe(false);
+      expect(reopened.recoveryKey.value).toBeUndefined();
+      const reads = vi.spyOn(f.journal, "load");
+      expect(listLocalReplicaIdentities(`${credentials.baseUrl}/`)).toEqual([
+        { tenantId: "other-team", actorId: "alice" },
+        identity,
+      ]);
+      expect(reads).not.toHaveBeenCalled();
+      expect(
+        await reopened.recoverLocalCopy(credentials, { tenantId: "other-team", actorId: "alice" }),
+      ).toBe(false);
+      expect(reads).toHaveBeenLastCalledWith({ ...key, replicaId: "other-replica" });
+      expect(
+        await reopened.recoverLocalCopy(
+          { ...credentials, baseUrl: "http://127.0.0.1:8358" },
+          identity,
+        ),
+      ).toBe(false);
+      expect(reads).toHaveBeenLastCalledWith({ ...key, replicaId: "other-service-replica" });
+      expect(
+        await reopened.recoverLocalCopy({ ...credentials, documentId: "other-doc" }, identity),
+      ).toBe(false);
+      expect(reads).toHaveBeenLastCalledWith({ ...key, documentId: "other-doc" });
+      expect(
+        await reopened.recoverLocalCopy(
+          { ...credentials, baseUrl: `${credentials.baseUrl}/` },
+          identity,
+        ),
+      ).toBe(true);
+      expect(reopened.recovered.value).toEqual({ ...identity, key });
+      expect(reopened.active.value).toBeUndefined();
+      expect(reopened.canEdit.value).toBe(false);
+      expect(reopened.state.value).toEqual(saved);
+      expect(await reopened.readRecovery()).toEqual(await f.journal.readOriginal(key));
+      const previousCalls = f.makeTransport.mock.calls.length;
+      window.dispatchEvent(new Event("online"));
+      expect(await reopened.apply(edit)).toBe(false);
+      await reopened.synchronize();
+      expect(f.makeTransport).toHaveBeenCalledTimes(previousCalls);
+      expect(await f.journal.load(key)).toEqual(saved);
+    } finally {
+      scope.stop();
+      f.close();
+      for (const entry of [original, otherTenant, otherService]) localStorage.removeItem(entry);
+    }
+  },
+);
+
+test("adopts a valid direct checkpoint even if confirmed remote edits never reached this replica", async () => {
+  const f = fixture("reader");
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    f.session.disconnect();
+    const received = createCollaborationOperation(
+      f.baseline,
+      [],
+      { actorId: "bob", replicaId: "remote-1" },
+      "received",
+      edit,
+    );
+    const missed = createCollaborationOperation(
+      f.baseline,
+      [received],
+      { actorId: "bob", replicaId: "remote-2" },
+      "missed",
+      { ...edit, value: "updated remotely" },
+    );
+    const stored = (await f.journal.load(key))!;
+    const saved = await f.journal.save(key, {
+      expectedRevision: stored.revision,
+      baseline: f.baseline,
+      operations: [received],
+    });
+    await f.journal.acknowledge(key, {
+      expectedRevision: saved.revision,
+      baselineId: f.baseline.id,
+      operationIds: [received.id],
+    });
+    const snapshot = serializeWorkbook(
+      replayCollaboration(f.baseline, [received, missed]).workbook,
+    );
+    f.transport.getSnapshot.mockResolvedValueOnce({
+      baseline: { id: "valid-next", snapshot },
+      actorId: "alice",
+      role: "reader",
+      revision: 3,
+      checkpointCursor: 2,
+      previousCheckpoint: {
+        baselineId: f.baseline.id,
+        confirmedOperationIds: [received.id, missed.id],
+      },
+    });
+    expect(await f.session.connect(credentials)).toBe(true);
+    expect((await f.journal.load(key))?.baseline.id).toBe("valid-next");
+    expect(f.session.state.value?.snapshot).toEqual(snapshot);
+    expect(f.session.state.value?.confirmedOperationIds).toEqual([]);
+    expect(f.session.canEdit.value).toBe(false);
+    await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+    expect(f.synchronize.mock.lastCall?.[0].cursor).toBe(2);
+  } finally {
+    f.close();
+  }
+});

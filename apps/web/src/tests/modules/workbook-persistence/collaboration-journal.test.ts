@@ -36,6 +36,73 @@ function write(
 }
 
 describe("offline collaboration journal", () => {
+  test("rejects rollback, malformed or foreign checkpoints and keeps exact original bytes", async () => {
+    const journal = createIndexedDbCollaborationJournal(createJournalDatabase().factory);
+    const base = baseline();
+    const stored = await journal.acceptServerCheckpoint(key, {
+      expectedRevision: undefined,
+      baseline: base,
+      position: { revision: 8, cursor: 3 },
+    });
+    const original = await journal.readOriginal(key);
+    const newer = {
+      expectedRevision: stored.revision,
+      baseline: { ...base, id: "direct-next" },
+      position: { revision: 9, cursor: 4 },
+      previous: { baselineId: base.id, confirmedOperationIds: ["remote-edit"] },
+    };
+    const rejected: Array<[Parameters<typeof journal.acceptServerCheckpoint>[1], string]> = [
+      [{ ...newer, position: { revision: 7, cursor: 4 } }, "conflict"],
+      [{ ...newer, position: { revision: 8, cursor: 4 } }, "conflict"],
+      [{ ...newer, position: { revision: 9, cursor: 2 } }, "conflict"],
+      [{ ...newer, position: { revision: 9, cursor: 5 } }, "conflict"],
+      [{ ...newer, previous: { ...newer.previous, baselineId: "unrelated" } }, "conflict"],
+      [
+        {
+          ...newer,
+          baseline: {
+            ...newer.baseline,
+            snapshot: { ...base.snapshot, version: 999 as unknown as typeof base.snapshot.version },
+          },
+        },
+        "unsupported-version",
+      ],
+      [
+        { ...newer, baseline: { ...newer.baseline, snapshot: { ...base.snapshot, sheets: [] } } },
+        "invalid-record",
+      ],
+      [
+        { ...newer, baseline: { ...newer.baseline, snapshot: baseline("other-doc").snapshot } },
+        "invalid-record",
+      ],
+      [{ ...newer, baseline: base, position: { revision: 9, cursor: 4 } }, "conflict"],
+      [
+        {
+          ...newer,
+          baseline: { ...base, snapshot: { ...base.snapshot, activeSheetId: "missing" } },
+          position: { revision: 9, cursor: 3 },
+        },
+        "conflict",
+      ],
+    ];
+    for (const [input, code] of rejected) {
+      await expect(journal.acceptServerCheckpoint(key, input)).rejects.toMatchObject({ code });
+      expect(await journal.readOriginal(key)).toEqual(original);
+    }
+    const changed = await journal.save(key, {
+      expectedRevision: stored.revision,
+      baseline: base,
+      operations: [write(base, "offline")],
+    });
+    await expect(journal.acceptServerCheckpoint(key, newer)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(
+      journal.acceptServerCheckpoint(key, { ...newer, expectedRevision: changed.revision }),
+    ).rejects.toMatchObject({ code: "unconfirmed" });
+    expect(await journal.load(key)).toEqual(changed);
+  });
+
   test("reports the snapshot and operation saved only after the write transaction commits", async () => {
     const storage = createJournalDatabase();
     const journal = createIndexedDbCollaborationJournal(storage.factory);

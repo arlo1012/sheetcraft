@@ -6,6 +6,7 @@ import { Input } from "tdesign-vue-next/es/input";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import { downloadRecoverySnapshot, downloadWorkbookJson } from "../workbookJsonTransfer";
 import CollaborationSheet from "./CollaborationSheet.vue";
+import { listLocalReplicaIdentities, type LocalReplicaIdentity } from "./localReplicas";
 import { useCollaborationMessages } from "./messages";
 import { useCollaborationSession } from "./useCollaborationSession";
 
@@ -16,12 +17,20 @@ const url = ref("");
 const token = ref("");
 const documentId = ref("");
 const downloadFailed = ref(false);
+const localLookupFailed = ref(false);
+const localLookup = ref<{
+  baseUrl: string;
+  documentId: string;
+  identities: LocalReplicaIdentity[];
+}>();
 const session = useCollaborationSession();
 const {
   active,
+  recovered,
   projection,
   state,
   connecting,
+  recovering,
   localSaving,
   remoteStatus,
   issue,
@@ -29,21 +38,57 @@ const {
   presence,
   recoveryKey,
 } = session;
+const location = computed(() => ({
+  baseUrl: url.value.trim(),
+  documentId: documentId.value.trim(),
+}));
 const configured = computed(() =>
-  Boolean(url.value.trim() && token.value.trim() && documentId.value.trim()),
+  Boolean(location.value.baseUrl && token.value.trim() && location.value.documentId),
 );
+const lookup = computed(() =>
+  localLookup.value?.baseUrl === location.value.baseUrl &&
+  localLookup.value.documentId === location.value.documentId
+    ? localLookup.value
+    : undefined,
+);
+const displayed = computed(() => active.value ?? recovered.value);
 
 async function connect(create: boolean): Promise<void> {
-  if (!props.visible || !configured.value || connecting.value) return;
+  if (!props.visible || !configured.value || connecting.value || recovering.value) return;
   downloadFailed.value = false;
-  const credentials = { baseUrl: url.value, token: token.value, documentId: documentId.value };
+  localLookupFailed.value = false;
+  localLookup.value = undefined;
+  const credentials = { ...location.value, token: token.value };
   if (await session.connect(credentials, create ? props.workbook : undefined)) token.value = "";
+}
+
+function findLocalCopies(): void {
+  downloadFailed.value = false;
+  localLookupFailed.value = false;
+  try {
+    localLookup.value = {
+      ...location.value,
+      identities: listLocalReplicaIdentities(location.value.baseUrl),
+    };
+  } catch {
+    localLookup.value = undefined;
+    localLookupFailed.value = true;
+  }
+}
+
+async function recover(identity: LocalReplicaIdentity): Promise<void> {
+  if (!props.visible || !lookup.value || connecting.value || recovering.value) return;
+  token.value = "";
+  downloadFailed.value = false;
+  await session.recoverLocalCopy(lookup.value, identity);
 }
 
 function disconnect(): void {
   session.disconnect();
   token.value = "";
   downloadFailed.value = false;
+  localLookupFailed.value = false;
+  localLookup.value = undefined;
 }
 
 function close(): void {
@@ -92,14 +137,14 @@ watch(
     @close="close"
   >
     <div class="collaboration-dialog">
-      <form v-if="!active" class="collaboration-dialog__form" @submit.prevent="connect(false)">
+      <form v-if="!displayed" class="collaboration-dialog__form" @submit.prevent="connect(false)">
         <p>{{ messages.limits }}</p>
         <label
           >{{ messages.service
           }}<Input
             v-model="url"
             :aria-label="messages.service"
-            :disabled="connecting"
+            :disabled="connecting || recovering"
             placeholder="http://127.0.0.1:7358"
         /></label>
         <label
@@ -108,42 +153,88 @@ watch(
             v-model="token"
             type="password"
             :aria-label="messages.token"
-            :disabled="connecting"
+            :disabled="connecting || recovering"
             autocomplete="off"
         /></label>
         <label
           >{{ messages.document
-          }}<Input v-model="documentId" :aria-label="messages.document" :disabled="connecting"
+          }}<Input
+            v-model="documentId"
+            :aria-label="messages.document"
+            :disabled="connecting || recovering"
         /></label>
         <p class="collaboration-dialog__secondary">{{ messages.tokenNote }}</p>
         <div class="collaboration-dialog__tools">
-          <Button theme="primary" type="submit" :disabled="!configured || connecting">{{
-            messages.open
-          }}</Button>
-          <Button variant="base" :disabled="!configured || connecting" @click="connect(true)">{{
-            messages.create
-          }}</Button>
+          <Button
+            theme="primary"
+            type="submit"
+            :disabled="!configured || connecting || recovering"
+            >{{ messages.open }}</Button
+          >
+          <Button
+            variant="base"
+            :disabled="!configured || connecting || recovering"
+            @click="connect(true)"
+            >{{ messages.create }}</Button
+          >
+          <Button
+            type="button"
+            variant="base"
+            :disabled="!location.baseUrl || !location.documentId || connecting || recovering"
+            @click="findLocalCopies"
+            >{{ messages.findLocalCopies }}</Button
+          >
           <Button variant="text" @click="close">{{ messages.close }}</Button>
           <span v-if="connecting" role="status">{{ messages.connecting }}</span>
         </div>
+        <section v-if="lookup" class="collaboration-dialog__form">
+          <p>{{ messages.chooseLocalIdentity }}</p>
+          <p>
+            {{ messages.service }} {{ lookup.baseUrl }} · {{ messages.document }}
+            {{ lookup.documentId }}
+          </p>
+          <p v-if="!lookup.identities.length">{{ messages.noLocalIdentities }}</p>
+          <div v-else class="collaboration-dialog__tools">
+            <Button
+              v-for="identity in lookup.identities"
+              :key="JSON.stringify([identity.tenantId, identity.actorId])"
+              type="button"
+              variant="base"
+              :disabled="connecting || recovering"
+              @click="recover(identity)"
+            >
+              {{ messages.tenant }} {{ identity.tenantId }} · {{ messages.actor }}
+              {{ identity.actorId }}
+            </Button>
+          </div>
+          <span v-if="recovering" role="status">{{ messages.recovering }}</span>
+        </section>
       </form>
       <template v-else>
         <div class="collaboration-dialog__tools">
-          <strong>{{ active.key.documentId }}</strong>
-          <span>{{ messages.person }} {{ active.actorId }}</span>
+          <strong>{{ displayed.key.documentId }}</strong>
+          <span v-if="recovered"
+            >{{ messages.tenant }} {{ recovered.tenantId }} · {{ messages.actor }}
+            {{ recovered.actorId }}</span
+          >
+          <span v-else>{{ messages.person }} {{ displayed.actorId }}</span>
           <span v-if="!canEdit">{{ messages.blocked }}</span>
           <Button
+            v-if="active"
             size="small"
             variant="base"
             :disabled="remoteStatus === 'paused'"
             @click="session.synchronize"
             >{{ messages.retry }}</Button
           >
-          <Button size="small" variant="base" @click="disconnect">{{ messages.disconnect }}</Button>
+          <Button size="small" variant="base" @click="disconnect">{{
+            recovered ? messages.returnToConnection : messages.disconnect
+          }}</Button>
         </div>
         <div role="status" class="collaboration-dialog__tools collaboration-dialog__secondary">
           <span>{{ messages[localSaving ? "saving" : "saved"] }}</span>
-          <span>{{ messages[remoteStatus] }}</span>
+          <span>{{ recovered ? messages.localOnly : messages[remoteStatus] }}</span>
+          <span v-if="recovered">{{ messages.service }} {{ location.baseUrl }}</span>
           <span v-if="state?.pendingOperationIds.length"
             >{{ messages.pending }} {{ state.pendingOperationIds.length }}</span
           >
@@ -154,7 +245,7 @@ watch(
         <CollaborationSheet
           v-if="projection && state"
           :workbook="projection.workbook"
-          :actor-id="active.actorId"
+          :actor-id="displayed.actorId"
           :operations="state.operations"
           :conflicts="projection.conflicts"
           :presence="presence"
@@ -164,10 +255,22 @@ watch(
           @selection="session.select"
         />
       </template>
-      <p v-if="issue || downloadFailed" role="alert" class="collaboration-dialog__error">
-        {{ messages[downloadFailed ? "storage" : (issue ?? "storage")] }}
+      <p
+        v-if="issue || downloadFailed || localLookupFailed"
+        role="alert"
+        class="collaboration-dialog__error"
+      >
+        {{
+          messages[
+            localLookupFailed
+              ? "localLookupFailed"
+              : downloadFailed
+                ? "storage"
+                : (issue ?? "storage")
+          ]
+        }}
       </p>
-      <div v-if="recoveryKey && (active || issue)" class="collaboration-dialog__tools">
+      <div v-if="recoveryKey && (displayed || issue)" class="collaboration-dialog__tools">
         <Button v-if="projection" variant="text" @click="downloadWorkbook">{{
           messages.recoverWorkbook
         }}</Button>

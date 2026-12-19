@@ -19,6 +19,7 @@ import {
   syncCollaborationJournal,
   type CollaborationPresence,
 } from "../collaborationTransport";
+import { findLocalReplica, identifyReplica, type LocalReplicaIdentity } from "./localReplicas";
 
 type Credentials = Readonly<{ baseUrl: string; token: string; documentId: string }>;
 type Transport = ReturnType<typeof createCollaborationTransport>;
@@ -33,6 +34,7 @@ type Active = {
   cursor: number;
   paused: boolean;
 };
+type RecoveredReplica = LocalReplicaIdentity & { key: CollaborationJournalKey };
 
 export type CollaborationSessionIssue =
   | "pictures"
@@ -42,17 +44,8 @@ export type CollaborationSessionIssue =
   | "version"
   | "storage"
   | "connection"
+  | "local-missing"
   | "invalid-edit";
-
-function identifyReplica(baseUrl: string, tenant: string, actor: string): string {
-  const url = new URL(baseUrl).href.replace(/\/$/, "");
-  const key = `sheetcraft.collaboration.replica:${JSON.stringify([url, tenant, actor])}`;
-  const existing = localStorage.getItem(key);
-  if (existing) return existing;
-  const id = crypto.randomUUID();
-  localStorage.setItem(key, id);
-  return id;
-}
 
 function hasUnsupportedAssets(workbook: Workbook): boolean {
   return (
@@ -85,6 +78,7 @@ export function useCollaborationSession(
     makeTransport?: typeof createCollaborationTransport;
     syncJournal?: typeof syncCollaborationJournal;
     replicaId?: typeof identifyReplica;
+    findReplica?: typeof findLocalReplica;
     newId?: () => string;
   } = {},
 ) {
@@ -92,10 +86,13 @@ export function useCollaborationSession(
   const makeTransport = dependencies.makeTransport ?? createCollaborationTransport;
   const syncJournal = dependencies.syncJournal ?? syncCollaborationJournal;
   const replicaId = dependencies.replicaId ?? identifyReplica;
+  const findReplica = dependencies.findReplica ?? findLocalReplica;
   const newId = dependencies.newId ?? (() => crypto.randomUUID());
   const active = shallowRef<Active>();
+  const recovered = shallowRef<RecoveredReplica>();
   const state = shallowRef<CollaborationJournalState>();
   const connecting = ref(false);
+  const recovering = ref(false);
   const localSaving = ref(false);
   const remoteStatus = ref<"idle" | "syncing" | "synced" | "offline" | "paused">("idle");
   const issue = ref<CollaborationSessionIssue>();
@@ -137,8 +134,10 @@ export function useCollaborationSession(
     connection = undefined;
     clearTimer();
     active.value = undefined;
+    recovered.value = undefined;
     state.value = undefined;
     connecting.value = false;
+    recovering.value = false;
     localSaving.value = false;
     issue.value = undefined;
     remoteStatus.value = "idle";
@@ -155,23 +154,15 @@ export function useCollaborationSession(
 
   async function advanceCheckpoint(
     key: CollaborationJournalKey,
-    record: CollaborationJournalState,
+    record: CollaborationJournalState | undefined,
     checkpoint: Checkpoint,
   ): Promise<CollaborationJournalState | undefined> {
-    if (record.baseline.id === checkpoint.baseline.id) return record;
-    const previous = checkpoint.previousCheckpoint;
-    if (
-      previous?.baselineId !== record.baseline.id ||
-      record.pendingOperationIds.length ||
-      record.confirmedOperationIds.length !== record.operations.length
-    )
-      return undefined;
     try {
-      return await journal.compact(key, {
-        expectedRevision: record.revision,
-        baselineId: record.baseline.id,
-        checkpoint: checkpoint.baseline,
-        confirmedOperationIds: previous.confirmedOperationIds,
+      return await journal.acceptServerCheckpoint(key, {
+        expectedRevision: record?.revision,
+        baseline: checkpoint.baseline,
+        position: { revision: checkpoint.revision, cursor: checkpoint.checkpointCursor },
+        previous: checkpoint.previousCheckpoint,
       });
     } catch (error) {
       if (
@@ -180,6 +171,41 @@ export function useCollaborationSession(
       )
         return undefined;
       throw error;
+    }
+  }
+
+  async function recoverLocalCopy(
+    location: { baseUrl: string; documentId: string },
+    identity: LocalReplicaIdentity,
+  ): Promise<boolean> {
+    disconnect();
+    const abort = new AbortController();
+    connection = abort;
+    recovering.value = true;
+    try {
+      const documentId = location.documentId.trim();
+      const localReplicaId = findReplica(location.baseUrl, identity.tenantId, identity.actorId);
+      if (!localReplicaId || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(documentId)) {
+        issue.value = "local-missing";
+        return false;
+      }
+      const key = { documentId, replicaId: localReplicaId };
+      recoveryKey.value = key;
+      const record = await journal.load(key);
+      if (abort.signal.aborted) return false;
+      if (!record) {
+        recoveryKey.value = undefined;
+        issue.value = "local-missing";
+        return false;
+      }
+      accept(record);
+      recovered.value = { key, ...identity };
+      return true;
+    } catch (error) {
+      if (!abort.signal.aborted) issue.value = issueOf(error);
+      return false;
+    } finally {
+      if (connection === abort) recovering.value = false;
     }
   }
 
@@ -226,12 +252,10 @@ export function useCollaborationSession(
         issue.value = "pictures";
         return false;
       }
-      const advanced = stored && (await advanceCheckpoint(key, stored, checkpoint));
-      const previousCheckpoint = Boolean(stored && !advanced);
-      const record =
-        advanced ??
-        stored ??
-        (await journal.save(key, { baseline: checkpoint.baseline, operations: [] }));
+      const advanced = await advanceCheckpoint(key, stored, checkpoint);
+      const previousCheckpoint = !advanced;
+      const record = advanced ?? stored;
+      if (!record) throw new CollaborationTransportError("checkpoint-required");
       if (abort.signal.aborted) return false;
       accept(record);
       active.value = {
@@ -429,9 +453,11 @@ export function useCollaborationSession(
 
   return {
     active,
+    recovered,
     state,
     projection,
     connecting,
+    recovering,
     localSaving,
     remoteStatus,
     issue,
@@ -439,6 +465,7 @@ export function useCollaborationSession(
     presence,
     recoveryKey,
     connect,
+    recoverLocalCopy,
     disconnect,
     synchronize,
     apply,

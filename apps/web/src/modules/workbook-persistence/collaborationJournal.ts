@@ -13,6 +13,7 @@ import {
 const DATABASE = "sheetcraft-collaboration";
 const STORE = "journals";
 const VERSION = 1 as const;
+const SERVER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 export type CollaborationJournalKey = Readonly<{ documentId: string; replicaId: string }>;
 
@@ -23,6 +24,7 @@ type JournalRecord = Readonly<{
   snapshot: WorkbookSnapshot;
   operations: readonly CollaborationOperation[];
   confirmedOperationIds: readonly string[];
+  serverCheckpoint?: Readonly<{ revision: number; cursor: number }>;
 }>;
 
 export type CollaborationJournalState = JournalRecord &
@@ -66,7 +68,9 @@ function readRecord(value: unknown, key: CollaborationJournalKey): JournalRecord
     !record.baseline ||
     !record.snapshot ||
     !Array.isArray(record.operations) ||
-    !Array.isArray(record.confirmedOperationIds)
+    !Array.isArray(record.confirmedOperationIds) ||
+    (record.serverCheckpoint !== undefined &&
+      (!record.serverCheckpoint || !validServerPosition(record.serverCheckpoint)))
   ) {
     throw new CollaborationJournalError("invalid-record");
   }
@@ -82,6 +86,15 @@ function readRecord(value: unknown, key: CollaborationJournalKey): JournalRecord
     throw new CollaborationJournalError("invalid-record");
   }
   return record;
+}
+
+function validServerPosition(position: { revision: number; cursor: number }): boolean {
+  return (
+    Number.isSafeInteger(position.revision) &&
+    position.revision >= 1 &&
+    Number.isSafeInteger(position.cursor) &&
+    position.cursor >= 0
+  );
 }
 
 function checkSnapshotVersion(snapshot: WorkbookSnapshot): void {
@@ -273,6 +286,87 @@ export function createIndexedDbCollaborationJournal(
           snapshot,
           operations: [...distinct.values()],
           confirmedOperationIds: record?.confirmedOperationIds ?? [],
+          ...(record?.serverCheckpoint && { serverCheckpoint: record.serverCheckpoint }),
+        };
+        put(next);
+        return publicState(next, key);
+      });
+    },
+
+    acceptServerCheckpoint(
+      key: CollaborationJournalKey,
+      input: Readonly<{
+        expectedRevision: number | undefined;
+        baseline: CollaborationBaseline;
+        position: Readonly<{ revision: number; cursor: number }>;
+        previous?: Readonly<{ baselineId: string; confirmedOperationIds: readonly string[] }>;
+      }>,
+    ): Promise<CollaborationJournalState> {
+      return transact(key, "readwrite", (value, put) => {
+        const record = readRecord(value, key);
+        checkRevision(record, input.expectedRevision);
+        const { baseline, position, previous } = input;
+        if (
+          !validServerPosition(position) ||
+          typeof baseline?.id !== "string" ||
+          !SERVER_ID.test(baseline.id)
+        )
+          throw new CollaborationJournalError("invalid-record");
+        const observed = record?.serverCheckpoint;
+        if (
+          observed &&
+          (position.revision < observed.revision || position.cursor < observed.cursor)
+        )
+          throw new CollaborationJournalError("conflict");
+
+        if (record?.baseline.id === baseline.id) {
+          if (
+            !equalData(record.baseline, baseline) ||
+            (observed && position.cursor !== observed.cursor)
+          )
+            throw new CollaborationJournalError("conflict");
+          if (observed?.revision === position.revision) return publicState(record, key);
+          const next = { ...record, revision: nextRevision(record), serverCheckpoint: position };
+          put(next);
+          return publicState(next, key);
+        }
+
+        const snapshot = project(baseline, key, []);
+        if (!equalData(snapshot, baseline.snapshot))
+          throw new CollaborationJournalError("invalid-record");
+        if (record) {
+          if (!previous || previous.baselineId !== record.baseline.id)
+            throw new CollaborationJournalError("conflict");
+          const covered = new Set(previous.confirmedOperationIds);
+          if (
+            covered.size !== previous.confirmedOperationIds.length ||
+            position.revision <= 1 ||
+            position.cursor < covered.size ||
+            (observed &&
+              (position.revision <= observed.revision ||
+                position.cursor - observed.cursor !== covered.size))
+          )
+            throw new CollaborationJournalError("conflict");
+          if (
+            record.confirmedOperationIds.length !== record.operations.length ||
+            !record.operations.every(({ id }) => covered.has(id))
+          )
+            throw new CollaborationJournalError("unconfirmed");
+          const replay = replayCollaboration(record.baseline, record.operations);
+          if (replay.pendingOperationIds.length) throw new CollaborationJournalError("unconfirmed");
+          if (replay.conflicts.length) throw new CollaborationJournalError("unresolved-conflicts");
+          if (record.operations.length === covered.size && !equalData(record.snapshot, snapshot))
+            throw new CollaborationJournalError("conflict");
+        }
+
+        const next: JournalRecord = {
+          version: VERSION,
+          revision: nextRevision(record),
+          baseline,
+          snapshot,
+          operations: [],
+          confirmedOperationIds: [],
+          serverCheckpoint: position,
         };
         put(next);
         return publicState(next, key);
