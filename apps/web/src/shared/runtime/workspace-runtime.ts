@@ -15,9 +15,10 @@ import {
   createInteractionCoordinator,
   type InteractionCoordinator,
 } from "./interaction-coordinator";
-import { createTypedEventBus, type TypedEventBus } from "./typed-event-bus";
+import { createTypedEventBus, useScopedEventListener, type TypedEventBus } from "./typed-event-bus";
 
 export type WorkspaceFeedbackLevel = "info" | "success" | "warning" | "error";
+export type WorkspaceNotifier = (level: WorkspaceFeedbackLevel, message: string) => void;
 export type WorkspaceClipboardOwner = "cell" | "picture" | "shape";
 export type WorkspaceFormatPaneId =
   | "chart"
@@ -81,7 +82,7 @@ export type WorkspaceRuntimeOptions = {
   redo: () => boolean;
   selectSheet: (sheetId: string) => void;
   focusGrid: () => void;
-  notify: (level: WorkspaceFeedbackLevel, message: string) => void;
+  notify: WorkspaceNotifier;
   events?: TypedEventBus<WorkspaceEvents>;
 };
 
@@ -102,9 +103,12 @@ export function createWorkspaceRuntime(options: WorkspaceRuntimeOptions): Worksp
     onClipboardClaimed: (owner) => events.emit("clipboard:claimed", { owner }),
   });
 
+  // A failed feedback view must not report an applied workbook edit as failed.
+  useScopedEventListener(events, "feedback:notify", ({ level, message }) =>
+    options.notify(level, message),
+  );
   function notify(level: WorkspaceFeedbackLevel, message: string): void {
     events.emit("feedback:notify", { level, message });
-    options.notify(level, message);
   }
 
   return { ...options, events, coordinator, notify };

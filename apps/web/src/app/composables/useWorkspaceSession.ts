@@ -8,7 +8,7 @@ import {
   createWorkspaceRuntime,
   provideWorkspaceRuntime,
   type WorkspaceEvents,
-  type WorkspaceFeedbackLevel,
+  type WorkspaceNotifier,
 } from "../../shared/runtime/workspace-runtime";
 import { createIndexedDbWorkbookStore } from "../../modules/workbook-persistence/indexedDbWorkbookStore";
 import { useWorkbookPersistence } from "../../modules/workbook-persistence/useWorkbookPersistence";
@@ -22,7 +22,7 @@ export function useWorkspaceSession(options: {
   workbookStore?: WorkbookStore;
   imageAssetStore?: ImageAssetStore;
   isFileBusy: () => boolean;
-  notify: (level: WorkspaceFeedbackLevel, message: string) => void;
+  notify: WorkspaceNotifier;
 }) {
   const events = createTypedEventBus<WorkspaceEvents>();
   const controller = useSpreadsheetWorkspaceController({ events });

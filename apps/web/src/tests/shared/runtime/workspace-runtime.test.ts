@@ -169,16 +169,16 @@ describe("interaction-coordinator", () => {
 });
 
 describe("workspace-runtime", () => {
-  it("bridges coordinator actions and feedback notifications onto typed workspace events", () => {
+  function fixture() {
     const idFactory = createBrowserIdFactory();
     const workbook = createWorkbook({ idFactory });
     const sheet = getActiveSheet(workbook);
     const generation = ref(0);
     const revision = ref(0);
     const notifySpy = vi.fn();
-    const received: Array<{ type: keyof WorkspaceEvents; payload: unknown }> = [];
-
+    const report = vi.fn();
     const runtime = createWorkspaceRuntime({
+      events: createTypedEventBus<WorkspaceEvents>(report),
       getWorkbook: () => workbook,
       getActiveSheet: () => sheet,
       getActiveAddress: () => ({ row: 0, column: 0 }),
@@ -195,6 +195,37 @@ describe("workspace-runtime", () => {
       focusGrid: () => {},
       notify: notifySpy,
     });
+    return { runtime, notifySpy, report };
+  }
+
+  it("isolates failures of the feedback view and disposes it with the workspace", async () => {
+    const scope = effectScope();
+    const { runtime, notifySpy, report } = scope.run(fixture)!;
+    const failure = new Error("view failed");
+    const rejection = new Error("view rejected");
+    notifySpy
+      .mockImplementationOnce(() => {
+        throw failure;
+      })
+      .mockRejectedValueOnce(rejection);
+    const observer = vi.fn();
+    runtime.events.on("feedback:notify", observer);
+    runtime.notify("success", "Saved");
+    runtime.notify("warning", "Retry");
+    await Promise.resolve();
+    expect(report.mock.calls).toEqual([
+      [failure, "feedback:notify"],
+      [rejection, "feedback:notify"],
+    ]);
+    expect(observer).toHaveBeenCalledTimes(2);
+    scope.stop();
+    runtime.notify("info", "Closed");
+    expect(notifySpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("bridges coordinator actions and feedback notifications onto typed workspace events", () => {
+    const { runtime, notifySpy } = fixture();
+    const received: Array<{ type: keyof WorkspaceEvents; payload: unknown }> = [];
 
     runtime.events.on("pane:opened", (payload) => received.push({ type: "pane:opened", payload }));
     runtime.events.on("clipboard:claimed", (payload) =>

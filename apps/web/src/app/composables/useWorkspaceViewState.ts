@@ -11,7 +11,7 @@ import {
 } from "vue";
 import type { PictureGroupPath } from "@sheetcraft/core";
 import type { Sheet, SheetEvaluator, Workbook } from "@sheetcraft/core/workbook";
-import type { WorkspaceFeedbackLevel } from "../../shared/runtime/workspace-runtime";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import { useEyeComfortMode } from "../../modules/workbook/composables/useEyeComfortMode";
 import { useWorkbookFullscreen } from "../../modules/workbook/composables/useWorkbookFullscreen";
 import type WorkbookFindDialogType from "../../modules/workbook/components/WorkbookFindDialog.vue";
@@ -42,7 +42,7 @@ type WorkspaceViewStateOptions = {
   cellEditSession: ReturnType<typeof useCellEditSession>;
   focusCellEditor: () => void;
   setGridNavigator: (navigator: Element | ComponentPublicInstance | null) => void;
-  notify: (level: WorkspaceFeedbackLevel, message: string) => void;
+  notify: WorkspaceNotifier;
   t: (key: MessageKey) => string;
 };
 
