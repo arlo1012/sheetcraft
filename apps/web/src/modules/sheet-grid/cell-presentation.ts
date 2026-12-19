@@ -51,7 +51,7 @@ export function getCellEditorStyle(
     ...(indent
       ? {
           paddingLeft: `${(alignment === "left" || alignment === "distributed" ? indent : 0) + 5}px`,
-          paddingRight: `max(0px, ${(alignment === "right" || alignment === "distributed" ? indent : 0) + 5}px - var(--editor-edge))`,
+          paddingRight: `max(0px, ${(alignment === "right" || alignment === "distributed" ? indent : 0) + 6}px - var(--editor-edge))`,
         }
       : {}),
   };

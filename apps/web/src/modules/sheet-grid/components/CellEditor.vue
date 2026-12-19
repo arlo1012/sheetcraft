@@ -31,6 +31,7 @@ const props = defineProps<{
   editSession?: CellEditSession;
   scale?: number;
   gridLineWidth?: number;
+  canvasText?: boolean;
   definedNames?: readonly string[];
   tableNames?: readonly string[];
 }>();
@@ -518,6 +519,7 @@ defineExpose({
         'is-editing': editing,
         'is-wrapped': wrapText,
         'has-formula-colors': showFormulaColors,
+        'has-canvas-text': canvasText && !expanded,
       }"
       :value="modelValue"
       rows="1"
@@ -611,7 +613,8 @@ defineExpose({
   &.is-editing {
     min-height: calc(1em + 2px);
     box-sizing: border-box;
-    padding: 2px max(0px, 5px - var(--editor-edge)) max(0px, 2px - var(--editor-edge)) 5px;
+    // Canvas text uses the cell bounds minus one logical pixel at right and bottom.
+    padding: 2px max(0px, 6px - var(--editor-edge)) max(0px, 3px - var(--editor-edge)) 5px;
     // The frame's flex alignment positions the natural text block like the canvas.
     height: auto;
     max-height: 100%;
@@ -636,6 +639,7 @@ defineExpose({
     white-space: pre-wrap;
   }
 
+  &.has-canvas-text,
   &.has-formula-colors {
     -webkit-text-fill-color: transparent;
   }

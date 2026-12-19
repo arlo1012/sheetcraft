@@ -1183,6 +1183,10 @@ defineExpose(exposed.exposedApi);
       :paint-images="pictureBridge.paintSurfaceImages.value"
       :active-cell="activeCell"
       :editing="isEditing"
+      :display-text="isEditing ? adapters.activeCellDisplayValue.value : undefined"
+      :plain-draft="
+        isEditing && !isComposing && !editSession.state.richTextMode ? editingValue : undefined
+      "
       :error-cells="errorCells"
       :error-indicator-color="errorIndicatorColor"
       :label="headerLabel"
@@ -1203,7 +1207,7 @@ defineExpose(exposed.exposedApi);
       @contextmenu="onSurfaceContextMenu"
       @keydown="onSurfaceKeydown"
     >
-      <template #active-cell="{ cellRect, gridLineWidth }">
+      <template #active-cell="{ cellRect, gridLineWidth, canvasText }">
         <CellEditor
           @clipboard-copy="emit('clipboardCopy')"
           :scale="scale"
@@ -1217,6 +1221,7 @@ defineExpose(exposed.exposedApi);
           :wrap-text="adapters.activeCellWrapText.value"
           :cell-rect="cellRect"
           :grid-line-width="gridLineWidth"
+          :canvas-text="canvasText"
           :viewport-size="viewportSize"
           :style="adapters.activeCellEditorStyle.value"
           :frame-style="adapters.activeCellEditorFrameStyle.value"

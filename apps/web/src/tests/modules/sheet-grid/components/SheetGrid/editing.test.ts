@@ -5,6 +5,21 @@ import { activeCell, mountSheetGrid, triggerCell } from "./fixture";
 import { useCellEditSession } from "../../../../../shared/cell-editing/useCellEditSession";
 
 describe("cell editor", () => {
+  test("keeps single-line drafts on canvas and returns complex input to the native editor", async () => {
+    const { wrapper } = mountSheetGrid();
+    const input = wrapper.get("textarea.cell-editor");
+    await input.trigger("keydown", { key: "a" });
+    await input.setValue("abc");
+    expect(input.classes()).toContain("has-canvas-text");
+    await input.setValue("=A2");
+    expect(input.classes()).not.toContain("has-canvas-text");
+    await input.setValue("a\nb");
+    expect(input.classes()).not.toContain("has-canvas-text");
+    await input.setValue("abc");
+    await input.trigger("compositionstart");
+    expect(input.classes()).not.toContain("has-canvas-text");
+  });
+
   test("replaces content with printable input and commits with Enter", async () => {
     const { session, sheet, wrapper } = mountSheetGrid();
     const editor = wrapper.get("textarea.cell-editor");

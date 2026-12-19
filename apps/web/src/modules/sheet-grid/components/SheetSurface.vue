@@ -33,7 +33,11 @@ import {
   type SheetBorderPaintPlan,
 } from "../../sheet-rendering/canvas/border-painter";
 import { createCanvasImageCache } from "../../../shared/images/canvas-image-cache";
-import { clearCanvasTextMetrics } from "../../sheet-rendering/canvas/cell-text-painter";
+import { layoutCellText, isCellTextWrapped } from "../../../shared/cell-text/text-presentation";
+import {
+  clearCanvasTextMetrics,
+  paintCellText,
+} from "../../sheet-rendering/canvas/cell-text-painter";
 import {
   paintSheetCellIndicators,
   paintSheetScene,
@@ -79,6 +83,8 @@ const props = withDefaults(
     overlays: SheetOverlayState;
     activeCell: CellAddress;
     editing: boolean;
+    plainDraft?: string;
+    displayText?: string;
     errorCells?: ReadonlySet<string>;
     errorIndicatorColor?: string | null;
     label: string;
@@ -105,7 +111,13 @@ const emit = defineEmits<{
   keydown: [event: KeyboardEvent];
   blur: [];
 }>();
-defineSlots<{ "active-cell"?: (props: { cellRect: Rect; gridLineWidth: number }) => unknown }>();
+defineSlots<{
+  "active-cell"?: (props: {
+    cellRect: Rect;
+    gridLineWidth: number;
+    canvasText: boolean;
+  }) => unknown;
+}>();
 const { t } = useAppI18n();
 const surfaceCanvas = ref<HTMLCanvasElement>();
 const foregroundCanvas = ref<HTMLCanvasElement>();
@@ -123,7 +135,7 @@ const attributedDomCells = computed(() => {
   return getAttributedDomCells({
     scene,
     frame: props.frame,
-    editingCell: props.editing ? props.activeCell : undefined,
+    editingCell: props.editing && !keepCellText.value ? props.activeCell : undefined,
     pageView: props.pageView,
   });
 });
@@ -197,6 +209,53 @@ const activeEditor = computed(() => {
     anchorStyle: { left: `${rect.x - clip.x}px`, top: `${rect.y - clip.y}px` },
   };
 });
+// Reuse the display painter for inline drafts. Native editing still owns the
+// caret, text selection, composition and any draft requiring scrolling.
+const inlineDraft = computed(() => {
+  const text = props.plainDraft;
+  const editor = activeEditor.value;
+  if (!editor || !text || text.length > 1024 || text.startsWith("=") || /[\r\n]/u.test(text))
+    return;
+  const style = props.display.getCellStyle(props.activeCell);
+  if (
+    isCellTextWrapped(style) ||
+    style?.textRotation ||
+    style?.shrinkToFit ||
+    ["fill", "centerContinuous"].includes(style?.horizontalAlign ?? "")
+  )
+    return;
+  const rect = editor.cellRect;
+  const width = rect.width - 1;
+  const height = rect.height - 1;
+  if (width <= 0 || height <= 0) return;
+  void cellTextFontRevision.value;
+  const layout = layoutCellText({
+    text,
+    style,
+    width,
+    height,
+    theme: props.display.theme,
+    value: props.display.getComputedValue(props.activeCell),
+    measurer: browserCellTextMeasurer,
+  });
+  if (
+    layout.x < 5 ||
+    layout.x + layout.width > width - 5 ||
+    layout.width > width - 10 ||
+    layout.height > height - 4 ||
+    layout.lines.length !== 1 ||
+    layout.lines[0]?.text !== text
+  )
+    return;
+  return { layout, style, rect, clip: props.frame.panes[editor.paneId].clip };
+});
+
+// Keep unchanged glyphs on the original opaque canvas so their antialiasing
+// and subpixel position survive the transition into edit mode.
+const keepCellText = computed(() =>
+  Boolean(inlineDraft.value && props.plainDraft === props.displayText),
+);
+
 function invalidate(): void {
   contentDirty = true;
   overlayDirty = true;
@@ -302,7 +361,7 @@ function paint(): void {
         showGridLines,
         screenScale: frame.scale,
         skipBackground: Boolean(props.pageView) || Boolean(backgroundUrl),
-        editingCell: props.editing ? props.activeCell : undefined,
+        editingCell: props.editing && !keepCellText.value ? props.activeCell : undefined,
         errorCells: props.errorCells,
         imageUrls: props.imageAssetUrls,
         imageTheme: props.imageTheme,
@@ -392,7 +451,7 @@ function paint(): void {
     const paintIndicators = () =>
       paintSheetCellIndicators(overlayContext, scene!, frame.layout, {
         errorIndicator: props.errorIndicatorColor ?? props.environment.cells.errorIndicator,
-        editingCell: props.editing ? props.activeCell : undefined,
+        editingCell: props.editing && !keepCellText.value ? props.activeCell : undefined,
         errorCells: props.errorCells,
       });
     if (props.pageView?.mode === "page-layout") {
@@ -428,6 +487,18 @@ function paint(): void {
     overlayContext.restore();
   }
 
+  const draft = inlineDraft.value;
+  if (draft && !keepCellText.value) {
+    const { rect, clip, layout, style } = draft;
+    overlayContext.save();
+    overlayContext.translate(frame.body.x, frame.body.y);
+    overlayContext.beginPath();
+    overlayContext.rect(clip.x, clip.y, clip.width, clip.height);
+    overlayContext.clip();
+    overlayContext.translate(rect.x, rect.y);
+    paintCellText(overlayContext, layout, style, props.environment.cells.text);
+    overlayContext.restore();
+  }
   paintSheetUnderlay(overlayContext, frame, props.overlays, props.environment.overlays);
 
   if (splitTextLayer) {
@@ -498,12 +569,13 @@ watch(
     () => props.loadingImageAssetIds,
     () => props.paintImages,
     () => props.editing,
+    keepCellText,
     () => (props.editing ? `${props.activeCell.row}:${props.activeCell.column}` : ""),
   ],
   () => invalidate(),
   { flush: "post" },
 );
-watch([() => props.headers, () => props.overlays], () => invalidateOverlay(), {
+watch([() => props.headers, () => props.overlays, inlineDraft], () => invalidateOverlay(), {
   flush: "post",
 });
 watch(cellTextFontRevision, clearCanvasTextMetrics, { flush: "sync" });
@@ -618,6 +690,7 @@ defineExpose({ invalidate });
           name="active-cell"
           :cell-rect="activeEditor.cellRect"
           :gridLineWidth="activeEditor.gridLineWidth"
+          :canvasText="Boolean(inlineDraft)"
         />
       </div>
     </div>
