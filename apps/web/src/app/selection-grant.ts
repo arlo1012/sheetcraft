@@ -24,6 +24,7 @@ export type HostActions = {
 };
 type Receipt = Readonly<{ planId: string; count: number; revision: number }>;
 export type SelectionPermission = "read" | "preview" | "commit";
+export const SELECTION_GRANT_DURATION_MS = 60_000;
 
 export function requireCondition(condition: unknown, reason: string): asserts condition {
   if (!condition) throw new Error(reason);
@@ -146,7 +147,7 @@ function captureSelection<T extends Value>(
   const generation = runtime.workbookGeneration.value;
   const revision = runtime.workbookRevision.value;
   const snapshot = Object.freeze({ generation, revision, sheetId, cells });
-  const expiresAt = Date.now() + 60_000;
+  const expiresAt = Date.now() + SELECTION_GRANT_DURATION_MS;
   return { runtime, actions, sheet, snapshot, size, expiresAt, reader, styles };
 }
 

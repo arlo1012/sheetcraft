@@ -1,3 +1,4 @@
+import { watch } from "vue";
 import {
   isOfficeMacroNumberFormat,
   type OfficeMacroCell,
@@ -31,6 +32,7 @@ import {
   requireCondition,
   requirePlainSheet,
   requireReady,
+  SELECTION_GRANT_DURATION_MS,
   type HostActions,
 } from "./selection-grant";
 
@@ -217,18 +219,27 @@ export function openOfficeMacroGrant(
   const origin = runtime.getActiveSheet();
   const areas = { ...scope };
   const { cells, input } = capture(runtime, areas);
-  const expires = Date.now() + 60000;
+  const expiresAt = Date.now() + SELECTION_GRANT_DURATION_MS;
   let command: SetCellContentsCommand | undefined;
-  let disposed = false;
-  const dispose = () => {
-    disposed = true;
+  const revocation = new AbortController();
+  const timer = setTimeout(dispose, Math.max(0, expiresAt - Date.now()));
+  const stopWatching = watch(
+    [runtime.workbookGeneration, runtime.workbookRevision, runtime.getActiveSheet],
+    dispose,
+    { flush: "sync" },
+  );
+  function dispose() {
+    if (revocation.signal.aborted) return;
+    clearTimeout(timer);
+    stopWatching();
     command = undefined;
     cells.clear();
-  };
+    revocation.abort();
+  }
   function verify() {
+    if (Date.now() >= expiresAt) dispose();
     requireCondition(
-      !disposed &&
-        Date.now() < expires &&
+      !revocation.signal.aborted &&
         runtime.workbookGeneration.value === generation &&
         runtime.workbookRevision.value === revision &&
         runtime.getActiveSheet() === origin,
@@ -248,6 +259,7 @@ export function openOfficeMacroGrant(
   }
   return {
     input,
+    signal: revocation.signal,
     preview(changes) {
       command = undefined;
       verify();

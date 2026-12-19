@@ -68,9 +68,10 @@ const status = computed(() => {
 
 let task: { controller: AbortController; selection: ScriptSelection | MacroSelection } | undefined;
 function release() {
-  task?.controller.abort();
-  task?.selection.dispose();
+  const request = task;
   task = undefined;
+  request?.controller.abort();
+  request?.selection.dispose();
   busy.value = false;
   changes.value = [];
 }
@@ -116,7 +117,15 @@ async function preview() {
     return;
   }
   busy.value = true;
-  const { controller, selection } = task;
+  const request = task;
+  const { controller, selection } = request;
+  const revoke = () => {
+    if (task !== request || controller.signal.aborted) return;
+    release();
+    failure.value = "stale";
+  };
+  if (selection.signal.aborted) return revoke();
+  selection.signal.addEventListener("abort", revoke, { once: true, signal: controller.signal });
   try {
     if ("input" in selection) {
       const result = await runAutomation(
@@ -150,8 +159,10 @@ async function preview() {
 }
 function approve() {
   if (!task || !changes.value.length) return;
+  const { controller, selection } = task;
+  controller.abort();
   try {
-    if (task.selection.approve()) success.value = "applied";
+    if (selection.approve()) success.value = "applied";
     else failure.value = "stale";
   } catch {
     failure.value = "stale";

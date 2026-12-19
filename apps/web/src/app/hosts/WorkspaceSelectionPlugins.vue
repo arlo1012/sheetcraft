@@ -23,10 +23,14 @@ const { t } = useAppI18n();
 const file = ref<HTMLInputElement>();
 const candidate = shallowRef<PluginPackage>();
 const notice = ref<
-  "invalid" | "storage" | "failed" | "applied" | "unchanged" | "installed" | "removed"
+  "invalid" | "storage" | "failed" | "stale" | "applied" | "unchanged" | "installed" | "removed"
 >();
 const alert = computed(
-  () => notice.value === "invalid" || notice.value === "storage" || notice.value === "failed",
+  () =>
+    notice.value === "invalid" ||
+    notice.value === "storage" ||
+    notice.value === "failed" ||
+    notice.value === "stale",
 );
 let library: ReturnType<typeof openSelectionPluginLibrary> | undefined;
 try {
@@ -46,10 +50,14 @@ let grant: NumberGrant | undefined;
 let runner: ReturnType<typeof createSelectionPluginSandbox> | undefined;
 let version = 0;
 
+function releaseGrant() {
+  const owner = grant;
+  grant = undefined;
+  owner?.dispose();
+}
 function stop() {
   version++;
-  grant?.dispose();
-  grant = undefined;
+  releaseGrant();
   runner?.dispose();
   runner = undefined;
   proposed.value = undefined;
@@ -106,24 +114,35 @@ async function run(pkg: PluginPackage, stage = false) {
   busy.value = true;
   current.value = manifest.name;
   try {
-    if (!stage) grant = props.openSelection(manifest.id, manifest.program.kind);
+    const owner = stage
+      ? undefined
+      : (grant = props.openSelection(manifest.id, manifest.program.kind));
+    if (owner) {
+      const revoke = () => {
+        if (grant !== owner) return;
+        stop();
+        notice.value = "stale";
+      };
+      if (owner.signal.aborted) return revoke();
+      owner.signal.addEventListener("abort", revoke, { once: true });
+    }
     if (manifest.program.kind === "statistics") {
       const result = await sandbox.run(json, () => {
-        if (stage) return [1, 2];
+        if (!owner) return [1, 2];
         library!.assertCurrent();
-        return grant!.tools.readNumbers().cells.map((c) => c.value);
+        return owner.tools.readNumbers().cells.map((c) => c.value);
       });
       if (request !== version) return;
-      if (!stage) {
-        grant!.tools.readNumbers();
+      if (owner) {
+        owner.tools.readNumbers();
         stats.value = result;
       }
     } else {
       const intent = await sandbox.requestPreview(json);
       if (request !== version || intent.kind !== "truncate" || !checkLibrary()) return;
-      if (!stage) {
-        const snapshot = grant!.tools.readNumbers();
-        proposed.value = grant!.tools.previewTruncate(snapshot.revision);
+      if (owner) {
+        const snapshot = owner.tools.readNumbers();
+        proposed.value = owner.tools.previewTruncate(snapshot.revision);
         if (!proposed.value) notice.value = "unchanged";
       }
     }
@@ -140,10 +159,7 @@ async function run(pkg: PluginPackage, stage = false) {
   } finally {
     sandbox.dispose();
     if (request === version) {
-      if (!proposed.value) {
-        grant?.dispose();
-        grant = undefined;
-      }
+      if (!proposed.value) releaseGrant();
       runner = undefined;
       busy.value = false;
     }
@@ -169,7 +185,7 @@ function approve() {
     owner.approve(preview.planId);
     notice.value = "applied";
   } catch {
-    notice.value = "failed";
+    notice.value = owner.signal.aborted ? "stale" : "failed";
   } finally {
     owner.dispose();
   }

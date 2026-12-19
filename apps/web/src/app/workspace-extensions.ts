@@ -187,6 +187,7 @@ export function createWorkspaceExtensions(runtime: WorkspaceRuntime, actions: Ho
         review: lease.review,
         approve: lease.approve,
         dispose: lease.dispose,
+        signal: lease.signal,
       });
     }
     function openAssistantSelection(taskId: string, purpose: AssistantPurpose): AssistantSelection {
@@ -204,10 +205,8 @@ export function createWorkspaceExtensions(runtime: WorkspaceRuntime, actions: Ho
       });
     }
     function openScriptSelection(taskId: string): ScriptSelection {
-      return reviewableSelection(
-        open(taskId, { allowPresentation: true, readValue: readNumber }),
-        true,
-      );
+      const lease = open(taskId, { allowPresentation: true, readValue: readNumber });
+      return Object.freeze({ ...reviewableSelection(lease, true), signal: lease.signal });
     }
     function revoke() {
       revoked = true;
