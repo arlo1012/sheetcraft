@@ -47,10 +47,29 @@ test("full mode uses the shared CI gate, browser mode builds the Web app only on
   assert.equal(steps.at(-2).cwd, "apps/web");
   assert.equal(steps.at(-2).command.at(-1), "build");
   assert.deepEqual(steps.at(-1).command, browser);
+  const extended = plan({ ...full, browser: true }, "out");
+  const scenarios = ["clipboard", "extensions", "layout", "assistant", "automation"];
   assert.deepEqual(
-    plan({ ...full, browser: true }, "out").map((step) => step.command),
-    [["bun", "run", "ci"], browser],
+    extended.map(({ name }) => name),
+    ["ci", "browser", ...scenarios, "plugin-sandbox", "collaboration"],
   );
+  assert.deepEqual(
+    extended.map(({ command }) => command),
+    [
+      ["bun", "run", "ci"],
+      browser,
+      ...scenarios.map((name) => [
+        process.execPath,
+        browser[1],
+        `--${name}`,
+        "--out-dir",
+        join("out", name),
+      ]),
+      [process.execPath, "scripts/extensions/plugin-sandbox-smoke.mjs"],
+      [process.execPath, "tools/collaboration-server/browser-smoke.mjs"],
+    ],
+  );
+  for (const { command } of extended.slice(1)) assert.ok(statSync(command[1]).isFile());
 });
 
 test("keeps separate logs, records both streams and stops at the first failure", async (t) => {

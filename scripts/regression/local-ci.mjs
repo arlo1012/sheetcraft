@@ -71,15 +71,33 @@ export function plan({ full, browser }, directory) {
         cwd: "apps/web",
         command: [process.execPath, localTool("vite/bin/vite.js"), "build"],
       });
-    steps.push({
-      name: "browser",
-      command: [
-        process.execPath,
-        "scripts/regression/browser.mjs",
-        "--out-dir",
-        join(directory, "browser"),
-      ],
-    });
+    const scenarios = full
+      ? ["browser", "clipboard", "extensions", "layout", "assistant", "automation"]
+      : ["browser"];
+    for (const name of scenarios) {
+      steps.push({
+        name,
+        command: [
+          process.execPath,
+          "scripts/regression/browser.mjs",
+          ...(name === "browser" ? [] : [`--${name}`]),
+          "--out-dir",
+          join(directory, name),
+        ],
+      });
+    }
+    if (full) {
+      steps.push(
+        {
+          name: "plugin-sandbox",
+          command: [process.execPath, "scripts/extensions/plugin-sandbox-smoke.mjs"],
+        },
+        {
+          name: "collaboration",
+          command: [process.execPath, "tools/collaboration-server/browser-smoke.mjs"],
+        },
+      );
+    }
   }
   return steps;
 }

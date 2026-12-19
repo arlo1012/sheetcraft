@@ -2,6 +2,8 @@
 
 在仓库根目录运行 `node scripts/regression/local-ci.mjs --browser`，由[本地 CI](../../docs/testing/README.md)构建并检查生产包。需要 Node.js 22.12+、已安装的仓库依赖和本机 Chrome 或 Edge。脚本会查找常用安装位置，也可用环境变量 `SHEETCRAFT_BROWSER_PATH` 指定浏览器可执行文件的完整路径。不会安装浏览器。
 
+用 `node scripts/regression/local-ci.mjs --full --browser` 运行完整回归。脚本先执行 `bun run ci` 并复用生产构建，再依次测试基础编辑、合成剪贴板事件、扩展启停与升级、界面切换、助手授权和本地脚本。每项有独立的临时浏览器配置、步骤日志和 `<场景>/report.json`。最后两步在本机回环站点分别验证隔离插件和多人同步，结果记录在 `plugin-sandbox.log` 和 `collaboration.log`。这些检查使用合成工作簿和受控应答，不连接模型供应商或真实协作环境。
+
 已有当前提交的 `apps/web/dist` 时可单独运行。修改应用后先用 `bun run build` 更新产物。
 
 ```sh
