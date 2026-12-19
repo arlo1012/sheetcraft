@@ -1,7 +1,6 @@
-import { computed, ref, type ComputedRef } from "vue";
+import { computed, ref, toRaw, type ComputedRef } from "vue";
 import { isCellInRange, normalizeCellRange } from "@sheetcraft/sheet-engine/selection";
 import {
-  createCellKey,
   type CellAddress,
   type CellRange,
   type Sheet,
@@ -17,13 +16,12 @@ import {
   type ErrorCheckSettings,
 } from "./duplicate-error-preferences";
 import {
-  collectSheetErrorIssues,
   ERROR_CHECK_KIND_TO_SETTING,
   pickPrimaryErrorCheckKind,
   stableErrorValue,
-  type ErrorCheckIssue,
   type ErrorCheckKind,
 } from "./error-check-rules";
+import { buildErrorCheckIndex, type ReadErrorCheckMutationDelta } from "./error-check-index";
 
 export type { ErrorCheckKind };
 
@@ -33,6 +31,8 @@ type Options = {
   getEvaluator: () => SheetEvaluator;
   /** A document-display revision. It must change when content, formulas, or rules change. */
   getRevision: () => number;
+  getCalculationRevision?: () => number;
+  getMutationDelta?: ReadErrorCheckMutationDelta;
   /** Allows embedding hosts and focused tests to supply storage explicitly. */
   storage?: Storage;
 };
@@ -41,7 +41,9 @@ type CachedIssues = {
   workbook: Workbook;
   sheet: Sheet;
   revision: number;
-  issues: ErrorCheckIssue[];
+  calculationRevision: number | undefined;
+  includeEmptyReferences: boolean;
+  index: ReturnType<typeof buildErrorCheckIndex>;
 };
 
 type CurrentIssues = CachedIssues & {
@@ -89,30 +91,47 @@ export function useDuplicateErrorChecks(options: Options): {
   }
 
   function currentIssues(): CachedIssues {
-    const workbook = options.getWorkbook();
-    const sheet = options.getSheet();
+    // The workspace revisions track document edits. Reading through Vue's deep
+    // proxies would also subscribe to every visited cell on a full scan.
+    const workbook = toRaw(options.getWorkbook());
+    const sheet = toRaw(options.getSheet());
     const revision = options.getRevision();
-    if (cache?.workbook === workbook && cache.sheet === sheet && cache.revision === revision)
-      return cache;
+    const calculationRevision = options.getCalculationRevision?.();
+    const includeEmptyReferences = preferences.formulaRefersToEmpty;
+    if (
+      cache?.workbook === workbook &&
+      cache.sheet === sheet &&
+      cache.calculationRevision === calculationRevision &&
+      cache.includeEmptyReferences === includeEmptyReferences
+    ) {
+      if (cache.revision === revision) return cache;
+      const delta =
+        revision > cache.revision
+          ? options.getMutationDelta?.(sheet.id, cache.revision, revision)
+          : undefined;
+      if (delta && cache.index.refresh(workbook, sheet, options.getEvaluator(), delta)) {
+        cache.revision = revision;
+        return cache;
+      }
+    }
     const evaluator = options.getEvaluator();
-    const issues = collectSheetErrorIssues(workbook, sheet, evaluator);
-    cache = { workbook, sheet, revision, issues };
+    const index = buildErrorCheckIndex(
+      workbook,
+      sheet,
+      evaluator,
+      includeEmptyReferences,
+      options.getMutationDelta !== undefined,
+    );
+    cache = { workbook, sheet, revision, calculationRevision, includeEmptyReferences, index };
     return cache;
   }
 
   function visibleIssues(snapshot: CachedIssues): CurrentIssues {
-    const byCell = new Map<string, ErrorCheckIssue[]>();
-    for (const issue of snapshot.issues) {
-      const settingKey = ERROR_CHECK_KIND_TO_SETTING[issue.kind];
-      if (!preferences[settingKey]) continue;
-      const cellKey = createCellKey(issue.address);
-      const issues = byCell.get(cellKey);
-      if (issues) issues.push(issue);
-      else byCell.set(cellKey, [issue]);
-    }
     const errorKinds = new Map<string, ErrorCheckKind>();
     const signatures = new Map<string, string>();
-    for (const [cellKey, issues] of byCell) {
+    for (const [cellKey, allIssues] of snapshot.index.issuesByCell) {
+      const issues = allIssues.filter(({ kind }) => preferences[ERROR_CHECK_KIND_TO_SETTING[kind]]);
+      if (!issues.length) continue;
       issues.sort((left, right) => left.kind.localeCompare(right.kind));
       errorKinds.set(cellKey, pickPrimaryErrorCheckKind(issues));
       signatures.set(
@@ -125,11 +144,10 @@ export function useDuplicateErrorChecks(options: Options): {
 
     // An exception only represents the exact current issue. Removing or changing the
     // issue discards it so a later return to the same value is warned again.
-    const valid = new Map(signatures);
     const retained = preferences.ignored.filter(
       (ignored) =>
         !sameScope(ignored, snapshot.workbook, snapshot.sheet) ||
-        valid.get(ignored.cellKey) === ignored.signature,
+        signatures.get(ignored.cellKey) === ignored.signature,
     );
     if (retained.length !== preferences.ignored.length)
       updatePreferences({ ...preferences, ignored: retained });
@@ -156,13 +174,19 @@ export function useDuplicateErrorChecks(options: Options): {
     return { ...rest };
   });
 
-  const errorKinds = computed<ReadonlyMap<string, ErrorCheckKind>>(() => {
+  const presentedIssues = computed(() => {
     void stateVersion.value;
     // Continue diagnosing while the display is disabled. This invalidates stale
     // exceptions before the user enables warnings again.
-    const snapshot = visibleIssues(currentIssues());
-    if (!settings.value.enabled) return new Map();
+    return visibleIssues(currentIssues());
+  });
+
+  const errorKinds = computed<ReadonlyMap<string, ErrorCheckKind>>(() => {
+    void stateVersion.value;
+    const snapshot = presentedIssues.value;
+    if (!preferences.enabled) return new Map();
     const ignored = ignoredKeys(snapshot);
+    if (!ignored.size) return snapshot.errorKinds;
     return new Map([...snapshot.errorKinds].filter(([cellKey]) => !ignored.has(cellKey)));
   });
 
@@ -172,8 +196,7 @@ export function useDuplicateErrorChecks(options: Options): {
 
   const ignoredCount = computed(() => {
     void stateVersion.value;
-    const snapshot = visibleIssues(currentIssues());
-    return ignoredKeys(snapshot).size;
+    return ignoredKeys(presentedIssues.value).size;
   });
 
   function ignoreCell(address: CellAddress): void {
@@ -196,7 +219,7 @@ export function useDuplicateErrorChecks(options: Options): {
 
   function ignoreMatchingIssues(matches: (cellKey: string, kind: ErrorCheckKind) => boolean): void {
     if (!preferences.enabled) return;
-    const snapshot = visibleIssues(currentIssues());
+    const snapshot = presentedIssues.value;
     const ignored = ignoredKeys(snapshot);
     const additions = [...snapshot.errorKinds.keys()]
       .filter((cellKey) => matches(cellKey, snapshot.errorKinds.get(cellKey)!))
@@ -215,7 +238,7 @@ export function useDuplicateErrorChecks(options: Options): {
   }
 
   function resetIgnored(): void {
-    const snapshot = visibleIssues(currentIssues());
+    const snapshot = presentedIssues.value;
     const ignored = preferences.ignored.filter(
       (item) => !sameScope(item, snapshot.workbook, snapshot.sheet),
     );

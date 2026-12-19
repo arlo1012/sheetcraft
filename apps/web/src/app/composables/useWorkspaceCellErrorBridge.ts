@@ -12,6 +12,7 @@ import {
 import type { DataValidationFeedback } from "../../modules/data-tools/useDataValidationInput";
 import type { ErrorCheckSettings } from "../../modules/data-tools/duplicate-error-preferences";
 import { describeCellErrorCheck } from "../../modules/data-tools/error-check-descriptions";
+import type { ReadErrorCheckMutationDelta } from "../../modules/data-tools/error-check-index";
 import {
   getSpillObstructingCells,
   getSpillObstructingRanges,
@@ -41,6 +42,8 @@ type WorkspaceCellErrorBridgeOptions = {
   getEvaluator: () => SheetEvaluator;
   getActiveCellInput: () => string;
   getWorkbookRevision: () => number;
+  getCalculationRevision?: () => number;
+  getMutationDelta?: ReadErrorCheckMutationDelta;
   getWorkbookGeneration: () => number;
   isBusy: () => boolean;
   cellEditSession: ReturnType<typeof useCellEditSession>;
@@ -103,6 +106,8 @@ export function useWorkspaceCellErrorBridge(options: WorkspaceCellErrorBridgeOpt
     getSheet: options.getActiveSheet,
     getEvaluator: options.getEvaluator,
     getRevision: options.getWorkbookRevision,
+    getCalculationRevision: options.getCalculationRevision,
+    getMutationDelta: options.getMutationDelta,
   });
   const {
     errorCells: duplicateErrorCells,

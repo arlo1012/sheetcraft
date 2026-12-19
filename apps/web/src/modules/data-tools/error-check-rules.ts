@@ -426,78 +426,80 @@ function detectCalculatedColumnIssues(sheet: Sheet): ErrorCheckIssue[] {
   return issues;
 }
 
-function detectInconsistentFormulaIssues(
-  formulaCells: ReadonlyMap<string, { address: CellAddress; source: string }>,
-): ErrorCheckIssue[] {
-  if (formulaCells.size < 3) return [];
-  const issues: ErrorCheckIssue[] = [];
+function detectInconsistentFormula(
+  sheet: Sheet,
+  address: CellAddress,
+  source: string,
+): ErrorCheckIssue | undefined {
+  const formulaAt = (row: number, column: number) => {
+    const address = { row, column };
+    const content = sheet.cells.get(createCellKey(address))?.content;
+    if (content?.kind === "formula") return { address, source: content.formula.source };
+  };
+  const { row, column } = address;
 
-  const formulaAt = (row: number, column: number) =>
-    formulaCells.get(createCellKey({ row, column }));
-
-  for (const entry of formulaCells.values()) {
-    const { address, source } = entry;
-    const { row, column } = address;
-
-    const checkAxis = (dr: number, dc: number): boolean => {
-      const prev1 = formulaAt(row - dr, column - dc);
-      const next1 = formulaAt(row + dr, column + dc);
-      if (
-        prev1 &&
-        next1 &&
-        formulasMatchRelatively(prev1.source, prev1.address, next1.source, next1.address) &&
-        !formulasMatchRelatively(prev1.source, prev1.address, source, address)
-      ) {
-        return true;
-      }
-      const prev2 = prev1 ? formulaAt(row - dr * 2, column - dc * 2) : undefined;
-      if (
-        prev1 &&
-        prev2 &&
-        formulasMatchRelatively(prev2.source, prev2.address, prev1.source, prev1.address) &&
-        !formulasMatchRelatively(prev1.source, prev1.address, source, address)
-      ) {
-        return true;
-      }
-      const next2 = next1 ? formulaAt(row + dr * 2, column + dc * 2) : undefined;
-      if (
-        next1 &&
-        next2 &&
-        formulasMatchRelatively(next1.source, next1.address, next2.source, next2.address) &&
-        !formulasMatchRelatively(next1.source, next1.address, source, address)
-      ) {
-        return true;
-      }
-      return false;
-    };
-
-    if (checkAxis(1, 0) || checkAxis(0, 1)) {
-      const neighborSources = [
-        formulaAt(row - 1, column)?.source ?? null,
-        formulaAt(row + 1, column)?.source ?? null,
-        formulaAt(row, column - 1)?.source ?? null,
-        formulaAt(row, column + 1)?.source ?? null,
-      ];
-      issues.push({
-        address,
-        kind: "inconsistent-formula",
-        signature: stableErrorValue({ source, neighborSources }),
-      });
+  const checkAxis = (dr: number, dc: number): boolean => {
+    const prev1 = formulaAt(row - dr, column - dc);
+    const next1 = formulaAt(row + dr, column + dc);
+    if (
+      prev1 &&
+      next1 &&
+      formulasMatchRelatively(prev1.source, prev1.address, next1.source, next1.address) &&
+      !formulasMatchRelatively(prev1.source, prev1.address, source, address)
+    ) {
+      return true;
     }
-  }
+    const prev2 = prev1 ? formulaAt(row - dr * 2, column - dc * 2) : undefined;
+    if (
+      prev1 &&
+      prev2 &&
+      formulasMatchRelatively(prev2.source, prev2.address, prev1.source, prev1.address) &&
+      !formulasMatchRelatively(prev1.source, prev1.address, source, address)
+    ) {
+      return true;
+    }
+    const next2 = next1 ? formulaAt(row + dr * 2, column + dc * 2) : undefined;
+    if (
+      next1 &&
+      next2 &&
+      formulasMatchRelatively(next1.source, next1.address, next2.source, next2.address) &&
+      !formulasMatchRelatively(next1.source, next1.address, source, address)
+    ) {
+      return true;
+    }
+    return false;
+  };
 
-  return issues;
+  if (!checkAxis(1, 0) && !checkAxis(0, 1)) return undefined;
+  const neighborSources = [
+    formulaAt(row - 1, column)?.source ?? null,
+    formulaAt(row + 1, column)?.source ?? null,
+    formulaAt(row, column - 1)?.source ?? null,
+    formulaAt(row, column + 1)?.source ?? null,
+  ];
+  return {
+    address,
+    kind: "inconsistent-formula",
+    signature: stableErrorValue({ source, neighborSources }),
+  };
 }
 
+type ScanOptions = {
+  addresses?: Iterable<CellAddress>;
+  includeEmptyReferences?: boolean;
+  onFormula?: (address: CellAddress, omissionCandidates: readonly string[]) => void;
+};
 /** Collects all background error-check issues for one sheet snapshot. */
 export function collectSheetErrorIssues(
   workbook: Workbook,
   sheet: Sheet,
   evaluator: SheetEvaluator,
+  { addresses, includeEmptyReferences = true, onFormula }: ScanOptions = {},
 ): ErrorCheckIssue[] {
   const issues: ErrorCheckIssue[] = [];
+  const inconsistentFormulas: ErrorCheckIssue[] = [];
 
-  for (const duplicate of getDuplicateEntryIssues(sheet, evaluator)) {
+  for (const duplicate of addresses ? [] : getDuplicateEntryIssues(sheet, evaluator)) {
     issues.push({
       address: duplicate.address,
       kind: "duplicate",
@@ -505,16 +507,24 @@ export function collectSheetErrorIssues(
     });
   }
 
-  const formulaCells = new Map<string, { address: CellAddress; source: string }>();
   const validations = sheet.dataValidations ?? [];
   let freshEvaluator: SheetEvaluator | undefined;
   const isManualMode = workbook.calculation.mode === "manual";
 
-  for (const [cellKey, cell] of sheet.cells) {
-    const content = cell.content;
-    if (!content) continue;
-    const address = parseCellKey(cellKey);
+  function* cells() {
+    if (!addresses) {
+      for (const [key, cell] of sheet.cells) {
+        if (cell.content) yield { address: parseCellKey(key), cell, content: cell.content };
+      }
+      return;
+    }
+    for (const address of addresses) {
+      const cell = sheet.cells.get(createCellKey(address));
+      if (cell?.content) yield { address, cell, content: cell.content };
+    }
+  }
 
+  for (const { address, cell, content } of cells()) {
     // Data validation check (sparse: only cells that exist in the sheet).
     if (validations.length > 0) {
       for (const rule of validations) {
@@ -573,7 +583,8 @@ export function collectSheetErrorIssues(
 
     if (content.kind !== "formula") continue;
     const source = content.formula.source;
-    formulaCells.set(cellKey, { address, source });
+    const inconsistent = detectInconsistentFormula(sheet, address, source);
+    if (inconsistent) inconsistentFormulas.push(inconsistent);
 
     // Unlocked cell containing a formula.
     if (cell.style?.unlocked === true) {
@@ -624,13 +635,34 @@ export function collectSheetErrorIssues(
     }
 
     const ast = getFormulaAst(source);
-    if (!ast) continue;
+    if (!ast) {
+      onFormula?.(address, []);
+      continue;
+    }
 
     const ranges = collectFormulaRanges(ast);
-    const references = collectFormulaReferences(ast);
 
     // Formula omitting adjacent numeric cells.
     const omittedCells: string[] = [];
+    const omissionCandidates: string[] = [];
+    function checkOmittedCandidate(
+      candidate: CellAddress,
+      top: number,
+      bottom: number,
+      left: number,
+      right: number,
+    ) {
+      if (
+        candidate.row < 0 ||
+        candidate.column < 0 ||
+        (candidate.row === address.row && candidate.column === address.column)
+      )
+        return;
+      const key = createCellKey(candidate);
+      if (onFormula) omissionCandidates.push(key);
+      if (isAdjacentOmittedNumeric(sheet, evaluator, candidate, address, top, bottom, left, right))
+        omittedCells.push(key);
+    }
     for (const range of ranges) {
       if (range.start.sheetName || range.end.sheetName) continue;
       const top = Math.min(range.start.row, range.end.row);
@@ -643,25 +675,18 @@ export function collectSheetErrorIssues(
           { row: top - 1, column: left },
           { row: bottom + 1, column: left },
         ]) {
-          if (
-            isAdjacentOmittedNumeric(sheet, evaluator, candidate, address, top, bottom, left, right)
-          ) {
-            omittedCells.push(createCellKey(candidate));
-          }
+          checkOmittedCandidate(candidate, top, bottom, left, right);
         }
       } else if (top === bottom) {
         for (const candidate of [
           { row: top, column: left - 1 },
           { row: top, column: right + 1 },
         ]) {
-          if (
-            isAdjacentOmittedNumeric(sheet, evaluator, candidate, address, top, bottom, left, right)
-          ) {
-            omittedCells.push(createCellKey(candidate));
-          }
+          checkOmittedCandidate(candidate, top, bottom, left, right);
         }
       }
     }
+    onFormula?.(address, omissionCandidates);
     if (omittedCells.length > 0) {
       omittedCells.sort();
       issues.push({
@@ -672,8 +697,9 @@ export function collectSheetErrorIssues(
     }
 
     // Formula referring directly to empty cells (excluding range endpoints).
+    if (!includeEmptyReferences) continue;
     const emptyRefs: string[] = [];
-    for (const ref of references) {
+    for (const ref of collectFormulaReferences(ast)) {
       const isRangeEndpoint = ranges.some(
         (range) => ref.start === range.startOffset || ref.end === range.endOffset,
       );
@@ -707,8 +733,10 @@ export function collectSheetErrorIssues(
     }
   }
 
-  issues.push(...detectCalculatedColumnIssues(sheet));
-  issues.push(...detectInconsistentFormulaIssues(formulaCells));
+  if (!addresses) {
+    for (const issue of detectCalculatedColumnIssues(sheet)) issues.push(issue);
+  }
+  for (const issue of inconsistentFormulas) issues.push(issue);
 
   return issues;
 }
