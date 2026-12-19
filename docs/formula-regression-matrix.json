@@ -2963,6 +2963,7 @@
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
           "=RAND()",
+          "=RAND()",
           "=LET(r, RAND(), r - r)",
           "=CHOOSE(1, RAND(), SUM)(1)",
           "=CHOOSE(1, f, g)(RAND())",
@@ -2975,6 +2976,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/filter-visibility.test.ts#L46",
         "packages/core/src/tests/formula/calculation-session/incremental.test.ts#L43",
         "packages/core/src/tests/formula/let-lambda.test.ts#L238",
         "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L1067",
@@ -2983,7 +2985,7 @@
         "packages/core/src/tests/formula/registry-coverage-cases.ts#L33",
         "packages/core/src/tests/formula/registry-coverage.test.ts#L32"
       ],
-      "existingScenarioCount": 5,
+      "existingScenarioCount": 6,
       "addedIndependentCase": {
         "name": "RAND",
         "formula": "=RAND()",
@@ -4226,6 +4228,11 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/calculation-session/filter-visibility.test.ts",
+            "line": 27,
+            "formula": "=SUBTOTAL(9,Data!B2:B3)"
+          },
+          {
             "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
             "line": 256,
             "formula": "=SUBTOTAL(9,B2:B2)"
@@ -4308,6 +4315,7 @@
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
+          "=SUBTOTAL(9,Data!B2:B3)",
           "=SUBTOTAL(9,B2:B2)",
           "=SUBTOTAL(109,A1:A3)",
           "=SUBTOTAL(4,A1:A130000)",
@@ -4332,6 +4340,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/filter-visibility.test.ts#L27",
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L256",
         "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L322",
         "packages/core/src/tests/formula/function-regressions.test.ts#L173",
@@ -4348,7 +4357,7 @@
         "packages/core/src/tests/formula/workbook-subtotal.test.ts#L60",
         "packages/core/src/tests/formula/workbook-subtotal.test.ts#L75"
       ],
-      "existingScenarioCount": 15,
+      "existingScenarioCount": 16,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
@@ -4433,6 +4442,11 @@
         "applicable": true,
         "scenarios": [
           {
+            "file": "packages/core/src/tests/formula/calculation-session/filter-visibility.test.ts",
+            "line": 27,
+            "formula": "=AGGREGATE(9,0,Data!B2:B3)"
+          },
+          {
             "file": "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts",
             "line": 257,
             "formula": "=AGGREGATE(9,0,B2:B2)"
@@ -4470,6 +4484,7 @@
       "boundaries": {
         "arity": "automated per-function registry boundary checks",
         "formulaCases": [
+          "=AGGREGATE(9,0,Data!B2:B3)",
           "=AGGREGATE(9,0,B2:B2)",
           "=AGGREGATE(109,0,A1:A3)",
           "=AGGREGATE(9,6,{1;#N/A;3})",
@@ -4486,6 +4501,7 @@
         "Not exhaustive across all numeric extremes, reference syntaxes, locales, or cross-app versions."
       ],
       "tests": [
+        "packages/core/src/tests/formula/calculation-session/filter-visibility.test.ts#L27",
         "packages/core/src/tests/formula/calculation-session/implicit-dependencies.test.ts#L257",
         "packages/core/src/tests/formula/excel-spec-conformance.test.ts#L321",
         "packages/core/src/tests/formula/math-statistical-database.test.ts#L93",
@@ -4495,7 +4511,7 @@
         "packages/core/src/tests/formula/workbook-subtotal.test.ts#L34",
         "packages/core/src/tests/formula/workbook-subtotal.test.ts#L80"
       ],
-      "existingScenarioCount": 8,
+      "existingScenarioCount": 9,
       "addedIndependentCase": null,
       "addedReferenceCase": null,
       "sourceDocumentation": {
