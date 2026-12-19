@@ -14,6 +14,14 @@ import {
 } from "../../packages/core/dist/serialization.js";
 import { AUTOMATION_REPLICA_ID } from "./automation-plan.mjs";
 import { createAutomationRunner } from "./automation.mjs";
+import {
+  ARCHIVED_STORAGE_VERSION,
+  HISTORY_LIMITS,
+  ConflictHistoryError,
+  assertArchivedDocumentSize,
+  extendConflictHistory,
+  readConflictHistory,
+} from "./conflict-history.mjs";
 import { createFileStorage } from "./storage.mjs";
 
 const VERSION = 1;
@@ -113,7 +121,12 @@ function asBaseline(baseline, documentId) {
 
 function hasKnownState(state) {
   if (!state) reject(404, "document-missing");
-  if (state.version !== VERSION) reject(409, "unsupported-version");
+  if (state.version !== VERSION && state.version !== ARCHIVED_STORAGE_VERSION)
+    reject(409, "unsupported-version");
+  if (state.version === ARCHIVED_STORAGE_VERSION && state.conflictHistory?.version !== 1)
+    reject(409, "unsupported-version");
+  if (state.version === VERSION && state.conflictHistory !== undefined)
+    reject(409, "invalid-conflict-history");
   return state;
 }
 
@@ -128,7 +141,7 @@ function snapshotOf(state, actorId, role) {
   };
 }
 
-function checkpoint(current, body, documentId, actorId) {
+function checkpoint(current, body, documentId, actorId, historyLimits) {
   const baseline = asBaseline(body.baseline, documentId);
   if (!current) {
     if (
@@ -165,8 +178,10 @@ function checkpoint(current, body, documentId, actorId) {
     !isDeepStrictEqual(baseline.snapshot, wireSnapshot(projection.workbook))
   )
     reject(409, "checkpoint-incomplete");
+  const history = extendConflictHistory(current, projection, historyLimits);
   const state = {
     ...current,
+    ...(history && { version: ARCHIVED_STORAGE_VERSION, conflictHistory: history }),
     baseline,
     revision: current.revision + 1,
     checkpointCursor: current.cursor,
@@ -176,6 +191,7 @@ function checkpoint(current, body, documentId, actorId) {
     },
     entries: [],
   };
+  assertArchivedDocumentSize(state);
   return { state, response: snapshotOf(state, actorId, "owner") };
 }
 
@@ -222,6 +238,10 @@ function submit(current, body, documentId, actorId, { background = false } = {})
         entries: [...current.entries, ...entries],
       }
     : current;
+  if (additions.length && current.version === ARCHIVED_STORAGE_VERSION) {
+    readConflictHistory(current);
+    assertArchivedDocumentSize(state);
+  }
   return {
     state,
     response: {
@@ -270,7 +290,15 @@ export function createCollaborationServer({
   maxBodyBytes = 8 * 1024 * 1024,
   now = Date.now,
   executeAutomationScript,
+  historyLimits = HISTORY_LIMITS,
 }) {
+  const limits = {};
+  for (const [name, maximum] of Object.entries(HISTORY_LIMITS)) {
+    const limit = historyLimits[name];
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > maximum)
+      throw new RangeError("Invalid collaboration conflict history limit.");
+    limits[name] = limit;
+  }
   const presence = new Map();
 
   function updatePresence(config, principal, documentId, state, body) {
@@ -344,7 +372,10 @@ export function createCollaborationServer({
         send(response, 200, { actorId: principal.actorId, tenantId: principal.tenantId }, origin);
         return;
       }
-      const match = /^\/v1\/documents\/([^/]+)\/(snapshot|operations|presence)$/.exec(url.pathname);
+      const match =
+        /^\/v1\/documents\/([^/]+)\/(snapshot|operations|presence|conflict-history)$/.exec(
+          url.pathname,
+        );
       if (!match) reject(404, "unknown-route");
       const [, encoded, resource] = match;
       let documentId;
@@ -357,7 +388,24 @@ export function createCollaborationServer({
       const role = access(config, principal, documentId, request.method, resource);
       const { tenantId, actorId } = principal;
       let result;
-      if (resource === "presence") {
+      if (resource === "conflict-history") {
+        if (request.method !== "GET") reject(405, "method-not-allowed");
+        const current = hasKnownState(await storage.read(tenantId, documentId));
+        const latestConfig = await readConfig();
+        if (origin && !latestConfig.allowedOrigins?.includes(origin)) origin = undefined;
+        const verified = auth(request, latestConfig.identities ?? []);
+        if (verified.tenantId !== tenantId || verified.actorId !== actorId)
+          reject(403, "forbidden");
+        access(latestConfig, verified, documentId, "GET", resource);
+        result = {
+          version: 1,
+          documentId,
+          tenantId,
+          actorId,
+          baselineId: current.baseline.id,
+          records: readConflictHistory(current)?.records ?? [],
+        };
+      } else if (resource === "presence") {
         if (request.method !== "PUT") reject(405, "method-not-allowed");
         const body = await bodyOf(request, 4096);
         result = updatePresence(
@@ -377,7 +425,7 @@ export function createCollaborationServer({
         const body = await bodyOf(request, maxBodyBytes);
         result = await storage.update(tenantId, documentId, (current) =>
           resource === "snapshot"
-            ? checkpoint(current, body, documentId, actorId)
+            ? checkpoint(current, body, documentId, actorId, limits)
             : submit(current, body, documentId, actorId),
         );
       }
@@ -386,8 +434,17 @@ export function createCollaborationServer({
       if (!response.headersSent)
         send(
           response,
-          error instanceof RequestError ? error.status : 500,
-          { code: error instanceof RequestError ? error.code : "storage-unavailable" },
+          error instanceof RequestError
+            ? error.status
+            : error instanceof ConflictHistoryError
+              ? 409
+              : 500,
+          {
+            code:
+              error instanceof RequestError || error instanceof ConflictHistoryError
+                ? error.code
+                : "storage-unavailable",
+          },
           origin,
         );
     }
@@ -396,7 +453,7 @@ export function createCollaborationServer({
     readConfig,
     storage,
     now,
-    stateVersion: VERSION,
+    stateVersions: [VERSION, ARCHIVED_STORAGE_VERSION],
     roleFor,
     submit: (current, body, documentId, actorId) =>
       submit(current, body, documentId, actorId, { background: true }),

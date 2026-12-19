@@ -17,6 +17,11 @@ import {
   readPlainNumberCells,
 } from "./automation-plan.mjs";
 import { runInNumberScriptWorker } from "./number-script-worker.mjs";
+import {
+  ARCHIVED_STORAGE_VERSION,
+  assertArchivedDocumentSize,
+  readConflictHistory,
+} from "./conflict-history.mjs";
 
 const MAX_RESULTS = 4096;
 const MAX_OPERATIONS = 256;
@@ -69,15 +74,16 @@ function readGrant(config, plan, roleFor) {
   return { status: "ready", role };
 }
 
-function checkRevision(state, plan, stateVersion) {
+function checkRevision(state, plan, stateVersions) {
   if (!state) return { status: "document-missing" };
   if (
-    state.version !== stateVersion ||
+    !stateVersions.includes(state.version) ||
     plan.snapshotVersion !== CURRENT_SNAPSHOT_VERSION ||
     state.baseline?.snapshot?.version !== plan.snapshotVersion ||
     (state.automation !== undefined && state.automation?.version !== AUTOMATION_VERSION)
   )
     return { status: "unsupported-version" };
+  if (state.version === ARCHIVED_STORAGE_VERSION) readConflictHistory(state);
   const results = state.automation ? state.automation.results : {};
   if (!results || typeof results !== "object" || Array.isArray(results))
     return { status: "unavailable" };
@@ -134,7 +140,7 @@ export function createAutomationRunner({
   readConfig,
   storage,
   now,
-  stateVersion,
+  stateVersions,
   roleFor,
   submit,
   execute = runInNumberScriptWorker,
@@ -146,7 +152,7 @@ export function createAutomationRunner({
     if (grant.status !== "ready") return grant;
     const { tenantId, documentId, actorId } = plan;
     const state = await storage.read(tenantId, documentId);
-    const version = checkRevision(state, plan, stateVersion);
+    const version = checkRevision(state, plan, stateVersions);
     if (version.status !== "ready") return version;
     const readPermission = readGrant(await readConfig(), plan, roleFor);
     if (readPermission.status !== "ready") return readPermission;
@@ -182,7 +188,7 @@ export function createAutomationRunner({
     if (!operations) return { status: "command-rejected" };
 
     return storage.update(tenantId, documentId, async (current) => {
-      const revision = checkRevision(current, plan, stateVersion);
+      const revision = checkRevision(current, plan, stateVersions);
       const next =
         revision.status === "ready" && operations.length
           ? submit(current, { baselineId: plan.baselineId, operations }, documentId, actorId).state
@@ -196,14 +202,16 @@ export function createAutomationRunner({
         operationIds: operations.map(({ id }) => id),
         revision: next.revision,
       };
-      return {
-        state: {
-          ...next,
-          automation: {
-            version: AUTOMATION_VERSION,
-            results: { ...revision.results, [slot(plan)]: receipt },
-          },
+      const updated = {
+        ...next,
+        automation: {
+          version: AUTOMATION_VERSION,
+          results: { ...revision.results, [slot(plan)]: receipt },
         },
+      };
+      assertArchivedDocumentSize(updated);
+      return {
+        state: updated,
         response: { status: "committed", receipt },
       };
     });
