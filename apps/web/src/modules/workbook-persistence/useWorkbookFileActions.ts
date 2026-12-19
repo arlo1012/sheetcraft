@@ -10,9 +10,10 @@ import type { WorkbookHistoryEntry } from "./workbookStore";
 import {
   downloadWorkbookBundle,
   downloadWorkbookJson,
-  readWorkbookBundleFile,
-  readWorkbookFile,
+  prepareWorkbookBundleFile,
+  stageWorkbookBundleImages,
   WorkbookFileError,
+  type PreparedWorkbookBundle,
 } from "./workbookJsonTransfer";
 
 export type WorkbookFileConfirmation = "import" | "reload" | "reset" | "history";
@@ -68,7 +69,7 @@ export function useWorkbookFileActions(options: {
   const { persistence } = options;
   const busy = ref(false);
   const confirmation = ref<WorkbookFileConfirmation>();
-  const pendingImport = shallowRef<Workbook>();
+  const pendingImport = shallowRef<PreparedWorkbookBundle>();
   const versions = shallowRef<WorkbookHistoryEntry[]>([]);
   const historyError = ref<HistoryErrorKey>();
   const feedback = ref<WorkbookFileFeedback>();
@@ -79,6 +80,7 @@ export function useWorkbookFileActions(options: {
       feedback.value?.key === "persistence.resetFailed",
   );
   let disposed = false;
+  const importController = new AbortController();
 
   function flushEdits(): boolean {
     if (options.flushPendingEdits()) return true;
@@ -125,11 +127,9 @@ export function useWorkbookFileActions(options: {
     busy.value = true;
     feedback.value = undefined;
     try {
-      const workbook = options.assetStore
-        ? await readWorkbookBundleFile(file, options.assetStore)
-        : await readWorkbookFile(file);
+      const candidate = await prepareWorkbookBundleFile(file, importController.signal);
       if (disposed || !flushEdits()) return;
-      pendingImport.value = workbook;
+      pendingImport.value = candidate;
       confirmation.value = "import";
     } catch (error) {
       if (disposed) return;
@@ -232,12 +232,24 @@ export function useWorkbookFileActions(options: {
     busy.value = true;
     try {
       if (confirmation.value === "import" && pendingImport.value) {
+        const { workbook, assets } = pendingImport.value;
         try {
-          await persistence.replaceDocument(pendingImport.value);
-          feedback.value = { key: "persistence.imported", error: false };
+          await persistence.replaceDocument(workbook, () =>
+            stageWorkbookBundleImages(assets, options.assetStore, importController.signal),
+          );
         } catch {
-          feedback.value = { key: "persistence.importNotSaved", error: true };
+          if (!disposed) feedback.value = { key: "persistence.importNotSaved", error: true };
+          return;
         }
+        if (assets.length) {
+          try {
+            const ids = Array.from(new Set(assets.map(({ id }) => id)));
+            await options.assetStore?.imports?.markReferenced(ids);
+          } catch {
+            // A committed workbook is usable. Retain pending markers if their cleanup fails.
+          }
+        }
+        if (!disposed) feedback.value = { key: "persistence.imported", error: false };
       } else if (confirmation.value === "reset") {
         const reset = await persistence.resetDocument();
         feedback.value = {
@@ -294,6 +306,8 @@ export function useWorkbookFileActions(options: {
 
   onBeforeUnmount(() => {
     disposed = true;
+    importController.abort();
+    pendingImport.value = undefined;
     window.removeEventListener("beforeunload", onBeforeUnload);
     window.removeEventListener("pagehide", saveBeforeLeaving);
     window.removeEventListener("keydown", onKeydown, true);

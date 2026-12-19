@@ -1,3 +1,4 @@
+import { readWorkbookBundleFile } from "./workbook-bundle-fixture";
 import { afterEach, expect, test, vi } from "vitest";
 import { createWorkbook, getActiveSheet, setCellContent } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
@@ -6,7 +7,6 @@ import { assertExternalPictureGroupSupport } from "../../../modules/sheet-images
 import {
   downloadWorkbookBundle,
   parseWorkbookJson,
-  readWorkbookBundleFile,
 } from "../../../modules/workbook-persistence/workbookJsonTransfer";
 import { framedCellPicture } from "../sheet-images/cell-picture-fixture";
 import { actualPng, pngChunk } from "../image-assets/image-header-fixtures";
@@ -25,7 +25,12 @@ function fixture() {
   if (cell.content?.kind !== "image") throw Error("fixture");
   return { workbook, sheet, cell, image: cell.content.image };
 }
-const store = () => ({ get: vi.fn(), put: vi.fn(), putAll: vi.fn() });
+const store = () => ({
+  get: vi.fn(),
+  put: vi.fn(),
+  putAll: vi.fn(),
+  imports: { stage: vi.fn(), listPending: vi.fn(), markReferenced: vi.fn() },
+});
 
 test.each([
   "unknown",
@@ -239,8 +244,8 @@ test.each(["no-atomic-store", "failed-batch", "bad-bytes", "duplicate-id", "coll
     setupGroupJsonBrowser();
     const f = resourceFixture(),
       assets = store();
-    if (kind === "no-atomic-store") Reflect.deleteProperty(assets, "putAll");
-    if (kind === "failed-batch") assets.putAll.mockRejectedValue(new Error("storage"));
+    if (kind === "no-atomic-store") Reflect.deleteProperty(assets, "imports");
+    if (kind === "failed-batch") assets.imports.stage.mockRejectedValue(new Error("storage"));
     if (kind === "bad-bytes") f.images[1]!.data = "bad";
     if (kind === "duplicate-id") f.images.push(f.images[0]!);
     if (kind === "collision") assets.get.mockResolvedValue({ blob: new Blob(["wrong bytes"]) });
@@ -255,8 +260,9 @@ test.each(["no-atomic-store", "failed-batch", "bad-bytes", "duplicate-id", "coll
         : "image-storage-unavailable",
     });
     expect(assets.put).not.toHaveBeenCalled();
-    if (kind === "failed-batch") expect(assets.putAll).toHaveBeenCalledOnce();
-    else if (assets.putAll) expect(assets.putAll).not.toHaveBeenCalled();
+    expect(assets.putAll).not.toHaveBeenCalled();
+    if (kind === "failed-batch") expect(assets.imports.stage).toHaveBeenCalledOnce();
+    else if (assets.imports) expect(assets.imports.stage).not.toHaveBeenCalled();
   },
 );
 

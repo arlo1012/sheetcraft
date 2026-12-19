@@ -1,3 +1,4 @@
+import { readWorkbookBundleFile } from "./workbook-bundle-fixture";
 import { createHash } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
 import { createWorkbook, getActiveSheet, getCellContent } from "@sheetcraft/core/workbook";
@@ -17,10 +18,7 @@ import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { isFramedCellImage } from "@sheetcraft/core/cell-picture-frame";
 import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
 import { collectWorkbookImageAssetIds } from "../../../modules/image-assets/useImageAssetUrls";
-import {
-  downloadWorkbookBundle,
-  readWorkbookBundleFile,
-} from "../../../modules/workbook-persistence/workbookJsonTransfer";
+import { downloadWorkbookBundle } from "../../../modules/workbook-persistence/workbookJsonTransfer";
 import { framedPicture } from "../sheet-images/framed-picture-fixture";
 import { actualPng, pngChunk } from "../image-assets/image-header-fixtures";
 import { setupGroupJsonBrowser } from "./group-json-fixture";
@@ -139,7 +137,7 @@ test("real conversion JSON preserves anchorless geometry, merged owner, hidden a
   const portable = JSON.parse(await browser.blobs[0]!.text());
   expect(portable.snapshot).toEqual(before);
   const put = vi.spyOn(destination, "put"),
-    putAll = vi.spyOn(destination, "putAll");
+    stage = vi.spyOn(destination.imports!, "stage");
   const restored = await readWorkbookBundleFile(
     { text: async () => JSON.stringify(portable) },
     destination,
@@ -149,11 +147,11 @@ test("real conversion JSON preserves anchorless geometry, merged owner, hidden a
   );
   expect(JSON.parse(JSON.stringify(serializeWorkbook(restored)))).toEqual(expected);
   expect(put).not.toHaveBeenCalled();
-  expect(putAll).toHaveBeenCalledOnce();
-  expect(putAll.mock.calls[0]![0]).toHaveLength(2);
+  expect(stage).toHaveBeenCalledOnce();
+  expect(stage.mock.calls[0]![0]).toHaveLength(2);
   expect(collectWorkbookImageAssetIds(restored)).toEqual(new Set(mapping.values()));
   await readWorkbookBundleFile({ text: async () => JSON.stringify(portable) }, destination);
-  expect(putAll).toHaveBeenCalledOnce();
+  expect(stage).toHaveBeenCalledOnce();
   expect(serializeWorkbook(workbook)).toEqual(before);
   const returnedSheet = getActiveSheet(restored);
   const content = getCellContent(returnedSheet, address);

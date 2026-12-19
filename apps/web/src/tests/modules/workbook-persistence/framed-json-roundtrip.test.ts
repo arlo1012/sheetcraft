@@ -1,3 +1,4 @@
+import { readWorkbookBundleFile } from "./workbook-bundle-fixture";
 import { createHash, webcrypto } from "node:crypto";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createWorkbook, getActiveSheet, setCellContent } from "@sheetcraft/core/workbook";
@@ -13,7 +14,6 @@ import { createGraphicDrawing } from "../../../modules/sheet-drawings/drawing-de
 import {
   downloadWorkbookBundle,
   parseWorkbookJson,
-  readWorkbookBundleFile,
 } from "../../../modules/workbook-persistence/workbookJsonTransfer";
 import { framedPicture } from "../sheet-images/framed-picture-fixture";
 import { actualPng, pngChunk } from "../image-assets/image-header-fixtures";

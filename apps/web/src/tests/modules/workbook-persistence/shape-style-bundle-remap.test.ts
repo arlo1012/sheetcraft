@@ -1,3 +1,4 @@
+import { readWorkbookBundleFile } from "./workbook-bundle-fixture";
 import { createHash, webcrypto } from "node:crypto";
 import { createApp, nextTick, ref } from "vue";
 import { flushPromises } from "@vue/test-utils";
@@ -12,7 +13,6 @@ import {
   collectWorkbookImageAssetIds,
   useImageAssetUrls,
 } from "../../../modules/image-assets/useImageAssetUrls";
-import { readWorkbookBundleFile } from "../../../modules/workbook-persistence/workbookJsonTransfer";
 import { createGraphicDrawing } from "../../../modules/sheet-drawings/drawing-defaults";
 import { actualPng } from "../image-assets/image-header-fixtures";
 

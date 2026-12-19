@@ -1,13 +1,11 @@
+import { readWorkbookBundleFile } from "./workbook-bundle-fixture";
 import { createHash } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import type { PictureFrameAnchor } from "@sheetcraft/core/picture-frame";
 import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
 import { collectWorkbookImageAssetIds } from "../../../modules/image-assets/useImageAssetUrls";
-import {
-  downloadWorkbookBundle,
-  readWorkbookBundleFile,
-} from "../../../modules/workbook-persistence/workbookJsonTransfer";
+import { downloadWorkbookBundle } from "../../../modules/workbook-persistence/workbookJsonTransfer";
 import { actualPng, pngChunk } from "../image-assets/image-header-fixtures";
 import { groupJsonFixture, setupGroupJsonBrowser } from "./group-json-fixture";
 
@@ -57,7 +55,7 @@ test.each(anchors)(
     expect(portable.snapshot).toEqual(before);
     expect(portable.images).toHaveLength(ids.size);
     const put = vi.spyOn(destination, "put"),
-      putAll = vi.spyOn(destination, "putAll");
+      stage = vi.spyOn(destination.imports!, "stage");
     const restored = await readWorkbookBundleFile(
       { text: async () => JSON.stringify(portable) },
       destination,
@@ -67,8 +65,8 @@ test.each(anchors)(
     );
     expect(JSON.parse(JSON.stringify(serializeWorkbook(restored)))).toEqual(expected);
     expect(put).not.toHaveBeenCalled();
-    expect(putAll).toHaveBeenCalledOnce();
-    expect(putAll.mock.calls[0]![0]).toHaveLength(2);
+    expect(stage).toHaveBeenCalledOnce();
+    expect(stage.mock.calls[0]![0]).toHaveLength(2);
     for (const bytes of [actualPng, secondPng])
       expect(
         new Uint8Array(await (await destination.get(idFor(bytes)))!.blob.arrayBuffer()),
@@ -80,7 +78,7 @@ test.each(anchors)(
     expect(again.snapshot).toEqual(expected);
     expect(again.images).toHaveLength(2);
     await readWorkbookBundleFile({ text: async () => JSON.stringify(again) }, destination);
-    expect(putAll).toHaveBeenCalledOnce();
+    expect(stage).toHaveBeenCalledOnce();
   },
 );
 
@@ -143,10 +141,11 @@ test.each(["duplicate-source-id", "existing-collision", "no-atomic-store", "fail
         : undefined,
     );
     const put = vi.fn(async () => {}),
-      putAll = vi.fn(async () => {
+      stage = vi.fn(async () => {
         throw Error("transaction aborted");
       });
-    const store = { get, put, ...(kind === "no-atomic-store" ? {} : { putAll }) };
+    const imports = { stage, listPending: vi.fn(), markReferenced: vi.fn() };
+    const store = { get, put, ...(kind === "no-atomic-store" ? {} : { imports }) };
     await expect(
       readWorkbookBundleFile(
         {
@@ -167,7 +166,7 @@ test.each(["duplicate-source-id", "existing-collision", "no-atomic-store", "fail
           : "image-storage-unavailable",
     });
     expect(put).not.toHaveBeenCalled();
-    if (kind === "failed-batch") expect(putAll).toHaveBeenCalledOnce();
-    else expect(putAll).not.toHaveBeenCalled();
+    if (kind === "failed-batch") expect(stage).toHaveBeenCalledOnce();
+    else expect(stage).not.toHaveBeenCalled();
   },
 );

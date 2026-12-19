@@ -11,13 +11,21 @@ export type ImageAssetStore = {
   put(asset: ImageAsset): Promise<void>;
   /** Atomically persist a complete import batch, or leave the store unchanged. */
   putAll?(assets: readonly ImageAsset[]): Promise<void>;
+  imports?: {
+    /** Atomically insert new assets with pending markers. A concurrent insertion leaves the batch unchanged. */
+    stage(assets: readonly ImageAsset[]): Promise<boolean>;
+    listPending(): Promise<string[]>;
+    markReferenced(ids: readonly string[]): Promise<void>;
+  };
 };
 
 const DATABASE_NAME = "sheetcraft-image-assets";
 const STORE_NAME = "assets";
+const PENDING_IMPORT_KEY = "pending-import";
 
 export function createMemoryImageAssetStore(): ImageAssetStore {
   const assets = new Map<string, ImageAsset>();
+  const pendingImports = new Set<string>();
   return {
     async get(id) {
       return assets.get(id);
@@ -27,6 +35,22 @@ export function createMemoryImageAssetStore(): ImageAssetStore {
     },
     async putAll(batch) {
       for (const asset of batch) assets.set(asset.id, asset);
+    },
+    imports: {
+      async stage(batch) {
+        if (batch.some(({ id }) => assets.has(id))) return false;
+        for (const asset of batch) {
+          assets.set(asset.id, asset);
+          pendingImports.add(asset.id);
+        }
+        return true;
+      },
+      async listPending() {
+        return Array.from(pendingImports);
+      },
+      async markReferenced(ids) {
+        for (const id of ids) pendingImports.delete(id);
+      },
     },
   };
 }
@@ -78,22 +102,38 @@ export function createIndexedDbImageAssetStore(): ImageAssetStore {
     database = opening;
     return opening;
   };
-  const putAll = async (assets: readonly ImageAsset[]): Promise<void> => {
+  async function transact<T>(
+    mode: IDBTransactionMode,
+    operation: (store: IDBObjectStore) => T | Promise<T>,
+  ): Promise<T> {
     const db = await getDatabase();
-    await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, "readwrite");
+    const transaction = db.transaction(STORE_NAME, mode);
+    const committed = new Promise<void>((resolve, reject) => {
       transaction.onerror = () =>
-        reject(transaction.error ?? new Error("Could not save image asset."));
+        reject(transaction.error ?? new Error("Could not access image storage."));
       transaction.onabort = () =>
-        reject(transaction.error ?? new Error("Could not save image asset."));
+        reject(transaction.error ?? new Error("Could not access image storage."));
       transaction.oncomplete = () => resolve();
+    });
+    try {
+      const [value] = await Promise.all([
+        (async () => operation(transaction.objectStore(STORE_NAME)))(),
+        committed,
+      ]);
+      return value;
+    } catch (error) {
       try {
-        const store = transaction.objectStore(STORE_NAME);
-        for (const asset of assets) store.put(asset, asset.id);
-      } catch (error) {
         transaction.abort();
-        reject(error);
+      } catch {
+        // The browser can abort the transaction before reporting the rejected request.
       }
+      throw error;
+    }
+  }
+
+  const putAll = (assets: readonly ImageAsset[]): Promise<void> => {
+    return transact("readwrite", (store) => {
+      for (const asset of assets) store.put(asset, asset.id);
     });
   };
   return {
@@ -118,5 +158,35 @@ export function createIndexedDbImageAssetStore(): ImageAssetStore {
       await putAll([asset]);
     },
     putAll,
+    imports: {
+      stage: (assets) =>
+        transact("readwrite", async (store) => {
+          const existing = await Promise.all(assets.map(({ id }) => readRequest(store.getKey(id))));
+          if (existing.some((key) => key !== undefined)) return false;
+          for (const asset of assets) {
+            store.add(asset, asset.id);
+            // Array keys keep metadata outside the existing string asset ID space.
+            store.add(asset.id, [PENDING_IMPORT_KEY, asset.id]);
+          }
+          return true;
+        }),
+      listPending: () =>
+        transact("readonly", async (store) => {
+          const range = IDBKeyRange.bound([PENDING_IMPORT_KEY], [PENDING_IMPORT_KEY, []]);
+          const keys = await readRequest(store.getAllKeys(range));
+          return keys.map((key) => (key as [string, string])[1]);
+        }),
+      markReferenced: (ids) =>
+        transact("readwrite", (store) => {
+          for (const id of ids) store.delete([PENDING_IMPORT_KEY, id]);
+        }),
+    },
   };
+}
+
+function readRequest<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
 }

@@ -17,38 +17,75 @@ async function sameBytes(left: Blob, right: Blob): Promise<boolean> {
   return first.every((byte, index) => byte === second[index]);
 }
 
-/** Validate the complete batch before writes; commit only new, deduplicated assets atomically. */
-export async function storeImageAssetBatch(
+async function commitImageAssetBatch(
   assets: readonly ImageAsset[],
-  store?: ImageAssetStore,
+  store: ImageAssetStore | undefined,
+  write: (store: ImageAssetStore, assets: readonly ImageAsset[]) => Promise<boolean>,
   signal?: AbortSignal,
 ): Promise<void> {
   try {
     signal?.throwIfAborted();
     if (!assets.length) return;
     if (!store) throw new ImageAssetBatchError("storage");
-    const unique = new Map<string, ImageAsset>();
-    const pending: ImageAsset[] = [];
-    for (const asset of assets) {
-      // Remember existing assets too, so duplicate incoming IDs are checked once against storage.
-      const previous = unique.get(asset.id);
-      const existing = previous ?? (await store.get(asset.id));
+    // A concurrent importer can insert an asset between the read and write. Recheck its
+    // bytes before retrying the remaining insertions. Each retry finds at least one new ID.
+    let committed = false;
+    while (!committed) {
+      const unique = new Map<string, ImageAsset>();
+      const pending: ImageAsset[] = [];
+      for (const asset of assets) {
+        const existing = unique.get(asset.id) ?? (await store.get(asset.id));
+        signal?.throwIfAborted();
+        if (existing) {
+          if (!(await sameBytes(existing.blob, asset.blob)))
+            throw new ImageAssetBatchError("invalid");
+        } else pending.push(asset);
+        unique.set(asset.id, existing ?? asset);
+      }
       signal?.throwIfAborted();
-      if (existing) {
-        if (!(await sameBytes(existing.blob, asset.blob)))
-          throw new ImageAssetBatchError("invalid");
-      } else pending.push(asset);
-      unique.set(asset.id, existing ?? asset);
+      if (!pending.length) return;
+      committed = await write(store, pending);
+      signal?.throwIfAborted();
     }
-    signal?.throwIfAborted();
-    if (!pending.length) return;
-    if (store.putAll) await store.putAll(pending);
-    else if (pending.length === 1) await store.put(pending[0]!);
-    else throw new ImageAssetBatchError("storage");
-    signal?.throwIfAborted();
   } catch (cause) {
     signal?.throwIfAborted();
     if (cause instanceof ImageAssetBatchError) throw cause;
     throw new ImageAssetBatchError("storage", { cause });
   }
+}
+
+/** Validate the complete batch before writes; commit only new, deduplicated assets atomically. */
+export async function storeImageAssetBatch(
+  assets: readonly ImageAsset[],
+  store?: ImageAssetStore,
+  signal?: AbortSignal,
+): Promise<void> {
+  await commitImageAssetBatch(
+    assets,
+    store,
+    async (target, pending) => {
+      if (target.putAll) await target.putAll(pending);
+      else if (pending.length === 1) await target.put(pending[0]!);
+      else throw new ImageAssetBatchError("storage");
+      return true;
+    },
+    signal,
+  );
+}
+
+/** Persist bytes with pending markers before a workbook commits in its separate store. */
+export async function stageImageAssetImport(
+  assets: readonly ImageAsset[],
+  store?: ImageAssetStore,
+  signal?: AbortSignal,
+): Promise<void> {
+  await commitImageAssetBatch(
+    assets,
+    store,
+    (target, pending) => {
+      if (!target.imports) throw new ImageAssetBatchError("storage");
+      return target.imports.stage(pending);
+    },
+    signal,
+  );
 }

@@ -1,3 +1,4 @@
+import { readWorkbookBundleFile } from "../workbook-bundle-fixture";
 import { createGraphicDrawing } from "../../../../modules/sheet-drawings/drawing-defaults";
 import { pictureGroup } from "../../sheet-images/picture-group-fixture";
 import {
@@ -14,7 +15,6 @@ import {
   downloadWorkbookBundle,
   parseWorkbookJson,
   readWorkbookFile,
-  readWorkbookBundleFile,
 } from "../../../../modules/workbook-persistence/workbookJsonTransfer";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { DEFAULT_SHEET_WATERMARK } from "@sheetcraft/core/page-decoration";

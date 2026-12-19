@@ -1,5 +1,5 @@
 import { isPictureGroup, traversePictureGroup } from "@sheetcraft/core/picture-group";
-import { ImageAssetBatchError, storeImageAssetBatch } from "../image-assets/storeImageAssetBatch";
+import { ImageAssetBatchError, stageImageAssetImport } from "../image-assets/storeImageAssetBatch";
 import type { PictureDetailedStyle } from "@sheetcraft/core/picture-detailed-style";
 import {
   assertWorkbookShapeSupport,
@@ -38,12 +38,18 @@ export class WorkbookFileError extends Error {
 }
 
 export function parseWorkbookJson(text: string): Workbook {
-  let value: unknown;
+  return deserializeSupportedWorkbook(parseJson(text));
+}
+
+function parseJson(text: string): unknown {
   try {
-    value = JSON.parse(text) as unknown;
+    return JSON.parse(text) as unknown;
   } catch (error) {
     throw new WorkbookFileError("invalid-json", { cause: error });
   }
+}
+
+function deserializeSupportedWorkbook(value: unknown): Workbook {
   try {
     const workbook = deserializeWorkbook(value);
     assertWorkbookShapeSupport(workbook);
@@ -62,13 +68,15 @@ export function parseWorkbookJson(text: string): Workbook {
 }
 
 export async function readWorkbookFile(file: Pick<File, "text">): Promise<Workbook> {
-  let text: string;
+  return parseWorkbookJson(await readFileText(file));
+}
+
+async function readFileText(file: Pick<File, "text">): Promise<string> {
   try {
-    text = await file.text();
+    return await file.text();
   } catch (error) {
     throw new WorkbookFileError("read-failed", { cause: error });
   }
-  return parseWorkbookJson(text);
 }
 
 type PortableImage = {
@@ -167,48 +175,26 @@ function rewriteImageReferences(workbook: Workbook, ids: ReadonlyMap<string, str
   }
 }
 
-export async function readWorkbookBundleFile(
+export type PreparedWorkbookBundle = {
+  workbook: Workbook;
+  assets: readonly ImageAsset[];
+};
+
+export async function prepareWorkbookBundleFile(
   file: Pick<File, "text">,
-  assetStore: ImageAssetStore,
-): Promise<Workbook> {
-  let text: string;
-  try {
-    text = await file.text();
-  } catch (error) {
-    throw new WorkbookFileError("read-failed", { cause: error });
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch (error) {
-    throw new WorkbookFileError("invalid-json", { cause: error });
-  }
+  signal?: AbortSignal,
+): Promise<PreparedWorkbookBundle> {
+  const text = await readFileText(file);
+  signal?.throwIfAborted();
+  const value = parseJson(text);
   if (!isEnvelope(value)) {
-    const workbook = parseWorkbookJson(text);
+    const workbook = deserializeSupportedWorkbook(value);
     if (collectWorkbookImageAssetIds(workbook).size) throw new WorkbookFileError("missing-image");
-    return workbook;
+    return { workbook, assets: [] };
   }
   if (value.version !== 1 || !Array.isArray(value.images))
     throw new WorkbookFileError("invalid-images");
-  let workbook: Workbook;
-  try {
-    workbook = deserializeWorkbook(value.snapshot);
-  } catch (error) {
-    throw new WorkbookFileError("invalid-snapshot", { cause: error });
-  }
-  try {
-    assertWorkbookShapeSupport(workbook);
-    assertExternalPictureGroupSupport(workbook);
-  } catch (error) {
-    throw new WorkbookFileError(
-      error instanceof UnsupportedShapeFrameDocumentError
-        ? "unsupported-shape-frame"
-        : error instanceof UnsupportedPictureDocumentError
-          ? "unsupported-picture-frame"
-          : "invalid-snapshot",
-      { cause: error },
-    );
-  }
+  const workbook = deserializeSupportedWorkbook(value.snapshot);
   const referencedIds = collectWorkbookImageAssetIds(workbook);
   const provided = new Map<string, PortableImage>();
   for (const image of value.images) {
@@ -229,34 +215,42 @@ export async function readWorkbookBundleFile(
   }
   if ([...referencedIds].some((id) => !provided.has(id)))
     throw new WorkbookFileError("missing-image");
-  let assets: Array<{ sourceId: string; asset: ImageAsset }>;
+  const assets = new Map<string, ImageAsset>();
   try {
-    assets = [];
     // Bound peak decoder memory while retaining the original encoded bytes.
     for (const image of provided.values()) {
-      assets.push({
-        sourceId: image.id,
-        // Envelope MIME and dimensions are descriptive only. The bytes determine the asset.
-        asset: await prepareImageAsset(new Blob([fromBase64(image.data).buffer as ArrayBuffer])),
-      });
+      // Envelope MIME and dimensions are descriptive only. The bytes determine the asset.
+      const asset = await prepareImageAsset(
+        new Blob([fromBase64(image.data).buffer as ArrayBuffer]),
+        signal,
+      );
+      if (referencedIds.has(image.id)) assets.set(image.id, asset);
     }
   } catch (error) {
+    signal?.throwIfAborted();
     if (error instanceof WorkbookFileError) throw error;
     throw new WorkbookFileError("invalid-images", { cause: error });
   }
-  const replacements = new Map(assets.map(({ sourceId, asset }) => [sourceId, asset.id]));
+  const replacements = new Map(Array.from(assets, ([sourceId, asset]) => [sourceId, asset.id]));
   rewriteImageReferences(workbook, replacements);
   assertWorkbookShapeSupport(workbook);
   assertExternalPictureGroupSupport(workbook);
-  const importedIds = new Set(assets.map(({ asset }) => asset.id));
+  const bundleAssets = Array.from(assets.values());
+  const importedIds = new Set(bundleAssets.map((asset) => asset.id));
   if ([...collectWorkbookImageAssetIds(workbook)].some((id) => !importedIds.has(id)))
     throw new WorkbookFileError("missing-image");
+  return { workbook, assets: bundleAssets };
+}
+
+export async function stageWorkbookBundleImages(
+  assets: readonly ImageAsset[],
+  assetStore?: ImageAssetStore,
+  signal?: AbortSignal,
+): Promise<void> {
   try {
-    await storeImageAssetBatch(
-      assets.map(({ asset }) => asset),
-      assetStore,
-    );
+    await stageImageAssetImport(assets, assetStore, signal);
   } catch (error) {
+    signal?.throwIfAborted();
     throw new WorkbookFileError(
       error instanceof ImageAssetBatchError && error.code === "invalid"
         ? "invalid-images"
@@ -264,7 +258,6 @@ export async function readWorkbookBundleFile(
       { cause: error },
     );
   }
-  return workbook;
 }
 
 function downloadJsonBlob(blob: Blob): void {

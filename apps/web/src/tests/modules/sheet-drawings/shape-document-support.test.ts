@@ -1,3 +1,4 @@
+import { readWorkbookBundleFile } from "../workbook-persistence/workbook-bundle-fixture";
 import { reactive } from "vue";
 import { describe, expect, test, vi } from "vitest";
 import { createWorkbook, getActiveSheet, createSheetSparseState } from "@sheetcraft/core/workbook";
@@ -14,10 +15,7 @@ import {
 } from "../../../modules/sheet-drawings/shape-document-support";
 import { framedShape } from "./framed-shape-fixture";
 import { createGraphicDrawing } from "../../../modules/sheet-drawings/drawing-defaults";
-import {
-  parseWorkbookJson,
-  readWorkbookBundleFile,
-} from "../../../modules/workbook-persistence/workbookJsonTransfer";
+import { parseWorkbookJson } from "../../../modules/workbook-persistence/workbookJsonTransfer";
 import { createMemoryImageAssetStore } from "../../../shared/image-assets/imageAssetStore";
 
 describe("canonical shape model admission", () => {
