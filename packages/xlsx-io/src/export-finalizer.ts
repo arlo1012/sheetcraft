@@ -109,7 +109,11 @@ export function finalizeXlsxExport(
   const tableFilterMetadata = dataMetadata.map((metadata, index) =>
     tableFilterSheets[index] !== sheets[index] ? { ...metadata, filter: null } : metadata,
   );
-  writeXlsxDataMetadata(entries, tableFilterMetadata);
+  writeXlsxDataMetadata(
+    entries,
+    tableFilterMetadata,
+    sheets.map((sheet) => sheet.name),
+  );
   writeXlsxPageSetups(entries, pageSetups, report);
   writeXlsxConditionalFormats(entries, conditionalFormats, report);
   const nativePivotStyles = [...pivotTableStyles];

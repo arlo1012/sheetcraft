@@ -7,37 +7,14 @@ import { strFromU8, strToU8 } from "fflate/browser";
 import { OoxmlPackage } from "./ooxml-package.js";
 import { readXlsxDxfEntries, readXlsxDxfStyle, xlsxDxfXml } from "./conditional-formatting.js";
 import { appendNativeWorksheetExtension } from "./native/worksheet-order.js";
-import { xlsxFormula } from "./native/writer-formulas.js";
+import {
+  readXlsxDataValidations,
+  writeXlsxDataValidations,
+  type XlsxDataValidation,
+} from "./data-validations.js";
 import { columnIndex, columnLabel } from "./codec-shared.js";
 import { createXlsxColorPalette, type XlsxColorPalette } from "./xlsx-colors.js";
-import { attribute, decodeXmlEntities as decodeXml, escapeXml as encodeXml } from "./xml-text.js";
-
-export type XlsxDataValidation = {
-  range: XlsxRange;
-  type: "whole" | "decimal" | "list" | "date" | "time" | "textLength" | "custom";
-  operator?:
-    | "between"
-    | "notBetween"
-    | "equal"
-    | "notEqual"
-    | "greaterThan"
-    | "lessThan"
-    | "greaterThanOrEqual"
-    | "lessThanOrEqual";
-  formula1?: string;
-  formula2?: string;
-  list?: string[];
-  allowBlank: boolean;
-  /** Product semantics: true shows the list; OOXML's showDropDown is inverted. */
-  showDropdown?: boolean;
-  showInput?: boolean;
-  promptTitle?: string;
-  prompt?: string;
-  showError?: boolean;
-  errorStyle?: "stop" | "warning" | "information";
-  errorTitle?: string;
-  error?: string;
-};
+import { attribute, escapeXml as encodeXml } from "./xml-text.js";
 
 export type XlsxRange = {
   start: { row: number; column: number };
@@ -157,98 +134,6 @@ function parseRange(reference: string): XlsxRange | null {
 
 function rangeReference(range: XlsxRange): string {
   return `${columnLabel(range.start.column)}${range.start.row + 1}:${columnLabel(range.end.column)}${range.end.row + 1}`;
-}
-
-function readInlineList(formula: string): string[] | undefined {
-  if (!formula.startsWith('"') || !formula.endsWith('"')) return undefined;
-  const values: string[] = [];
-  let value = "";
-  for (let index = 1; index < formula.length - 1; index += 1) {
-    const character = formula[index] ?? "";
-    if (character === '"' && formula[index + 1] === '"') {
-      value += '"';
-      index += 1;
-    } else if (character === ",") {
-      values.push(value);
-      value = "";
-    } else value += character;
-  }
-  values.push(value);
-  return values;
-}
-
-function readDataValidations(xml: string): { values: XlsxDataValidation[]; unsupported: boolean } {
-  const container = /<dataValidations\b[^>]*>([\s\S]*?)<\/dataValidations>/i.exec(xml)?.[1];
-  if (!container) return { values: [], unsupported: false };
-  const values: XlsxDataValidation[] = [];
-  let unsupported = false;
-  for (const match of container.matchAll(
-    /<dataValidation\b([^>]*?)(?:\/>|>([\s\S]*?)<\/dataValidation>)/gi,
-  )) {
-    const attributes = match[1] ?? "";
-    const type = attribute(attributes, "type") ?? "";
-    if (!/^(whole|decimal|list|date|time|textLength|custom)$/.test(type)) {
-      unsupported = true;
-      continue;
-    }
-    const formulae = [
-      ...(match[2] ?? "").matchAll(/<formula([12])\b[^>]*>([\s\S]*?)<\/formula\1>/gi),
-    ]
-      .sort((left, right) => Number(left[1]) - Number(right[1]))
-      .map((formula) => decodeXml(formula[2] ?? ""));
-    const operator = attribute(attributes, "operator") as
-      | XlsxDataValidation["operator"]
-      | undefined;
-    if (
-      operator &&
-      !/^(between|notBetween|equal|notEqual|greaterThan|lessThan|greaterThanOrEqual|lessThanOrEqual)$/.test(
-        operator,
-      )
-    ) {
-      unsupported = true;
-      continue;
-    }
-    const ranges = (attribute(attributes, "sqref") ?? "").split(/\s+/).filter(Boolean);
-    for (const reference of ranges) {
-      const range = parseRange(reference);
-      if (!range) {
-        unsupported = true;
-        continue;
-      }
-      const formula1 = formulae[0];
-      const list = type === "list" && formula1 ? readInlineList(formula1) : undefined;
-      const errorStyle = attribute(attributes, "errorStyle");
-      if (errorStyle && !/^(stop|warning|information)$/.test(errorStyle)) unsupported = true;
-      values.push({
-        range,
-        type: type as XlsxDataValidation["type"],
-        ...(operator ? { operator } : {}),
-        ...(list ? { list } : formula1 !== undefined ? { formula1 } : {}),
-        ...(formulae[1] !== undefined ? { formula2: formulae[1] } : {}),
-        allowBlank: truthy(attribute(attributes, "allowBlank")),
-        ...(attribute(attributes, "showDropDown") !== undefined
-          ? { showDropdown: !truthy(attribute(attributes, "showDropDown")) }
-          : {}),
-        ...(attribute(attributes, "showInputMessage") !== undefined
-          ? { showInput: truthy(attribute(attributes, "showInputMessage")) }
-          : {}),
-        ...(attribute(attributes, "promptTitle")
-          ? { promptTitle: attribute(attributes, "promptTitle") }
-          : {}),
-        ...(attribute(attributes, "prompt") ? { prompt: attribute(attributes, "prompt") } : {}),
-        // OOXML defaults to false; Core's omitted showError defaults to true.
-        showError: truthy(attribute(attributes, "showErrorMessage")),
-        ...(errorStyle && /^(stop|warning|information)$/.test(errorStyle)
-          ? { errorStyle: errorStyle as XlsxDataValidation["errorStyle"] }
-          : {}),
-        ...(attribute(attributes, "errorTitle")
-          ? { errorTitle: attribute(attributes, "errorTitle") }
-          : {}),
-        ...(attribute(attributes, "error") ? { error: attribute(attributes, "error") } : {}),
-      });
-    }
-  }
-  return { values, unsupported };
 }
 
 function filterValue(value: string): XlsxFilterValue {
@@ -650,7 +535,7 @@ export function readXlsxDataMetadata(source: OoxmlPackage | Uint8Array): XlsxDat
   const palette = createXlsxColorPalette(pkg.themeText, pkg.stylesText);
   return pkg.worksheetParts.map(({ xml }) => {
     const filter = readXlsxAutoFilter(xml, dxfs, palette);
-    const validations = readDataValidations(xml);
+    const validations = readXlsxDataValidations(xml);
     return {
       filter: filter.value,
       hiddenRows: [],
@@ -662,46 +547,6 @@ export function readXlsxDataMetadata(source: OoxmlPackage | Uint8Array): XlsxDat
       unsupportedValidations: validations.unsupported,
     };
   });
-}
-
-function inlineList(values: readonly string[]): string {
-  return `"${values.map((value) => value.replace(/"/g, '""')).join(",")}"`;
-}
-
-function validationXml(validation: XlsxDataValidation): string {
-  const attributes = [
-    `type="${validation.type}"`,
-    validation.operator && validation.type !== "list" && validation.type !== "custom"
-      ? `operator="${validation.operator}"`
-      : "",
-    validation.allowBlank ? 'allowBlank="1"' : "",
-    validation.showDropdown === false
-      ? 'showDropDown="1"'
-      : validation.showDropdown === true
-        ? 'showDropDown="0"'
-        : "",
-    validation.showInput !== undefined
-      ? `showInputMessage="${validation.showInput ? "1" : "0"}"`
-      : "",
-    validation.promptTitle ? `promptTitle="${encodeXml(validation.promptTitle)}"` : "",
-    validation.prompt ? `prompt="${encodeXml(validation.prompt)}"` : "",
-    // Emit Core's default as well, because the OOXML default is false.
-    `showErrorMessage="${validation.showError !== false ? "1" : "0"}"`,
-    validation.errorStyle ? `errorStyle="${validation.errorStyle}"` : "",
-    validation.errorTitle ? `errorTitle="${encodeXml(validation.errorTitle)}"` : "",
-    validation.error ? `error="${encodeXml(validation.error)}"` : "",
-    `sqref="${rangeReference(validation.range)}"`,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const formula1 =
-    validation.type === "list" && validation.list
-      ? inlineList(validation.list)
-      : validation.formula1 !== undefined
-        ? xlsxFormula(validation.formula1)
-        : undefined;
-  const formula2 = validation.formula2 !== undefined ? xlsxFormula(validation.formula2) : undefined;
-  return `<dataValidation ${attributes}>${formula1 !== undefined ? `<formula1>${encodeXml(formula1)}</formula1>` : ""}${formula2 !== undefined ? `<formula2>${encodeXml(formula2)}</formula2>` : ""}</dataValidation>`;
 }
 
 function customCriterion(condition: XlsxSimpleFilterCondition): string[] | null {
@@ -1185,6 +1030,7 @@ function writeHiddenRows(xml: string, rows: readonly number[]): string {
 export function writeXlsxDataMetadata(
   entries: Record<string, Uint8Array>,
   sheets: readonly Omit<XlsxDataMetadata, "unsupportedFilters" | "unsupportedValidations">[],
+  sheetNames: readonly string[] = [],
 ): void {
   for (const [index, metadata] of sheets.entries()) {
     const path = `xl/worksheets/sheet${index + 1}.xml`;
@@ -1202,17 +1048,8 @@ export function writeXlsxDataMetadata(
       xml = writeProductColorFilterSetExtension(xml, metadata.filter, metadata.colorSetHiddenRows);
     xml = writeProductRowVisibility(xml, metadata);
     xml = writeFilterMode(xml, metadata.filterMode);
-    if (metadata.dataValidations.length) {
-      const after = /<autoFilter\b/i.test(xml)
-        ? /<autoFilter\b[^>]*(?:\/>|>[\s\S]*?<\/autoFilter>)/i
-        : /<sheetData\b[^>]*(?:\/>|>[\s\S]*?<\/sheetData>)/i;
-      xml = replaceElement(
-        xml,
-        "dataValidations",
-        `<dataValidations count="${metadata.dataValidations.length}">${metadata.dataValidations.map(validationXml).join("")}</dataValidations>`,
-        after,
-      );
-    }
+    if (metadata.dataValidations.length)
+      xml = writeXlsxDataValidations(xml, metadata.dataValidations, sheetNames[index]);
     xml = writeHiddenRows(xml, metadata.hiddenRows);
     xml = writeOutlineGroups(xml, metadata.outlineGroups);
     xml = writeOutlineSummaryBelow(xml, metadata.summaryBelow);
