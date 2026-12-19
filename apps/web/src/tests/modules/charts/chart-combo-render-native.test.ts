@@ -32,7 +32,10 @@ describe("actual ECharts bounded column–line layout", () => {
   test("column/secondary line share native category center with independent real domains", () => {
     const chart = comboChart(),
       before = structuredClone(chart),
-      engine = render(chart);
+      engine = render(chart, {
+        ...comboData,
+        series: [comboData.series[0]!, { ...comboData.series[1]!, values: [7, 9, 8] }],
+      });
     const a = point(engine, "apple", 60),
       p = point(engine, "pear", 7);
     expect(a.x).toBeCloseTo(p.x, 8);
@@ -45,7 +48,7 @@ describe("actual ECharts bounded column–line layout", () => {
           xAxisIndex: 0,
           yAxisIndex: 1,
           showSymbol: false,
-          smooth: false,
+          smooth: true,
           lineStyle: { color: "#a1b2c3", width: 5 },
         },
       ],
@@ -65,6 +68,7 @@ describe("actual ECharts bounded column–line layout", () => {
     const svg = engine.renderToSVGString();
     expect(svg).toContain("#a1b2c3");
     expect(svg).toContain('stroke-width="5"');
+    expect(svg).toMatch(/<path d="[^"]+C[^"]+"[^>]*stroke="#a1b2c3"/);
     expect(chart).toEqual(before);
   });
   test("secondary columns use a matching physical category axis and stay centered", () => {

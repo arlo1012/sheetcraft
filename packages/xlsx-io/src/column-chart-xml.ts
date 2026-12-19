@@ -430,7 +430,7 @@ export function columnChartXml(
           paint,
           Boolean(colors[index]),
         );
-        return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>${tx}<c:spPr><a:ln w="${lineWidth}" cap="rnd"><a:solidFill>${paint}</a:solidFill><a:round/></a:ln></c:spPr>${marker}${serLbls}${category}${valXml}<c:smooth val="${Number(settings?.smooth === true && !isCombo)}"/></c:ser>`;
+        return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>${tx}<c:spPr><a:ln w="${lineWidth}" cap="rnd"><a:solidFill>${paint}</a:solidFill><a:round/></a:ln></c:spPr>${marker}${serLbls}${category}${valXml}<c:smooth val="${Number(settings?.smooth === true)}"/></c:ser>`;
       }
       if (drawKind === "area") {
         return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>${tx}<c:spPr><a:solidFill>${paint}</a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>${serLbls}${category}${valXml}</c:ser>`;

@@ -33,6 +33,40 @@ async function packageWithCharts(
   return zipSync(entries);
 }
 
+function smoothingComboFixture() {
+  const fixture = nativeColumnFixture();
+  fixture.drawing.chart.type = "combo";
+  fixture.drawing.chart.rectangleSeries = {
+    rows: [],
+    columns: [
+      { index: 1, id: "column" },
+      { index: 2, id: "line" },
+    ],
+  };
+  fixture.drawing.chart.format = {
+    series: [
+      { id: "column", drawType: "column" },
+      { id: "line", drawType: "line", axis: "secondary" },
+    ],
+  };
+  return fixture;
+}
+
+async function comboWithNativeSmoothing(family: string, series: string | null) {
+  const output = await encodeXlsx(smoothingComboFixture().workbook);
+  const entries = unzipSync(output.bytes);
+  const path = "xl/charts/chart1.xml";
+  const xml = strFromU8(entries[path]!);
+  const changed = xml.replace(
+    /(<c:lineChart>[\s\S]*?<c:ser>[\s\S]*?)<c:smooth val="0"\/>([\s\S]*?<\/c:ser>[\s\S]*?)<c:smooth val="0"\/>(?=<c:axId)/,
+    (_match, prefix: string, rest: string) =>
+      `${prefix}${series === null ? "" : `<c:smooth val="${series}"/>`}${rest}<c:smooth val="${family}"/>`,
+  );
+  expect(changed).not.toBe(xml);
+  entries[path] = strToU8(changed);
+  return zipSync(entries);
+}
+
 describe("full axis formatting, labels, combo, explicit source, and seriesFilter", () => {
   test.each(CHART_AXIS_DISPLAY_UNITS.filter((unit) => unit !== "none"))(
     "valueAxis displayUnit %s round-trips directly through encodeXlsx/decodeXlsx",
@@ -207,39 +241,36 @@ describe("full axis formatting, labels, combo, explicit source, and seriesFilter
   });
 
   test.each([
-    ["series", 'Data.drawings["Sales"].chart.series[1].smooth (xl/charts/chart1.xml)'],
-    ["family", 'Data.drawings["Sales"].chart.lineFamilySmoothing (xl/charts/chart1.xml)'],
+    ["1", "1", true],
+    ["1", null, true],
+    ["1", "0", false],
+    ["0", "1", true],
   ] as const)(
-    "identifies the original chart when %s smoothing prevents combo import",
-    async (mode, location) => {
-      const f = nativeColumnFixture();
-      f.drawing.chart.type = "combo";
-      f.drawing.chart.rectangleSeries = {
-        rows: [],
-        columns: [
-          { index: 1, id: "column" },
-          { index: 2, id: "line" },
-        ],
-      };
-      f.drawing.chart.format = {
-        series: [
-          { id: "column", drawType: "column" },
-          { id: "line", drawType: "line", axis: "secondary" },
-        ],
-      };
-      const output = await encodeXlsx(f.workbook);
-      const entries = unzipSync(output.bytes);
-      const path = "xl/charts/chart1.xml";
-      const xml = strFromU8(entries[path]!);
-      const pattern =
-        mode === "series"
-          ? /(<c:lineChart>[\s\S]*?<c:ser>[\s\S]*?)<c:smooth val="0"\/>/
-          : /<c:smooth val="0"\/>(<c:axId[^>]+\/>[\s\S]*?<\/c:lineChart>)/;
-      const replacement = mode === "series" ? '$1<c:smooth val="1"/>' : '<c:smooth val="1"/>$1';
-      const changed = xml.replace(pattern, replacement);
-      expect(changed).not.toBe(xml);
-      entries[path] = strToU8(changed);
-      const decoded = await decodeXlsx(zipSync(entries));
+    "round-trips a combo line with family %s and series %s smoothing",
+    async (family, series, smooth) => {
+      const decoded = await decodeXlsx(await comboWithNativeSmoothing(family, series));
+      const { chart } = importedChart(decoded);
+      expect(chart.type).toBe("combo");
+      const line = chart.format?.series?.find((item) => item.drawType === "line");
+      expect(line?.axis).toBe("secondary");
+      expect(line?.smooth ?? false).toBe(smooth);
+      expect(decoded.report.issues.filter((issue) => issue.code === "feature-omitted")).toEqual([]);
+      const restored = deserializeWorkbook(serializeWorkbook(decoded.workbook));
+      const exported = await encodeXlsx(restored);
+      expect(chartXml(exported.bytes)).toMatch(
+        new RegExp(`<c:smooth val="${Number(smooth)}"/><\\/c:ser>`),
+      );
+      expect(importedChart(await decodeXlsx(exported.bytes)).chart).toEqual(chart);
+    },
+  );
+
+  test.each([
+    ["0", "invalid", 'Data.drawings["Sales"].chart.series[1].smooth (xl/charts/chart1.xml)'],
+    ["invalid", "0", 'Data.drawings["Sales"].chart.lineFamilySmoothing (xl/charts/chart1.xml)'],
+  ] as const)(
+    "locates unsupported smoothing with family %s and series %s",
+    async (family, series, location) => {
+      const decoded = await decodeXlsx(await comboWithNativeSmoothing(family, series));
       expect([...decoded.workbook.sheets.values()][0]?.drawings ?? []).toEqual([]);
       expect(decoded.report.issues).toContainEqual({
         code: "feature-omitted",
@@ -249,6 +280,22 @@ describe("full axis formatting, labels, combo, explicit source, and seriesFilter
       });
     },
   );
+
+  test("locates invalid smoothing attached to a combo column before export", async () => {
+    const fixture = smoothingComboFixture();
+    fixture.drawing.chart.format!.series![0]!.smooth = true;
+    await expect(encodeXlsx(fixture.workbook)).rejects.toMatchObject({
+      report: {
+        issues: [
+          expect.objectContaining({
+            code: "feature-omitted",
+            severity: "block",
+            locations: ['Data.drawings["column-chart"].chart.format.series[0].smooth'],
+          }),
+        ],
+      },
+    });
+  });
 
   test("per-series smooth and same-name distinct series colors round-trip", async () => {
     const f = nativeColumnFixture();

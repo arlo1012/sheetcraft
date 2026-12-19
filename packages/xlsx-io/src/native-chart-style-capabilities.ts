@@ -823,7 +823,7 @@ export function unsupportedNativeChartStyles(chart: SheetChart): readonly string
               const pres = record(own(chart, "presentation"), presentationKeys);
               return typeof pres.lineMarkers === "boolean" ? pres.lineMarkers : true;
             })();
-            for (const rawEntry of entries) {
+            for (const [index, rawEntry] of entries.entries()) {
               const entry = record(rawEntry, seriesKeys);
               if (
                 Object.keys(entry).some((field) => !seriesKeys.includes(field)) ||
@@ -881,8 +881,12 @@ export function unsupportedNativeChartStyles(chart: SheetChart): readonly string
                 }
               }
               if ("smooth" in entry) {
-                if (context.type !== "line" || typeof entry.smooth !== "boolean") {
-                  issues.add(path);
+                if (
+                  (context.type !== "line" &&
+                    !(context.type === "combo" && entry.drawType === "line")) ||
+                  typeof entry.smooth !== "boolean"
+                ) {
+                  issues.add(`${path}[${index}].smooth`);
                   break;
                 }
               }

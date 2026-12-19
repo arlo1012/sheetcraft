@@ -82,7 +82,9 @@ class NativeCanvasRecorder {
       arc: (x, y, radius) => {
         this.path.push(`arc:${x},${y},${radius}`);
       },
-      bezierCurveTo() {},
+      bezierCurveTo: (x1, y1, x2, y2, x, y) => {
+        this.path.push(`bezier:${x1},${y1},${x2},${y2},${x},${y}`);
+      },
       quadraticCurveTo() {},
       fill: () => {
         this.paints.push({
@@ -783,14 +785,27 @@ test("all-hidden native Canvas print clears the complete interior without removi
   }
 });
 
-test.each([false, true])(
-  "native Combo print paints bars and rigid line with markers=%s using both axes",
-  (markers) => {
+test.each([
+  { markers: false, smooth: false },
+  { markers: true, smooth: false },
+  { markers: false, smooth: true },
+  { markers: true, smooth: true },
+])(
+  "native Combo print paints bars and lines with markers=$markers and smooth=$smooth using both axes",
+  ({ markers, smooth }) => {
     const chart = comboChart();
     chart.format!.series![0]!.markers = markers;
+    chart.format!.series![0]!.smooth = smooth;
     const owner = drawing(chart),
       before = structuredClone(owner);
-    const result = renderChartPrintPresentation(owner, comboData, options);
+    const result = renderChartPrintPresentation(
+      owner,
+      {
+        ...comboData,
+        series: [comboData.series[0]!, { ...comboData.series[1]!, values: [7, 9, 8] }],
+      },
+      options,
+    );
     try {
       const copied = contexts.get(result.canvas)!.copies[0]!.paints;
       expect(
@@ -806,7 +821,7 @@ test.each([false, true])(
           (paint) =>
             paint.operation === "stroke" &&
             paint.fill === "#a1b2c3" &&
-            paint.path?.some((step) => step.startsWith("line:")),
+            paint.path?.some((step) => step.startsWith(smooth ? "bezier:" : "line:")),
         ),
       ).toBe(true);
       expect(
@@ -820,7 +835,7 @@ test.each([false, true])(
               type: "line",
               yAxisIndex: 1,
               showSymbol: markers,
-              smooth: false,
+              smooth,
             }),
           ],
         }),

@@ -714,6 +714,7 @@ export type NativeChartSeriesStyleMeta = {
   drawType: "column" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter" | "radar";
   axis: "primary" | "secondary";
   node: XmlNode;
+  smooth?: true;
 };
 
 export type NativeChartReadStyleOptions = {
@@ -935,7 +936,7 @@ export function readNativeChartStyles(
 ): void {
   const warned = new Set<string>();
   const warn = (path: string) => warned.add(path);
-  const seriesMeta =
+  const seriesMeta: readonly NativeChartSeriesStyleMeta[] =
     options?.orderedSeries ??
     nodes(family.ser).map((node) => ({
       drawType: (chart.type === "bar" || chart.type === "column"
@@ -952,6 +953,9 @@ export function readNativeChartStyles(
       node,
     }));
   if (seriesMeta.length > 16) {
+    for (const [index, entry] of seriesMeta.entries())
+      if (entry.smooth)
+        report.add("style-omitted", "warning", `${chartPart}.format.series[${index}].smooth`);
     report.add("style-omitted", "warning", `${chartPart}.format`);
     report.add("style-omitted", "warning", `${chartPart}.presentation.palette`);
     return;
@@ -1244,6 +1248,7 @@ export function readNativeChartStyles(
       if (chart.type === "combo") {
         if (entry.drawType === "line") {
           settings.drawType = "line";
+          if (entry.smooth) settings.smooth = true;
           const lineInfo = readSeriesMarkerAndStroke(chart, entry.node, index, "line", warn);
           Object.assign(settings, lineInfo.settings);
         }

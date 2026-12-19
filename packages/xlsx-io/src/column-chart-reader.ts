@@ -544,6 +544,17 @@ function readSeriesCategoryCount(
   return count !== undefined && Number.isSafeInteger(count) ? count : undefined;
 }
 
+function readLineSmoothing(node: XmlNode, fallback: boolean): boolean {
+  if (node.smooth === undefined) return fallback;
+  const flag = single(node, "smooth");
+  if (
+    Array.isArray(node.smooth) ||
+    Object.keys(flag).some((key) => key !== "@_val" && !key.startsWith("@_xmlns"))
+  )
+    throw new Error("Unsupported line smoothing flag.");
+  return chartBoolean(node, "smooth", fallback);
+}
+
 /** Recover proven ordinary OOXML charts (column/bar/line/area/pie/doughnut/scatter/radar/combo). */
 export function readXlsxColumnCharts(
   workbook: Workbook,
@@ -726,6 +737,7 @@ export function readXlsxColumnCharts(
               throw new Error("Conflicting bar directions.");
             if (!barPlot) barPlot = entry.node;
           }
+          let lineFamilySmoothing = false;
           if (entry.key === "lineChart") {
             const marker = single(entry.node, "marker");
             if (
@@ -734,10 +746,11 @@ export function readXlsxColumnCharts(
             )
               throw new Error("Invalid line marker flag.");
             chartBoolean(entry.node, "marker", false);
-            if (chartBoolean(entry.node, "smooth", false)) {
-              omissionLocation = `${chartLocation}.lineFamilySmoothing (${part.chartPart})`;
+            omissionLocation = `${chartLocation}.lineFamilySmoothing (${part.chartPart})`;
+            lineFamilySmoothing = readLineSmoothing(entry.node, false);
+            if (lineFamilySmoothing && chartType !== "combo")
               throw new Error("Unsupported line family smoothing.");
-            }
+            omissionLocation = part.chartPart;
             if (
               chartType === "line" &&
               (native.dispBlanksAs === undefined ||
@@ -747,6 +760,7 @@ export function readXlsxColumnCharts(
           }
           families.push({ drawType, node: entry.node });
           for (const [seriesIndex, item] of nodes(entry.node.ser).entries()) {
+            let smooth = false;
             if (entry.key === "lineChart") {
               const marker = single(item, "marker");
               only(marker, ["symbol", "size", "spPr"]);
@@ -790,18 +804,17 @@ export function readXlsxColumnCharts(
                 );
                 throw new Error("Invalid native marker size.");
               }
-              const isSmooth = chartBoolean(item, "smooth", false);
-              if (chartType === "combo" && isSmooth) {
-                const nativeIndex = attr(single(item, "idx"), "val", String(seriesIndex));
-                omissionLocation = `${chartLocation}.series[${nativeIndex}].smooth (${part.chartPart})`;
-                throw new Error("Unsupported combo line smoothing.");
-              }
+              const nativeIndex = attr(single(item, "idx"), "val", String(seriesIndex));
+              omissionLocation = `${chartLocation}.series[${nativeIndex}].smooth (${part.chartPart})`;
+              smooth = readLineSmoothing(item, lineFamilySmoothing);
+              omissionLocation = part.chartPart;
             }
             orderedMeta.push({
               idx: Number(attr(single(item, "idx"), "val")),
               drawType,
               axis,
               node: item,
+              ...(chartType === "combo" && smooth ? { smooth: true } : {}),
             });
           }
         }

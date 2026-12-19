@@ -43,5 +43,7 @@
 
 - 在 WPS 创建 Region、Period、Amount、Cost 四列和四条记录。以 Region 分行、Period 分列，加入 Amount、Cost 与计算字段 Net = Amount-Cost。在 North/Jan 将 Amount 从 10 改为 15，刷新后 Amount/Net 由 10/7 变为 15/12。Sheetcraft 导出副本在 WPS 重开后能执行相同刷新。[计算字段及切片器回归](../../packages/xlsx-io/src/tests/pivot-tables/calculated-pivots.test.ts)
 - WPS 可为上述透视表创建切片器。含原生切片器的样本触发绘图部件预检阻断。Sheetcraft 的合成切片器可以筛选透视表，导出保留验证过的已应用选择与计算字段，切片器控件省略并列出所属工作表和对象 ID。
-- 在 WPS 创建柱与线两系列。Sheetcraft 导出副本重开时 WPS 分别报告类型 51 和 4。组合图样本的部分原生样式和布局出现告警。启用平滑后的组合图无法完整导入，告警定位原图及平滑属性。一组独立的原生 OOXML 回归覆盖主次轴、每条独立折线的平滑属性及组合图限制。显式改色的系列不消耗首个自动色，转为显式数据源后的自动色按[核心回归](../../packages/core/src/tests/charts/chart-range-series.test.ts)验证。[图表往返回归](../../packages/xlsx-io/src/tests/charts/native-chart-formatting-combo-roundtrip.test.ts)
+- 在隔离 WPS 实例中用三行月份数据创建柱线组合图，为次轴折线启用平滑。原文件同时将系列和折线组的 `<c:smooth>` 设为 `1`。WPS 打开差异样本时，系列标记覆盖组默认值，缺省时继承组设置。读取故障出在原先把组级平滑视为整图不支持。
+- Sheetcraft 读取后按系列保留有效平滑状态，写出时组默认值为 `0`，平滑系列为 `1`。WPS 只读重开导出副本时仍有一张图，柱和线的类型为 51 和 4，折线在次轴，数值为 4、9、5，`Smooth` 为真。原生样本仍有布局近似和外观告警。合成回归核对无效平滑标记的图表和系列位置，Web 回归验证 SVG 和打印 Canvas 均绘制曲线。[XLSX 图表往返回归](../../packages/xlsx-io/src/tests/charts/native-chart-formatting-combo-roundtrip.test.ts) · [Web 曲线回归](../../apps/web/src/tests/modules/charts/chart-combo-render-native.test.ts) · [打印回归](../../apps/web/src/tests/modules/charts/chart-print-presentation.test.ts)
+- 显式改色的系列不消耗首个自动色，转为显式数据源后的自动色按[核心回归](../../packages/core/src/tests/charts/chart-range-series.test.ts)验证。
 - 在 WPS 插入 20 × 12 像素的合成 PNG，命名为 Synthetic picture，放置于 (24, 30) 点，大小 60 × 36 点。图片字节经 Sheetcraft 导出后相同，重开时 WPS 显示默认对象名、(24, 28.8) 点和 60.2 × 35.1 点。导入告警定位对象名称和近似锚点。此样本覆盖单张嵌入图片，未实测组合图片、复杂裁剪或现代对象格式。[图片回归](../../packages/xlsx-io/src/tests/native-cell-images/)

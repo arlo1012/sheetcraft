@@ -653,11 +653,9 @@ export function applyChartCommonFormat(
             ...(settings?.color ? { color: settings.color } : {}),
             ...(settings?.strokeWidth !== undefined ? { width: settings.strokeWidth } : {}),
           },
-          ...(combo
-            ? { smooth: false }
-            : chart.type !== "scatter" && settings?.smooth !== undefined
-              ? { smooth: settings.smooth }
-              : {}),
+          ...(chart.type !== "scatter" && settings?.smooth !== undefined
+            ? { smooth: settings.smooth }
+            : {}),
           ...(!combo && chart.type !== "scatter" && settings?.markers !== undefined
             ? { showSymbol: settings.markers, symbol: settings.markers ? "circle" : "none" }
             : {}),
