@@ -17,6 +17,7 @@ const { values } = parseArgs({
     plugin: { type: "string" },
     clipboard: { type: "boolean" },
     extensions: { type: "boolean" },
+    assistant: { type: "boolean" },
   },
 });
 if (values.benchmark !== undefined && !/^(ledger|formula|sparse)$/.test(values.benchmark))
@@ -30,6 +31,8 @@ if (
   throw new Error("Expected --plugin off, active or stopped together with --benchmark");
 if (values.extensions && (values.clipboard || values.benchmark))
   throw new Error("Run --extensions separately");
+if (values.assistant && (values.clipboard || values.benchmark || values.extensions))
+  throw new Error("Run --assistant separately");
 const output = resolve(
   values["out-dir"] ??
     (values.benchmark
@@ -38,7 +41,9 @@ const output = resolve(
         ? "test-results/regression/clipboard"
         : values.extensions
           ? "test-results/regression/extensions"
-          : "test-results/regression/browser"),
+          : values.assistant
+            ? "test-results/regression/assistant"
+            : "test-results/regression/browser"),
 );
 const root = fileURLToPath(new URL("../../apps/web/", import.meta.url));
 const host = "127.0.0.1";
@@ -142,7 +147,9 @@ async function run() {
       )
     : values.extensions
       ? (await import("./browser-extensions.mjs")).prepareExtensionTest(outDir)
-      : undefined;
+      : values.assistant
+        ? (await import("./browser-assistant.mjs")).prepareAssistantTest()
+        : undefined;
   let server, child, socket, send, page;
   const profile = mkdtempSync(join(tmpdir(), "sheetcraft-regression-"));
   function interrupt() {

@@ -17,6 +17,7 @@ test("the runner rejects unsafe fixture names and ambiguous browser scenarios", 
     ["--plugin", "active"],
     ["--benchmark", "sparse", "--plugin", "../bad"],
     ["--extensions", "--benchmark", "sparse"],
+    ["--extensions", "--assistant"],
   ]) {
     const result = spawnSync(process.execPath, [script, ...args], {
       encoding: "utf8",
@@ -25,7 +26,7 @@ test("the runner rejects unsafe fixture names and ambiguous browser scenarios", 
     assert.equal(result.status, 1);
     assert.match(
       result.stderr,
-      /Expected --(?:benchmark|plugin)|Run --clipboard and --benchmark separately|Run --extensions separately/,
+      /Expected --(?:benchmark|plugin)|Run --clipboard and --benchmark separately|Run --(?:extensions|assistant) separately/,
     );
   }
 });
