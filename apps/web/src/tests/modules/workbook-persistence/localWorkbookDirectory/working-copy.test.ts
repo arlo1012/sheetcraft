@@ -9,6 +9,7 @@ import LocalWorkbookDocumentsDialog from "../../../../modules/workbook-persisten
 import { createIndexedDbLocalWorkbookDirectory } from "../../../../modules/workbook-persistence/localWorkbookDirectory";
 import { useLocalWorkbookDocuments } from "../../../../modules/workbook-persistence/useLocalWorkbookDocuments";
 import type { useWorkbookPersistence } from "../../../../modules/workbook-persistence/useWorkbookPersistence";
+import { WorkbookStoreError } from "../../../../modules/workbook-persistence/workbookStore";
 import { installLocalDirectoryDatabase } from "./fixture";
 
 const localMetadata = { xlsxWorksheetExtensionLoss: { count: 1, locations: ["Data extLst"] } };
@@ -20,7 +21,9 @@ function fixture() {
   const getWorkbook = () => current;
   const replaceDocument = vi
     .fn<ReturnType<typeof useWorkbookPersistence>["replaceDocument"]>()
-    .mockResolvedValue(undefined);
+    .mockImplementation(async (_workbook, replacement) => {
+      await replacement?.prepare?.();
+    });
   const assetStore = createMemoryImageAssetStore();
   const options = {
     persistence: {
@@ -59,7 +62,17 @@ test("opens a template as an independent working workbook with the same assets a
       width: 1,
       height: 1,
       mimeType: "image/png",
-      blob: new Blob(["bytes"]),
+      blob: new Blob(
+        [
+          Uint8Array.from(
+            atob(
+              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1FcAAAAASUVORK5CYII=",
+            ),
+            (byte) => byte.charCodeAt(0),
+          ),
+        ],
+        { type: "image/png" },
+      ),
     });
     await files.open();
     await files.saveAs("Budget", "template");
@@ -77,13 +90,74 @@ test("opens a template as an independent working workbook with the same assets a
     files.requestOpen(template!);
     await files.confirm();
     const [working, replacement] = f.replaceDocument.mock.calls[0]!;
-    expect(replacement).toMatchObject({ localMetadata });
+    expect(replacement).toMatchObject({ localMetadata, preserveCurrent: true });
     expect(working.id).not.toBe(f.current.id);
     expect(serializeWorkbook(working)).toEqual({ ...serializeWorkbook(f.current), id: working.id });
     const saved = await f.directory.read(template!.id, 1);
     expect(deserializeWorkbook(saved.snapshot).id).toBe(f.current.id);
     expect((await f.directory.list())[0]?.lastOpenedAt).toEqual(expect.any(Number));
     expect(files.visible.value).toBe(false);
+  } finally {
+    scope.stop();
+  }
+});
+
+test("keeps the current workbook when the candidate contains unreadable image bytes", async () => {
+  const f = fixture();
+  const scope = effectScope();
+  const files = scope.run(() => useLocalWorkbookDocuments(f.options))!;
+  try {
+    const candidate = createWorkbook({ id: "candidate", sheetId: "sheet" });
+    setCellContent(
+      getActiveSheet(candidate),
+      { row: 0, column: 0 },
+      { kind: "image", image: { assetId: "unreadable", altText: "" } },
+    );
+    await f.assetStore.put({
+      id: "unreadable",
+      width: 1,
+      height: 1,
+      mimeType: "image/png",
+      blob: new Blob(["damaged bytes"]),
+    });
+    const template = await f.directory.create("Damaged template", "template", {
+      snapshot: serializeWorkbook(candidate),
+    });
+    await files.open();
+    files.requestOpen(template);
+    await files.confirm();
+    expect(files.error.value).toBe("invalid-image");
+    expect(f.replaceDocument).not.toHaveBeenCalled();
+    expect((await f.directory.list())[0]?.lastOpenedAt).toBeUndefined();
+  } finally {
+    scope.stop();
+  }
+});
+
+test("new blank requires confirmation and keeps the dialog and workbook after a failed archive", async () => {
+  const f = fixture();
+  const scope = effectScope();
+  const files = scope.run(() => useLocalWorkbookDocuments(f.options))!;
+  try {
+    await files.open();
+    files.requestBlank();
+    expect(files.pending.value).toEqual({ kind: "blank" });
+    files.cancelConfirmation();
+    await files.confirm();
+    expect(f.replaceDocument).not.toHaveBeenCalled();
+    f.replaceDocument.mockRejectedValueOnce(new WorkbookStoreError("quota"));
+    files.requestBlank();
+    await files.confirm();
+    expect(files.error.value).toBe("quota");
+    expect(files.visible.value).toBe(true);
+    files.requestBlank();
+    await files.confirm();
+    expect(files.visible.value).toBe(false);
+    const [blank, options] = f.replaceDocument.mock.lastCall!;
+    expect(blank.id).not.toBe(f.current.id);
+    expect(getActiveSheet(blank).cells.size).toBe(0);
+    expect(options).toMatchObject({ preserveCurrent: true });
+    expect(await f.directory.list()).toEqual([]);
   } finally {
     scope.stop();
   }

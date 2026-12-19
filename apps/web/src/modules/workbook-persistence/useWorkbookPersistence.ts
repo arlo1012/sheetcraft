@@ -61,6 +61,7 @@ type SaveRequest = {
 type WorkbookReplacementOptions = {
   prepare?: () => Promise<void>;
   localMetadata?: WorkbookLocalMetadata;
+  preserveCurrent?: boolean;
 };
 
 type LoadResult = "loaded" | "empty" | "failed";
@@ -491,7 +492,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
 
   async function replaceDocument(
     workbook: Workbook,
-    { prepare, localMetadata }: WorkbookReplacementOptions = {},
+    { prepare, localMetadata, preserveCurrent }: WorkbookReplacementOptions = {},
   ): Promise<void> {
     const metadata = readWorkbookLocalMetadata(localMetadata);
     assertStoredPictureRecoveryCanBeReplaced();
@@ -506,7 +507,19 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       loading.value = true;
       cancelQueuedSave();
       try {
-        if (history && !(await saveBeforeSwitch())) throw new WorkbookStoreError("unavailable");
+        const checkedReplace = preserveCurrent ? options.store.replaceIfUnchanged : undefined;
+        if (preserveCurrent && (!history || !checkedReplace)) {
+          throw new WorkbookStoreError("unavailable");
+        }
+        if ((preserveCurrent && error.value) || (history && !(await saveBeforeSwitch()))) {
+          const reason = error.value;
+          throw new WorkbookStoreError(
+            preserveCurrent &&
+              (reason === "conflict" || reason === "quota" || reason === "invalid-record")
+              ? reason
+              : "unavailable",
+          );
+        }
         if (disposed) throw new DOMException("Document replacement was cancelled.", "AbortError");
         const start = options.getRevision();
         const snapshot = serializeWorkbook(workbook);
@@ -515,9 +528,31 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
           if (disposed) throw new DOMException("Document replacement was cancelled.", "AbortError");
           if (start !== options.getRevision()) throw new WorkbookStoreError("conflict");
         }
-        const receipt = metadata
-          ? await options.store.replace(snapshot, metadata)
-          : await options.store.replace(snapshot);
+        let receipt: WorkbookSaveReceipt;
+        try {
+          if (checkedReplace) {
+            receipt = await checkedReplace.call(
+              options.store,
+              snapshot,
+              expectedRevision,
+              metadata,
+            );
+          } else {
+            receipt = metadata
+              ? await options.store.replace(snapshot, metadata)
+              : await options.store.replace(snapshot);
+          }
+        } catch (cause) {
+          if (
+            preserveCurrent &&
+            !disposed &&
+            cause instanceof WorkbookStoreError &&
+            cause.code === "conflict"
+          ) {
+            blockAutomaticSaving("conflict");
+          }
+          throw cause;
+        }
         if (disposed) return;
         if (start !== options.getRevision()) {
           // The new snapshot committed, but the user has since made edits to the open document.

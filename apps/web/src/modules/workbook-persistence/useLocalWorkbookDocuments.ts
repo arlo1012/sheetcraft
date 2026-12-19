@@ -1,8 +1,9 @@
 import { onScopeDispose, readonly, ref, shallowRef } from "vue";
 import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/serialization";
-import type { Workbook } from "@sheetcraft/core/workbook";
+import { createWorkbook, type Workbook } from "@sheetcraft/core/workbook";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
+import { readEncodedImageSource } from "../image-assets/readEncodedImageSource";
 import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls";
 import { assertWorkbookShapeSupport } from "../sheet-drawings/shape-document-support";
 import { assertWorkbookPictureSupport } from "../sheet-images/picture-document-support";
@@ -18,15 +19,17 @@ import {
 } from "./localWorkbookDirectory";
 import type { useWorkbookPersistence } from "./useWorkbookPersistence";
 import { downloadPendingImageReport } from "./workbookJsonTransfer";
-import { WorkbookStoreError } from "./workbookStore";
+import { WorkbookStoreError, type WorkbookLocalMetadata } from "./workbookStore";
 
 export type DirectoryFailure =
   | LocalDirectoryErrorCode
   | "finish-editing"
   | "missing-image"
+  | "invalid-image"
   | "recent-unavailable";
 type PendingDirectoryAction =
   | { kind: "open"; entry: LocalDocumentEntry; version: LocalDocumentVersion }
+  | { kind: "blank" }
   | { kind: "overwrite"; entry: LocalDocumentEntry };
 
 class DirectoryActionError extends Error {
@@ -103,11 +106,24 @@ export function useLocalWorkbookDocuments(options: {
     pending.value = undefined;
   }
 
-  async function requireImages(workbook: Workbook): Promise<void> {
+  async function requireImages(
+    workbook: Workbook,
+    verified = new Set<string>(),
+  ): Promise<Set<string>> {
     for (const id of collectWorkbookImageAssetIds(workbook)) {
-      if (disposed) return;
-      if (!(await options.assetStore?.get(id))) throw new DirectoryActionError("missing-image");
+      if (disposed) break;
+      if (verified.has(id)) continue;
+      const asset = await options.assetStore?.get(id);
+      if (!asset) throw new DirectoryActionError("missing-image");
+      if (asset.id !== id) throw new DirectoryActionError("invalid-image");
+      try {
+        await readEncodedImageSource(asset.blob);
+      } catch {
+        throw new DirectoryActionError("invalid-image");
+      }
+      verified.add(id);
     }
+    return verified;
   }
 
   function requireEditsFlushed(): void {
@@ -154,6 +170,10 @@ export function useLocalWorkbookDocuments(options: {
     if (!blocked() && visible.value) pending.value = { kind: "open", entry, version };
   }
 
+  function requestBlank(): void {
+    if (!blocked() && visible.value) pending.value = { kind: "blank" };
+  }
+
   function requestOverwrite(entry: LocalDocumentEntry): void {
     if (!blocked() && visible.value && entry.kind === "document")
       pending.value = { kind: "overwrite", entry };
@@ -161,6 +181,29 @@ export function useLocalWorkbookDocuments(options: {
 
   function cancelConfirmation(): void {
     if (!busy.value) pending.value = undefined;
+  }
+
+  async function replaceWorkingCopy(
+    workbook: Workbook,
+    startingWorkbook: Workbook,
+    verified?: Set<string>,
+    localMetadata?: WorkbookLocalMetadata,
+  ): Promise<boolean> {
+    if (disposed) return false;
+    if (options.getWorkbook() !== startingWorkbook) throw new DirectoryActionError("conflict");
+    requireEditsFlushed();
+    await options.persistence.replaceDocument(workbook, {
+      localMetadata,
+      preserveCurrent: true,
+      prepare: async () => {
+        if (disposed || options.getWorkbook() !== startingWorkbook)
+          throw new DirectoryActionError("conflict");
+        await requireImages(startingWorkbook, verified);
+        if (disposed || options.getWorkbook() !== startingWorkbook)
+          throw new DirectoryActionError("conflict");
+      },
+    });
+    return !disposed;
   }
 
   async function openWorkingCopy(action: Extract<PendingDirectoryAction, { kind: "open" }>) {
@@ -174,18 +217,9 @@ export function useLocalWorkbookDocuments(options: {
       throw new LocalDirectoryError("invalid-record", { cause });
     }
     workbook.id = nextId("workbook");
-    await requireImages(workbook);
-    if (disposed) return;
-    if (options.getWorkbook() !== startingWorkbook) throw new DirectoryActionError("conflict");
-    requireEditsFlushed();
-    await options.persistence.replaceDocument(workbook, {
-      localMetadata: stored.localMetadata,
-      prepare: async () => {
-        if (disposed || options.getWorkbook() !== startingWorkbook) {
-          throw new DirectoryActionError("conflict");
-        }
-      },
-    });
+    const verified = await requireImages(workbook);
+    if (!(await replaceWorkingCopy(workbook, startingWorkbook, verified, stored.localMetadata)))
+      return;
     try {
       await directory.markOpened(action.entry.id);
       visible.value = false;
@@ -202,6 +236,11 @@ export function useLocalWorkbookDocuments(options: {
       pending.value = undefined;
       if (action.kind === "open") {
         await openWorkingCopy(action);
+        return;
+      }
+      if (action.kind === "blank") {
+        const workbook = createWorkbook({ idFactory: nextId });
+        if (await replaceWorkingCopy(workbook, options.getWorkbook())) visible.value = false;
         return;
       }
       const copy = await captureCopy();
@@ -236,6 +275,7 @@ export function useLocalWorkbookDocuments(options: {
     refresh: () => run(refreshEntries),
     saveAs,
     exportImageReport,
+    requestBlank,
     requestOpen,
     requestOverwrite,
     cancelConfirmation,

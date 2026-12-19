@@ -25,12 +25,25 @@ const dateTime = computed(
 const name = ref("");
 const category = ref<LocalDocumentKind>("document");
 const shown = computed(() => entries.value.filter((entry) => entry.kind === category.value));
-const confirmationTitle = computed(() => {
+const confirmation = computed(() => {
   const action = pending.value;
-  if (!action) return labels.value.title;
-  return action.kind === "open"
-    ? labels.value.openTitle(action.entry.name)
-    : labels.value.overwriteTitle(action.entry.name);
+  const text = labels.value;
+  switch (action?.kind) {
+    case "open":
+      return {
+        title: text.openTitle(action.entry.name),
+        description: text.openDescription,
+        button: text.open,
+      };
+    case "overwrite":
+      return {
+        title: text.overwriteTitle(action.entry.name),
+        description: text.overwriteDescription,
+        button: text.overwrite,
+      };
+    case "blank":
+      return { title: text.blankTitle, description: text.blankDescription, button: text.newBlank };
+  }
 });
 
 watch(savedCopy, (saved) => {
@@ -54,7 +67,7 @@ function openCurrentHistory(): void {
   <Dialog
     v-if="visible"
     visible
-    :header="confirmationTitle"
+    :header="confirmation?.title ?? labels.title"
     :confirm-btn="null"
     :cancel-btn="null"
     :close-on-overlay-click="false"
@@ -69,7 +82,7 @@ function openCurrentHistory(): void {
       <p>{{ labels.localOnly }}</p>
       <template v-if="pending">
         <p data-local-workbook-confirmation>
-          {{ pending.kind === "open" ? labels.openDescription : labels.overwriteDescription }}
+          {{ confirmation?.description }}
         </p>
         <p v-if="pending.kind === 'open'">
           {{ labels.revision(pending.version.revision) }} ·
@@ -77,6 +90,16 @@ function openCurrentHistory(): void {
         </p>
       </template>
       <template v-else>
+        <div class="local-documents__actions">
+          <Button
+            theme="default"
+            variant="base"
+            :disabled="busy"
+            data-local-new-blank
+            @click="documents.requestBlank()"
+            >{{ labels.newBlank }}</Button
+          >
+        </div>
         <form class="local-documents__save" @submit.prevent="documents.saveAs(name, 'document')">
           <label>
             {{ labels.current }}
@@ -209,7 +232,7 @@ function openCurrentHistory(): void {
             :disabled="busy"
             data-local-confirm
             @click="documents.confirm()"
-            >{{ pending.kind === "open" ? labels.open : labels.overwrite }}</Button
+            >{{ confirmation?.button }}</Button
           >
         </template>
         <template v-else>

@@ -305,7 +305,12 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
 
   function replace(
     change:
-      | { reason: "replace"; snapshot: WorkbookSnapshot; localMetadata?: WorkbookLocalMetadata }
+      | {
+          reason: "replace";
+          snapshot: WorkbookSnapshot;
+          localMetadata?: WorkbookLocalMetadata;
+          expected?: { revision: number | undefined };
+        }
       | { reason: "restore"; id: string; expectedRevision?: number },
   ): Promise<WorkbookSaveReceipt> {
     return transact("readwrite", async (store) => {
@@ -316,6 +321,17 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
       }
 
       const meta = await read(store, CURRENT_WORKBOOK_META_KEY);
+      if (change.reason === "replace" && change.expected) {
+        if (
+          (record !== undefined && !current) ||
+          (meta !== undefined &&
+            (!isPersistedWorkbookMeta(meta) || meta.revision !== current?.revision)) ||
+          current?.revision === Number.MAX_SAFE_INTEGER
+        )
+          throw new WorkbookStoreError("invalid-record");
+        if (current?.revision !== change.expected.revision)
+          throw new WorkbookStoreError("conflict");
+      }
       const index = await readIndex(store);
       let snapshot: unknown;
       let localMetadata: WorkbookLocalMetadata | undefined;
@@ -368,6 +384,8 @@ export function createIndexedDbWorkbookStore(): WorkbookStore {
       }),
     save,
     replace: (snapshot, localMetadata) => replace({ reason: "replace", snapshot, localMetadata }),
+    replaceIfUnchanged: (snapshot, revision, localMetadata) =>
+      replace({ reason: "replace", snapshot, localMetadata, expected: { revision } }),
     history,
   };
 }

@@ -74,6 +74,12 @@ export type WorkbookStore = {
     snapshot: WorkbookSnapshot,
     localMetadata?: WorkbookLocalMetadata,
   ) => Promise<WorkbookSaveReceipt>;
+  /** Check the current revision and archive it in the same transaction as the replacement. */
+  replaceIfUnchanged?: (
+    snapshot: WorkbookSnapshot,
+    expectedRevision: number | undefined,
+    localMetadata?: WorkbookLocalMetadata,
+  ) => Promise<WorkbookSaveReceipt>;
 };
 
 export type WorkbookStoreErrorCode = "unavailable" | "invalid-record" | "conflict" | "quota";

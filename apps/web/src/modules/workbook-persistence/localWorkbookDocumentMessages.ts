@@ -8,6 +8,7 @@ export const localWorkbookDocumentMessages = {
     name: "Copy name",
     saveCopy: "Save a copy",
     saveTemplate: "Save as template",
+    newBlank: "New blank workbook",
     recent: "Recent documents",
     templates: "Templates",
     emptyDocuments: "No saved documents yet.",
@@ -25,6 +26,9 @@ export const localWorkbookDocumentMessages = {
     refresh: "Refresh list",
     loading: "Working with local storage…",
     saved: "Saved in the local directory.",
+    blankTitle: "Create a blank workbook?",
+    blankDescription:
+      "Your current workbook is saved in local history before the new workbook opens. You can restore it from Current workbook history.",
     openTitle: (name: string) => `Open a working copy of ${name}?`,
     openDescription:
       "The saved document stays in the directory. Edits to the working copy are saved as the current workbook. Use the directory again to update a saved document.",
@@ -44,6 +48,8 @@ export const localWorkbookDocumentMessages = {
       "finish-editing": "Finish editing the current cell and try again.",
       "missing-image":
         "An image is missing from local storage. Use a backup that includes the image.",
+      "invalid-image":
+        "An image in this workbook could not be read. Use a backup that includes the image.",
       "recent-unavailable": "The working copy opened. The recent list could not be updated.",
     } satisfies Record<DirectoryFailure, string>,
   },
@@ -54,6 +60,7 @@ export const localWorkbookDocumentMessages = {
     name: "副本名称",
     saveCopy: "另存为副本",
     saveTemplate: "存为模板",
+    newBlank: "新建空白工作簿",
     recent: "最近文档",
     templates: "模板",
     emptyDocuments: "还没有保存的本地文档。",
@@ -71,6 +78,8 @@ export const localWorkbookDocumentMessages = {
     refresh: "刷新列表",
     loading: "正在处理本地存储…",
     saved: "已保存到本地目录。",
+    blankTitle: "新建空白工作簿？",
+    blankDescription: "当前工作簿会先保存到本地版本历史。新建后可通过「当前工作簿版本历史」恢复。",
     openTitle: (name: string) => `打开「${name}」的工作副本？`,
     openDescription:
       "目录保留已保存的文档。工作副本的编辑保存到当前工作簿。需要更新目录文档时，请在这里明确保存。",
@@ -87,6 +96,7 @@ export const localWorkbookDocumentMessages = {
       "read-only-template": "请打开模板的工作副本，再使用新名称保存。",
       "finish-editing": "请先完成当前单元格的编辑。",
       "missing-image": "本地缺少图片资源。请使用包含图片的备份。",
+      "invalid-image": "工作簿中的图片无法读取。请使用包含图片的备份。",
       "recent-unavailable": "已打开工作副本。最近列表更新失败。",
     } satisfies Record<DirectoryFailure, string>,
   },
