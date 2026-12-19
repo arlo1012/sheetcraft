@@ -9,7 +9,7 @@
 ```powershell
 bun run build:core
 node tools/collaboration-server/server.mjs C:\path\sync-config.json C:\path\sync-data 7358
-node --test tools/collaboration-server/server.test.mjs
+node --test tools/collaboration-server/server.test.mjs tools/collaboration-server/automation.test.mjs
 node tools/collaboration-server/browser-smoke.mjs
 ```
 
@@ -56,3 +56,42 @@ node tools/collaboration-server/browser-smoke.mjs
 3. 旧服务遇到未来存储版本时会拒绝读取和修改。在原始数据目录单独保留新版本记录，再从兼容备份启动。验证备份后的编辑是否仍需另外恢复。
 
 回归测试在无云配置的子进程中，通过显式配置文件和私有测试数据目录启动服务。它验证了两个逻辑租户的同名文档、基线和增量日志随冷备恢复，以及遇到模拟的未来存储版本时，原始文件保持逐字节一致。它覆盖的是单机回环与逻辑租户隔离。实际云账户配置、网络隔离、磁盘故障、跨版本自动迁移及生产灾备演练仍需在部署环境验收。
+
+## 可选后台数字变换
+
+默认由用户在本地处理。后台执行需要受信任的 Node 宿主在同一个同步服务进程里显式调用 `await server.runAutomationDue()`。该方法属于 `createCollaborationServer({ readConfig, storage })` 返回的实例，只处理调用时已到期的计划，普通 HTTP 路由和 CLI 启动均不触发。将 `backgroundAutomation.mode` 切换为 `local` 或删除该段配置可暂停后台提交。已保存的回执随文档备份。
+
+同步服务的私有配置可以添加以下一次性计划。`scheduledAt` 是 UTC Unix 毫秒时间，`snapshotVersion`、`baselineId` 和 `revision` 来自操作者授权时的同步快照，选区坐标从零开始。`permissionVersion` 由配置方管理，重新授权时更新该值。脚本必须属于 A01 的受限 `selection.map` 数字表达式。
+
+```json
+{
+  "backgroundAutomation": {
+    "mode": "background",
+    "version": 1,
+    "jobs": [
+      {
+        "tenantId": "team-a",
+        "documentId": "workbook-01",
+        "actorId": "owner",
+        "scheduledAt": 2000000,
+        "permissionVersion": 1,
+        "baselineId": "authorized-baseline-id",
+        "snapshotVersion": 116,
+        "revision": 1,
+        "sheetId": "sheet-1",
+        "range": { "start": { "row": 0, "column": 0 }, "end": { "row": 0, "column": 1 } },
+        "source": "selection.map((value, index) => value * 2 + index)",
+        "language": "javascript"
+      }
+    ]
+  }
+}
+```
+
+后台执行只读取获准版本中普通单元格的有限数字。公式结果、隐藏行列、受保护和复杂工作表超出授权范围。服务在读取前及持久化锁内复查配置计划、授权版本、当前身份和写入角色。变更后返回状态并保留原编辑。带待处理依赖或冲突的文档会暂停，等使用者解决后重新确认授权版本和快照。每次只执行一个批次，最多包含 32 个配置计划，每个计划最多处理 32 个单元格。当前实现对规划时的基线限制为 10,000 个已存单元格、最多 256 条未检查点操作，每文档最多保留 4096 份后台回执。
+
+每次运行使用独立 Worker。它只接收脚本声明、语言和选区数字，通过固定 A01 解释器计算。默认一秒执行期限包含 Worker 启动，超时会等待终止后再处理下一任务。V8 内存限制只约束 Worker 的 JS 引擎，Worker 与服务共享 Node 进程。期限覆盖解释器，不覆盖服务投影或磁盘写入。 [Node.js Worker 选项和终止语义](https://nodejs.org/download/release/v22.18.0/docs/api/worker_threads.html)
+
+成功后的普通协作操作和回执一起替换文档文件。以租户、文档、操作者和计划时间作为一次性执行标识，零改动也保存回执。完成后丢失响应、服务重启及检查点后的重复触发都返回既有回执。写入失败、计算超时或服务临时不可用可以再次显式触发，当前计划不会自动改用新的文档修订。后台提交采用保留的 `sheetcraft-background` 副本标识，HTTP 客户端提交时不能使用该标识。
+
+Node 测试覆盖撤权、授权版本和工作簿修订变化、租户隔离、Worker 超时、失败重试、重启和检查点去重。Chrome 回环脚本关掉全部协作测试页后显式触发后台执行，检查真实浏览器的 Core 命令得到同样的值，并核对离线编辑从原浏览器配置重开后已有双方结果。验证使用合成工作簿、临时数据目录和单进程服务。生产调度、云端部署、共享目录多进程和备份回退后的计划回执恢复需要独立验收。

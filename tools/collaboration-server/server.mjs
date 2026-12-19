@@ -12,6 +12,8 @@ import {
   CURRENT_SNAPSHOT_VERSION,
   serializeWorkbook,
 } from "../../packages/core/dist/serialization.js";
+import { AUTOMATION_REPLICA_ID } from "./automation-plan.mjs";
+import { createAutomationRunner } from "./automation.mjs";
 import { createFileStorage } from "./storage.mjs";
 
 const VERSION = 1;
@@ -177,7 +179,7 @@ function checkpoint(current, body, documentId, actorId) {
   return { state, response: snapshotOf(state, actorId, "owner") };
 }
 
-function submit(current, body, documentId, actorId) {
+function submit(current, body, documentId, actorId, { background = false } = {}) {
   hasKnownState(current);
   if (body.baselineId !== current.baseline.id) reject(409, "checkpoint-required");
   if (
@@ -195,6 +197,8 @@ function submit(current, body, documentId, actorId) {
     if (operation.protocolVersion !== COLLABORATION_PROTOCOL_VERSION)
       reject(409, "unsupported-version");
     if (operation.actorId !== actorId) reject(403, "actor-mismatch");
+    if (!background && operation.replicaId === AUTOMATION_REPLICA_ID)
+      reject(403, "reserved-replica");
     if (operation.documentId !== documentId || operation.baselineId !== current.baseline.id)
       reject(409, "checkpoint-required");
     const previous = known.get(operation.id);
@@ -265,6 +269,7 @@ export function createCollaborationServer({
   storage,
   maxBodyBytes = 8 * 1024 * 1024,
   now = Date.now,
+  executeAutomationScript,
 }) {
   const presence = new Map();
 
@@ -315,7 +320,7 @@ export function createCollaborationServer({
     };
   }
 
-  return createServer(async (request, response) => {
+  const server = createServer(async (request, response) => {
     let origin;
     try {
       const config = await readConfig();
@@ -387,6 +392,17 @@ export function createCollaborationServer({
         );
     }
   });
+  server.runAutomationDue = createAutomationRunner({
+    readConfig,
+    storage,
+    now,
+    stateVersion: VERSION,
+    roleFor,
+    submit: (current, body, documentId, actorId) =>
+      submit(current, body, documentId, actorId, { background: true }),
+    execute: executeAutomationScript,
+  });
+  return server;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
