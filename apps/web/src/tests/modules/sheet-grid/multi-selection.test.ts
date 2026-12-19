@@ -614,14 +614,37 @@ describe("sheet-grid multi-range selection", () => {
           expect(overlaps).toBe(false);
         }
       }
-      const totalArea = fillRects.reduce((sum, r) => sum + r.width * r.height, 0);
-      // A1:B2 (80*40=3200) + B2:C3 (80*40=3200) - overlap B2 (40*20=800) = 5600
-      expect(totalArea).toBe(5600);
+      // The active B2 cell retains its own background inside the selection outline.
+      const coversCellCenter = (row: number, column: number) => {
+        const rect = layout.value.getCellViewportRect({ row, column })!;
+        const x = rect.x + rect.width / 2;
+        const y = rect.y + rect.height / 2;
+        return fillRects.some(
+          (fill) =>
+            x >= fill.x && x < fill.x + fill.width && y >= fill.y && y < fill.y + fill.height,
+        );
+      };
+      expect(
+        [0, 1, 2].map((row) => [0, 1, 2].map((column) => coversCellCenter(row, column))),
+      ).toEqual([
+        [true, true, false],
+        [true, false, true],
+        [false, true, true],
+      ]);
+      const cell = layout.value.getCellViewportRect({ row: 1, column: 1 })!;
+      expect(fillRects.reduce((sum, rect) => sum + rect.width * rect.height, 0)).toBe(
+        6 * cell.width * cell.height,
+      );
 
-      // Foreground paints each group's outline separately plus active cell outline.
+      // Both selection rectangles keep their own outlines. The active cell is
+      // identified by its untinted background, without a third outline.
       const fgCtx = createCanvasContextMock();
       paintSheetForeground(fgCtx, renderFrame.value, overlay.overlayState.value, overlayPalette, 0);
-      expect(fgCtx.stroke).toHaveBeenCalledTimes(3);
+      expect(fgCtx.stroke).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(fgCtx.moveTo).mock.calls.filter((_, index) => index % 4 === 0)).toEqual([
+        [-0.5, -0.5],
+        [cell.x - 0.5, cell.y - 0.5],
+      ]);
 
       // Header painter highlights only rows 0, 2 (not row 1) when rowRanges = [{0,0}, {2,2}].
       const headerCtx = createCanvasContextMock();
