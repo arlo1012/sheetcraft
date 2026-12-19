@@ -18,6 +18,10 @@
       "types": "./dist/automation/number-script.d.ts",
       "import": "./dist/automation/number-script.js"
     },
+    "./automation/office-macro": {
+      "types": "./dist/automation/office-macro.d.ts",
+      "import": "./dist/automation/office-macro.js"
+    },
     "./collaboration": {
       "types": "./dist/collaboration/index.d.ts",
       "import": "./dist/collaboration/index.js"
