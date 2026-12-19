@@ -30,6 +30,7 @@ const props = defineProps<{
   theme?: WorkbookTheme;
   editSession?: CellEditSession;
   scale?: number;
+  gridLineWidth?: number;
   definedNames?: readonly string[];
   tableNames?: readonly string[];
 }>();
@@ -63,23 +64,30 @@ const formulaAssistRef = ref<
 >(null);
 const measuredWidth = ref(0);
 const measuredHeight = ref(0);
-const EDITOR_FRAME_BORDER_SIZE = 2;
+const edge = computed(() => props.gridLineWidth ?? 1);
 const EDITOR_TRAILING_SAFETY_SPACE = 6;
 let measurementSequence = 0;
 let caretMeasureContext: CanvasRenderingContext2D | null | undefined;
 
 const minimumFrameSize = computed(() => ({
-  width: props.cellRect.width + 1,
-  height: props.cellRect.height + 1,
+  width: props.cellRect.width + edge.value,
+  height: props.cellRect.height + edge.value,
 }));
 const maximumFrameSize = computed(() => ({
-  width: Math.max(minimumFrameSize.value.width, props.viewportSize.width - props.cellRect.x + 1),
-  height: Math.max(minimumFrameSize.value.height, props.viewportSize.height - props.cellRect.y + 1),
+  width: Math.max(
+    minimumFrameSize.value.width,
+    props.viewportSize.width - props.cellRect.x + edge.value,
+  ),
+  height: Math.max(
+    minimumFrameSize.value.height,
+    props.viewportSize.height - props.cellRect.y + edge.value,
+  ),
 }));
 const editorFrameStyle = computed<CSSProperties>(() => ({
   ...(props.editing ? props.frameStyle : {}),
-  left: "-1px",
-  top: "-1px",
+  left: `-${edge.value}px`,
+  top: `-${edge.value}px`,
+  "--editor-edge": `${edge.value}px`,
   width: `${props.editing ? measuredWidth.value : minimumFrameSize.value.width}px`,
   height: `${props.editing ? measuredHeight.value : minimumFrameSize.value.height}px`,
 }));
@@ -127,25 +135,28 @@ async function measureEditor(): Promise<void> {
 
   // Temporarily probe at minimum size within the same microtask so shrinking
   // on backspace measures accurately without a shrink-then-grow paint flicker.
+  const borderSize = 2 * edge.value;
   const prevWidth = input.style.width;
   const prevHeight = input.style.height;
   if (!props.wrapText && measuredWidth.value > minimumFrameSize.value.width) {
-    input.style.width = `${Math.max(1, minimumFrameSize.value.width - EDITOR_FRAME_BORDER_SIZE)}px`;
+    input.style.width = `${Math.max(1, minimumFrameSize.value.width - borderSize)}px`;
   }
   if (measuredHeight.value > minimumFrameSize.value.height) {
-    input.style.height = `${Math.max(1, minimumFrameSize.value.height - EDITOR_FRAME_BORDER_SIZE)}px`;
+    input.style.height = `${Math.max(1, minimumFrameSize.value.height - borderSize)}px`;
   }
   const scrollWidth = input.scrollWidth;
   const clientWidth = input.clientWidth;
   const scrollHeight = input.scrollHeight;
+  const clientHeight = input.clientHeight;
   input.style.width = prevWidth;
   input.style.height = prevHeight;
 
   const contentWidth =
     !props.wrapText && scrollWidth > clientWidth
-      ? scrollWidth + EDITOR_FRAME_BORDER_SIZE + EDITOR_TRAILING_SAFETY_SPACE
+      ? scrollWidth + borderSize + EDITOR_TRAILING_SAFETY_SPACE
       : minimumFrameSize.value.width;
-  const contentHeight = scrollHeight + EDITOR_FRAME_BORDER_SIZE;
+  const contentHeight =
+    scrollHeight > clientHeight ? scrollHeight + borderSize : minimumFrameSize.value.height;
   measuredWidth.value = Math.min(
     maximumFrameSize.value.width,
     Math.max(minimumFrameSize.value.width, contentWidth),
@@ -161,6 +172,7 @@ watch(
     props.modelValue,
     props.editing,
     props.wrapText,
+    edge.value,
     props.cellRect.x,
     props.cellRect.y,
     props.cellRect.width,
@@ -541,13 +553,15 @@ defineExpose({
   z-index: 3;
   display: flex;
   background: transparent;
-  border: 1px solid transparent;
+  box-sizing: border-box;
+  padding: var(--editor-edge);
   pointer-events: none;
 
   &.is-editing {
     z-index: 5;
     background: var(--sheetcraft-surface-panel);
-    border-color: var(--sheetcraft-action-primary);
+    // CSS borders round down at fractional densities. Keep the full grid stroke.
+    box-shadow: inset 0 0 0 var(--editor-edge) var(--sheetcraft-action-primary);
     pointer-events: auto;
   }
 }
@@ -574,7 +588,7 @@ defineExpose({
   &.is-editing {
     height: 100%;
     min-height: calc(1em + 2px);
-    padding: 2px 4px;
+    padding: 1px 4px;
     overflow: auto;
     scrollbar-width: none;
     color: var(--sheetcraft-text-primary);

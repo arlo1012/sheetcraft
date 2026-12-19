@@ -105,7 +105,7 @@ const emit = defineEmits<{
   keydown: [event: KeyboardEvent];
   blur: [];
 }>();
-defineSlots<{ "active-cell"?: (props: { cellRect: Rect }) => unknown }>();
+defineSlots<{ "active-cell"?: (props: { cellRect: Rect; gridLineWidth: number }) => unknown }>();
 const { t } = useAppI18n();
 const surfaceCanvas = ref<HTMLCanvasElement>();
 const foregroundCanvas = ref<HTMLCanvasElement>();
@@ -180,15 +180,19 @@ const activeEditor = computed(() => {
   const rect = fragments?.[0]?.rect ?? layout.getCellViewportRect(address);
   if (!rect) return undefined;
   const clip = props.frame.panes[paneId].clip;
+  // Match the canvas grid's whole backing pixels, including fractional DPR and sheet zoom.
+  const density = props.environment.density;
+  const gridLineWidth = Math.max(1, Math.round(density)) / (density * props.frame.scale);
   return {
     paneId,
     cellRect: rect,
+    gridLineWidth,
     paneStyle: {
       left: `${body.x + clip.x}px`,
       top: `${body.y + clip.y}px`,
       width: `${clip.width}px`,
       height: `${clip.height}px`,
-      clipPath: `inset(${props.editing && rect.y === clip.y ? -1 : 0}px 0px 0px ${props.editing && rect.x === clip.x ? -1 : 0}px)`,
+      clipPath: `inset(${props.editing && rect.y === clip.y ? -gridLineWidth : 0}px 0px 0px ${props.editing && rect.x === clip.x ? -gridLineWidth : 0}px)`,
     },
     anchorStyle: { left: `${rect.x - clip.x}px`, top: `${rect.y - clip.y}px` },
   };
@@ -610,7 +614,11 @@ defineExpose({ invalidate });
         :style="activeEditor.anchorStyle"
         data-cell-editor-anchor
       >
-        <slot name="active-cell" :cell-rect="activeEditor.cellRect" />
+        <slot
+          name="active-cell"
+          :cell-rect="activeEditor.cellRect"
+          :gridLineWidth="activeEditor.gridLineWidth"
+        />
       </div>
     </div>
   </div>

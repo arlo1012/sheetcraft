@@ -188,14 +188,14 @@ function paintRangeOutline(
       // using the body translation as well as the backing density.
       const pixels = createCanvasPixelGrid(context, frame.scale);
       const strokeWidth = pixels.screenStrokeWidth(width);
-      const inset = 1 / frame.scale;
+      const inset = pixels.screenStrokeWidth(1);
       const half = strokeWidth / 2;
       const hasLeft = hasNeighbour(rect, fragments, "left");
       const hasTop = hasNeighbour(rect, fragments, "top");
       const hasRight = hasNeighbour(rect, fragments, "right");
       const hasBottom = hasNeighbour(rect, fragments, "bottom");
-      const left = hasLeft ? pixels.snapX(rect.x) : pixels.snapX(rect.x - inset) + half;
-      const top = hasTop ? pixels.snapY(rect.y) : pixels.snapY(rect.y - inset) + half;
+      const left = hasLeft ? pixels.snapX(rect.x) : pixels.snapX(rect.x) - inset + half;
+      const top = hasTop ? pixels.snapY(rect.y) : pixels.snapY(rect.y) - inset + half;
       const right = hasRight
         ? pixels.snapX(rect.x + rect.width)
         : pixels.snapX(rect.x + rect.width) - half;

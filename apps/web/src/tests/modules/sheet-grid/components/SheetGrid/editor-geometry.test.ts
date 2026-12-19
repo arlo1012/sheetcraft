@@ -1,10 +1,26 @@
 import { nextTick } from "vue";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { getCellValue } from "@sheetcraft/core/workbook";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
 import { getCanvasLayout, mountSheetGrid, triggerCell } from "./fixture";
 
 describe("cell editor geometry", () => {
+  test("aligns the editing frame with two physical grid pixels at 150% density", async ({
+    onTestFinished,
+  }) => {
+    vi.stubGlobal("devicePixelRatio", 1.5);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const { wrapper } = mountSheetGrid();
+    await triggerCell(wrapper, { row: 2, column: 2 }, "dblclick", { button: 0 });
+    await nextTick();
+    const frame = wrapper.get<HTMLElement>("[data-cell-editor-frame]").element.style;
+    expect(Number.parseFloat(frame.left) * 1.5).toBeCloseTo(-2);
+    expect(Number.parseFloat(frame.top) * 1.5).toBeCloseTo(-2);
+    expect(Number.parseFloat(frame.height) * 1.5).toBeCloseTo(38);
+  });
+
   test.each([
     {
       edge: "column",

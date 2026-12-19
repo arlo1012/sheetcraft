@@ -1203,7 +1203,7 @@ defineExpose(exposed.exposedApi);
       @contextmenu="onSurfaceContextMenu"
       @keydown="onSurfaceKeydown"
     >
-      <template #active-cell="{ cellRect }">
+      <template #active-cell="{ cellRect, gridLineWidth }">
         <CellEditor
           @clipboard-copy="emit('clipboardCopy')"
           :scale="scale"
@@ -1216,6 +1216,7 @@ defineExpose(exposed.exposedApi);
           :composing="isComposing"
           :wrap-text="adapters.activeCellWrapText.value"
           :cell-rect="cellRect"
+          :grid-line-width="gridLineWidth"
           :viewport-size="viewportSize"
           :style="adapters.activeCellEditorStyle.value"
           :frame-style="adapters.activeCellEditorFrameStyle.value"

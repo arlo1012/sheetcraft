@@ -83,7 +83,7 @@ describe("overlay painter", () => {
     expect(context.lineTo).toHaveBeenNthCalledWith(2, 119.5, 59.5);
   });
 
-  test.each([0.9, 1.25, 2])(
+  test.each([0.9, 1.25, 1.5, 2])(
     "aligns selection stroke edges to physical pixels at density %s",
     (density) => {
       const frame = createFrame();
@@ -103,6 +103,8 @@ describe("overlay painter", () => {
 
       const [x, y] = vi.mocked(context.moveTo).mock.calls[0]!;
       const halfWidth = (context.lineWidth * density) / 2;
+      expect(x * density + halfWidth).toBeCloseTo(Math.round(80 * density));
+      expect(y * density + halfWidth).toBeCloseTo(Math.round(40 * density));
       for (const center of [x * density, y * density]) {
         expect(center - halfWidth).toBeCloseTo(Math.round(center - halfWidth));
         expect(center + halfWidth).toBeCloseTo(Math.round(center + halfWidth));
