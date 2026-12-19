@@ -1,0 +1,327 @@
+import {
+  applyWorkbookCommand,
+  createDeleteSheetAxisCommand,
+  createInsertSheetAxisCommand,
+  createSetCellThreadedCommentCommand,
+} from "../commands/index.js";
+import { formatFormulaReference } from "../formula/reference-model.js";
+import type { CellContent } from "../formula/types.js";
+import { deserializeWorkbook } from "../serialization.js";
+import {
+  getCellThreadedComments,
+  getWorkbookPerson,
+  MAX_SHEET_COLUMNS,
+  type Workbook,
+} from "../workbook.js";
+import {
+  arrangeOperations,
+  assertIdentifier,
+  CollaborationProtocolError,
+  dependsOn,
+  invalidOperation,
+  originOf,
+  type CollaborationBaseline,
+  type CollaborationCell,
+  type CollaborationConflict,
+  type CollaborationOperation,
+  type CollaborationValue,
+  type CollaborationWriteCandidate,
+} from "./protocol.js";
+import {
+  assertRowRange,
+  rowInSpan,
+  RowIntervals,
+  type CollaborationRowIdentity,
+} from "./row-intervals.js";
+
+export type CollaborationProjection = Readonly<{
+  workbook: Workbook;
+  conflicts: readonly CollaborationConflict[];
+  frontier: readonly string[];
+  pendingOperationIds: readonly string[];
+}>;
+
+export function validateColumn(column: number): void {
+  if (!Number.isInteger(column) || column < 0 || column >= MAX_SHEET_COLUMNS) {
+    invalidOperation("Collaboration column is outside the worksheet.");
+  }
+}
+
+function validateIdentity(
+  row: CollaborationRowIdentity,
+  sheetId: string,
+  operation: CollaborationOperation,
+  byId: ReadonlyMap<string, CollaborationOperation>,
+): void {
+  if (!row) invalidOperation("Operation is missing a row identity.");
+  assertRowRange(row.offset, 1);
+  if (row.operationId === null) return;
+  assertIdentifier(row.operationId, "Row operation ID");
+  const source = byId.get(row.operationId);
+  if (
+    !source ||
+    (source.intent.kind !== "insert-rows" && source.intent.kind !== "delete-rows") ||
+    source.intent.sheetId !== sheetId ||
+    !dependsOn(operation, source.id, byId)
+  ) {
+    invalidOperation("A generated row must reference a prior structural operation.");
+  }
+}
+
+function unavailableRow(message: string): never {
+  throw new CollaborationProtocolError("unavailable-row", message);
+}
+
+function renderContent(
+  workbook: Workbook,
+  rowsFor: (sheetId: string) => RowIntervals,
+  target: CollaborationCell,
+  value: CollaborationValue,
+): CellContent | null {
+  switch (value.kind) {
+    case "blank":
+      return null;
+    case "literal":
+      return { kind: "literal", value: value.value };
+    case "reference": {
+      const { reference } = value;
+      const { sheetId, range } = reference.target;
+      const row = rowsFor(sheetId).indexOf(value.row);
+      if (row === undefined) return { kind: "formula", formula: { source: "=#REF!" } };
+      const address = { ...range.start, row };
+      const formatted = formatFormulaReference(
+        { ...reference, target: { sheetId, range: { start: address, end: address } } },
+        (id) => workbook.sheets.get(id)?.name,
+      );
+      if (!formatted) return invalidOperation("Unable to format the projected formula target.");
+      const source =
+        reference.source.sheetName === null && target.sheetId === sheetId
+          ? formatted.slice(formatted.lastIndexOf("!") + 1)
+          : formatted;
+      return { kind: "formula", formula: { source: `=${source}` } };
+    }
+    default:
+      return invalidOperation("Unsupported collaboration cell content.");
+  }
+}
+
+export function replayProjection(
+  baseline: CollaborationBaseline,
+  operations: readonly CollaborationOperation[],
+) {
+  const { byId, ordered, frontier, pendingOperationIds } = arrangeOperations(baseline, operations);
+  const workbook = deserializeWorkbook(baseline.snapshot);
+  const rowsBySheet = new Map([...workbook.sheets.keys()].map((id) => [id, new RowIntervals()]));
+  const candidatesByCell = new Map<string, CollaborationWriteCandidate[]>();
+  const writeById = new Map<string, CollaborationWriteCandidate>();
+  const undone = new Set<string>();
+  const deletions: Array<{
+    operation: CollaborationOperation;
+    intent: Extract<CollaborationOperation["intent"], { kind: "delete-rows" }>;
+  }> = [];
+
+  function rowsFor(sheetId: string): RowIntervals {
+    return rowsBySheet.get(sheetId) ?? invalidOperation(`Unknown collaboration sheet ${sheetId}.`);
+  }
+
+  function validateTarget(target: CollaborationCell, operation: CollaborationOperation): void {
+    if (!target) invalidOperation("Operation is missing a target cell.");
+    rowsFor(target.sheetId);
+    validateColumn(target.column);
+    validateIdentity(target.row, target.sheetId, operation, byId);
+  }
+
+  // Removing only the selected writer's operation before replay preserves later edits and lets
+  // Core move any original or alternate formulas through the same structural commands.
+  for (const operation of ordered) {
+    if (operation.intent.kind !== "undo-write") continue;
+    const source = byId.get(operation.intent.sourceOperationId);
+    if (
+      !source ||
+      (source.intent.kind !== "write-cell" && source.intent.kind !== "restore-write") ||
+      !dependsOn(operation, source.id, byId)
+    ) {
+      invalidOperation("Undo must causally follow a known cell write.");
+    }
+    if (source.actorId !== operation.actorId) {
+      throw new CollaborationProtocolError(
+        "unauthorized-undo",
+        "Only the author of a cell write can undo it.",
+      );
+    }
+    undone.add(source.id);
+  }
+
+  for (const operation of ordered) {
+    const { intent } = operation;
+    switch (intent.kind) {
+      case "insert-rows": {
+        validateIdentity(intent.before, intent.sheetId, operation, byId);
+        const rows = rowsFor(intent.sheetId);
+        const index = rows.indexOf(intent.before);
+        if (index === undefined) unavailableRow("The insertion anchor is no longer available.");
+        applyWorkbookCommand(
+          workbook,
+          createInsertSheetAxisCommand(intent.sheetId, "row", index, intent.count),
+        );
+        rows.insert(index, intent.count, operation.id);
+        break;
+      }
+      case "delete-rows": {
+        if (!Array.isArray(intent.spans) || !intent.spans.length)
+          invalidOperation("A deletion must identify rows.");
+        for (const span of intent.spans) {
+          validateIdentity(span, intent.sheetId, operation, byId);
+          assertRowRange(span.offset, span.count);
+        }
+        const rows = rowsFor(intent.sheetId);
+        let tailOffset = 0;
+        for (const { index, count } of rows.projectRanges(intent.spans).reverse()) {
+          applyWorkbookCommand(
+            workbook,
+            createDeleteSheetAxisCommand(intent.sheetId, "row", index, count),
+          );
+          rows.delete(index, count, operation.id, tailOffset);
+          tailOffset += count;
+        }
+        deletions.push({ operation, intent });
+        break;
+      }
+      case "write-cell":
+      case "restore-write": {
+        validateTarget(intent.target, operation);
+        let candidate: CollaborationWriteCandidate;
+        if (intent.kind === "restore-write") {
+          const source = writeById.get(intent.sourceOperationId);
+          if (!source || !dependsOn(operation, source.id, byId)) {
+            invalidOperation("Restoration must causally follow a known cell write.");
+          }
+          candidate = {
+            ...originOf(operation),
+            target: intent.target,
+            value: source.value,
+            restoredFrom: source.id,
+          };
+        } else {
+          if (!intent.value) invalidOperation("A cell write must include content.");
+          if (intent.value.kind === "reference") {
+            const { reference, row } = intent.value;
+            if (!reference || reference.source.endReference !== null)
+              invalidOperation("New formulas must contain a single A1 reference.");
+            validateColumn(reference.target.range.start.column);
+            validateIdentity(row, reference.target.sheetId, operation, byId);
+          } else if (intent.value.kind === "literal") {
+            const { value } = intent.value;
+            if (
+              typeof value !== "string" &&
+              typeof value !== "number" &&
+              typeof value !== "boolean"
+            ) {
+              invalidOperation("Unsupported collaboration literal type.");
+            }
+          } else if (intent.value.kind !== "blank") {
+            invalidOperation("Unsupported collaboration cell content.");
+          }
+          candidate = { ...originOf(operation), target: intent.target, value: intent.value };
+        }
+        writeById.set(operation.id, candidate);
+        if (undone.has(operation.id)) break;
+        const { sheetId, row, column } = intent.target;
+        const key = JSON.stringify([sheetId, row.operationId, row.offset, column]);
+        const remaining = (candidatesByCell.get(key) ?? []).filter(
+          ({ id }) => !dependsOn(operation, id, byId),
+        );
+        candidatesByCell.set(key, [...remaining, candidate]);
+        const rowIndex = rowsFor(sheetId).indexOf(row);
+        if (rowIndex !== undefined) {
+          const content = renderContent(workbook, rowsFor, intent.target, candidate.value);
+          applyWorkbookCommand(workbook, {
+            type: "setCellContents",
+            changes: [{ sheetId, address: { row: rowIndex, column }, content }],
+          });
+        }
+        break;
+      }
+      case "threaded-comment-reply": {
+        validateTarget(intent.target, operation);
+        const { sheetId, row, column } = intent.target;
+        const rowIndex = rowsFor(sheetId).indexOf(row);
+        if (rowIndex === undefined)
+          unavailableRow("The comment thread row is no longer available.");
+        const address = { row: rowIndex, column };
+        const previous = getCellThreadedComments(workbook.sheets.get(sheetId)!, address) ?? [];
+        if (!previous.some(({ id, parentId }) => id === intent.parentId && !parentId))
+          invalidOperation("A reply needs an existing thread root.");
+        if (previous.some(({ id }) => id === operation.id))
+          invalidOperation("Reply ID already identifies a comment.");
+        applyWorkbookCommand(
+          workbook,
+          createSetCellThreadedCommentCommand(
+            workbook,
+            sheetId,
+            address,
+            [
+              ...previous,
+              {
+                id: operation.id,
+                parentId: intent.parentId,
+                personId: operation.actorId,
+                text: intent.text,
+                createdAt: intent.createdAt,
+              },
+            ],
+            [
+              {
+                ...getWorkbookPerson(workbook, operation.actorId),
+                id: operation.actorId,
+                displayName: intent.displayName,
+              },
+            ],
+          ),
+        );
+        break;
+      }
+      case "undo-write":
+        break;
+      default:
+        invalidOperation("Unsupported collaboration intent.");
+    }
+  }
+
+  const conflicts: CollaborationConflict[] = [];
+  for (const candidates of candidatesByCell.values()) {
+    const { target, id } = candidates.at(-1)!;
+    if (rowsFor(target.sheetId).indexOf(target.row) !== undefined) {
+      if (candidates.length > 1)
+        conflicts.push({ kind: "concurrent-writes", target, candidates, visibleOperationId: id });
+      continue;
+    }
+    const covering = deletions.filter(
+      ({ intent }) =>
+        intent.sheetId === target.sheetId &&
+        intent.spans.some((span) => rowInSpan(target.row, span)),
+    );
+    if (!covering.length) unavailableRow("A written row position is no longer in the worksheet.");
+    for (const candidate of candidates) {
+      const source = byId.get(candidate.id)!;
+      const concurrent = covering.filter(
+        ({ operation }) =>
+          !dependsOn(operation, source.id, byId) && !dependsOn(source, operation.id, byId),
+      );
+      if (concurrent.length)
+        conflicts.push({
+          kind: "deleted-row-write",
+          candidate,
+          deletions: concurrent.map(({ operation }) => originOf(operation)),
+        });
+    }
+  }
+
+  const projection: CollaborationProjection = {
+    workbook,
+    conflicts,
+    frontier,
+    pendingOperationIds,
+  };
+  return { projection, rowsFor, writeById, byId };
+}
