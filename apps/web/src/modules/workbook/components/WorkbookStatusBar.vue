@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId } from "vue";
+import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { useAppI18n } from "../../../shared/i18n";
 import type { SelectionSummary } from "@sheetcraft/core/selection-summary";
 import type { Sheet } from "@sheetcraft/core/workbook";
@@ -11,6 +11,7 @@ import type {
   WorkbookViewActions,
   WorkbookViewMode,
 } from "../workbook-status-bar-actions";
+import WorkspaceLayoutBoundary from "../../../shared/sheet-view/WorkspaceLayoutBoundary.vue";
 import SheetHighlightControl from "../../../shared/sheet-view/SheetHighlightControl.vue";
 import WorkbookDisplaySettings from "./WorkbookDisplaySettings.vue";
 import WorkbookStatusBarSettings from "./WorkbookStatusBarSettings.vue";
@@ -52,6 +53,13 @@ const highlightColor = defineModel<string>("highlightColor", { default: "#22a06b
 
 const { locale, t } = useAppI18n();
 const settings = useStatusBarSettings();
+const compactUnavailable = ref(false);
+watch(
+  () => settings.value.compact,
+  () => {
+    compactUnavailable.value = false;
+  },
+);
 const topRowRef = ref<HTMLDivElement | null>(null);
 const sheetsContentWidth = ref(0);
 const sheetsRegionId = `workbook-sheet-tabs-${useId().replaceAll(":", "")}`;
@@ -173,12 +181,16 @@ onBeforeUnmount(() => {
           :copied-key="copiedStatKey"
           :copy="copyStat"
         >
-          <CompactSelectionStatistics
-            v-if="settings.compact"
-            :statistics="visibleStats"
-            :copied-key="copiedStatKey"
-            @copy="copyStat"
-          />
+          <WorkspaceLayoutBoundary
+            v-if="settings.compact && !compactUnavailable"
+            @failed="compactUnavailable = true"
+          >
+            <CompactSelectionStatistics
+              :statistics="visibleStats"
+              :copied-key="copiedStatKey"
+              @copy="copyStat"
+            />
+          </WorkspaceLayoutBoundary>
           <dl
             v-else
             class="workbook-status-bar__summary"

@@ -101,6 +101,24 @@ async function control(action) {
         "compact tools again",
       );
       break;
+    case "dashboard":
+      await click("[data-ribbon-expand]");
+      await click('[data-ribbon-category="insert"]');
+      await click("[data-insert-dashboard]");
+      await click(".t-dialog:has(.create-dashboard) .t-dialog__footer .t-button--theme-primary");
+      await until(
+        () => find(".dashboard-bar [data-workspace-restore]") && find("[data-compact-status]"),
+        "dashboard recovery",
+      );
+      await click(".dashboard-bar [data-workspace-restore]");
+      await until(
+        () =>
+          find(".dashboard-bar") &&
+          !find("[data-workspace-restore]") &&
+          !find("[data-compact-status]"),
+        "default dashboard UI",
+      );
+      return true;
     case "start-watch":
       await click('[data-ribbon-category="formulas"]');
       await click('[data-formula-audit="watch-window"]');
@@ -368,6 +386,10 @@ export function prepareLayoutTest() {
       assert.equal(normal.status, false);
       checkCell(await reload(), "A1", "7");
       report.steps.push("Verified compact save and reload in default layout");
+      await step("open");
+      await step("all");
+      assert.equal(await evaluate(`(${control})("dashboard")`), true);
+      report.steps.push("Restored the default layout from the dashboard without the ribbon");
     },
   };
 }

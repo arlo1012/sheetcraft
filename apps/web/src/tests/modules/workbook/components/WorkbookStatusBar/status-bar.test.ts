@@ -1,3 +1,4 @@
+import { defineComponent, nextTick } from "vue";
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import WorkbookStatusBar from "../../../../../modules/workbook/components/WorkbookStatusBar.vue";
@@ -9,10 +10,21 @@ import { STATUS_BAR_SETTINGS_STORAGE_KEY } from "../../../../../modules/workbook
 beforeEach(() => localStorage.removeItem(STATUS_BAR_SETTINGS_STORAGE_KEY));
 afterEach(() => localStorage.removeItem(STATUS_BAR_SETTINGS_STORAGE_KEY));
 
-async function mountStatusBar(locale: "en-US" | "zh-CN" = "en-US") {
+async function mountStatusBar(locale: "en-US" | "zh-CN" = "en-US", failCompact = false) {
   const sheets = [createSheet("Sheet1", "sheet-1"), createSheet("Sheet2", "sheet-2")];
   return mount(WorkbookStatusBar, {
-    global: { plugins: [await createAppI18nAsync(locale)] },
+    global: {
+      plugins: [await createAppI18nAsync(locale)],
+      stubs: failCompact
+        ? {
+            CompactSelectionStatistics: defineComponent({
+              setup() {
+                throw new Error("layout fault");
+              },
+            }),
+          }
+        : {},
+    },
     props: {
       ...createStatusBarActions(),
       sheets,
@@ -31,6 +43,19 @@ async function mountStatusBar(locale: "en-US" | "zh-CN" = "en-US") {
 }
 
 describe("WorkbookStatusBar", () => {
+  test("restores readable statistics on a compact view error without rewriting preferences", async () => {
+    const preferences = JSON.stringify({ compact: true });
+    localStorage.setItem(STATUS_BAR_SETTINGS_STORAGE_KEY, preferences);
+    const wrapper = await mountStatusBar("en-US", true);
+    try {
+      await nextTick();
+      expect(wrapper.get("dl[data-selection-summary]").text()).toContain("Sum=30");
+      expect(wrapper.get('[role="tablist"]').exists()).toBe(true);
+      expect(localStorage.getItem(STATUS_BAR_SETTINGS_STORAGE_KEY)).toBe(preferences);
+    } finally {
+      wrapper.unmount();
+    }
+  });
   test.each(["zh-CN", "en-US"] as const)(
     "switches statistics without remounting tabs or controls in %s",
     async (locale) => {

@@ -240,6 +240,7 @@ function choose(kind: DashboardKind) {
     :aria-label="t('dashboard.title')"
   >
     <header class="dashboard-bar">
+      <slot name="recovery" />
       <Button
         variant="text"
         :disabled="disabled || board.widgets.length >= 128"

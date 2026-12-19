@@ -135,6 +135,7 @@ function openGallery() {
       :label="t('dashboard.title')"
       :text="t('dashboard.title')"
       :disabled="dashboardDisabled ?? disabled"
+      data-insert-dashboard
       @activate="actions.insertDashboard"
       ><LayoutDashboard
     /></RibbonButton>

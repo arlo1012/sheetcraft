@@ -5,7 +5,8 @@ import { openOfficeMacroGrant } from "./office-macro-grant";
 import type { MacroScope } from "../modules/automation/macro-scope";
 import type { OpenPluginSelection } from "./selection-plugin-library";
 import { useWorkspaceLayout, workspaceLayout } from "./composables/useWorkspaceLayout";
-import WorkspaceLayoutBoundary from "./hosts/WorkspaceLayoutBoundary.vue";
+import WorkspaceLayoutBoundary from "../shared/sheet-view/WorkspaceLayoutBoundary.vue";
+import WorkspaceLayoutRestore from "./hosts/WorkspaceLayoutRestore.vue";
 import CompactSelectionStatistics from "../modules/workbook/components/CompactSelectionStatistics.vue";
 import WorkspaceToolsMenu from "./hosts/WorkspaceToolsMenu.vue";
 import type { AssistantPurpose } from "../modules/ai-assistant/assistant-selection";
@@ -1245,17 +1246,9 @@ defineExpose({ extensions });
           />
         </WorkspaceLayoutBoundary>
       </template>
-      <template #recovery>
-        <button
-          v-if="layout.active.value"
-          type="button"
-          data-workspace-restore
-          class="spreadsheet-workspace__restore"
-          @click="resetLayout"
-        >
-          {{ t("extensions.restore") }}
-        </button>
-      </template>
+      <template #recovery
+        ><WorkspaceLayoutRestore v-if="layout.active.value" @restore="resetLayout"
+      /></template>
       <template #workspace-actions="{ close }">
         <WorkspaceToolsMenu
           :include-documents="!compact.menu || fileActions.canReset.value"
@@ -1380,7 +1373,11 @@ defineExpose({ extensions });
       @undo="undo"
       @redo="redo"
       @xlsx="xlsxActions.exportXlsx()"
-    />
+    >
+      <template #recovery
+        ><WorkspaceLayoutRestore v-if="layout.active.value" @restore="resetLayout"
+      /></template>
+    </DashboardPanel>
     <template v-else>
       <WorkbookFormulaBar
         @clipboard-copy="shapeClipboardController.clearCompetingShapeClipboard"
@@ -1698,7 +1695,13 @@ defineExpose({ extensions });
       :selection-summary="activeSelectionSummary"
     >
       <template v-if="compact.status" #selection-summary="{ statistics, copiedKey, copy }">
-        <CompactSelectionStatistics :statistics="statistics" :copied-key="copiedKey" @copy="copy" />
+        <WorkspaceLayoutBoundary @failed="layout.recover">
+          <CompactSelectionStatistics
+            :statistics="statistics"
+            :copied-key="copiedKey"
+            @copy="copy"
+          />
+        </WorkspaceLayoutBoundary>
       </template>
       <template v-if="compact.status" #view-controls="{ zoom, setZoom, gridLines, toggleGrid }">
         <WorkspaceLayoutBoundary @failed="layout.recover">
@@ -1825,22 +1828,6 @@ defineExpose({ extensions });
   &__image-input {
     display: none;
   }
-  &__restore {
-    flex: none;
-    margin: 3px 6px;
-    padding: 0 8px;
-    background: var(--sheetcraft-surface-button-secondary);
-    color: var(--sheetcraft-text-secondary);
-    font-size: var(--sheetcraft-font-size-body-small);
-    border: 1px solid var(--sheetcraft-border-control);
-    border-radius: var(--sheetcraft-radius-small);
-    cursor: pointer;
-    white-space: nowrap;
-    &:hover {
-      background: var(--sheetcraft-surface-button-secondary-hover);
-    }
-  }
-
   &__sheet {
     flex: 1;
     min-width: 0;
