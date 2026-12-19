@@ -1,4 +1,4 @@
-import type { ReviewTextCell } from "../../shared/workbook-text-edits";
+import { replaceTextByCell, type ReviewTextCell } from "../../shared/workbook-text-edits";
 export {
   collectReviewText,
   createReviewTextCommand,
@@ -32,12 +32,5 @@ export function replaceSpellingIssues(
   issues: readonly TextReviewIssue[],
   replacement: string,
 ): TextConversion[] {
-  const byCell = new Map<number, TextReviewIssue[]>();
-  for (const issue of issues) byCell.set(issue.cell, [...(byCell.get(issue.cell) ?? []), issue]);
-  return [...byCell].map(([cell, entries]) => {
-    let text = cells[cell]!.text;
-    for (const issue of entries.sort((a, b) => b.start - a.start))
-      text = text.slice(0, issue.start) + replacement + text.slice(issue.end);
-    return { cell, text };
-  });
+  return replaceTextByCell(cells, issues, () => replacement);
 }

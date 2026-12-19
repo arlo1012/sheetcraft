@@ -1,3 +1,5 @@
+import { replaceTextByCell } from "../../shared/workbook-text-edits";
+
 export type WordRule = { word: string; replacement: string };
 export type DictionaryCategory = "accepted" | "mistakes" | "sensitive" | "terms" | "people";
 export type WordDictionary = {
@@ -210,12 +212,5 @@ export function scanWords(
   return { issues, truncated: false };
 }
 export function wordChanges(cells: readonly { text: string }[], issues: readonly WordIssue[]) {
-  const groups = new Map<number, WordIssue[]>();
-  for (const issue of issues) groups.set(issue.cell, [...(groups.get(issue.cell) ?? []), issue]);
-  return [...groups].map(([cell, entries]) => {
-    let text = cells[cell]!.text;
-    for (const issue of entries.sort((a, b) => b.start - a.start))
-      text = text.slice(0, issue.start) + issue.replacement + text.slice(issue.end);
-    return { cell, text };
-  });
+  return replaceTextByCell(cells, issues, (issue) => issue.replacement);
 }

@@ -1,11 +1,11 @@
 import { ref, shallowRef, watch } from "vue";
-import type { Workbook, Sheet, CellRange, CellAddress } from "@sheetcraft/core/workbook";
-import type { WorkbookCommand } from "@sheetcraft/core/commands";
+import type { CellAddress } from "@sheetcraft/core/workbook";
 import { useAppI18n } from "../../shared/i18n";
 import {
   collectReviewText,
   createReviewTextCommand,
   type ReviewTextCell,
+  type WorkbookTextActions,
 } from "../../shared/workbook-text-edits";
 import {
   emptyDictionary,
@@ -18,17 +18,11 @@ import {
 } from "./proofreading";
 import { parseDictionaryText } from "./dictionary-transfer";
 const storageKey = "sheetcraft.word-proofreading.v1";
-export function useWordProofreading(options: {
-  getWorkbook: () => Workbook;
-  getSheet: () => Sheet;
-  getSelection: () => CellRange;
-  getGeneration: () => number;
-  getRevision: () => number;
-  isBusy: () => boolean;
-  finishEditing: () => boolean;
-  execute: (command: WorkbookCommand) => boolean;
-  navigateToCell?: (sheetId: string, address: CellAddress) => void;
-}) {
+export function useWordProofreading(
+  options: WorkbookTextActions & {
+    navigateToCell?: (sheetId: string, address: CellAddress) => void;
+  },
+) {
   const { t } = useAppI18n();
   const dictionary = ref(emptyDictionary());
   const error = ref("");

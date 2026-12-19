@@ -210,29 +210,25 @@ const reviewActions = useReviewController({
   focus: focusCellEditor,
 });
 
+const textActions = {
+  getWorkbook: workspaceRuntime.getWorkbook,
+  getSheet: workspaceRuntime.getActiveSheet,
+  getSelection: workspaceRuntime.getSelectionRange,
+  getGeneration: () => workbookGeneration.value,
+  getRevision: () => workbookRevision.value,
+  isBusy: isWorkspaceBusy,
+  finishEditing: () => cellEditSession.finish(),
+  execute: executeCommand,
+};
 const textReview = useTextReviewExtension({
+  ...textActions,
   t,
   notifyError: (message) => workspaceRuntime.notify("error", message),
   focus: focusCellEditor,
-  getWorkbook: () => session.workbook,
-  getSheet: () => activeSheet.value,
-  getSelection: () => activeSelectionRange.value,
-  getGeneration: () => workbookGeneration.value,
-  getRevision: () => workbookRevision.value,
-  isBusy: isWorkspaceBusy,
-  finishEditing: () => cellEditSession.finish(),
-  execute: executeCommand,
 });
 
 const wordProofreading = useWordProofreading({
-  getWorkbook: () => session.workbook,
-  getSheet: () => activeSheet.value,
-  getSelection: () => activeSelectionRange.value,
-  getGeneration: () => workbookGeneration.value,
-  getRevision: () => workbookRevision.value,
-  isBusy: isWorkspaceBusy,
-  finishEditing: () => cellEditSession.finish(),
-  execute: executeCommand,
+  ...textActions,
   navigateToCell: (sheetId, address) => {
     if (activeSheet.value.id !== sheetId) selectSheet(sheetId);
     void nextTick(() => navigateToAddress(formatCellAddress(address)));

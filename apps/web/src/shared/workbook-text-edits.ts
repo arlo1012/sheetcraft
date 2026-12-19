@@ -1,6 +1,17 @@
 import { canEditCell } from "@sheetcraft/core";
-import type { CellAddress, CellRange, Workbook } from "@sheetcraft/core/workbook";
-import { createBatchSetCellContentsCommand } from "@sheetcraft/core/commands";
+import type { CellAddress, CellRange, Sheet, Workbook } from "@sheetcraft/core/workbook";
+import { createBatchSetCellContentsCommand, type WorkbookCommand } from "@sheetcraft/core/commands";
+
+export type WorkbookTextActions = {
+  getWorkbook: () => Workbook;
+  getSheet: () => Sheet;
+  getSelection: () => CellRange;
+  getGeneration: () => number;
+  getRevision: () => number;
+  isBusy: () => boolean;
+  finishEditing: () => boolean;
+  execute: (command: WorkbookCommand) => boolean;
+};
 
 export type ReviewTextCell = {
   sheetId: string;
@@ -10,6 +21,27 @@ export type ReviewTextCell = {
 };
 type TextReviewScope = "selection" | "sheet" | "workbook";
 type TextConversion = { cell: number; text: string };
+
+/** Apply offsets against the original text, even when replacement lengths differ. */
+export function replaceTextByCell<T extends { cell: number; start: number; end: number }>(
+  cells: readonly { text: string }[],
+  issues: readonly T[],
+  replacement: (issue: T) => string,
+): TextConversion[] {
+  const groups = new Map<number, T[]>();
+  for (const issue of issues) {
+    const group = groups.get(issue.cell);
+    if (group) group.push(issue);
+    else groups.set(issue.cell, [issue]);
+  }
+  return Array.from(groups, ([cell, entries]) => {
+    let text = cells[cell]!.text;
+    for (const issue of entries.sort((a, b) => b.start - a.start))
+      text = text.slice(0, issue.start) + replacement(issue) + text.slice(issue.end);
+    return { cell, text };
+  });
+}
+
 export function collectReviewText(
   workbook: Workbook,
   sheetId: string,

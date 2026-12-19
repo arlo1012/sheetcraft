@@ -1,6 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
-import type { CellRange, Sheet, Workbook } from "@sheetcraft/core/workbook";
-import type { WorkbookCommand } from "@sheetcraft/core/commands";
+import type { WorkbookTextActions } from "../../shared/workbook-text-edits";
 import type { MessageKey } from "../../shared/i18n";
 import {
   collectReviewText,
@@ -13,17 +12,9 @@ import {
   type TextReviewScope,
 } from "./text-review";
 
-export type TextReviewOptions = {
+export type TextReviewOptions = WorkbookTextActions & {
   t: (key: MessageKey) => string;
   notifyError: (message: string) => void;
-  getWorkbook: () => Workbook;
-  getSheet: () => Sheet;
-  getSelection: () => CellRange;
-  getGeneration: () => number;
-  getRevision: () => number;
-  isBusy: () => boolean;
-  finishEditing: () => boolean;
-  execute: (command: WorkbookCommand) => boolean;
 };
 
 export function useTextReviewController(options: TextReviewOptions) {
