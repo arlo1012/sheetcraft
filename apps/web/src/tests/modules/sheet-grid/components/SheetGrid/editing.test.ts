@@ -267,6 +267,7 @@ describe("cell editor", () => {
     await editor.setValue("first line\nsecond line with more content");
     await nextTick();
 
+    expect(frame.classes()).toContain("is-expanded");
     expect(Number.parseFloat(frame.element.style.width)).toBe(248);
     expect(Number.parseFloat(frame.element.style.width)).toBeGreaterThan(initialWidth);
     expect(Number.parseFloat(frame.element.style.height)).toBeGreaterThan(DEFAULT_ROW_HEIGHT);

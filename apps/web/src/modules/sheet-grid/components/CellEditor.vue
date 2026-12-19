@@ -83,8 +83,18 @@ const maximumFrameSize = computed(() => ({
     props.viewportSize.height - props.cellRect.y + edge.value,
   ),
 }));
+const expanded = computed(
+  () =>
+    props.editing &&
+    (measuredWidth.value > minimumFrameSize.value.width ||
+      measuredHeight.value > minimumFrameSize.value.height),
+);
 const editorFrameStyle = computed<CSSProperties>(() => ({
-  ...(props.editing ? props.frameStyle : {}),
+  ...(expanded.value
+    ? props.frameStyle
+    : props.editing
+      ? { alignItems: props.frameStyle?.alignItems }
+      : {}),
   left: `-${edge.value}px`,
   top: `-${edge.value}px`,
   "--editor-edge": `${edge.value}px`,
@@ -215,7 +225,7 @@ function getCaretIndex(clientX: number, clientY?: number): number {
   context.font = style.font || `${style.fontSize} ${style.fontFamily}`;
   const bounds = input.getBoundingClientRect();
   const scale = props.scale ?? 1;
-  const contentX =
+  let contentX =
     (clientX - bounds.left) / scale -
     input.clientLeft -
     (parseFloat(style.paddingLeft) || 0) +
@@ -240,6 +250,15 @@ function getCaretIndex(clientX: number, clientY?: number): number {
     lineStartOffset += (lines[i]?.length ?? 0) + 1;
   }
   const line = lines[targetLineIndex] ?? "";
+  const freeWidth = Math.max(
+    0,
+    input.clientWidth -
+      (parseFloat(style.paddingLeft) || 0) -
+      (parseFloat(style.paddingRight) || 0) -
+      context.measureText(line).width,
+  );
+  if (style.textAlign === "right") contentX -= freeWidth;
+  if (style.textAlign === "center") contentX -= freeWidth / 2;
   let previousWidth = 0;
   for (let index = 1; index <= line.length; index += 1) {
     const width = context.measureText(line.slice(0, index)).width;
@@ -460,7 +479,7 @@ defineExpose({
 <template>
   <div
     class="cell-editor-frame"
-    :class="{ 'is-editing': editing }"
+    :class="{ 'is-editing': editing, 'is-expanded': expanded }"
     :style="editorFrameStyle"
     data-cell-editor-frame
     @mousedown.stop="onFrameMousedown"
@@ -559,10 +578,14 @@ defineExpose({
 
   &.is-editing {
     z-index: 5;
+    pointer-events: auto;
+  }
+
+  // The canvas keeps the cell fill and selection until the draft needs more space.
+  &.is-expanded {
     background: var(--sheetcraft-surface-panel);
     // CSS borders round down at fractional densities. Keep the full grid stroke.
     box-shadow: inset 0 0 0 var(--editor-edge) var(--sheetcraft-action-primary);
-    pointer-events: auto;
   }
 }
 
@@ -586,9 +609,13 @@ defineExpose({
   white-space: pre;
 
   &.is-editing {
-    height: 100%;
     min-height: calc(1em + 2px);
-    padding: 1px 4px;
+    box-sizing: border-box;
+    padding: 2px max(0px, 5px - var(--editor-edge)) max(0px, 2px - var(--editor-edge)) 5px;
+    // The frame's flex alignment positions the natural text block like the canvas.
+    height: auto;
+    max-height: 100%;
+    field-sizing: content;
     overflow: auto;
     scrollbar-width: none;
     color: var(--sheetcraft-text-primary);

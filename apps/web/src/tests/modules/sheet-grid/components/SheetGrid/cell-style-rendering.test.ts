@@ -146,7 +146,8 @@ describe("SheetGrid cell style rendering", () => {
     expect(style.color).toBe("#654321");
     expect(style.backgroundColor).toBe("");
     expect(style.textAlign).toBe("right");
-    expect(frameStyle.backgroundColor).toBe("#fedcba");
+    // The existing canvas fill remains visible beneath the transparent input.
+    expect(frameStyle.backgroundColor).toBe("");
     expect(frameStyle.alignItems).toBe("flex-start");
   });
 

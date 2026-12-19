@@ -269,7 +269,9 @@ export function paintSheetUnderlay(
       0.12,
     );
   }
-  if (!state.editing) {
+  if (state.editing && state.activeRects?.length) {
+    paintRangeFill(context, frame, state.activeRects, palette.actionPrimary, 0.08);
+  } else if (!state.editing) {
     const groups = state.rangeRectGroups?.length
       ? state.rangeRectGroups
       : state.rangeRects?.length
@@ -435,7 +437,9 @@ export function paintSheetForeground(
   palette: SheetOverlayPalette,
   time: number,
 ): void {
-  if (!state.editing) {
+  if (state.editing && state.activeRects?.length) {
+    paintRangeOutline(context, frame, state.activeRects, palette.actionPrimary, 1);
+  } else if (!state.editing) {
     const groups = state.rangeRectGroups?.length
       ? state.rangeRectGroups
       : state.rangeRects?.length

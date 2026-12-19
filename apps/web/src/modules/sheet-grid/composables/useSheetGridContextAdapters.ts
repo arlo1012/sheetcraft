@@ -21,6 +21,8 @@ import type { MessageKey } from "../../../shared/i18n";
 import { formatCellValueForGrid } from "../../sheet-rendering/cell-value-presentation";
 import type { SheetDisplaySnapshot } from "../../sheet-rendering/canvas/sheet-display-snapshot";
 import type { SheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
+import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
+import { resolveCellStyleWithTheme } from "../../../shared/cell-text/font-presentation";
 import { getCellEditorFrameStyle, getCellEditorStyle } from "../cell-presentation";
 import type { SheetFilterControl } from "../components/SheetDataControls.vue";
 import type { FormulaReferenceOverlay as FormulaReferenceOverlayGroup } from "../rendering/overlay-types";
@@ -29,6 +31,7 @@ import type { CellContextMenuState } from "./useSheetGridContextMenus";
 
 export type SheetGridContextAdapterProps = {
   readonly sheet: Sheet;
+  readonly theme?: WorkbookTheme;
   readonly workbook?: Workbook;
   readonly workbookRevision?: number;
   readonly readOnly: boolean;
@@ -188,7 +191,7 @@ export function useSheetGridContextAdapters(options: UseSheetGridContextAdapters
     void props.workbookRevision;
     const cell = options.activeCell.value;
     return getCellEditorStyle(
-      options.display.value.getCellStyle(cell),
+      resolveCellStyleWithTheme(options.display.value.getCellStyle(cell), props.theme),
       options.sheetEvaluator.value.getComputedValue(cell),
       options.isEditing.value ? options.editingValue.value : activeCellDisplayValue.value,
     );

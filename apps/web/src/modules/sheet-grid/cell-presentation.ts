@@ -5,12 +5,14 @@ import {
   resolveCellHorizontalAlignment,
   resolveCellTextDirection,
   getCellIndentPixels,
+  getCellTextRenderFont,
 } from "../../shared/cell-text/text-presentation";
 import { browserCellTextMeasurer } from "../../shared/cell-text/text-metrics";
 import {
   getCellTextRenderFontSize,
   getCellTextTypographyStyle,
 } from "../../shared/cell-text/font-presentation";
+import { WRAPPED_CELL_LINE_HEIGHT } from "@sheetcraft/sheet-engine/row-height";
 import { getCellFillStyle } from "../../shared/cell-fill/fill-presentation";
 
 const VERTICAL_ALIGNMENT = {
@@ -29,7 +31,12 @@ export function getCellEditorStyle(
   const direction = resolveCellTextDirection(text, style?.textDirection);
   const alignment = resolveCellHorizontalAlignment(style?.horizontalAlign, value, direction);
   const indent = getCellIndentPixels(style, browserCellTextMeasurer);
+  const font = getCellTextRenderFont(style);
   return {
+    fontFamily: font.family,
+    fontSize: `${font.size}px`,
+    fontWeight: font.weight,
+    lineHeight: String(WRAPPED_CELL_LINE_HEIGHT),
     ...getCellTextTypographyStyle(style),
     ...(style?.fontSize || style?.fontScript
       ? { minHeight: `${getCellTextRenderFontSize(style) + 2}px` }
@@ -44,7 +51,7 @@ export function getCellEditorStyle(
     ...(indent
       ? {
           paddingLeft: `${(alignment === "left" || alignment === "distributed" ? indent : 0) + 5}px`,
-          paddingRight: `${(alignment === "right" || alignment === "distributed" ? indent : 0) + 5}px`,
+          paddingRight: `max(0px, ${(alignment === "right" || alignment === "distributed" ? indent : 0) + 5}px - var(--editor-edge))`,
         }
       : {}),
   };
