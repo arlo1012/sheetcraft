@@ -753,7 +753,14 @@ function applySetCellContentsCommandInner(
       for (const { address, patch } of cleanupPatches.values()) {
         const previous = getCell(sheet, address);
         tableEditTx?.captureCell(sheet, address);
-        if (setCellStyle(sheet, address, mergeCellStyle(previous?.style, patch))) {
+        if (
+          setCellNamedStyle(
+            sheet,
+            address,
+            mergeCellStyle(previous?.style, patch),
+            previous?.namedStyle,
+          )
+        ) {
           layoutStable = false;
           recordReverseChange(sheetId, address, previous);
         }

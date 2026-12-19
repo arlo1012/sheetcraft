@@ -5,11 +5,13 @@ import {
   createSheetSparseState,
   getActiveSheet,
   getCellContent,
+  getCellNamedStyle,
   getCellStyle,
   setCellContent,
-  setCellStyle,
+  setCellNamedStyle,
   setCellValue,
 } from "../../workbook.js";
+import { DEFAULT_CELL_TEXT_COLOR } from "../../style.js";
 import { createTestWorkbookSession } from "../helpers.js";
 
 const first = { row: 0, column: 0 };
@@ -77,13 +79,23 @@ test("reconciles a shared edge even if only the cell outside the sort has a bord
   const outer = { row: 0, column: 1 };
   setCellValue(sheet, first, 2);
   setCellValue(sheet, second, 1);
-  setCellStyle(sheet, outer, { bold: true, borderLeft: { style: "thin", color: "#112233" } });
+  const font = { textColor: DEFAULT_CELL_TEXT_COLOR };
+  setCellNamedStyle(sheet, first, font, { styleId: "row", includes: ["font"] });
+  setCellNamedStyle(
+    sheet,
+    outer,
+    { bold: true, borderLeft: { style: "thin", color: "#112233" } },
+    { styleId: "neighbor", includes: ["font"] },
+  );
   const before = createSheetSparseState(sheet);
   executeWorkbookCommand(
     session,
     createSortSheetRangeCommand(sheet.id, { start: first, end: second }, 0),
   );
+  expect(getCellStyle(sheet, second)).toEqual(font);
+  expect(getCellNamedStyle(sheet, second)?.styleId).toBe("row");
   expect(getCellStyle(sheet, outer)).toEqual({ bold: true });
+  expect(getCellNamedStyle(sheet, outer)?.styleId).toBe("neighbor");
   const after = createSheetSparseState(sheet);
   expect(undoWorkbookCommand(session)).toBe(true);
   expect(createSheetSparseState(sheet)).toEqual(before);
