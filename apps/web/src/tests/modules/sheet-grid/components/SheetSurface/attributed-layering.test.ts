@@ -543,7 +543,16 @@ describe("SheetSurface attributed text paint layers", () => {
     const editor = wrapper.get<HTMLElement>('[data-editor-pane="body"]').element;
     expect(editor.style.left).toBe("76px");
     expect(editor.style.top).toBe("44px");
-    expect(editor.style.clipPath).toBe("inset(-1px 0px 0px -1px)");
+    const insets = editor.style.clipPath.match(/^inset\((.*)\)$/u)?.[1]?.split(/\s+/u);
+    expect(insets).toHaveLength(4);
+    const [top, right, bottom, left] = insets!.map(Number.parseFloat);
+    // The editor overlaps one backing pixel at the active pane edges. The
+    // opposite edges remain clipped to the pane so the editor cannot bleed.
+    const density = environment.density * frame.scale;
+    expect(top! * density).toBeCloseTo(-1);
+    expect(left! * density).toBeCloseTo(-1);
+    expect(right).toBe(0);
+    expect(bottom).toBe(0);
     expect(wrapper.get<HTMLElement>("[data-cell-editor-anchor]").element.style.left).toBe("0px");
   });
 
