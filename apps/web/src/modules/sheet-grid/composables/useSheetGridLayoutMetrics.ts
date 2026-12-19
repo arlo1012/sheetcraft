@@ -472,10 +472,11 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
             (sheetDelta.changedHeightRows.length === 0 &&
               (sheetDelta.changedWidthColumns.length > 0 || sheetDelta.changedCells.length > 0)))
         ) {
-          // Conditional-format formulas are evaluated outside the cell dependency graph.
+          // A missing report can hide cross-sheet changes, including coalesced updates that
+          // exceeded the reporting limit. Only an explicit [] means no formulas changed.
           const formulaAddresses =
-            sheetDelta.changedFormulaCells ??
-            (sheetDelta.changedCells.length ? getSnapshotFormulaAddresses(snapshot, 512) : []);
+            sheetDelta.changedFormulaCells ?? getSnapshotFormulaAddresses(snapshot, 512);
+          // Conditional-format formulas are evaluated outside the cell dependency graph.
           if (formulaAddresses && !conditionalFormatsAffectRowHeight(sheet)) {
             delta = {
               changedCells: formulaAddresses.length

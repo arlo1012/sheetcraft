@@ -1,3 +1,4 @@
+import { createResizeSheetDimensionCommand } from "@sheetcraft/core/commands";
 import { defineComponent, h, markRaw, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import { describe, expect, test, vi } from "vitest";
@@ -30,72 +31,80 @@ function renderedRowHeight(
   );
 }
 
+type Controller = ReturnType<typeof useSpreadsheetWorkspaceController>;
+function mountCalculatedGrid(setup: (controller: Controller) => void) {
+  let controller!: Controller;
+  const host = defineComponent({
+    setup() {
+      const c = (controller = useSpreadsheetWorkspaceController({
+        idFactory: createSequentialIdFactory(),
+      }));
+      setup(c);
+      const sheet = c.activeSheet.value;
+      const display = useSheetDisplaySnapshot({
+        getSheet: () => sheet,
+        getEvaluator: () => c.activeSheetEvaluator.value,
+        getRevision: () => c.workbookRevision.value,
+        getStructureRevision: () => c.structureRevision.value,
+        getMutationDelta: c.getSheetMutationDelta,
+      });
+      const actions = createGridTestActions();
+      return () =>
+        h(SheetGrid, {
+          sheet,
+          workbook: c.session.workbook,
+          evaluator: c.activeSheetEvaluator.value,
+          displaySnapshot: display.value,
+          workbookRevision: c.workbookRevision.value,
+          structureRevision: c.structureRevision.value,
+          getSheetMutationDelta: c.getSheetMutationDelta,
+          viewState: c.activeSheetViewState.value,
+          actions,
+          onViewStateChange: (state) => c.updateActiveSheetViewState(state),
+        });
+    },
+  });
+  const wrapper = mount(host, {
+    attachTo: document.body,
+    global: { plugins: [createAppI18n()] },
+  });
+  const grid = wrapper.getComponent(SheetGrid);
+  return { controller, wrapper, height: (row = 0) => renderedRowHeight(grid as never, row) };
+}
+
 describe("SheetGrid automatic row height", () => {
   test.each([
     { mode: "a wrapped formula", sourceRow: 0, input: "wrapped ".repeat(12) },
     { mode: "a numeric formula becoming multiline", sourceRow: 1, input: "first\nsecond" },
   ])("updates $mode atomically with a shared display revision", async ({ sourceRow, input }) => {
-    let controller!: ReturnType<typeof useSpreadsheetWorkspaceController>;
     const source = { row: sourceRow, column: 0 };
-    const host = defineComponent({
-      setup() {
-        const c = (controller = useSpreadsheetWorkspaceController({
-          idFactory: createSequentialIdFactory(),
-        }));
-        const sheet = c.activeSheet.value;
-        for (let row = 0; row < 600; row++) {
-          setCellValue(sheet, { row, column: 0 }, row + 1);
-          setCellContent(
-            sheet,
-            { row, column: 1 },
-            {
-              kind: "formula",
-              formula: { source: `=A${row === 0 ? sourceRow + 1 : row + 1}` },
-            },
-          );
-        }
-        const b1 = { row: 0, column: 1 };
-        if (sourceRow === 0) setCellStyle(sheet, b1, { wrapText: true });
-        else
-          sheet.conditionalFormats = [
-            {
-              id: "plain-fill",
-              anchor: b1,
-              ranges: [{ start: b1, end: b1 }],
-              condition: { kind: "cellValue", operator: "greaterThan", value: 0 },
-              style: { fillColor: "#FDE68A" },
-            },
-          ];
-        const display = useSheetDisplaySnapshot({
-          getSheet: () => sheet,
-          getEvaluator: () => c.activeSheetEvaluator.value,
-          getRevision: () => c.workbookRevision.value,
-          getStructureRevision: () => c.structureRevision.value,
-          getMutationDelta: c.getSheetMutationDelta,
-        });
-        const actions = createGridTestActions();
-        return () =>
-          h(SheetGrid, {
-            sheet,
-            workbook: c.session.workbook,
-            evaluator: c.activeSheetEvaluator.value,
-            displaySnapshot: display.value,
-            workbookRevision: c.workbookRevision.value,
-            structureRevision: c.structureRevision.value,
-            getSheetMutationDelta: c.getSheetMutationDelta,
-            viewState: c.activeSheetViewState.value,
-            actions,
-            onViewStateChange: (state) => c.updateActiveSheetViewState(state),
-          });
-      },
-    });
-    const wrapper = mount(host, {
-      attachTo: document.body,
-      global: { plugins: [createAppI18n()] },
+    const { controller, wrapper, height } = mountCalculatedGrid((c) => {
+      const sheet = c.activeSheet.value;
+      for (let row = 0; row < 600; row++) {
+        setCellValue(sheet, { row, column: 0 }, row + 1);
+        setCellContent(
+          sheet,
+          { row, column: 1 },
+          {
+            kind: "formula",
+            formula: { source: `=A${row === 0 ? sourceRow + 1 : row + 1}` },
+          },
+        );
+      }
+      const b1 = { row: 0, column: 1 };
+      if (sourceRow === 0) setCellStyle(sheet, b1, { wrapText: true });
+      else
+        sheet.conditionalFormats = [
+          {
+            id: "plain-fill",
+            anchor: b1,
+            ranges: [{ start: b1, end: b1 }],
+            condition: { kind: "cellValue", operator: "greaterThan", value: 0 },
+            style: { fillColor: "#FDE68A" },
+          },
+        ];
     });
     try {
-      const grid = wrapper.getComponent(SheetGrid);
-      const height = () => renderedRowHeight(grid as never, 0);
       expect(height()).toBe(DEFAULT_ROW_HEIGHT);
       expect(controller.commitCell({ address: source, input })).toBe(true);
       const read = vi.spyOn(controller.activeSheetEvaluator.value, "getComputedValue");
@@ -106,6 +115,80 @@ describe("SheetGrid automatic row height", () => {
       await nextTick();
       expect(height()).toBe(DEFAULT_ROW_HEIGHT);
     } finally {
+      wrapper.unmount();
+    }
+  });
+
+  test("remeasures both sets of cross-sheet formulas when their combined report exceeds 512 cells", async () => {
+    let sourceId!: string;
+    const { controller, wrapper, height } = mountCalculatedGrid((c) => {
+      const source = c.activeSheet.value;
+      sourceId = source.id;
+      setCellValue(source, { row: 0, column: 0 }, 1);
+      setCellValue(source, { row: 1, column: 0 }, 2);
+      c.addSheet();
+      for (let row = 0; row < 513; row++) {
+        setCellContent(
+          c.activeSheet.value,
+          { row, column: 0 },
+          {
+            kind: "formula",
+            formula: { source: `='${source.name}'!A${(row % 2) + 1}` },
+          },
+        );
+      }
+    });
+    try {
+      expect(height()).toBe(DEFAULT_ROW_HEIGHT);
+      const before = controller.workbookRevision.value;
+      for (const row of [0, 1]) {
+        expect(
+          controller.commitCell({
+            sheetId: sourceId,
+            address: { row, column: 0 },
+            input: "first\nsecond",
+          }),
+        ).toBe(true);
+      }
+      const merged = controller.getSheetMutationDelta(
+        controller.activeSheet.value.id,
+        before,
+        controller.workbookRevision.value,
+      );
+      expect(merged?.changedCells).toEqual([]);
+      expect(merged?.changedFormulaCells).toBeUndefined();
+      await nextTick();
+      expect(height(0)).toBeGreaterThan(DEFAULT_ROW_HEIGHT);
+      expect(height(1)).toBeGreaterThan(DEFAULT_ROW_HEIGHT);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  test("a column resize can change a volatile formula on a different column", async () => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.2);
+    const address = { row: 0, column: 0 };
+    const { controller, wrapper, height } = mountCalculatedGrid((c) => {
+      setCellContent(c.activeSheet.value, address, {
+        kind: "formula",
+        formula: { source: '=IF(RAND()<0.5,1,"a"&CHAR(10)&"b")' },
+      });
+    });
+    try {
+      const read = () => controller.activeSheetEvaluator.value.getComputedValue(address);
+      expect(read()).toBe(1);
+      expect(height()).toBe(DEFAULT_ROW_HEIGHT);
+      random.mockReturnValue(0.9);
+      expect(
+        controller.executeCommand(
+          createResizeSheetDimensionCommand(controller.activeSheet.value.id, "column", 3, 180),
+        ),
+      ).toBe(true);
+      await nextTick();
+      expect(read()).toBe("a\nb");
+      expect(height()).toBeGreaterThan(DEFAULT_ROW_HEIGHT);
+    } finally {
+      random.mockRestore();
       wrapper.unmount();
     }
   });

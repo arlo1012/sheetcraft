@@ -97,7 +97,8 @@ export function useWorkspaceCommands(options: CommandOptions) {
   ): void {
     let changedFormulaCells: ReturnType<typeof calculation.invalidateCells>;
     if (mutation.calculationInvalidation === "none") {
-      calculation.invalidateCells([]);
+      // Metadata can still advance volatile results. Keep the bounded report for layout.
+      changedFormulaCells = calculation.invalidateCells([], MAX_INCREMENTAL_DELTA_CELLS);
     } else if (
       mutation.calculationInvalidation === "cells" &&
       mutation.changedContentCells &&
