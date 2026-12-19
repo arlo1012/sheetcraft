@@ -997,7 +997,7 @@ export const enUS = {
     resetBlank: "Discard old data and start blank",
     resetTitle: "Discard old data and start blank?",
     resetDescription:
-      "This will replace the current workbook and its saved local copy, including changes saved by other tabs, with a blank document and clear undo history. This cannot be undone.",
+      "This will replace the current workbook and its local copy with a blank document and clear undo history. This cannot be undone. If another tab has saved a newer version, the reset will stop.",
     resetConfirm: "Discard and start blank",
     resetDone: "A blank document was created. Automatic saving has resumed.",
     resetFailed:
@@ -1021,7 +1021,7 @@ export const enUS = {
     invalidSnapshot:
       "The local document could not be opened. Your saved data is preserved and automatic saving is paused. Retry, check local version history, import a backup or start blank.",
     conflict:
-      "Another tab saved a newer copy. Your edits are still here. Export them before reloading the local copy.",
+      "The workbook changed during this operation. Another tab may have saved a newer version. To keep your edits, export them before reloading the local copy.",
     quota: "There is not enough browser storage to save. Export a JSON file to keep your changes.",
     invalidJson:
       "This file is not a valid Sheetcraft workbook or uses an unsupported version. The current workbook has not been replaced.",
@@ -1049,7 +1049,7 @@ export const enUS = {
     finishEditing: "Finish your current text composition before saving or opening a workbook.",
     importTitle: "Import workbook?",
     importDescription:
-      "This will replace the current workbook and the browser's local copy, including changes saved by other tabs, and clear undo history. Export a JSON file first if you want to keep a separate copy.",
+      "Importing replaces the current workbook and its local copy and clears undo history. If another tab has saved a newer version, the import will stop. Export a JSON file first to keep a separate copy.",
     importConfirm: "Replace and import",
     reloadTitle: "Reload local copy?",
     reloadDescription:

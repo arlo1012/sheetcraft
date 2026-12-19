@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { createWorkbook, getActiveSheet } from "@sheetcraft/core/workbook";
 import type { ShapeGroupDrawing } from "@sheetcraft/core/shape-group";
+import { WorkbookStoreError } from "../../../../modules/workbook-persistence/workbookStore";
 import { framedShape } from "../../sheet-drawings/framed-shape-fixture";
 import { createWorkbookFile, deferred, mountFileActions } from "./fixture";
 
@@ -34,6 +35,18 @@ describe("useWorkbookFileActions import", () => {
     await fixture.actions.importJson(unreadable);
     expect(fixture.persistence.replaceDocument).not.toHaveBeenCalled();
     expect(fixture.actions.feedback.value).toEqual({ key: "persistence.readFailed", error: true });
+  });
+
+  test("shows the conflict instead of blaming storage when a newer tab blocks import", async () => {
+    const fixture = mountActions();
+    fixture.persistence.replaceDocument.mockRejectedValueOnce(new WorkbookStoreError("conflict"));
+    await fixture.actions.importJson(
+      createWorkbookFile(async () => JSON.stringify(serializeWorkbook(fixture.workbook))),
+    );
+    await fixture.actions.confirm();
+    expect(fixture.actions.feedback.value).toEqual({ key: "persistence.conflict", error: true });
+    expect(fixture.actions.confirmation.value).toBeUndefined();
+    expect(fixture.actions.canReset.value).toBe(false);
   });
 
   test("requires confirmation and keeps the current document when import is canceled", async () => {

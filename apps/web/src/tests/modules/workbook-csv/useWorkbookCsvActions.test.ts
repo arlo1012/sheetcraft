@@ -1,4 +1,5 @@
 import { effectScope, ref } from "vue";
+import { WorkbookStoreError } from "../../../modules/workbook-persistence/workbookStore";
 import { describe, expect, test, vi } from "vitest";
 import { createAddSheetCommand } from "@sheetcraft/core/commands";
 import { emptyDashboard } from "@sheetcraft/core/dashboard";
@@ -275,6 +276,18 @@ describe("useWorkbookCsvActions", () => {
       key: "csv.feedback.importedUnsaved",
       error: true,
     });
+    fixture.scope.stop();
+  });
+
+  test("reports a concurrent local save separately from a CSV file error", async () => {
+    const fixture = mountCsvActions();
+    const prior = fixture.session.workbook;
+    await fixture.actions.openImportFile(createTestFile("a,b\n1,2", "budget.csv"));
+    fixture.actions.updateImportOptions({ target: "replace-workbook" });
+    fixture.replaceDocument.mockRejectedValueOnce(new WorkbookStoreError("conflict"));
+    await fixture.actions.confirmImport();
+    expect(fixture.actions.feedback.value).toEqual({ key: "persistence.conflict", error: true });
+    expect(fixture.session.workbook).toBe(prior);
     fixture.scope.stop();
   });
 

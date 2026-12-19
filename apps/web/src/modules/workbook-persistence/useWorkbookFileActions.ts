@@ -6,7 +6,7 @@ import type { Workbook } from "@sheetcraft/core/workbook";
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
 import type { MessageKey } from "../../shared/i18n";
 import type { RestoreResult, useWorkbookPersistence } from "./useWorkbookPersistence";
-import type { WorkbookHistoryEntry } from "./workbookStore";
+import { isWorkbookStoreConflict, type WorkbookHistoryEntry } from "./workbookStore";
 import {
   downloadWorkbookBundle,
   downloadWorkbookJson,
@@ -265,8 +265,15 @@ export function useWorkbookFileActions(options: {
             prepare: () =>
               stageWorkbookBundleImages(assets, options.assetStore, importController.signal),
           });
-        } catch {
-          if (!disposed) feedback.value = { key: "persistence.importNotSaved", error: true };
+        } catch (cause) {
+          if (!disposed) {
+            feedback.value = {
+              key: isWorkbookStoreConflict(cause)
+                ? "persistence.conflict"
+                : "persistence.importNotSaved",
+              error: true,
+            };
+          }
           return;
         }
         if (assets.length) {
@@ -281,7 +288,11 @@ export function useWorkbookFileActions(options: {
       } else if (confirmation.value === "reset") {
         const reset = await persistence.resetDocument();
         feedback.value = {
-          key: reset ? "persistence.resetDone" : "persistence.resetFailed",
+          key: reset
+            ? "persistence.resetDone"
+            : persistence.error.value === "conflict"
+              ? "persistence.conflict"
+              : "persistence.resetFailed",
           error: !reset,
         };
       } else if (confirmation.value === "reload") {

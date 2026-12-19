@@ -79,6 +79,25 @@ test("the checked replacement refuses to discard an unarchivable raw record", as
   expect(await store.history!.list()).toEqual([]);
 });
 
+test("a conflicting draft save stops import before staging and preserves both versions", async () => {
+  const f = await fixture();
+  try {
+    const updated = serializeWorkbook(createWorkbookWithValue("other tab"));
+    await createIndexedDbWorkbookStore().save(updated, 1);
+    f.edit("unsaved here");
+    const prepare = vi.fn(async () => {});
+    await expect(
+      f.persistence.replaceDocument(createWorkbookWithValue("imported"), { prepare }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(f.persistence.error.value).toBe("conflict");
+    expect(f.value()).toBe("unsaved here");
+    expect((await f.store.load())?.snapshot).toEqual(updated);
+  } finally {
+    f.wrapper.unmount();
+  }
+});
+
 test("import cannot demote a newer tab to history even if the current tab has no local edits", async () => {
   const f = await fixture();
   try {

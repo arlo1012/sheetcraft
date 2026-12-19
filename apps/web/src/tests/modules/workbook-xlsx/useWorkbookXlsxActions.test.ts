@@ -4,7 +4,10 @@ import { createWorkbook, type Workbook } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { useWorkbookXlsxActions } from "../../../modules/workbook-xlsx/useWorkbookXlsxActions";
-import type { WorkbookLocalMetadata } from "../../../modules/workbook-persistence/workbookStore";
+import {
+  WorkbookStoreError,
+  type WorkbookLocalMetadata,
+} from "../../../modules/workbook-persistence/workbookStore";
 import type {
   XlsxWorkerFactory,
   XlsxWorkerPort,
@@ -390,6 +393,28 @@ describe("useWorkbookXlsxActions", () => {
       fixture.scope.stop();
     },
   );
+
+  test("reports a concurrent local save separately from XLSX decoding failures", async () => {
+    const fixture = mountActions(
+      createWorkerFactory((request, worker) =>
+        response(worker, {
+          id: request.id,
+          ok: true,
+          type: "decode",
+          snapshot: serializeWorkbook(createTestWorkbook()),
+          report: emptyReport(),
+        }),
+      ),
+    );
+    const prior = fixture.getWorkbook();
+    fixture.replaceDocument.mockRejectedValueOnce(new WorkbookStoreError("conflict"));
+    await fixture.actions.importXlsx(file());
+    await fixture.actions.confirm();
+    expect(fixture.actions.feedback.value).toEqual({ key: "persistence.conflict", error: true });
+    expect(fixture.actions.confirmation.value).toBeUndefined();
+    expect(fixture.getWorkbook()).toBe(prior);
+    fixture.scope.stop();
+  });
 
   test("reports a confirmed import that is open but could not be saved", async () => {
     const fixture = mountActions(

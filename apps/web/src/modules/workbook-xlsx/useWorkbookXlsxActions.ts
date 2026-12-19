@@ -14,6 +14,7 @@ import {
 } from "./prepareImportedXlsxImages";
 import type { useWorkbookPersistence } from "../workbook-persistence/useWorkbookPersistence";
 import {
+  isWorkbookStoreConflict,
   readWorkbookLocalMetadata,
   type WorkbookLocalMetadata,
 } from "../workbook-persistence/workbookStore";
@@ -29,6 +30,7 @@ import {
 } from "./workbookXlsxWorker";
 
 export type XlsxFeedbackKey =
+  | "persistence.conflict"
   | "xlsx.feedback.blocked"
   | "xlsx.feedback.tooLarge"
   | "xlsx.feedback.invalidImages"
@@ -252,6 +254,10 @@ export function useWorkbookXlsxActions(options: {
       error instanceof XlsxWorkerFailure && error.report && hasBlockingIssue(error.report)
         ? error.report
         : undefined;
+    if (isWorkbookStoreConflict(error)) {
+      feedback.value = { key: "persistence.conflict", error: true };
+      return;
+    }
     if (error instanceof XlsxImportImageError) {
       feedback.value = {
         key:

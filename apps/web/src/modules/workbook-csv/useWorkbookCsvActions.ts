@@ -22,6 +22,7 @@ import { getActiveSheet, getWorkbookSheets, type Workbook } from "@sheetcraft/co
 import { downloadBlob } from "../../shared/files/download";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import type { useWorkbookPersistence } from "../workbook-persistence/useWorkbookPersistence";
+import { isWorkbookStoreConflict } from "../workbook-persistence/workbookStore";
 
 export const MAX_CSV_FILE_BYTES = 20 * 1024 * 1024;
 export const MAX_CSV_PREVIEW_ROWS = 50;
@@ -33,6 +34,7 @@ export type CsvImportTarget = "new-sheet" | "replace-workbook";
 export type CsvExportFormat = "csv" | "tsv";
 
 export type CsvFeedbackKey =
+  | "persistence.conflict"
   | "csv.feedback.imported"
   | "csv.feedback.importedUnsaved"
   | "csv.feedback.exported"
@@ -384,9 +386,12 @@ export function useWorkbookCsvActions(options: {
             : { key: "csv.feedback.imported", error: false };
         }
       }
-    } catch {
+    } catch (cause) {
       if (!disposed) {
-        feedback.value = { key: "csv.feedback.failed", error: true };
+        feedback.value = {
+          key: isWorkbookStoreConflict(cause) ? "persistence.conflict" : "csv.feedback.failed",
+          error: true,
+        };
       }
     } finally {
       busy.value = false;

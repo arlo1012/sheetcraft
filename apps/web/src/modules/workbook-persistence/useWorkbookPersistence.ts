@@ -17,6 +17,7 @@ import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls"
 import type { LocalWorkbookDirectory } from "./localWorkbookDirectory";
 import type { inspectPendingWorkbookImages } from "./pendingWorkbookImageReport";
 import {
+  isWorkbookStoreConflict,
   readWorkbookLocalMetadata,
   WorkbookStoreError,
   type PersistedWorkbook,
@@ -475,7 +476,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
         acceptStoredWorkbook(workbook, receipt, candidate.localMetadata);
         return "restored";
       } catch (cause) {
-        if (cause instanceof WorkbookStoreError && cause.code === "conflict") {
+        if (isWorkbookStoreConflict(cause)) {
           if (!disposed) blockAutomaticSaving("conflict");
           return "conflict";
         }
@@ -525,8 +526,8 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
         if ((preserveCurrent && error.value) || (history && !(await saveBeforeSwitch()))) {
           const reason = error.value;
           throw new WorkbookStoreError(
-            preserveCurrent &&
-              (reason === "conflict" || reason === "quota" || reason === "invalid-record")
+            reason === "conflict" ||
+              (preserveCurrent && (reason === "quota" || reason === "invalid-record"))
               ? reason
               : "unavailable",
           );
@@ -547,7 +548,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
             error.value === "invalid-record" ? "discard-invalid" : undefined,
           );
         } catch (cause) {
-          if (!disposed && cause instanceof WorkbookStoreError && cause.code === "conflict") {
+          if (!disposed && isWorkbookStoreConflict(cause)) {
             blockAutomaticSaving("conflict");
           }
           throw cause;

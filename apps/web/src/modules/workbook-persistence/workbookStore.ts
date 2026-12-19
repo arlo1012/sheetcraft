@@ -94,3 +94,7 @@ export class WorkbookStoreError extends Error {
     this.code = code;
   }
 }
+
+export function isWorkbookStoreConflict(cause: unknown): boolean {
+  return cause instanceof WorkbookStoreError && cause.code === "conflict";
+}

@@ -29,6 +29,23 @@ describe("blank document recovery confirmation", () => {
     fixture.wrapper.unmount();
   });
 
+  test("withdraws the discard action once another tab has recovered the copy", async () => {
+    const fixture = mountFileActions();
+    fixture.persistence.error.value = "invalid-snapshot";
+    fixture.actions.requestReset();
+    fixture.persistence.resetDocument.mockImplementationOnce(async () => {
+      fixture.persistence.error.value = "conflict";
+      return false;
+    });
+    await fixture.actions.confirm();
+    expect(fixture.actions.feedback.value).toEqual({ key: "persistence.conflict", error: true });
+    expect(fixture.actions.canReset.value).toBe(false);
+    fixture.actions.requestReset();
+    expect(fixture.actions.confirmation.value).toBeUndefined();
+    expect(fixture.persistence.resetDocument).toHaveBeenCalledOnce();
+    fixture.wrapper.unmount();
+  });
+
   test("reports reset failure honestly and keeps the retry available", async () => {
     const fixture = mountFileActions();
     fixture.persistence.error.value = "invalid-record";
