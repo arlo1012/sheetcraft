@@ -12,9 +12,11 @@
 | `node scripts/regression/local-ci.mjs --full --browser` | 完整 CI、六组生产界面场景，以及本机隔离插件和多人同步回归           |
 | `bun run test:ci-local`                                 | 测试本地回归脚本本身，无需打开浏览器                                |
 
-前两条命令使用已安装的依赖，运行时无需在 PATH 中找到 Bun。浏览器检查要求 Node 22.12 或更高版本。自动发现失败时设置 `SHEETCRAFT_BROWSER_PATH`。检查内容包括 Enter 提交、重新打开副本和恢复历史版本，详见[浏览器指南](../../scripts/regression/browser.md)。
+前两条命令使用已安装的依赖，运行时无需在 PATH 中找到 Bun。浏览器检查要求 Node 22.12 或更高版本。自动发现失败时设置 `SHEETCRAFT_BROWSER_PATH`。检查内容包括 Enter 提交、重新打开副本、恢复历史版本和多标签页冲突，详见[浏览器指南](../../scripts/regression/browser.md)。
 
 [本地回归脚本](../../scripts/regression/local-ci.mjs)在首个失败步骤停止，报告写入 `test-results/ci-local/<run-id>/summary.json`。按步骤查看日志，浏览器结果在 `browser/report.json`，失败时可能附有 `browser/failure.png`。移动用例时同步维护脚本中的文件列表。
+
+基础浏览器报告的 `recovery` 记录多标签页检查。先核对存入的新值与旧页保留的编辑，再对照修订号。历史恢复、JSON 导入、新建空白工作簿和自动保存被拦截后，重新打开的副本仍为新修订。损坏副本被另一页修复后，旧页不能重置修复版。这里仅覆盖 SR-29、SR-35、SR-36 的部分情形。连接中断、配额不足与强制退出等手工验收仍按[原清单](sheet-runtime.md)记录。
 
 ## 按模块验证
 
