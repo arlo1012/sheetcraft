@@ -44,7 +44,7 @@ Closed menu callbacks and changed selections cannot borrow another owner.
 Root save/leave actions now use the Grid pending/flush contract, so Ctrl+S saves
 the new crop and rejected flushes keep the draft and unload warning. Current
 unsupported framed preview/conversion entries remain disabled with a reason.
-Read `docs/insert/pictures.md` for the detailed product contracts and limits.
+Read `docs/archive/insert/pictures.md` for the detailed product contracts and limits.
 
 Final related checks: Web 20 files / 212 tests and sheet-engine 6 files / 98 tests
 passed. Full Web and sheet-engine types, both relevant builds, scoped lint,
@@ -81,7 +81,7 @@ Reflected legacy pictures retain their effect and display source values, but
 source/crop promotion is disabled with a reason until framed reflection can be
 preserved. Interactive crop handles, ratio/shape crop, original-size Reset,
 complete effects, other resources and Locked/Print Object are still pending.
-Read `docs/insert/pictures.md` for current product contracts and file-format limits.
+Read `docs/archive/insert/pictures.md` for current product contracts and file-format limits.
 
 Final related checks: Core 14 files / 232 tests and Web 14 files / 224 tests passed;
 Core/Web types and builds plus scoped lint, formatting and diff checks passed.
@@ -94,7 +94,7 @@ picture-tool or final user detail acceptance.
 ## Current owned-picture page integration WIP — 2026-10-11
 
 The current refactor branch now enables genuine Frame47/Group48 internal editing,
-recovery and save. Read `docs/insert/pictures.md` for the current capability and
+recovery and save. Read `docs/archive/insert/pictures.md` for the current capability and
 remaining limits; older entries below describe earlier bounded checkpoints.
 
 Real Group/Ungroup and recursive member Delete use one complete-forest Core
@@ -126,7 +126,7 @@ picture integration checkpoint, not full picture-tool acceptance.
 ## UI-style-v3 font integration — 2026-10-11
 
 The full UI-style-v3 state includes the complete Symbol implementation and is
-retained during font-source integration. Read `docs/features/font-sources.md` for
+retained during font-source integration. Read `docs/archive/features/font-sources.md` for
 the shared metadata scan, verified resource identities, search aliases and device
 boundaries. Product detail acceptance remains with the user. Workbook I/O work is
 still paused; the export-warning WIP below remains deferred.
@@ -148,7 +148,7 @@ paths/hashes for restoration. Do not treat WIP checkpoint as all-green acceptanc
 
 ## Existing icon/equation lifecycle — 2026-10-11
 
-Read `docs/acceptance/icon-equation-20261011.md`. Existing fixed nine-shape icon and
+Read `docs/archive/acceptance/icon-equation-20261011.md`. Existing fixed nine-shape icon and
 LaTeX equation create/edit/cancel/UndoRedo/public JSON/save-reload passed on new
 synthetic Sheet6. Only production change is hiding equation fields without effective
 renderer consumption: fill/outline/width and generic Bold/Italic. Old stored fields
@@ -170,7 +170,7 @@ formula hint treats literal braces as i18n placeholders; recorded, not repaired 
 
 ## Existing same-sheet line Sparkline lifecycle — 2026-10-11
 
-Read `docs/acceptance/sparkline-20261011.md`. Keyed workbook/generation/Sheet/dialog
+Read `docs/archive/acceptance/sparkline-20261011.md`. Keyed workbook/generation/Sheet/dialog
 identity and local range-picker tokens fix reproduced stale confirm/close, reused
 fields, replacement-picker and owner-disposal defects. An actual unchanged Core
 edit returns false without history and still closes; refused changed execution
@@ -193,7 +193,7 @@ no own Error9 and oom_kill stayed25. Scope stops at this representative lifecycl
 
 ## Existing Hyperlink lifecycle — 2026-10-11
 
-Read `docs/acceptance/hyperlink-20261011.md`. The real Core/history protected-cell
+Read `docs/archive/acceptance/hyperlink-20261011.md`. The real Core/history protected-cell
 refusal reproduced discarded save/remove drafts. The local controller now retains
 that same editor on refused/throwing execution and binds a keyed captured workbook,
 generation, sheet and cell context. Old confirm/remove/cancel cannot affect a newer
@@ -211,7 +211,7 @@ Own preview/page cleaned up; no own Error 9 and oom_kill stayed 25.
 
 ## Existing Symbol lifecycle — 2026-10-11
 
-Read `docs/acceptance/symbol-20261011.md`. Real preset/custom insertion, retained
+Read `docs/archive/acceptance/symbol-20261011.md`. Real preset/custom insertion, retained
 selection into editor draft, dialog Cancel/Escape, editor Escape, commit,
 Undo/Redo and JSON save/reload were exercised on a newly added synthetic Sheet3.
 The three prior synthetic sheets are unchanged. No reset/import/Replace was used.
@@ -228,7 +228,7 @@ were not run. No new raw JSON or screenshots were uploaded.
 
 Unchanged production baseline a44fe73f4d494d95e4be89d9cfad87f30c7f1720 now has a
 bounded actual rectangle→arrow lifecycle check; read
-`docs/acceptance/shape-lifecycle-20261011.md`. Create/edit cancel, effective
+`docs/archive/acceptance/shape-lifecycle-20261011.md`. Create/edit cancel, effective
 style/text/dimensions/numeric rotation, keyboard move/delete, actual pointer move
 and east-handle resize, independent complete-snapshot Undo/Redo and explicit
 save/reload/JSON passed. Existing synthetic Data and Sheet1 are unchanged; only
@@ -245,7 +245,7 @@ exchange remain outside this representative closure.
 
 ## Existing text-object closure and recovery — 2026-10-11
 
-Read `docs/acceptance/text-drawings-20261011.md` and the updated Insert matrix.
+Read `docs/archive/acceptance/text-drawings-20261011.md` and the updated Insert matrix.
 The existing textBox/WordArt lifecycle was exercised in the real UI. WordArt's
 inert fill/outline/line-width controls are hidden without discarding their stored
 fields; text boxes retain effective controls. Both text kinds now use font-relative
@@ -333,7 +333,7 @@ tools/compatibility-lab/src/probes/calculated-column-fixture.mjs.
 After659aa, the remaining real UI checks completed: Medium5 survives explicit
 save/reload with identical exported snapshots; the saved synthetic WPS XLSX imports
 through the actual product UI; unsafe advanced-filter header changes retain draft,
-data and history on rejection. Read `docs/acceptance/structured-table-matrix-20261010.md`.
+data and history on rejection. Read `docs/archive/acceptance/structured-table-matrix-20261010.md`.
 One native WPS calculated-column observation confirms an explicit overwrite-all
 action, retained manual exceptions, inherited formulas on below-table growth and
 target-only paste/Undo. Read the adjacent candidate-contract record before making
@@ -350,7 +350,7 @@ reload→UI XLSX export passed. Actual WPS and Excel edit10→11, save-close-reo
 retain criteria/hidden arrows/total11; converted Sheet1 also retains ordinary
 =B2*C2 and SUM121 with former South row visible. Final XLSX81files/1158tests pass;
 first1154pass/3fail and fixture corrections remain logged. Read
-`docs/acceptance/structured-table-filter-buttons-20261010.md`. Partial native
+`docs/archive/acceptance/structured-table-filter-buttons-20261010.md`. Partial native
 visibility warns and is not represented as full support. Product import GUI,
 Medium5 persistence, advanced-filter UI rejection and calculated-column observations
 remain open; numeric total literal gate remains. No new raw artifacts uploaded.
@@ -376,7 +376,7 @@ Excel table1 repair cause. The formal regenerated product now opens editable in
 Excel and WPS; real edits recalculate30/71/131 in both. The writer derives each
 column role from its actual final total cell, retaining custom/label/constant
 differences without changing worksheet/cache. Full XLSX1138 tests pass. Read
-`docs/acceptance/structured-table-totals-20261010.md` for conservative structured
+`docs/archive/acceptance/structured-table-totals-20261010.md` for conservative structured
 reference downgrade, failures/checks and still-pending save/reopen/custom/filter
 button acceptance. This remains source/text WIP, not full Insert completion.
 
@@ -386,7 +386,7 @@ After `5e823043b80d4aa7b84456322b68562e79bbdcfb`, the actual no-header/empty,
 growth/Tab and convert-to-range product UI paths were exercised. A third actual
 header-visibility/filter bounds defect is repaired, with explicit advanced-filter
 atomic rejection and localized settings feedback. Read
-`docs/acceptance/structured-table-header-20261010.md` for exact final evidence.
+`docs/archive/acceptance/structured-table-header-20261010.md` for exact final evidence.
 WPS formal table editing/save/close/reopen retained 30/71/131, but filter-buttons
 visibility differs and both formal product and WPS-saved files trigger Excel
 web repair of table1. Keep these failed native results; isolate their causes next.
@@ -407,7 +407,7 @@ reentrant close/navigation timeouts; read the current log and its isolated
 diagnostic rerun, not older pass counts. This is a WIP checkpoint, not complete
 structured-table/dual-application acceptance.
 
-Read `docs/acceptance/structured-table-lifecycle-20261010.md` and its text-only
+Read `docs/archive/acceptance/structured-table-lifecycle-20261010.md` and its text-only
 evidence directory for the bounded matrix, initial failures, implemented fix,
 remaining GUI work and inherited total-row/selector-caption limitations.
 Continue no-header/empty creation, style/display, table growth/Tab, conversion,
@@ -458,22 +458,22 @@ column phase reached **76 files / 996 passing tests** after final shared drawing
 validation, with XLSX types/build/scoped lint/format and full Web typecheck passed.
 The subsequent options continuation reached **77 files / 1,031 passing tests**,
 Core chart-data focused 11 and Web chart focused 21. Full Core/Web suites were not
-rerun in this phase. Read `docs/acceptance/native-column-options-20261010.md` and
+rerun in this phase. Read `docs/archive/acceptance/native-column-options-20261010.md` and
 its evidence directory for final checks, preserved initial failures and limitations.
 That options checkpoint was published as `9d3020e92e3b4a7d9e5f0a5b35bb69489d3b0da7`.
 The bounded exact-empty-string follow-up reached 77 files / 1,040 XLSX tests and
 4 files / 168 focused tests, retained all eight actual WPS-saved blank-matrix charts,
 and verified their formal reexport in both apps. Its public source-identity proof,
 warnings and remaining boundaries are in
-`docs/acceptance/native-column-empty-source-20261010.md`.
+`docs/archive/acceptance/native-column-empty-source-20261010.md`.
 That exact-empty follow-up was published as
 `17dae1ca443207080adc82170aea312b341595aa`. The current bounded straight-marker
 line continuation reached **78 files / 1,083 XLSX tests**, focused 5 files / 211,
 with owned package types/build/static checks passed and the same 125 architecture
-failures. Read `docs/insert/native-line-charts.md` and
-`docs/acceptance/native-line-chart-20261010.md` for actual producer/save discrepancy,
+failures. Read `docs/archive/insert/native-line-charts.md` and
+`docs/archive/acceptance/native-line-chart-20261010.md` for actual producer/save discrepancy,
 numeric/genuine-blank source limits, initial failures and exact GUI scope.
-Read `docs/acceptance/native-column-chart-20261010.md` and its evidence directory
+Read `docs/archive/acceptance/native-column-chart-20261010.md` and its evidence directory
 for initial failures and exact final logs. The architecture aggregate remains
 failed with 125 prior diagnostics and no additions relative to the earlier 126;
 owned chart-local lexical symbols were renamed. This is not all-repo CI green.
@@ -481,8 +481,8 @@ The prior independent PivotChart import review was incomplete and not repeated.
 
 ## Current bounded contract
 
-Read `docs/insert/native-pivotchart-import.md`, `docs/insert/native-column-charts.md`,
-`docs/insert/pivot-manual-member-order.md`, and their acceptance records. Linked
+Read `docs/archive/insert/native-pivotchart-import.md`, `docs/archive/insert/native-column-charts.md`,
+`docs/archive/insert/pivot-manual-member-order.md`, and their acceptance records. Linked
 clustered columns support one row field, one column field, one measure and proven
 contiguous cached leaf layout. Import/export remain stale
 until explicit refresh. Native identity maps to the actual imported PivotTable;
@@ -592,8 +592,8 @@ series/header configurations passed WPS/Excel live21→41 and save/close/reopen.
 Native edited111/gap and formal WPS-save reexports also passed scoped Excel
 first-open checks. XLSX1120/focused248 and owned static checks passed; existing
 125 architecture diagnostics unchanged. New GUI artifacts remain local.
-See [bar contract](../../insert/native-bar-charts.md) and
-[acceptance](../../acceptance/native-bar-chart-20261010.md).
+See [bar contract](../../archive/insert/native-bar-charts.md) and
+[acceptance](../../archive/acceptance/native-bar-chart-20261010.md).
 
 ## Existing object editor rejection/lifecycle closure
 
@@ -605,6 +605,6 @@ Captured session callbacks, actual identity/generation, reentry and permissions
 are guarded; unchanged existing no-opfalse still closes, rejected edits keep inputs.
 Web types and owned static passed;125 architecture diagnostics remain, one line
 location shifted with no semantic additions. No new GUI/native phase claimed.
-[Acceptance](../../acceptance/insert-dialog-guards-20261010.md) and
-[current complete Insert inventory](../../insert/current-scope-20261010.md) separate
+[Acceptance](../../archive/acceptance/insert-dialog-guards-20261010.md) and
+[current complete Insert inventory](../../archive/insert/current-scope-20261010.md) separate
 implemented product paths, unverified/current native limits and real feature gaps.

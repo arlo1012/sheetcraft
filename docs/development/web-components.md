@@ -54,7 +54,7 @@ interaction.
 
 ## Floating Panels And Focus
 
-Follow the [Web UI standards](standards/web-ui.md) for operation-popover spacing,
+Follow the [Web UI standards](../standards/web-ui.md) for operation-popover spacing,
 overlay layers, and `check:web-ui` rules.
 
 Use `FloatingPanelSurface` for plain popovers/panels and `useMenu` /

@@ -26,4 +26,4 @@ Offline, bounded Web creation-default alignment based on the retained independen
 - `web-typecheck.log`: Web typecheck passed. No full-suite or heavyweight aggregate rerun was performed.
 - `placement-default.patch` and `working-tree-manifest.json`: the 11 owned changed/new files, with SHA256 hashes. Concurrent chart/toolbar edits were observed at the end and excluded from this slice manifest/patch.
 
-The existing repository document `docs/insert/table-backed-pivots.md` still describes the preceding A1 creation checkpoint. It is intentionally left untouched for the coordinator to reconcile when this isolated slice is accepted.
+The existing repository document `docs/archive/insert/table-backed-pivots.md` still describes the preceding A1 creation checkpoint. It is intentionally left untouched for the coordinator to reconcile when this isolated slice is accepted.

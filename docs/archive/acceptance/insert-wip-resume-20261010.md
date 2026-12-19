@@ -71,4 +71,4 @@ the container's clock and remain unmodified.
   acceptance result. No GUI acceptance was performed for this checkpoint.
 
 Logs, including the initial type failure and unsuccessful guard invocation, are
-in [the evidence directory](evidence/insert-wip-resume-20261010/).
+in [the evidence directory](../../acceptance/evidence/insert-wip-resume-20261010).

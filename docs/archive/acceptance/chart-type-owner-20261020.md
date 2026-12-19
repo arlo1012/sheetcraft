@@ -109,7 +109,7 @@ scope is included here.
 
 ## Reproduction inputs and bounded commands
 
-Import the [synthetic two-sheet fixture](evidence/chart-type-owner-20261020/owner-source-fixture.json)
+Import the [synthetic two-sheet fixture](../../acceptance/evidence/chart-type-owner-20261020/owner-source-fixture.json)
 through File → Import JSON. `Chart Owner` contains an explicit-source target and
 an untouched sentinel; `Source Data` contains a rectangular chart with the same
 ID as the target. Use Change chart type → Combo → Select data → the pear series
@@ -117,7 +117,7 @@ Select, then exercise Back, source Cancel, outer Cancel/OK, Undo and Redo. A cel
 click after dismissal must still clear the selected chart. Check both the visual
 owner context and normally exported JSON, not only the chart's appearance.
 
-The detailed [validation summary](evidence/chart-type-owner-20261020/validation-summary.json)
+The detailed [validation summary](../../acceptance/evidence/chart-type-owner-20261020/validation-summary.json)
 records the final coverage union and retained failures. Reproduce bounded source
 coverage with two disjoint selections, using `NODE_OPTIONS=--max-old-space-size=4096`:
 

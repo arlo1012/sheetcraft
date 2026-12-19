@@ -153,5 +153,5 @@ Focused unit tests cover save ordering, revision conflicts, late reads, lifecycl
 disposal, confirmed replacement, invalid imports, pending edits, and IME. App
 integration tests cover editor flush and same-ID document replacement. Real
 browser verification is required for IndexedDB transactions, reload, download
-and multi-tab behavior. The [local runner](ci.md) uses a simulated transaction
+and multi-tab behavior. The [local runner](../testing/README.md) uses a simulated transaction
 store by default. The optional browser check runs in an isolated profile.

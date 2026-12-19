@@ -91,7 +91,7 @@ Sheetcraft 是自有表格编辑器。保留完整工具栏，每项能力应有
 - `evidence/excel-native-reupload-control-20261010/`、`excel-native-iteration-control-20261010/`：浮动图上传限制和原生迭代对照。
 - `evidence/wip-085516/`：两个独立主路径结果、早期失败诊断、初次修复失败及最终恢复验证。
 
-真实 GUI 结论仍绑定各自原始文件 SHA 和当时源码。README/日志中的“uncommitted”“Stage 1 open”和 A1 描述是历史切片，当前状态以本交接及 `docs/acceptance/app-checkpoint-20261010.md` 为准。
+真实 GUI 结论仍绑定各自原始文件 SHA 和当时源码。README/日志中的“uncommitted”“Stage 1 open”和 A1 描述是历史切片，当前状态以本交接及 `docs/archive/acceptance/app-checkpoint-20261010.md` 为准。
 `historical-repository` / `historical-artifacts` / `historical-isolated-placement` 是旧来源标签，不保证这些未选原始路径在当前克隆存在。截图/录像及旧运行时未随本目录发布，文中引用不构成已交付。
 
 ## 7. 元数据处理与验证
@@ -117,7 +117,7 @@ Sheetcraft 是自有表格编辑器。保留完整工具栏，每项能力应有
 
 ## 9. 仓库内继续阅读
 
-`AGENTS.md`、`docs/insert/wps-alignment.md`、`docs/insert/table-backed-pivots.md`、
-`docs/acceptance/app-checkpoint-20261010.md`、`docs/acceptance/font-color-default-reset-20261010.md`、
-`docs/acceptance/iterative-caches-20261010.md`、`docs/native-xlsx-migration.md`。
+`AGENTS.md`、`docs/archive/insert/wps-alignment.md`、`docs/archive/insert/table-backed-pivots.md`、
+`docs/archive/acceptance/app-checkpoint-20261010.md`、`docs/archive/acceptance/font-color-default-reset-20261010.md`、
+`docs/archive/acceptance/iterative-caches-20261010.md`、`docs/archive/native-xlsx-migration.md`。
 根 README 中某些公式范围、图表未实现和快照版本说明较旧，能力判断以当前代码、专门功能文档及有界证据为准。

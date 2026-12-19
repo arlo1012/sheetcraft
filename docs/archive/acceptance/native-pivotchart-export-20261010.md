@@ -93,7 +93,7 @@ text addendum is not part of the initial commit above.
 - Web XLSX module after that test correction: 6 files, 38 tests passed.
 - Scoped formatting, lint and source/test whitespace checks passed.
 
-The [test logs](evidence/native-pivotchart-export-20261010/) preserve the Web failure
+The [test logs](../../acceptance/evidence/native-pivotchart-export-20261010) preserve the Web failure
 and subsequent result. Executor logs show its local clock; this checkpoint date
 and workflow sequence use task UTC. This is not an all-repository green claim.
 The earlier boundary scan still has 125 diagnostics. The reentrant close/navigation

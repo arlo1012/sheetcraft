@@ -94,7 +94,7 @@ The browser scenarios measure twelve real wheel events of 420 pixels with
 16 ms spacing, a 36-step pointer drag, and five zoom-out button clicks from
 100% to 50%. A separate stress scenario reduces zoom from 100% to 10%. The
 actions are exported from
-[`scripts/performance/sheet-canvas-browser.cjs`](../scripts/performance/sheet-canvas-browser.cjs)
+[`scripts/performance/sheet-canvas-browser.cjs`](../../scripts/performance/sheet-canvas-browser.cjs)
 and accept a Playwright page without adding a runtime dependency. Each records
 animation-frame intervals, tasks over 50 ms, elapsed time and DOM counts. The
 pause following each gesture is included in elapsed time; mouse-release work is

@@ -21,7 +21,7 @@ The Worker smoke transfers a snapshot and command, evaluates a formula, checks
 undo/redo and Sheet geometry, and validates the returned snapshot in the host.
 It runs in Bun's Worker runtime after browser-target bundling; real-browser
 interaction checks remain separate. Run the root gate locally with `bun run ci`;
-see [Quality Checks](../ci.md) for the command and its scope.
+see [Quality Checks](../../testing/README.md) for the command and its scope.
 
 Core structural history stores sparse axis slices for row and column changes.
 An inverse records only deleted entries or entries truncated at the final axis

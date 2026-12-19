@@ -5,7 +5,7 @@
 ## 字符选择
 
 - Unicode 17 字符目录、346 个子集及中文子集名称。子集默认跳转完整字体字符列表，搜索可按字符、名称、码点或子集名称定位。
-- 四款随产品提供的开放字体按真实 `cmap` 展示收录字符，字体和目录按需加载，网格使用窗口化呈现。源版本、哈希与 OFL 许可见[字体资源声明](../../apps/web/src/shared/cell-text/fonts/NOTICE.txt)及[Unicode 资源声明](../../apps/web/src/modules/insert-tools/symbols/assets/NOTICE.txt)。
+- 四款随产品提供的开放字体按真实 `cmap` 展示收录字符，字体和目录按需加载，网格使用窗口化呈现。源版本、哈希与 OFL 许可见[字体资源声明](../../../apps/web/src/shared/cell-text/fonts/NOTICE.txt)及[Unicode 资源声明](../../../apps/web/src/modules/insert-tools/symbols/assets/NOTICE.txt)。
 - “普通文本”使用目标单元格的实际字体。覆盖尚未核验时明确说明，不将另一字体冒充为该字体；“全部 Unicode”浏览模式明确提示字形覆盖不保证。
 - Unicode 十六进制和 Latin-1 十进制/十六进制输入。无效、代理区或当前模式不可用的代码不插入先前选中的字符。
 - 特殊字符包括破折号、空格、版权、商标、节号、段落号、省略号和引号。全角空格 U+3000、普通空格 U+0020、标准 Em/En 空格 U+2003/U+2002 使用准确名称；不复制参考版本的错名。

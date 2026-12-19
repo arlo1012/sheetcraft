@@ -37,7 +37,7 @@ directly; it does not normalize the fixture or pass it through the product write
 
 The fixture's workbook uses namespace-prefixed sheet elements and root-level
 `/pivotCache/` parts. Those are useful independent reader cases as well as
-aggregation/layout evidence. See `docs/native-xlsx-pivot-interop.md` for the
+aggregation/layout evidence. See `docs/archive/native-xlsx-pivot-interop.md` for the
 distinct import-discovery issue repaired during the aggregation investigation.
 
 ## Upstream license

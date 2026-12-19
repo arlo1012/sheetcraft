@@ -25,6 +25,6 @@ no-warning success, encrypted exported key and filenames, and no late success af
 cancel/disposal. A started browser download cannot be recalled by dismissing a dialog.
 No native format or persistent settings changes are needed. Import policy is unchanged.
 
-Later update `docs/xlsx-io.md`, `docs/insert/wps-alignment.md`, current scope/handoff
+Later update `docs/archive/xlsx-io.md`, `docs/archive/insert/wps-alignment.md`, current scope/handoff
 and the historical API-versus-GUI warning correction. Existing icon/equation raw
 workbook exports remain local; this checkpoint contains only source/test/text.

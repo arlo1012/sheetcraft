@@ -37,10 +37,10 @@ them, and rejects manifest paths or symlinks outside the selected source root.
   records 632 XLSX tests across 62 files, workspace typecheck/build, scoped
   lint/formatting, package/Worker checks, and the 10-test compatibility lab. Those
   are checks before environment replacement, not new execution evidence.
-- [Native verification](../native-xlsx-verification.md) is an earlier record of
+- [Native verification](../archive/native-xlsx-verification.md) is an earlier record of
   485 XLSX tests across 46 files. Its desktop acceptance statements belong to
   that earlier stage and must not be silently promoted to the later checkpoint.
-- [Pivot interoperability](../native-xlsx-pivot-interop.md) preserves the observed
+- [Pivot interoperability](../archive/native-xlsx-pivot-interop.md) preserves the observed
   Calc duplicate-source-field limitation, the baseline/native XML comparison,
   official references, and focused regression coverage. It leaves Excel/WPS
   verification pending.
@@ -92,7 +92,7 @@ degradation and unsupported imports separately. XML validity, a unit-test pass o
 an application version string cannot close a visual or save/reopen check.
 
 The delivery sequence remains the one in
-[native spreadsheet ownership](../architecture/0005-native-spreadsheet-ownership.md):
+[native spreadsheet ownership](../archive/architecture/0005-native-spreadsheet-ownership.md):
 finish XLSX/formula and actual Excel-web, Calc and WPS acceptance first; then
 insertion parity, reusable packages, and toolbar completion. Preserve the current
 ribbon and style. Do not reintroduce ExcelJS, Formula.js or the SheetJS spreadsheet

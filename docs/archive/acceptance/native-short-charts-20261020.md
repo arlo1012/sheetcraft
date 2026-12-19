@@ -36,11 +36,11 @@ implementation.
   and decoded/re-rendered the saved XLSX files. Dimensions and title typography
   survived. The existing reported OOXML omissions remain disclosed.
 
-See [browser UI measurements](evidence/native-short-charts-20261020/browser-ui.json),
-[WPS readback](evidence/native-short-charts-20261020/wps-readback.json), and
-[native SVG results](evidence/native-short-charts-20261020/final-short-svg-results.json).
+See [browser UI measurements](../../acceptance/evidence/native-short-charts-20261020/browser-ui.json),
+[WPS readback](../../acceptance/evidence/native-short-charts-20261020/wps-readback.json), and
+[native SVG results](../../acceptance/evidence/native-short-charts-20261020/final-short-svg-results.json).
 The earlier diagnostic input fixtures remain in
-[evidence/native-auto-axis-20261020](evidence/native-auto-axis-20261020/).
+[evidence/native-auto-axis-20261020](../../acceptance/evidence/native-auto-axis-20261020).
 
 ## Regression and validation coverage
 
@@ -56,7 +56,7 @@ terminated by resource pressure (exit 137), so no full-suite pass is claimed.
 The four unrelated failing files seen before termination were rerun serially:
 both current source and the original f055089 baseline produced the same
 75 passes and 15 failures. The exact failure groups are preserved in
-[baseline comparison](evidence/native-short-charts-20261020/baseline-failure-comparison.json).
+[baseline comparison](../../acceptance/evidence/native-short-charts-20261020/baseline-failure-comparison.json).
 Final check counts and source hashes are recorded in the adjacent evidence.
 
 ## Deliberately unresolved

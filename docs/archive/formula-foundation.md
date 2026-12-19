@@ -6,16 +6,16 @@
 ## 当前验证入口
 
 产品公式由 Core 自有解析器、函数注册表和工作簿求值器执行；XLSX 通过 `@sheetcraft/xlsx-io` 的公开 `encodeXlsx` / `decodeXlsx` 入口读写。
-[兼容性回归实验室](../tools/compatibility-lab/README.md)直接消费这两个包的公开构建输出，覆盖代表公式、合成 OOXML 往返、缓存丢弃与重算、无效文件和取消导入。
+[兼容性回归实验室](../../tools/compatibility-lab/README.md)直接消费这两个包的公开构建输出，覆盖代表公式、合成 OOXML 往返、缓存丢弃与重算、无效文件和取消导入。
 实验室是私有开发 workspace，使用根目录锁文件；它不会被 Web 应用导入。原候选电子表格库资格试验已替换，不再安装或调用候选计算/工作簿库。
 函数元数据数量是实现清单，合成样本是回归证据；二者都不能自动升级为 Excel 对照验证。
 
 ## 本阶段交付
 
-- [函数清单](compatibility/function-inventory.json)：Microsoft 目录快照中 521 个去重函数，逐项保留分类、来源、执行范围和六方向状态。目录刷新不覆盖人工审核的状态。
-- [特性清单](compatibility/feature-inventory.json)：41 项公式与 Excel 特性；函数数量不能代替语法、引用、重算和文件保真的验收。
+- [函数清单](../compatibility/function-inventory.json)：Microsoft 目录快照中 521 个去重函数，逐项保留分类、来源、执行范围和六方向状态。目录刷新不覆盖人工审核的状态。
+- [特性清单](../compatibility/feature-inventory.json)：41 项公式与 Excel 特性；函数数量不能代替语法、引用、重算和文件保真的验收。
 - Core：错误值、空白与空字符串区分；工作簿日期系统；共享 A1 解析与带 Sheet ID 的引用契约；可撤销日期设置；当前已统一使用 `V116` 严格校验快照（早期基础阶段曾使用 V3 快照及 V1/V2 迁移）。
-- [回归实验室](../tools/compatibility-lab/README.md)：通过公开 Core / XLSX 包验证代表计算、合成文件往返和 Worker 构建/Node 运行；保留依赖元数据、缓存来源和未验证边界。
+- [回归实验室](../../tools/compatibility-lab/README.md)：通过公开 Core / XLSX 包验证代表计算、合成文件往返和 Worker 构建/Node 运行；保留依赖元数据、缓存来源和未验证边界。
 
 清单的 `verified` 需要明确的 Excel 基准与对照样本。本阶段不把合成样本或库自身行为升级为 Excel 兼容结论，也不缩减整体函数范围。
 

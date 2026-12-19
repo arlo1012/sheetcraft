@@ -1,0 +1,27 @@
+# 测试与验收
+
+在仓库根目录安装依赖后，按改动范围选择命令。自动化检查、浏览器交互和目标办公软件实测分别记录结果。
+
+## 本地回归
+
+| 命令                                             | 范围                                                                |
+| ------------------------------------------------ | ------------------------------------------------------------------- |
+| `node scripts/regression/local-ci.mjs`           | 构建包，检查编辑、粘贴、撤销重做、公式、几何、XLSX 往返、保存与恢复 |
+| `node scripts/regression/local-ci.mjs --browser` | 增加生产构建及 Chrome 或 Edge 交互检查                              |
+| `bun run ci:local --full`                        | 运行完整 CI 并生成本地报告，可追加 `--browser` 复用构建             |
+| `bun run test:ci-local`                          | 测试本地回归脚本本身，无需打开浏览器                                |
+
+前两条命令使用已安装的依赖，运行时无需在 PATH 中找到 Bun。浏览器检查要求 Node 22.12 或更高版本。自动发现失败时设置 `SHEETCRAFT_BROWSER_PATH`。检查内容包括 Enter 提交、重新打开副本和恢复历史版本，详见[浏览器指南](../../scripts/regression/browser.md)。
+
+[本地回归脚本](../../scripts/regression/local-ci.mjs)在首个失败步骤停止，报告写入 `test-results/ci-local/<run-id>/summary.json`。按步骤查看日志，浏览器结果在 `browser/report.json`，失败时可能附有 `browser/failure.png`。移动用例时同步维护脚本中的文件列表。
+
+## 按模块验证
+
+- Core、Sheet Engine 和 XLSX IO 在 Node 环境运行，分别使用 `bun run test:core`、`bun run test:sheet-engine`、`bun run test:xlsx-io`。
+- Web 测试目录与源码对应。先运行 `bun run build:packages`，再按需运行 `bun run --filter @sheetcraft/web test -- src/tests/modules/workbook`。完整 Web 测试 `bun run test:web` 会先构建依赖包。
+- `bun run test` 构建包并运行包和 Web 套件。独立执行 `bun run test:scripts` 前确保已构建最新包。性能复现见[工作簿基准](../../scripts/performance/workbook.md)。
+- `bun run ci` 依次覆盖格式、静态检查、类型、测试、依赖边界、[兼容性检查](../compatibility/README.md)、公开接口、Worker 和[构建体积预算](../../config/bundle-budgets.json)。Worker 检查在 Bun 中执行，浏览器交互另行验证。
+
+## 手工验收
+
+使用[工作区验收清单](sheet-runtime.md)逐项记录环境和结果。Excel、WPS 互操作需分别记录应用与版本、最小样本、操作及实际结果。涉及文件差异时对比原生导出和产品导出的 OOXML，再以目标应用重新打开复核。[历史报告](../archive/acceptance/)仅说明当次验证范围。

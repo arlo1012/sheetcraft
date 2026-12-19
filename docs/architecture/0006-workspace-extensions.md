@@ -44,7 +44,7 @@ The controller increments the workbook revision on each successful mutation.
 Grid consumers that supply a revision must advance it when mutating nested
 cell properties. Omit the revision for isolated reactive mounts that rely on
 Vue tracking those properties directly. The separate [display invalidation
-rules](../sheet-canvas-renderer.md#ownership-and-invalidation) also allow plain
+rules](runtime.md#渲染) also allow plain
 single-line text overwrites to reuse layout data. These edits still invalidate
 the automatic calculation cycle.
 

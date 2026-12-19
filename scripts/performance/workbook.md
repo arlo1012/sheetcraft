@@ -97,7 +97,7 @@ fixed 64-cell limit and took 7.441 ms and 50.064 ms respectively in a
 separate series. The new policy considers cache size and range dependencies.
 With few cached formulas or many ranges it can still choose full recalculation.
 For production UI and external integration checks, see the
-[acceptance checklist](../../docs/acceptance/sheet-runtime.md).
+[acceptance checklist](../../docs/testing/sheet-runtime.md).
 
 ## Incremental display refresh
 

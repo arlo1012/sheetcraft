@@ -35,7 +35,7 @@ formatting, data validation, outline groups, subtotal and duplicate rules,
 sparklines, cell notes, hyperlinks, page setup/decorations, defined names,
 workbook theme, calculation settings, date system, and protection metadata are
 document state. User edits to these fields are reversible Core commands.
-Snapshots (`V116`) serialize this state; formula results and visibility indexes
+[Versioned snapshots](../features/persistence.md) serialize this state; formula results and visibility indexes
 are derived again after loading.
 
 `activeSheetId` remains in the workbook and snapshot as a reopen preference.

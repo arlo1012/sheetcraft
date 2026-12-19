@@ -29,17 +29,17 @@
 
 当前已实现单 Sheet 的 A1 引用、范围、绝对/混合引用、四则运算和 SUM，以及复制、移动、行列变更时的引用更新。
 文件能力是版本化 JSON 快照和本地 IndexedDB 保存，不是 XLSX 导入导出。
-参见 [README](../README.md)、[本地保存与恢复](workbook-persistence.md)。
+参见 [README](../../README.md)、[本地保存与恢复](workbook-persistence.md)。
 
 当前模型已有稀疏单元格、基础样式、尺寸、冻结、筛选和合并；数字格式只有数值、百分比和货币。
 日期系统和错误/空字符串模型已进入[基础阶段](formula-foundation.md)；自定义数字格式、命名区域、结构化表、条件格式等仍需要对应的文档模型。
-依据：[Workbook](../packages/core/src/workbook.ts)、[Style](../packages/core/src/style.ts)、[Snapshot](../packages/core/src/serialization.ts)。
+依据：[Workbook](../../packages/core/src/workbook.ts)、[Style](../../packages/core/src/style.ts)、[Snapshot](../../packages/core/src/serialization.ts)。
 
 因此，不能把“文件库能够读出某个字段”直接等同于“Sheetcraft 能保存、编辑并重新导出该字段”。
 
 ## 3. 模块所有权
 
-沿用 [运行时边界](architecture/0001-workspace-runtime-boundaries.md) 和 [状态与历史](architecture/0003-state-and-history.md)。
+沿用 [运行时边界](../architecture/0001-workspace-runtime-boundaries.md) 和 [状态与历史](../architecture/0003-state-and-history.md)。
 下图中的 Excel IO 是建议中的模块，当前不存在，不要求现在创建空包。
 
 ```text

@@ -93,7 +93,7 @@ completions show toast feedback.
   Insert → PivotChart from the configured report saves a genuine clustered-column
   chart with `pivotSource` naming its workbook, owning sheet, and native pivot.
   Source 100→110 stays cached until explicit Refresh, then both chart/report update
-  and persist after workbook close/reopen. See the [bounded producer evidence](../acceptance/evidence/wps-pivotchart-producer-20261010/README.md).
+  and persist after workbook close/reopen. See the [bounded producer evidence](../../acceptance/evidence/wps-pivotchart-producer-20261010/README.md).
   The bounded product export subsequently passed first-open, explicit refresh,
   and save/reopen in both WPS and Excel web. The subsequent bounded linked
   clustered-column import now accepts those producer files, the current product

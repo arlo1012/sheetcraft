@@ -85,7 +85,7 @@ failed reads must not partially mutate the active document. Loading another
 workbook starts a fresh session history and clears document-specific transient
 view state. `activeSheetId` is retained in snapshots as a reopen preference;
 ordinary Sheet navigation remains outside undo history. See
-[ADR 0003](architecture/0003-state-and-history.md) for the state contract.
+[ADR 0003](../architecture/0003-state-and-history.md) for the state contract.
 
 ## Import Boundary
 
