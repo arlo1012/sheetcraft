@@ -23,7 +23,8 @@ import {
   type Sheet,
   type SheetEvaluator,
 } from "@sheetcraft/core/workbook";
-import type { CellContent, FormulaValue } from "@sheetcraft/core/formula";
+import type { FormulaValue } from "@sheetcraft/core/formula";
+import { isSingleLineLiteralContent } from "@sheetcraft/core/commands";
 import {
   getSheetContentExtent,
   measureSheetNonCellExtent,
@@ -69,13 +70,15 @@ function parseAddress(key: string): CellAddress | undefined {
   return Number.isInteger(row) && Number.isInteger(column) ? { row, column } : undefined;
 }
 
-export function isSingleLineLiteral(
-  content: CellContent | null | undefined,
-): content is Extract<CellContent, { kind: "literal" }> {
+// Fill, borders and text color do not alter the measured text or line metrics.
+// Unknown style keys must fall back to measuring every potentially affected cell.
+export function conditionalFormatsAffectRowHeight(sheet: Sheet): boolean {
   return (
-    content?.kind === "literal" &&
-    (typeof content.value !== "string" ||
-      (!content.fontRuns?.length && !/[\r\n\v\f\u0085\u2028\u2029]/u.test(content.value)))
+    sheet.conditionalFormats?.some(({ style }) =>
+      Object.keys(style).some(
+        (key) => !key.startsWith("fill") && !key.startsWith("border") && key !== "textColor",
+      ),
+    ) ?? false
   );
 }
 
@@ -142,7 +145,7 @@ function buildDisplay(
   const supportsSparseHeightCells =
     !hasTables &&
     !hasDuplicates &&
-    !hasConditionalFormats &&
+    !conditionalFormatsAffectRowHeight(options.sheet) &&
     getDefaultRowHeight(options.sheet) >= DEFAULT_ROW_HEIGHT;
 
   const prevCache = previous ? snapshotCache.get(previous) : undefined;
@@ -197,7 +200,7 @@ function buildDisplay(
         else formulaKeys.delete(key);
       }
       if (!heightCells) continue;
-      if (!cell || (!cell.style && !cell.namedStyle && isSingleLineLiteral(cell.content))) {
+      if (!cell || (!cell.style && !cell.namedStyle && isSingleLineLiteralContent(cell.content))) {
         heightCells.delete(key);
       } else {
         heightCells.set(key, cell);
@@ -215,7 +218,8 @@ function buildDisplay(
     formulaKeys = new Set<string>();
     for (const [key, cell] of rawCells) {
       const content = cell.content;
-      if (heightCells && !cell.style && !cell.namedStyle && isSingleLineLiteral(content)) continue;
+      if (heightCells && !cell.style && !cell.namedStyle && isSingleLineLiteralContent(content))
+        continue;
       if (heightCells) {
         heightCells.set(key, cell);
         // Avoid retaining a second large map on text- or format-heavy sheets.

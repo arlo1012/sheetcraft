@@ -154,6 +154,22 @@ describe("Sheet display snapshot", () => {
       },
     ];
     expect(check(6, 1000).size).toBe(1);
+
+    const rule = sheet.conditionalFormats[0]!;
+    sheet.conditionalFormats = [{ ...rule, style: { fillColor: "#FDE68A", textColor: "#AA0000" } }];
+    expect(check(7, 1).size).toBe(0);
+    setCellValue(other, a1, "one\ntwo");
+    expect(check(8, 1).size).toBe(1);
+    sheet.conditionalFormats = [
+      {
+        ...rule,
+        style: { numberFormat: { kind: "number", fractionDigits: 2 }, fillColor: "#FDE68A" },
+      },
+    ];
+    expect(check(9, 1000).size).toBe(1);
+    sheet.defaultRowHeight = 16;
+    sheet.conditionalFormats = [{ ...rule, style: { fillColor: "#FDE68A" } }];
+    expect(check(10, 1000).size).toBe(1000);
   });
 
   test("skips plain text and booleans but keeps line separators, font runs and styles", () => {

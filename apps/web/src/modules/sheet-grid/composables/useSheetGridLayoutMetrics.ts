@@ -36,6 +36,7 @@ import {
 import type { PageViewPaintState } from "../../sheet-rendering/page-view-types";
 import { createSheetRenderFrame } from "../../sheet-rendering/sheet-render-frame";
 import {
+  conditionalFormatsAffectRowHeight,
   getSnapshotFormulaAddresses,
   useSheetDisplaySnapshot,
   type SheetDisplaySnapshot,
@@ -471,16 +472,10 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
               (sheetDelta.changedWidthColumns.length > 0 || sheetDelta.changedCells.length > 0)))
         ) {
           // Conditional-format formulas are evaluated outside the cell dependency graph.
-          // A fill-only change cannot resize a row, but font and number formats can.
-          const changesText = sheet.conditionalFormats?.some(({ style }) =>
-            Object.keys(style).some(
-              (key) => !key.startsWith("fill") && !key.startsWith("border") && key !== "textColor",
-            ),
-          );
           const formulaAddresses =
             sheetDelta.changedFormulaCells ??
             (sheetDelta.changedCells.length ? getSnapshotFormulaAddresses(snapshot, 512) : []);
-          if (formulaAddresses && !changesText) {
+          if (formulaAddresses && !conditionalFormatsAffectRowHeight(sheet)) {
             delta = {
               changedCells: formulaAddresses.length
                 ? [...sheetDelta.changedCells, ...formulaAddresses]
@@ -494,7 +489,7 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
 
     const autoHeightInput: AutoRowHeightInput = {
       cells: snapshot.autoRowHeightCells,
-      getComputedValue: snapshot.evaluator.getComputedValue,
+      getComputedValue: snapshot.getComputedValue,
       formatPresentation: (address, cell, value) =>
         getCellValuePresentationForGrid(
           value,
