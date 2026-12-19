@@ -1340,6 +1340,7 @@ export const enUS = {
   extensions: {
     plugins: {
       title: "Selection plug-ins",
+      stale: "The preview expired or the selection changed. Preview again.",
       description:
         "Install a local JSON declaration. Access to 1–100 plain numbers is granted only when you run it. Plug-ins cannot run custom code or use the network.",
       pick: "Choose JSON file",

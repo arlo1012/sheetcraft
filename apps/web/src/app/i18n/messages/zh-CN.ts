@@ -1285,6 +1285,7 @@ export const zhCN = {
   extensions: {
     plugins: {
       title: "选区插件",
+      stale: "预览授权已过期或选区已变化，请重新预览。",
       description:
         "从本机安装声明式 JSON 插件，只在点击运行时读取 1–100 个普通数字。插件不能运行自定义代码或联网。",
       pick: "选择 JSON 文件",
