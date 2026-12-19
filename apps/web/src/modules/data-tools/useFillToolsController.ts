@@ -1,6 +1,6 @@
 import { readonly, ref, watch } from "vue";
 import { normalizeCellRange } from "@sheetcraft/core/coordinates";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import {
   assertFillDataValidation,
   createFlashFillCommand,
@@ -37,6 +37,7 @@ import type { FillNumberSequenceDraft, FillRankDraft } from "./fill-number-types
 import { parseFillSeriesDateStop } from "./fill-series-date";
 
 type Options = {
+  notify: WorkspaceNotifier;
   getWorkbook: () => Workbook;
   getSelection: () => { range: CellRange; address?: CellAddress };
   getGeneration: () => number;
@@ -263,19 +264,21 @@ export function useFillToolsController(options: Options) {
         ...(selection.address ? { anchor: selection.address } : {}),
       });
       if (!command.changes.length) {
-        void MessagePlugin.info(t("dataTools.fill.noChanges"));
+        options.notify("info", t("dataTools.fill.noChanges"));
         return;
       }
       assertFillDataValidation(workbook, command);
       if (!options.execute(command)) {
-        void MessagePlugin.warning(t("dataTools.fill.applyBlocked"));
+        options.notify("warning", t("dataTools.fill.applyBlocked"));
         return;
       }
-      void MessagePlugin.success(
+      options.notify(
+        "success",
         t("dataTools.fill.flashFillSuccess", { count: command.changes.length }),
       );
     } catch (cause) {
-      void MessagePlugin.warning(
+      options.notify(
+        "warning",
         cause instanceof DataFillError
           ? t(`dataTools.fill.errors.${cause.reason}`)
           : t("dataTools.fill.applyBlocked"),

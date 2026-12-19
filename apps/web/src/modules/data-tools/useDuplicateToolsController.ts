@@ -1,6 +1,6 @@
 import { ref, watch } from "vue";
 import { normalizeCellRange } from "@sheetcraft/core/coordinates";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import {
   createClearSheetDuplicateRulesCommand,
   createCountDuplicateValuesCommand,
@@ -18,6 +18,7 @@ import {
 import type { DuplicateToolDraft, DuplicateToolMode } from "./duplicate-tools-types";
 
 type Options = {
+  notify: WorkspaceNotifier;
   getWorkbook: () => Workbook;
   getSelection: () => { range: CellRange };
   getGeneration: () => number;
@@ -152,7 +153,7 @@ export function useDuplicateToolsController(options: Options) {
       );
       options.focusSheet();
     } catch {
-      void MessagePlugin.warning(t("dataTools.duplicates.invalidOperation"));
+      options.notify("warning", t("dataTools.duplicates.invalidOperation"));
     }
   }
 

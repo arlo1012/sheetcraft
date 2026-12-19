@@ -1,6 +1,6 @@
 import { canEditCell } from "@sheetcraft/core";
 import { computed, nextTick, ref, watch } from "vue";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import {
   createDefinedNamesFromSelectionCommand,
   createDeleteDefinedNameCommand,
@@ -37,6 +37,7 @@ export const formatNamedRangeReference = formatRangeReference;
 
 /** Formula tools share the editor draft and the workspace's command/history port. */
 export function useFormulaToolsController(options: {
+  notify: WorkspaceNotifier;
   getWorkbook: () => Workbook;
   getGeneration: () => number;
   getRevision?: () => number;
@@ -154,7 +155,7 @@ export function useFormulaToolsController(options: {
     }
     const edit = insertFormulaFunction(session.state.draft, session.state.selection, name);
     if (!edit) {
-      void MessagePlugin.warning(t("workspace.formulaInsertionUnavailable"));
+      options.notify("warning", t("workspace.formulaInsertionUnavailable"));
       focusFormulaBar();
       return;
     }
@@ -173,7 +174,7 @@ export function useFormulaToolsController(options: {
       return;
     }
     if (session.state.active && session.state.draft !== session.state.source) {
-      void MessagePlugin.warning(t("workspace.formulaInsertionUnavailable"));
+      options.notify("warning", t("workspace.formulaInsertionUnavailable"));
       return;
     }
     const range = findAutoSumRange(
@@ -208,16 +209,16 @@ export function useFormulaToolsController(options: {
     try {
       const command = createUpsertDefinedNameCommand(options.getWorkbook(), draft);
       if (!options.execute(command)) return;
-      void MessagePlugin.success(t("workspace.nameSaved", { name: draft.name }));
+      options.notify("success", t("workspace.nameSaved", { name: draft.name }));
       onSaved?.(command.definition.id);
     } catch {
-      void MessagePlugin.warning(t("workspace.nameInvalid"));
+      options.notify("warning", t("workspace.nameInvalid"));
     }
   }
 
   function deleteName(id: string): void {
     if (options.execute(createDeleteDefinedNameCommand(options.getWorkbook(), id))) {
-      void MessagePlugin.success(t("workspace.nameDeleted"));
+      options.notify("success", t("workspace.nameDeleted"));
     }
   }
 
@@ -236,12 +237,13 @@ export function useFormulaToolsController(options: {
         evaluator: options.getSheetEvaluator(),
       });
       if (options.execute(command)) {
-        void MessagePlugin.success(
+        options.notify(
+          "success",
           t("formulaTools.namesCreated", { count: command.changes.length }),
         );
       }
     } catch {
-      void MessagePlugin.warning(t("formulaTools.namesNotCreated"));
+      options.notify("warning", t("formulaTools.namesNotCreated"));
     }
   }
 
@@ -257,7 +259,7 @@ export function useFormulaToolsController(options: {
     if (options.isBusy() || session.state.composing) return;
     options.recalculate();
     focusFormulaBar();
-    void MessagePlugin.success(t("workspace.recalculated"));
+    options.notify("success", t("workspace.recalculated"));
   }
 
   function tracePrecedents(): void {

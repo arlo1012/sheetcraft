@@ -12,7 +12,6 @@ import type {
   SheetTable,
   Workbook,
 } from "@sheetcraft/core/workbook";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
 import { useAttachmentActions } from "../../modules/attachments/useAttachmentActions";
 import type { DiagramWorkspace } from "../../shared/attachments/useDiagramActions";
 import { useCameraActions } from "../../modules/camera/useCameraActions";
@@ -36,7 +35,7 @@ import { useRangeReferencePicker } from "../../shared/range-reference/useRangeRe
 import type { WorkspaceRuntime } from "../../shared/runtime/workspace-runtime";
 
 type WorkspacePivotAndObjectsOptions = {
-  runtime?: WorkspaceRuntime;
+  runtime: WorkspaceRuntime;
   getWorkbook: () => Workbook;
   getActiveSheet: () => Sheet;
   getActiveAddress: () => CellAddress;
@@ -114,7 +113,8 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
       void nextTick(() => options.navigateToCell({ row: 0, column: 0 }));
     },
     onDetailsError: (reason) => {
-      void MessagePlugin.error(
+      options.runtime.notify(
+        "error",
         t(
           reason === "cache"
             ? "pivot.detailsNeedRefresh"
@@ -125,7 +125,7 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
       );
     },
     onError: () => {
-      void MessagePlugin.error(t("pivot.refreshFailed"));
+      options.runtime.notify("error", t("pivot.refreshFailed"));
     },
   });
   const {
@@ -139,13 +139,13 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     return pivotActions.selected();
   });
   const pivotFieldsVisible = ref(false);
-  options.runtime?.coordinator.registerPane("pivotFields", () => {
+  options.runtime.coordinator.registerPane("pivotFields", () => {
     pivotFieldsVisible.value = false;
   });
   watch(
     pivotFieldsVisible,
     (visible) => {
-      if (visible) options.runtime?.coordinator.notifyPaneOpened("pivotFields");
+      if (visible) options.runtime.coordinator.notifyPaneOpened("pivotFields");
     },
     { flush: "sync" },
   );
@@ -186,7 +186,7 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     flush: options.flushCellEdit,
     execute: options.executeCommand,
     onError: () => {
-      void MessagePlugin.error(t("pivot.groupFailed"));
+      options.runtime.notify("error", t("pivot.groupFailed"));
     },
   });
   const { draft: pivotGroupingDraft } = pivotGrouping;
@@ -282,7 +282,7 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     execute: options.executeCommand,
     onInserted: options.selectDrawing,
     onError: () => {
-      void MessagePlugin.error(t("attachment.failed"));
+      options.runtime.notify("error", t("attachment.failed"));
     },
   });
   const {

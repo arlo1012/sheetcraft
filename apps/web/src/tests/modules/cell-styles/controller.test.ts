@@ -21,6 +21,7 @@ function fixture() {
       setup() {
         workspace = useSpreadsheetWorkspaceController({ idFactory: createSequentialIdFactory() });
         styles = useCellStylesController({
+          notify: () => {},
           getWorkbook: () => workspace.session.workbook,
           getSheet: () => workspace.activeSheet.value,
           getAddress: () => workspace.activeAddress.value,

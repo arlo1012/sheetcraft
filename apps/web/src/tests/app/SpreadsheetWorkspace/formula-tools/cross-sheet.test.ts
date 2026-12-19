@@ -1,6 +1,6 @@
 import { flushPromises } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { getCellContent } from "@sheetcraft/core/workbook";
 import WorkbookFormulaBar from "../../../../modules/workbook/components/WorkbookFormulaBar.vue";
 import WorkbookStatusBar from "../../../../modules/workbook/components/WorkbookStatusBar.vue";
@@ -15,6 +15,20 @@ import {
 registerFormulaToolsCleanup();
 
 describe("SpreadsheetWorkspace cross-sheet formula authoring", () => {
+  test("routes feedback to the active host without replacing the workspace", async () => {
+    const wrapper = await mountFormulaToolsWorkspace(createFormulaToolsStore().store);
+    const first = vi.fn();
+    const next = vi.fn();
+    await wrapper.setProps({ notify: first });
+    const toolbar = await selectFormulas(wrapper);
+    const recalculate = toolbar.get('[aria-label="Recalculate"]');
+    await recalculate.trigger("click");
+    await wrapper.setProps({ notify: next });
+    await recalculate.trigger("click");
+    expect(first).toHaveBeenCalledExactlyOnceWith("success", "Workbook recalculated.");
+    expect(next).toHaveBeenCalledExactlyOnceWith("success", "Workbook recalculated.");
+  });
+
   test("keeps an unfinished formula-bar draft when recalculating", async () => {
     const wrapper = await mountFormulaToolsWorkspace(createFormulaToolsStore().store);
     const formula = wrapper.findComponent(WorkbookFormulaBar);

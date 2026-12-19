@@ -6,7 +6,6 @@ import {
   executeWorkbookCommand,
   undoWorkbookCommand,
 } from "@sheetcraft/core/history";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { datePartsToExcelSerial } from "@sheetcraft/core/formula";
 import { createSheet, getActiveSheet, getCellValue, setCellValue } from "@sheetcraft/core/workbook";
@@ -18,12 +17,14 @@ function fixture(blocked = false) {
   const session = reactive(createWorkbookSession({ idFactory: createSequentialIdFactory() }));
   const sheet = getActiveSheet(session.workbook);
   const generation = ref(0);
+  const notify = vi.fn();
   const selection = { range: { start: { row: 0, column: 0 }, end: { row: 2, column: 0 } } };
   let controller!: ReturnType<typeof useFillToolsController>;
   const wrapper = mount(
     defineComponent({
       setup() {
         controller = useFillToolsController({
+          notify,
           getWorkbook: () => session.workbook,
           getSelection: () => selection,
           getGeneration: () => generation.value,
@@ -38,7 +39,7 @@ function fixture(blocked = false) {
     { global: { plugins: [createAppI18n("en-US")] } },
   );
   wrappers.push(wrapper);
-  return { session, sheet, selection, generation, controller };
+  return { session, sheet, selection, generation, controller, notify };
 }
 describe("fill tools controller", () => {
   test("fills the captured range and undoes the operation together", () => {
@@ -427,7 +428,6 @@ describe("Flash Fill controller", () => {
     return f;
   }
   test("fills from examples and keeps the complete result in a single undo step", () => {
-    const success = vi.spyOn(MessagePlugin, "success").mockResolvedValue({ close: vi.fn() });
     const f = flashFixture();
     f.controller.flashFill();
     expect([0, 1, 2].map((row) => getCellValue(f.sheet, { row, column: 1 }))).toEqual([
@@ -435,13 +435,12 @@ describe("Flash Fill controller", () => {
       "bob",
       "carol",
     ]);
-    expect(success).toHaveBeenCalled();
+    expect(f.notify).toHaveBeenCalledExactlyOnceWith("success", expect.any(String));
     expect(f.session.history.undoStack).toHaveLength(1);
     undoWorkbookCommand(f.session);
     expect(getCellValue(getActiveSheet(f.session.workbook), { row: 1, column: 1 })).toBeNull();
   });
   test("reports missing examples and validation failures without partial writes", () => {
-    const warning = vi.spyOn(MessagePlugin, "warning").mockResolvedValue({ close: vi.fn() });
     const f = flashFixture();
     f.sheet.dataValidations = [
       {
@@ -454,11 +453,11 @@ describe("Flash Fill controller", () => {
       },
     ];
     f.controller.flashFill();
-    expect(warning).toHaveBeenLastCalledWith(expect.stringContaining("validation"));
+    expect(f.notify).toHaveBeenLastCalledWith("warning", expect.stringContaining("validation"));
     expect(getCellValue(f.sheet, { row: 1, column: 1 })).toBeNull();
     setCellValue(f.sheet, { row: 0, column: 1 }, null);
     f.controller.flashFill();
-    expect(warning).toHaveBeenLastCalledWith(expect.stringContaining("example"));
+    expect(f.notify).toHaveBeenLastCalledWith("warning", expect.stringContaining("example"));
     expect(f.session.history.undoStack).toHaveLength(0);
   });
 });

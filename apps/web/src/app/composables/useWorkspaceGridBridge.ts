@@ -10,7 +10,7 @@ import { DEFAULT_SHEET_PAGE_SETUP } from "@sheetcraft/core/page-setup";
 import type { SheetDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { CellStylePatch } from "@sheetcraft/core/style";
 import { createWorkbookEvaluator, type SheetDimensionAxis } from "@sheetcraft/core/workbook";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import type { useDataToolsController } from "../../modules/data-tools/useDataToolsController";
 import type { useFormulaToolsController } from "../../modules/formula-tools/useFormulaToolsController";
 import type { useHyperlinksController } from "../../modules/hyperlinks/useHyperlinksController";
@@ -58,6 +58,7 @@ import { useWorkspaceKeyboardShortcuts } from "./useWorkspaceKeyboardShortcuts";
 import type { MessageKey } from "../../shared/i18n";
 
 type WorkspaceGridBridgeOptions = {
+  notify: WorkspaceNotifier;
   controller: ReturnType<typeof useSpreadsheetWorkspaceController>;
   viewState: ReturnType<typeof useWorkspaceViewState>;
   cellEditSession: ReturnType<typeof useCellEditSession>;
@@ -231,7 +232,7 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
   function createDefinedNameFromNameBox(rawName: string): void {
     const name = rawName.trim();
     if (!name || !isDefinedNameValid(name)) {
-      void MessagePlugin.warning(t("nameBox.invalidName"));
+      options.notify("warning", t("nameBox.invalidName"));
       return;
     }
     const sheet = activeSheet.value;
@@ -245,10 +246,10 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
         "formulas.names",
       );
       if (executed) {
-        void MessagePlugin.success(t("nameBox.created", { name }));
+        options.notify("success", t("nameBox.created", { name }));
       }
     } catch {
-      void MessagePlugin.warning(t("nameBox.invalidName"));
+      options.notify("warning", t("nameBox.invalidName"));
     }
     controller.focusCellEditor();
   }
@@ -274,7 +275,7 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
     flushPendingEdits: () => cellEditSession.finish(),
     execute: controller.executeCommand,
     onError: () => {
-      void MessagePlugin.warning(t("axisMenu.operationFailed"));
+      options.notify("warning", t("axisMenu.operationFailed"));
     },
   });
 
@@ -283,7 +284,7 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
     flushPendingEdits: () => cellEditSession.finish(),
     execute: controller.executeCommand,
     onError: () => {
-      void MessagePlugin.warning(t("axisMenu.operationFailed"));
+      options.notify("warning", t("axisMenu.operationFailed"));
     },
   });
 
@@ -307,7 +308,7 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
     cells: cellOperationActions,
     focus: controller.focusCellEditor,
     onError: () => {
-      void MessagePlugin.warning(t("axisMenu.operationFailed"));
+      options.notify("warning", t("axisMenu.operationFailed"));
     },
     applyFilter: controller.applyFilter,
     runExisting: ({ action, range }) => {
@@ -411,7 +412,8 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
   }
 
   function onFillFeedback(event: GridFillFeedback): void {
-    void MessagePlugin.warning(
+    options.notify(
+      "warning",
       t(
         event === "pivotResultProtected"
           ? "pivot.resultProtected"
@@ -442,6 +444,7 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
 
   const { onWorkspaceShapeTextOutsideAction, onWorkspaceNativeTextCopy, onWorkspaceKeydown } =
     useWorkspaceKeyboardShortcuts({
+      notify: options.notify,
       getWorkbook: () => session.workbook,
       getActiveSheet: () => activeSheet.value,
       getActiveAddress: () => activeAddress.value,

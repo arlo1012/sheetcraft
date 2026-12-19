@@ -8,7 +8,7 @@ import {
 } from "@sheetcraft/core/shape-group";
 import type { EquationRootEditSource } from "../../modules/sheet-drawings/equation/useEquationEditSession";
 import type { CellAddress, Sheet, Workbook } from "@sheetcraft/core/workbook";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import type ChartFormatPaneType from "../../modules/charts/components/ChartFormatPane.vue";
 import {
   resolveSymbolShortcut,
@@ -42,6 +42,7 @@ type PicturePaneHistoryLease = {
 };
 
 type WorkspaceKeyboardShortcutsOptions = {
+  notify: WorkspaceNotifier;
   getWorkbook: () => Workbook;
   getActiveSheet: () => Sheet;
   getActiveAddress: () => CellAddress;
@@ -539,7 +540,7 @@ export function useWorkspaceKeyboardShortcuts(options: WorkspaceKeyboardShortcut
               );
           })
           .catch(() => {
-            void MessagePlugin.warning(t("workspace.cellEditUnavailable"));
+            options.notify("warning", t("workspace.cellEditUnavailable"));
           });
         return;
       }

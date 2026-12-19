@@ -1,5 +1,5 @@
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from "vue";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import {
   createApplyTableStyleToRangeCommand,
   createCreateTableCommand,
@@ -84,6 +84,7 @@ type CalculatedColumnTarget = DialogTarget & {
 };
 
 export function useTableStylesController(options: {
+  notify: WorkspaceNotifier;
   getWorkbook: () => Workbook;
   getSheet: () => Sheet;
   getAddress: () => CellAddress;
@@ -228,7 +229,7 @@ export function useTableStylesController(options: {
     try {
       if (options.execute(command)) return true;
       error.value = t(failureMessage);
-      if (!modalOpen.value) void MessagePlugin.warning(error.value);
+      if (!modalOpen.value) options.notify("warning", error.value);
       return false;
     } catch (cause) {
       const field = cause instanceof WorkbookDomainError ? cause.data.details?.field : undefined;
@@ -246,7 +247,7 @@ export function useTableStylesController(options: {
               ? "tables.overlap"
               : failureMessage,
       );
-      if (!modalOpen.value) void MessagePlugin.warning(error.value);
+      if (!modalOpen.value) options.notify("warning", error.value);
       return false;
     }
   }

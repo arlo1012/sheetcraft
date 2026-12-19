@@ -61,6 +61,7 @@ function fixture() {
       defineComponent({
         setup() {
           controller = useDataToolsController({
+            notify: () => {},
             getWorkbook: () => session.workbook,
             getSelection: () => selection,
             getSheetEvaluator: () => createWorkbookEvaluator(session.workbook, sheet.id),

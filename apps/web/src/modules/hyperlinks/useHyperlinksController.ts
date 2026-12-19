@@ -1,6 +1,6 @@
 import { canUseSheetPermission } from "@sheetcraft/core";
 import { computed, nextTick, ref, shallowRef, watch } from "vue";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import { formatCellContentForInput } from "@sheetcraft/core/input";
 import {
   createSetCellHyperlinkCommand,
@@ -40,6 +40,7 @@ type HyperlinkDialogTarget = {
 };
 
 export function useHyperlinksController(options: {
+  notify: WorkspaceNotifier;
   getWorkbook: () => Workbook;
   getSheet: () => Sheet;
   getAddress: () => CellAddress;
@@ -220,7 +221,7 @@ export function useHyperlinksController(options: {
     } catch {
       /* Give the same feedback for a refused or failed command. */
     }
-    void MessagePlugin.error(t("hyperlinks.failed"));
+    options.notify("error", t("hyperlinks.failed"));
   }
   function remove(target = dialog.value): void {
     if (!target || !isCurrent(target) || options.isBusy()) return;
@@ -245,7 +246,7 @@ export function useHyperlinksController(options: {
     const link = getCellHyperlink(sheet, address);
     if (!link) return;
     if (!validTarget(link.target, sheet.id)) {
-      void MessagePlugin.warning(t("hyperlinks.unavailableTarget"));
+      options.notify("warning", t("hyperlinks.unavailableTarget"));
       return;
     }
     if (link.target.startsWith("#")) {

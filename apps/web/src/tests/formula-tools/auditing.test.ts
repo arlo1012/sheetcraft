@@ -231,6 +231,7 @@ describe("useFormulaToolsController auditing contract", () => {
       defineComponent({
         setup() {
           controller = useFormulaToolsController({
+            notify: () => {},
             getWorkbook: () => workbook,
             getGeneration: () => 0,
             getSelection: () => ({
@@ -397,6 +398,7 @@ function mountWatchWindowLayouts() {
     defineComponent({
       setup() {
         const controller = useFormulaToolsController({
+          notify: () => {},
           getWorkbook: () => workbook.value,
           getGeneration: () => generation.value,
           getSelection: () => ({ address, range: { start: address, end: address } }),

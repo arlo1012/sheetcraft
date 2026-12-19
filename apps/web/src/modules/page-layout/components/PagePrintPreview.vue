@@ -3,7 +3,7 @@ import { UnsupportedPictureDocumentError } from "../../sheet-images/picture-docu
 import { getPrintPictureAssetIds } from "../page-print-pictures";
 import { computed, nextTick, onBeforeUnmount, ref, toRaw, watch } from "vue";
 import { Dialog as TDialog } from "tdesign-vue-next/es/dialog";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import { useWorkspaceNotifier } from "../../../shared/tdesign/feedback";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { InputNumber } from "tdesign-vue-next/es/input-number";
 import { Radio, RadioGroup } from "tdesign-vue-next/es/radio";
@@ -57,6 +57,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ "update:visible": [value: boolean]; pageSetup: [] }>();
 const { t } = useAppI18n();
+const notify = useWorkspaceNotifier();
 const selected = ref(0);
 const scope = ref<"sheet" | "selection" | "workbook">("sheet");
 const zoom = ref(60);
@@ -407,7 +408,7 @@ async function print(): Promise<void> {
   if (busy.value || !canOutput.value) return;
   const printWindow = window.open("", "_blank");
   if (!printWindow) {
-    void MessagePlugin.error(t("pagePrint.popupBlocked"));
+    notify("error", t("pagePrint.popupBlocked"));
     return;
   }
   printing.value = true;
@@ -459,7 +460,7 @@ async function print(): Promise<void> {
   } catch (error) {
     printWindow.close();
     const detail = error instanceof Error ? error.message : String(error);
-    void MessagePlugin.error(`${t("pagePrint.failed")} ${detail}`);
+    notify("error", `${t("pagePrint.failed")} ${detail}`);
   } finally {
     printing.value = false;
   }
@@ -482,7 +483,7 @@ async function exportPdf(): Promise<void> {
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    void MessagePlugin.error(`${t("pagePrint.pdfExportFailed")} ${detail}`);
+    notify("error", `${t("pagePrint.pdfExportFailed")} ${detail}`);
   } finally {
     exportingPdf.value = false;
   }

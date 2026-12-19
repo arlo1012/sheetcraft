@@ -8,7 +8,7 @@ import {
   type Sheet,
   type Workbook,
 } from "@sheetcraft/core/workbook";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import type { CaptureShape } from "../../modules/insert-tools/capture-region";
 import { captureScreen } from "../../modules/insert-tools/captureScreen";
 import {
@@ -22,6 +22,7 @@ import type { MessageKey } from "../../shared/i18n";
 type CellEditSession = ReturnType<typeof useCellEditSession>;
 
 type WorkspaceInsertCaptureOptions = {
+  notify: WorkspaceNotifier;
   getWorkbook: () => Workbook;
   getActiveSheet: () => Sheet;
   getWorkbookGeneration: () => number;
@@ -161,7 +162,7 @@ export function useWorkspaceInsertCapture(options: WorkspaceInsertCaptureOptions
         : options.getActiveCellInput()
       ).startsWith("=") && !isTextCellNumberFormat(getCellStyle(sheet, address)?.numberFormat);
     if (symbol.fontFamily && !formula && !canUseSheetPermission(sheet, "formatCells")) {
-      void MessagePlugin.warning(options.t("workspace.cellEditUnavailable"));
+      options.notify("warning", options.t("workspace.cellEditUnavailable"));
       return false;
     }
     if (
@@ -279,7 +280,7 @@ export function useWorkspaceInsertCapture(options: WorkspaceInsertCaptureOptions
       else if (direct) screenCapture.value = undefined;
     } catch {
       if (screenCapture.value === target)
-        void MessagePlugin.error(options.t("drawing.captureFailed"));
+        options.notify("error", options.t("drawing.captureFailed"));
     } finally {
       if (requestingCapture.value === target) requestingCapture.value = undefined;
       if (preparingFrame.value === target) preparingFrame.value = undefined;

@@ -1,5 +1,5 @@
 import { computed, nextTick, ref, shallowRef, watch } from "vue";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import {
   createApplyCellStyleCommand,
   createSetWorkbookCellStylesCommand,
@@ -32,6 +32,7 @@ export type CellStyleDraft = {
 };
 
 export function useCellStylesController(options: {
+  notify: WorkspaceNotifier;
   getWorkbook: () => Workbook;
   getSheet: () => Sheet;
   getAddress: () => CellAddress;
@@ -77,7 +78,7 @@ export function useCellStylesController(options: {
     error.value = "";
     if (!options.isBusy() && options.finishEditing()) return true;
     setError("finishEditing");
-    if (!modalOpen.value) void MessagePlugin.warning(error.value);
+    if (!modalOpen.value) options.notify("warning", error.value);
     return false;
   }
 
@@ -87,7 +88,7 @@ export function useCellStylesController(options: {
       return true;
     } catch {
       setError("failed");
-      if (!modalOpen.value) void MessagePlugin.warning(error.value);
+      if (!modalOpen.value) options.notify("warning", error.value);
       return false;
     }
   }

@@ -26,6 +26,7 @@ function fixture() {
   selectSheet("first");
   function setup() {
     const dataTools = useDataToolsController({
+      notify: () => {},
       getWorkbook,
       getSelection: () => ({ address: range.start, range }),
       getSheetEvaluator: () =>

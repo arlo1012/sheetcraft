@@ -30,6 +30,7 @@ function fixture(groups: SheetOutlineGroup[]) {
     defineComponent({
       setup() {
         controller = useDataToolsController({
+          notify: () => {},
           getWorkbook: () => session.workbook,
           getSelection: () => selection,
           getSheetEvaluator: () => createSheetEvaluator(getActiveSheet(session.workbook)),

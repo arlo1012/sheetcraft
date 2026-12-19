@@ -4,7 +4,7 @@ import { Check, Trash2 } from "lucide-vue-next";
 import { Button as TButton } from "tdesign-vue-next/es/button";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Textarea as TTextarea } from "tdesign-vue-next/es/textarea";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import { useWorkspaceNotifier } from "../../../shared/tdesign/feedback";
 import { useAppI18n } from "../../../shared/i18n";
 import OptionList from "../../../shared/option-list/OptionList.vue";
 import { createBrowserIdFactory } from "../../../shared/runtime/browser-id-factory";
@@ -18,6 +18,7 @@ import {
 const props = defineProps<{ initialOrder?: readonly string[] }>();
 const emit = defineEmits<{ close: []; apply: [values: string[]] }>();
 const { t } = useAppI18n();
+const notify = useWorkspaceNotifier();
 const createId = createBrowserIdFactory();
 const NEW_LIST_ID = "builtin:new";
 const customLists = ref(readCustomSortLists());
@@ -101,7 +102,7 @@ function apply(): void {
     originalLists !== JSON.stringify(customLists.value) &&
     !writeCustomSortLists(customLists.value)
   ) {
-    void MessagePlugin.warning(t("dataTools.customSort.storageUnavailable"));
+    notify("warning", t("dataTools.customSort.storageUnavailable"));
   }
   emit("apply", [...values]);
 }

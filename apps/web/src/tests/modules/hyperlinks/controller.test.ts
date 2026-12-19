@@ -34,6 +34,7 @@ function fixture() {
     defineComponent({
       setup() {
         links = useHyperlinksController({
+          notify: () => {},
           getWorkbook: () => workbook,
           getSheet: () => sheet,
           getAddress: () => ({ row: 0, column: 0 }),

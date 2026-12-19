@@ -16,7 +16,7 @@ import {
   type Sheet,
   type Workbook,
 } from "@sheetcraft/core/workbook";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import {
   ChartClipboardSourceError,
   planChartClipboardSourceForTarget,
@@ -36,6 +36,7 @@ import { ensureCellFontResource } from "../../shared/cell-text/font-resources";
 import type { MessageKey } from "../../shared/i18n";
 
 type WorkspaceShapeClipboardOptions = {
+  notify: WorkspaceNotifier;
   getWorkbook: () => Workbook;
   getActiveSheet: () => Sheet;
   getActiveAddress: () => CellAddress;
@@ -173,7 +174,8 @@ export function useWorkspaceShapeClipboard(options: WorkspaceShapeClipboardOptio
     onFeedback: (reason: ShapeClipboardFailure) => {
       const owningGroup =
         reason === "unsupported-group-scene" || reason === "unsupported-owner-effects";
-      void MessagePlugin.warning(
+      options.notify(
+        "warning",
         locale.value === "zh-CN"
           ? owningGroup
             ? "此成员继承组的三维场景或组合效果。请复制所属组以保留完整外观。"

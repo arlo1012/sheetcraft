@@ -29,6 +29,7 @@ function mountController(
     defineComponent({
       setup() {
         controller = useDataToolsController({
+          notify: () => {},
           getWorkbook: () => session.workbook,
           getSelection: () => ({ address: range.start, range }),
           getSheetEvaluator: () => createWorkbookEvaluator(session.workbook, sheet.id),

@@ -17,7 +17,8 @@ import {
   createSetWorkbookWatermarkPresetsCommand,
 } from "@sheetcraft/core/commands";
 import { formatCellAddress } from "@sheetcraft/core/coordinates";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../shared/runtime/workspace-runtime";
+import { notifyWithTDesign } from "../shared/tdesign/feedback";
 import { useAppI18n } from "../shared/i18n";
 import type { ImageAssetStore } from "../shared/image-assets/imageAssetStore";
 import { useImageAssetUrls } from "../shared/image-assets/useImageAssetUrls";
@@ -87,6 +88,7 @@ const CsvImportDialog = defineAsyncComponent(
 );
 
 const props = defineProps<{
+  notify?: WorkspaceNotifier;
   workbookStore?: WorkbookStore;
   imageAssetStore?: ImageAssetStore;
 }>();
@@ -102,11 +104,9 @@ const {
   workbookStore: props.workbookStore,
   imageAssetStore: props.imageAssetStore,
   isFileBusy: () => fileBusy.value || xlsxBusy.value || csvBusy.value,
-  notify: (level, message) => {
-    void MessagePlugin[level](message);
-  },
+  notify: (level, message) => (props.notify ?? notifyWithTDesign)(level, message),
 });
-const { isBusy: isWorkspaceBusy } = workspaceRuntime;
+const { isBusy: isWorkspaceBusy, notify } = workspaceRuntime;
 const { error: saveError } = persistence;
 const {
   session,
@@ -178,6 +178,7 @@ const {
 } = viewState;
 
 const hyperlinkActions = useHyperlinksController({
+  notify,
   getWorkbook: () => session.workbook,
   getSheet: () => activeSheet.value,
   getAddress: () => activeAddress.value,
@@ -233,7 +234,7 @@ const textActions = {
 const textReview = useTextReviewExtension({
   ...textActions,
   t,
-  notifyError: (message) => workspaceRuntime.notify("error", message),
+  notifyError: (message) => notify("error", message),
   focus: focusCellEditor,
 });
 
@@ -246,6 +247,7 @@ const wordProofreading = useWordProofreading({
 });
 
 const cellStyleActions = useCellStylesController({
+  notify,
   getWorkbook: () => session.workbook,
   getSheet: () => activeSheet.value,
   getAddress: () => activeAddress.value,
@@ -259,6 +261,7 @@ const cellStyleActions = useCellStylesController({
 });
 
 const tableActions = useTableStylesController({
+  notify,
   getWorkbook: () => session.workbook,
   getSheet: () => activeSheet.value,
   getAddress: () => activeAddress.value,
@@ -313,7 +316,7 @@ watch(pageLayout.watermarkVisible, (visible) => {
   if (!visible) decorations.cancelWatermark();
 });
 watch(decorations.feedback, (feedback) => {
-  if (feedback) void MessagePlugin.error(t(`pageDecoration.${feedback}`));
+  if (feedback) notify("error", t(`pageDecoration.${feedback}`));
 });
 
 const {
@@ -464,6 +467,7 @@ watch(workbookGeneration, () => {
 });
 
 const insertCapture = useWorkspaceInsertCapture({
+  notify,
   getWorkbook: () => session.workbook,
   getActiveSheet: () => activeSheet.value,
   getWorkbookGeneration: () => workbookGeneration.value,
@@ -548,12 +552,12 @@ watch(xlsxActions.feedback, (next) => {
   if (next.error) {
     viewState.encryptDocumentVisible.value = false;
   } else {
-    void MessagePlugin.success(t(next.key));
+    notify("success", t(next.key));
   }
 });
 watch(csvActions.feedback, (next) => {
   if (next && !next.error) {
-    void MessagePlugin.success(t(next.key));
+    notify("success", t(next.key));
   }
 });
 
@@ -649,6 +653,7 @@ workspaceRuntime.coordinator.registerEditParticipant({
 });
 
 const shapeClipboardController = useWorkspaceShapeClipboard({
+  notify,
   getWorkbook: () => session.workbook,
   getActiveSheet: () => activeSheet.value,
   getActiveAddress: () => activeAddress.value,
@@ -698,7 +703,7 @@ const pictureAssetTools = usePictureAssetTools({
   isBusy: () => isWorkspaceBusy() || imageActions.busy.value,
   execute: executeCommand,
   feedback: (key, error) => {
-    void (error ? MessagePlugin.error(t(key)) : MessagePlugin.success(t(key)));
+    notify(error ? "error" : "success", t(key));
   },
 });
 const imageBusy = computed(() => imageActions.busy.value || pictureAssetTools.busy.value);
@@ -779,6 +784,7 @@ watch(
 );
 
 const formulaTools = useFormulaToolsController({
+  notify,
   getWorkbook: () => session.workbook,
   getGeneration: () => workbookGeneration.value,
   getRevision: () => workbookRevision.value,
@@ -799,6 +805,7 @@ const formulaTools = useFormulaToolsController({
 });
 
 const dataTools = useDataToolsController({
+  notify,
   getWorkbook: () => session.workbook,
   getSelection: () => ({
     address: activeAddress.value,
@@ -979,6 +986,7 @@ const inertState = useWorkspaceInertState({
 provide(workbookThemeKey, inertState.workbookTheme);
 
 const gridBridge = useWorkspaceGridBridge({
+  notify,
   controller,
   viewState,
   cellEditSession,
@@ -1085,7 +1093,7 @@ const layout = useWorkspaceLayout({
     !hasPendingEdits() &&
     !workspaceRuntime.coordinator.hasActiveEdit() &&
     !selectionDragging.value,
-  notify: (reason) => workspaceRuntime.notify("warning", t(`extensions.layout.${reason}`)),
+  notify: (reason) => notify("warning", t(`extensions.layout.${reason}`)),
 });
 const compact = layout.current;
 function resetLayout() {
@@ -1129,7 +1137,7 @@ function closeWorkspaceTool() {
 }
 function toolUnavailable() {
   closeWorkspaceTool();
-  workspaceRuntime.notify("warning", t("extensions.unavailable"));
+  notify("warning", t("extensions.unavailable"));
 }
 defineExpose({ extensions });
 </script>

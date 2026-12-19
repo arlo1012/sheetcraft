@@ -1,5 +1,4 @@
 import { computed, ref } from "vue";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
 import { createMultiKeySortSheetRangeCommand } from "@sheetcraft/core/commands";
 import type { SortDraft, SortInitial, SortLevel } from "./data-tools-types";
 import { getSortColorColumns } from "./sort-color-options";
@@ -65,7 +64,7 @@ export function useSortController(
     }
     sortSettings.set(sortRangeKey(target), cloneSortInitial(settings));
     if (!writeSortSettings(options.getWorkbook().id, target, settings)) {
-      void MessagePlugin.warning(targetContext.t("dataTools.sort.storageUnavailable"));
+      options.notify("warning", targetContext.t("dataTools.sort.storageUnavailable"));
     }
   }
 

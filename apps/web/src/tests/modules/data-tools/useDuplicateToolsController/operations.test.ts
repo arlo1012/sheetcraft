@@ -26,6 +26,7 @@ function fixture() {
     defineComponent({
       setup() {
         controller = useDuplicateToolsController({
+          notify: () => {},
           getWorkbook: () => session.workbook,
           getSelection: () => selection,
           getGeneration: () => 0,

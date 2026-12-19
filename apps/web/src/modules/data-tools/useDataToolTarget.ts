@@ -1,6 +1,6 @@
 import { canUseSheetPermission } from "@sheetcraft/core/protection";
 import { computed } from "vue";
-import { MessagePlugin } from "tdesign-vue-next/es/message";
+import type { WorkspaceNotifier } from "../../shared/runtime/workspace-runtime";
 import type { WorkbookCommand } from "@sheetcraft/core/commands";
 import { resolveDataRange } from "@sheetcraft/core/data-range";
 import { WorkbookDomainError } from "@sheetcraft/core/errors";
@@ -19,6 +19,7 @@ import type { OutlineSelection } from "./outline-selection";
 export type DataToolTarget = DataToolRangeSnapshot & { permission?: "sort" | "autoFilter" };
 
 export type DataToolControllerOptions = {
+  notify: WorkspaceNotifier;
   getWorkbook: () => Workbook;
   getSelection: () => OutlineSelection & { address: CellAddress };
   getSheetEvaluator: () => SheetEvaluator;
@@ -73,7 +74,7 @@ export function useDataToolTarget(options: DataToolControllerOptions) {
   });
 
   function error(message = t("dataTools.common.operationFailed")): void {
-    void MessagePlugin.warning(message);
+    options.notify("warning", message);
   }
 
   function capture(

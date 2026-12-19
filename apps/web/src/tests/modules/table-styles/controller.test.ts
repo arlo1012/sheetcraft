@@ -25,6 +25,7 @@ function fixture(populated = true) {
       setup() {
         workspace = useSpreadsheetWorkspaceController({ idFactory: createSequentialIdFactory() });
         tables = useTableStylesController({
+          notify: () => {},
           getWorkbook: () => workspace.session.workbook,
           getSheet: () => workspace.activeSheet.value,
           getAddress: () => workspace.activeAddress.value,

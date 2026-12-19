@@ -38,6 +38,7 @@ function fixture() {
       setup() {
         workspace = useSpreadsheetWorkspaceController({ idFactory: createSequentialIdFactory() });
         tables = useTableStylesController({
+          notify: () => {},
           getWorkbook: () => workbookOverride ?? workspace.session.workbook,
           getSheet: () => workspace.activeSheet.value,
           getAddress: () => workspace.activeAddress.value,
