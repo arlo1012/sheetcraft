@@ -10,8 +10,6 @@ import type {
   CellStylePatch,
 } from "@sheetcraft/core/style";
 import type { SelectionCellStyleState } from "@sheetcraft/core/style-state";
-import type { InputNumberValue } from "tdesign-vue-next/es/input-number/type";
-import type { SelectValue } from "tdesign-vue-next/es/select/type";
 import { useAppI18n } from "../../../shared/i18n";
 import {
   getNumberFormatPresets,
@@ -246,26 +244,21 @@ export function useNumberFormatPanel(
     apply();
   }
 
-  function updateDigits(value: InputNumberValue): void {
-    if (typeof value !== "number" || !Number.isFinite(value)) return;
+  function updateDigits(value: number): void {
+    if (!Number.isFinite(value)) return;
     fractionDigits.value = Math.max(0, Math.min(20, Math.round(value)));
     apply();
   }
 
-  function updateCurrency(value: SelectValue): void {
-    if (typeof value !== "string") return;
+  function updateCurrency(value: string): void {
     const option = currencyOptions.value.find((option) => option.value === value);
     if (!option) return;
     currencyChoice.value = option.choice;
     apply();
   }
 
-  function updateRegion(value: SelectValue): void {
-    if (
-      typeof value !== "string" ||
-      !regionOptions.value.some(({ value: region }) => region === value)
-    )
-      return;
+  function updateRegion(value: string): void {
+    if (!regionOptions.value.some(({ value: region }) => region === value)) return;
     const previousOptions = getNumberFormatPresets(category.value, region.value, t);
     const index = previousOptions.findIndex(
       ({ value, code }) => (value ?? code) === selectedCode.value,

@@ -61,6 +61,9 @@ describe("CellFormatNumberPanel", () => {
       ]);
       expect(wrapper.get("[data-cell-format-number-preview]").text()).toContain("£1.2345");
       digits.vm.$emit("change", Number.NaN);
+      digits.vm.$emit("change", "3");
+      currency.vm.$emit("change", ["USD"]);
+      await wrapper.vm.$nextTick();
       expect(wrapper.emitted("update:patch")).toHaveLength(1);
       await wrapper.setProps({ sampleValue: "Invoice" });
       expect(wrapper.get("[data-cell-format-number-preview]").text()).toBe("Invoice");

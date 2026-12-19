@@ -125,7 +125,7 @@ function selectNegative(code: string): void {
                 theme="column"
                 class="cell-format-number__digits sheetcraft-input-number--persistent-controls"
                 data-cell-format-decimals
-                @change="updateDigits"
+                @change="typeof $event === 'number' && updateDigits($event)"
               />
             </div>
             <label
@@ -143,7 +143,7 @@ function selectNegative(code: string): void {
                   overlayInnerStyle: { maxHeight: '240px' },
                 }"
                 data-cell-format-currency
-                @change="updateCurrency"
+                @change="typeof $event === 'string' && updateCurrency($event)"
               />
             </label>
             <TCheckbox
@@ -212,7 +212,7 @@ function selectNegative(code: string): void {
                 overlayInnerStyle: { maxHeight: '240px' },
               }"
               data-cell-format-region
-              @change="updateRegion"
+              @change="typeof $event === 'string' && updateRegion($event)"
             />
           </label>
         </div>
