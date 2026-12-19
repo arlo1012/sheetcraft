@@ -11,9 +11,17 @@ const asset: ImageAsset = {
   height: 1,
   blob: new Blob(["original"], { type: "image/png" }),
 };
+
+type MockTransaction = IDBTransaction & {
+  read: IDBRequest;
+  add: ReturnType<typeof vi.fn>;
+  deleteKey: ReturnType<typeof vi.fn>;
+  lookup: Map<IDBValidKey, IDBRequest>;
+};
+
 function fixture() {
   const requests: IDBOpenDBRequest[] = [];
-  const transactions: IDBTransaction[] = [];
+  const transactions: MockTransaction[] = [];
   const requestFor = (result: unknown) =>
     ({ result, onsuccess: null, onerror: null }) as unknown as IDBRequest;
   const db = {
@@ -24,16 +32,33 @@ function fixture() {
     transaction: vi.fn(() => {
       const read = requestFor(asset);
       const put = vi.fn();
+      const add = vi.fn();
+      const deleteKey = vi.fn();
       const abort = vi.fn();
+      const lookup = new Map<IDBValidKey, IDBRequest>();
       const transaction = {
         oncomplete: null,
         onerror: null,
         onabort: null,
         error: null,
-        objectStore: () => ({ get: () => read, put }),
+        objectStore: () => ({
+          get: () => read,
+          getKey(key: IDBValidKey) {
+            const request = requestFor(undefined);
+            lookup.set(key, request);
+            return request;
+          },
+          put,
+          add,
+          delete: deleteKey,
+        }),
         abort,
-      } as unknown as IDBTransaction;
-      Object.assign(transaction, { read, put });
+        read,
+        put,
+        add,
+        deleteKey,
+        lookup,
+      } as unknown as MockTransaction;
       transactions.push(transaction);
       return transaction;
     }),
@@ -91,6 +116,59 @@ describe("recoverable picture asset storage", () => {
     expect(f.transactions).toHaveLength(1);
     f.transactions[0]!.onabort?.(new Event("abort"));
     await rejected;
+  });
+
+  test("stores new bytes and their pending marker in one transaction and retires only the marker", async () => {
+    const f = fixture();
+    const writing = f.store.imports!.stage([asset]);
+    await f.opened();
+    const transaction = f.transactions[0]!;
+    transaction.lookup.get(asset.id)!.onsuccess?.(new Event("success"));
+    await vi.waitFor(() => expect(transaction.add).toHaveBeenCalledTimes(2));
+    expect(transaction.add).toHaveBeenNthCalledWith(1, asset, asset.id);
+    expect(transaction.add).toHaveBeenNthCalledWith(2, asset.id, ["pending-import", asset.id]);
+    transaction.oncomplete?.(new Event("complete"));
+    await expect(writing).resolves.toBe(true);
+
+    const referencing = f.store.imports!.markReferenced([asset.id]);
+    await vi.waitFor(() => expect(f.transactions).toHaveLength(2));
+    const cleanup = f.transactions[1]!;
+    expect(cleanup.deleteKey).toHaveBeenCalledOnce();
+    expect(cleanup.deleteKey).toHaveBeenCalledWith(["pending-import", asset.id]);
+    cleanup.oncomplete?.(new Event("complete"));
+    await referencing;
+  });
+
+  test("an existing asset aborts the staged insertion before any writes", async () => {
+    const f = fixture();
+    const second = { ...asset, id: "image-second" };
+    const staging = f.store.imports!.stage([asset, second]);
+    await f.opened();
+    const transaction = f.transactions[0]!;
+    const existing = transaction.lookup.get(asset.id)!;
+    Object.assign(existing, { result: asset.id });
+    existing.onsuccess?.(new Event("success"));
+    transaction.lookup.get(second.id)!.onsuccess?.(new Event("success"));
+    transaction.oncomplete?.(new Event("complete"));
+    await expect(staging).resolves.toBe(false);
+    expect(transaction.add).not.toHaveBeenCalled();
+  });
+
+  test("an exception while scheduling the marker aborts the transaction holding the image", async () => {
+    const f = fixture();
+    const staging = expect(f.store.imports!.stage([asset])).rejects.toMatchObject({
+      name: "QuotaExceededError",
+    });
+    await f.opened();
+    const transaction = f.transactions[0]!;
+    transaction.add
+      .mockImplementationOnce(() => undefined)
+      .mockImplementationOnce(() => {
+        throw new DOMException("Quota", "QuotaExceededError");
+      });
+    transaction.lookup.get(asset.id)!.onsuccess?.(new Event("success"));
+    await staging;
+    expect(transaction.abort).toHaveBeenCalledOnce();
   });
 
   test.each(["error", "blocked"] as const)(

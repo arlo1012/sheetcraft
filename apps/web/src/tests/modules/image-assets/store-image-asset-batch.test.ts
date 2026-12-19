@@ -3,7 +3,10 @@ import {
   createMemoryImageAssetStore,
   type ImageAsset,
 } from "../../../modules/image-assets/imageAssetStore";
-import { storeImageAssetBatch } from "../../../modules/image-assets/storeImageAssetBatch";
+import {
+  stageImageAssetImport,
+  storeImageAssetBatch,
+} from "../../../modules/image-assets/storeImageAssetBatch";
 
 const asset = (id: string, value = "bytes"): ImageAsset => ({
   id,
@@ -108,4 +111,32 @@ test("abort after a completed atomic commit reports cancellation without rolling
   expect(await store.get("b")).toBeDefined();
   expect(put).not.toHaveBeenCalled();
   expect(store.putAll).toHaveBeenCalledOnce();
+});
+
+test("concurrent imports reuse identical bytes and leave only one pending marker per asset", async () => {
+  const store = createMemoryImageAssetStore();
+  await Promise.all([
+    stageImageAssetImport([asset("shared"), asset("first")], store),
+    stageImageAssetImport([asset("shared"), asset("second")], store),
+  ]);
+  expect((await store.imports!.listPending()).sort()).toEqual(["first", "second", "shared"]);
+  await store.imports!.markReferenced(["first", "shared"]);
+  expect(await store.imports!.listPending()).toEqual(["second"]);
+  expect(await store.get("shared")).toBeDefined();
+});
+
+test("a concurrent insertion is checked for conflicting bytes without altering either batch", async () => {
+  const store = createMemoryImageAssetStore();
+  const imports = store.imports!;
+  const stage = imports.stage;
+  vi.spyOn(imports, "stage").mockImplementationOnce(async (assets) => {
+    await store.put(asset("collision", "other writer"));
+    return stage(assets);
+  });
+  await expect(
+    stageImageAssetImport([asset("collision"), asset("unwritten")], store),
+  ).rejects.toMatchObject({ code: "invalid" });
+  expect(await (await store.get("collision"))?.blob.text()).toBe("other writer");
+  expect(await store.get("unwritten")).toBeUndefined();
+  expect(await imports.listPending()).toEqual([]);
 });
