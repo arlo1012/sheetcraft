@@ -96,6 +96,8 @@ export type WorkbookEvaluatorOptions = Readonly<{
   simulationTableComputing?: Set<string>;
   /** Session-owned negative index. Invalidated on structural and potential spill edits. */
   spillFreeSheets?: Set<string>;
+  /** Sheets whose row visibility has been consulted, including before the first filter. */
+  filterReadSheets?: Set<string>;
   /** A traversal was cut short, even if IFERROR later hides the circular reference. */
   onCircularReference?: () => void;
   /** Reports resolved dependencies and volatile status for incremental calculation sessions. */
@@ -904,6 +906,7 @@ export function createWorkbookEvaluator(
     if (!targetSheetId) return [];
     const targetSheet = workbook.sheets.get(targetSheetId);
     if (!targetSheet) return [];
+    options?.filterReadSheets?.add(targetSheetId);
     discoverSpillAt(targetSheetId, {
       row: Math.max(start.row, end.row),
       column: Math.max(start.column, end.column),
@@ -1311,6 +1314,7 @@ export function createWorkbookEvaluator(
           end: { row: Math.max(start.row, end.row), column: Math.max(start.column, end.column) },
         });
         const sheet = workbook.sheets.get(targetSheetId)!;
+        if (exclusions) options?.filterReadSheets?.add(targetSheetId);
         // Filter thresholds, merged blocks and table filters can consult other rows.
         if (exclusions && (sheet.filter || sheet.tables?.some((table) => table.filter)))
           implicit = true;

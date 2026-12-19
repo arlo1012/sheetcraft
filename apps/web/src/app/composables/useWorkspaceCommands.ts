@@ -96,7 +96,12 @@ export function useWorkspaceCommands(options: CommandOptions) {
     dimensionBaselines?: Map<string, DimensionBaseline>,
   ): void {
     let changedFormulaCells: ReturnType<typeof calculation.invalidateCells>;
-    if (mutation.calculationInvalidation === "none") {
+    if (command.type === "setSheetFilter" && !replaced) {
+      changedFormulaCells = calculation.invalidateFilter(
+        command.sheetId,
+        MAX_INCREMENTAL_DELTA_CELLS,
+      );
+    } else if (mutation.calculationInvalidation === "none") {
       // Metadata can still advance volatile results. Keep the bounded report for layout.
       changedFormulaCells = calculation.invalidateCells([], MAX_INCREMENTAL_DELTA_CELLS);
     } else if (

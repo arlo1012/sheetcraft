@@ -4,6 +4,7 @@ import {
   createBatchSetCellContentsCommand,
   createResizeSheetDimensionCommand,
   createSetCellContentCommand,
+  createSetSheetFilterCommand,
   createSetWorkbookCalculationCommand,
   createSetFloatingImageCommand,
   createSetSheetFloatingImagesCommand,
@@ -65,6 +66,53 @@ afterEach(() => {
 });
 
 describe("spreadsheet workspace controller", () => {
+  test("refreshes totals, conditional styles and filter extent on apply, undo and redo", () => {
+    const c = mountController();
+    const sheet = c.activeSheet.value;
+    const total = { row: 0, column: 1 };
+    const start = { row: 0, column: 0 };
+    const end = { row: 35, column: 3 };
+    setCellValue(sheet, { row: 1, column: 0 }, 1);
+    setCellValue(sheet, { row: 2, column: 0 }, 2);
+    setCellContent(sheet, total, { kind: "formula", formula: { source: "=SUBTOTAL(9,A2:A3)" } });
+    sheet.conditionalFormats = [
+      {
+        id: "subtotal",
+        anchor: total,
+        ranges: [{ start: total, end: total }],
+        condition: { kind: "formula", formula: "=B1>2" },
+        style: { fillColor: "#FF0000" },
+      },
+    ];
+    const display = useSheetDisplaySnapshot({
+      getSheet: () => c.activeSheet.value,
+      getEvaluator: () => c.activeSheetEvaluator.value,
+      getRevision: () => c.workbookRevision.value,
+      getStructureRevision: () => c.structureRevision.value,
+      getMutationDelta: c.getSheetMutationDelta,
+    });
+    const check = (filtered: boolean) => {
+      const snapshot = display.value;
+      expect(snapshot.getComputedValue(total)).toBe(filtered ? 1 : 3);
+      expect(snapshot.getCellStyle(total)?.fillColor).toBe(filtered ? undefined : "#ff0000");
+      expect(snapshot.contentExtent.rowCount).toBe(filtered ? 36 : 3);
+    };
+    check(false);
+    expect(
+      c.executeCommand(
+        createSetSheetFilterCommand(sheet.id, {
+          range: { start, end },
+          columns: [{ column: 0, allowedValues: [{ kind: "number", value: 1 }] }],
+        }),
+      ),
+    ).toBe(true);
+    check(true);
+    expect(c.undo()).toBe(true);
+    check(false);
+    expect(c.redo()).toBe(true);
+    check(true);
+  });
+
   test("limits display work to invalidated scalar formulas across coalesced edits and undo", () => {
     const c = mountController();
     const sheet = c.activeSheet.value;

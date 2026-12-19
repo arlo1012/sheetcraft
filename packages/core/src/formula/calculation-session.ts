@@ -149,6 +149,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
   const evaluators = new Map<string, SheetEvaluator>();
   const dependencyGraph = new DependencyGraph();
   let spillFreeSheets = new Set<string>();
+  let filterReadSheets = new Set<string>();
   let requiresFullCycle = false;
 
   const sourceAt = (sheetId: string, address: CellAddress) => {
@@ -167,6 +168,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
       shared?.forSheet?.(sheetId) ??
       createWorkbookEvaluator(workbook, sheetId, {
         spillFreeSheets,
+        filterReadSheets,
         onCircularReference: () => {
           if (isCurrent()) requiresFullCycle = true;
         },
@@ -234,6 +236,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
   function clearCycle(): void {
     // A view retained by an earlier cycle must not populate a new cycle's index.
     spillFreeSheets = new Set();
+    filterReadSheets = new Set();
     requiresFullCycle = false;
     cached.clear();
     dependencyGraph.clear();
@@ -336,6 +339,14 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
     invalidateCycle({ ranges: [{ sheetId, range }] });
   }
 
+  /** Filter metadata alone cannot change ordinary arithmetic. If any cached formula
+   * consulted the filtered sheet's row visibility, refresh all transitive readers. */
+  function invalidateFilter(sheetId: string, reportLimit?: number) {
+    if (!filterReadSheets.has(sheetId)) return invalidateCells([], reportLimit);
+    invalidate();
+    return undefined;
+  }
+
   function recalculate(): void {
     evaluators.clear();
     clearCycle();
@@ -353,6 +364,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
       dependencyGraph.shouldTargetCells(count),
     invalidate,
     invalidateCells,
+    invalidateFilter,
     invalidateRange,
     recalculate,
   };
