@@ -333,8 +333,14 @@ describe("native cell image import (Excel 365 richData & WPS DISPIMG)", () => {
 
       const decoded = await decodeXlsx(bytes);
       // A1 (with #VALUE! cache) and B1 decode to images without emitting formula-cache-discarded;
-      // only unmapped C1 keeps its formula and discards its cache.
+      // Unmapped C1 retains its source and reports the unavailable image function.
       expect(decoded.report.issues).toEqual([
+        {
+          code: "feature-omitted",
+          severity: "warning",
+          count: 1,
+          locations: ["Sheet1!C1.formula.function[DISPIMG]"],
+        },
         {
           code: "formula-cache-discarded",
           severity: "warning",
@@ -372,6 +378,12 @@ describe("native cell image import (Excel 365 richData & WPS DISPIMG)", () => {
         images: decoded.images!.map((img) => ({ ...img, width: 1, height: 1 })),
       });
       expect(reEncoded.report.issues).toEqual([
+        {
+          code: "feature-omitted",
+          severity: "warning",
+          count: 1,
+          locations: ["Sheet1!C1.formula.function[DISPIMG]"],
+        },
         {
           code: "formula-not-calculated",
           severity: "warning",
