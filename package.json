@@ -29,7 +29,7 @@
     "test:xlsx-io": "bun run --filter @sheetcraft/xlsx-io test",
     "test:web": "bun run build:packages && bun run --filter @sheetcraft/web test",
     "test:watch": "bun run --filter @sheetcraft/web test:watch",
-    "test:scripts": "node --test scripts/performance/sheet-canvas.test.mts",
+    "test:scripts": "node --test scripts/performance/sheet-canvas.test.mts scripts/performance/office-fixture.test.mjs",
     "lint": "bun run lint:core && bun run lint:sheet-engine && bun run lint:xlsx-io && bun run lint:web && bun run lint:tools",
     "lint:core": "oxlint --deny-warnings packages/core/src packages/core/vitest.config.ts",
     "lint:sheet-engine": "oxlint --deny-warnings packages/sheet-engine/src packages/sheet-engine/vitest.config.ts",
