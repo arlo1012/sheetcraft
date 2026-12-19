@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 // Read the same formula bar, editor and accessible computed value users see.
 // Keep whitespace intact. A single line break in the next cell is the SR-22 bug.
-function readGrid() {
+export function readGrid() {
   const editor = document.querySelector("[data-cell-editor]");
   const formula = document.querySelector("[data-formula-input]");
   const anchor = document.querySelector("[data-cell-editor-anchor]")?.getBoundingClientRect();
@@ -54,9 +54,9 @@ export async function press(send, key, modifiers = 0) {
   await send("Input.dispatchKeyEvent", { ...event, type: "keyUp" });
 }
 
-export async function waitForGrid(read, status, reload = false) {
+export async function waitForGrid(read, status, reload = false, timeout = 30_000) {
   // Page.reload can resolve while the old document still says "saved".
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + timeout;
   do {
     const state = await read().catch((error) => {
       if (!/context was destroyed|Cannot find context|target navigated/i.test(error.message))

@@ -10,9 +10,25 @@ import { parseArgs } from "node:util";
 import { exerciseGrid } from "./browser-grid.mjs";
 
 const { values } = parseArgs({
-  options: { "out-dir": { type: "string", default: "test-results/regression/browser" } },
+  options: {
+    "out-dir": { type: "string" },
+    "build-dir": { type: "string" },
+    benchmark: { type: "string" },
+    clipboard: { type: "boolean" },
+  },
 });
-const output = resolve(values["out-dir"]);
+if (values.benchmark !== undefined && !/^(ledger|formula|sparse)$/.test(values.benchmark))
+  throw new Error("Expected --benchmark ledger, formula or sparse");
+if (values.benchmark && values.clipboard)
+  throw new Error("Run --clipboard and --benchmark separately");
+const output = resolve(
+  values["out-dir"] ??
+    (values.benchmark
+      ? "test-results/performance/" + values.benchmark
+      : values.clipboard
+        ? "test-results/regression/clipboard"
+        : "test-results/regression/browser"),
+);
 const root = fileURLToPath(new URL("../../apps/web/", import.meta.url));
 const host = "127.0.0.1";
 const started = Date.now();
@@ -85,7 +101,10 @@ function protocol(socket) {
     const id = ++sequence;
     const call = Promise.withResolvers();
     pending.set(id, call);
-    const timeout = setTimeout(() => call.reject(new Error(`Timed out: ${method}`)), 15_000);
+    const timeout = setTimeout(
+      () => call.reject(new Error(`Timed out: ${method}`)),
+      values.benchmark ? 120_000 : 15_000,
+    );
     try {
       socket.send(JSON.stringify({ id, method, params, sessionId }));
       return await call.promise;
@@ -100,8 +119,12 @@ async function run() {
   if (typeof WebSocket !== "function" || !Promise.withResolvers)
     throw new Error("The optional browser regression requires Node.js 22.12+.");
   const binary = browserPath();
-  if (!existsSync(join(root, "dist/index.html"))) throw new Error("Run bun run build first.");
+  const outDir = values["build-dir"] ? resolve(values["build-dir"]) : join(root, "dist");
+  if (!existsSync(join(outDir, "index.html"))) throw new Error("Run bun run build first.");
   const { preview } = await import("vite");
+  const benchmark = values.benchmark
+    ? (await import("../performance/office-browser.mjs")).prepareBenchmark(values.benchmark, report)
+    : undefined;
   let server, child, socket, send, page;
   const profile = mkdtempSync(join(tmpdir(), "sheetcraft-regression-"));
   function interrupt() {
@@ -114,7 +137,9 @@ async function run() {
     server = await preview({
       root,
       configFile: false,
-      envFile: false,
+      envDir: false,
+      build: { outDir },
+      plugins: benchmark ? [benchmark.plugin] : [],
       preview: {
         host,
         port: 0,
@@ -156,7 +181,10 @@ async function run() {
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     page = (method, params) => send(method, params, sessionId);
     await page("Runtime.enable");
-    await exerciseGrid(page, `http://${host}:${port}/`, report);
+    const run = values.clipboard
+      ? (await import("./browser-clipboard.mjs")).exerciseClipboard
+      : (benchmark?.run ?? exerciseGrid);
+    await run(page, `http://${host}:${port}/`, report);
     if (report.pageError) throw new Error(report.pageError);
   } catch (error) {
     if (page) {

@@ -4,6 +4,14 @@ import { createWorkbookCalculationSession } from "@sheetcraft/core/formula";
 import { deserializeWorkbook } from "@sheetcraft/core/serialization";
 import { getActiveSheet } from "@sheetcraft/core/workbook";
 import { createOfficeFixture } from "./office-fixture.mjs";
+import { summarize } from "./office-browser.mjs";
+
+test("latencies use the nearest rank and fail closed for missing or invalid samples", () => {
+  const values = Array.from({ length: 100 }, (_, index) => 100 - index);
+  assert.deepEqual(summarize(values), { samples: 100, medianMs: 50, p95Ms: 95, maxMs: 100 });
+  assert.equal(values[0], 100);
+  for (const invalid of [[], [-1], [NaN], [Infinity]]) assert.throws(() => summarize(invalid));
+});
 
 test("ledger and formula fixtures have equal values and reproducible snapshots", () => {
   for (const workload of ["ledger", "formula"]) {

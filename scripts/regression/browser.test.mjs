@@ -9,6 +9,21 @@ import { checkCell, exerciseGrid, press, waitForGrid } from "./browser-grid.mjs"
 
 const idle = { cell: "J2", editing: false, draft: "", input: "" };
 
+test("the runner rejects unsafe fixture names and ambiguous browser scenarios", () => {
+  const script = fileURLToPath(new URL("./browser.mjs", import.meta.url));
+  for (const args of [
+    ["--benchmark", "../bad"],
+    ["--benchmark", "formula", "--clipboard"],
+  ]) {
+    const result = spawnSync(process.execPath, [script, ...args], {
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Expected --benchmark|Run --clipboard and --benchmark separately/);
+  }
+});
+
 test("SR-22 rejects a stale edit, a raw newline, overwritten text and a wrong result", () => {
   checkCell(idle, "J2", "");
   for (const stale of [{ editing: true }, { draft: "\n" }, { input: "\n" }])
