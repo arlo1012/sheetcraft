@@ -37,6 +37,12 @@ async function control(action) {
     case "remember":
       window.previousScroller = find(".sheet-grid__scroller");
       break;
+    case "cancel-delayed":
+      await fileMenu();
+      await click('[data-workspace-tool="assistant"]');
+      await click("[data-cancel-tool-load]");
+      await until(() => !find(".spreadsheet-workspace").inert, "grid after cancel");
+      break;
     case "open":
       await fileMenu();
       await click('[data-workspace-tool="extensions"]');
@@ -182,11 +188,25 @@ function visibleControls() {
 
 export function prepareLayoutTest() {
   let crash = false;
+  let failToolbarCss = false;
+  let toolbarCssRequests = 0;
+  const assistant = Promise.withResolvers();
   return {
     plugin: {
       name: "workspace-layout-fault",
       configurePreviewServer(server) {
         server.middlewares.use((req, res, next) => {
+          if (/^\/assets\/AssistantDialog-[\w-]+\.js$/.test(req.url)) {
+            void assistant.promise.then(next);
+            return;
+          }
+          if (/^\/assets\/CompactToolbar-[\w-]+\.css$/.test(req.url)) toolbarCssRequests++;
+          if (failToolbarCss && /^\/assets\/CompactToolbar-[\w-]+\.css$/.test(req.url)) {
+            failToolbarCss = false;
+            res.writeHead(503, { "Cache-Control": "no-store" });
+            res.end();
+            return;
+          }
           if (!crash || !/^\/assets\/CompactToolbar-[\w-]+\.js$/.test(req.url)) return next();
           res.setHeader("Content-Type", "text/javascript");
           res.setHeader("Cache-Control", "no-store");
@@ -302,6 +322,32 @@ export function prepareLayoutTest() {
         await step("remember");
         return fresh;
       };
+      await reload();
+      toolbarCssRequests = 0;
+      failToolbarCss = true;
+      await step("open");
+      await step("offline");
+      assert.equal(failToolbarCss, false, "The compact stylesheet was not requested");
+      await step("open");
+      await step("all");
+      assert.equal(toolbarCssRequests, 2, "Retry must request the missing stylesheet");
+      assert.equal(
+        await evaluate(
+          `getComputedStyle(document.querySelector("[data-compact-toolbar]")).display`,
+        ),
+        "flex",
+        "Retry must apply the compact toolbar styles before switching",
+      );
+      await step("restore");
+      report.steps.push("Retried a failed compact stylesheet without reloading the page");
+      try {
+        await step("cancel-delayed");
+      } finally {
+        assistant.resolve();
+      }
+      await step("open");
+      assert.ok(await evaluate(`!document.querySelector(".assistant-dialog")`));
+      report.steps.push("Cancelled a delayed tool and opened another without losing the grid");
       await reload();
       crash = true;
       await step("open");

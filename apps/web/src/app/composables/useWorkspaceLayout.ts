@@ -1,3 +1,4 @@
+import { loadWorkspaceView } from "../workspace-view-loader";
 import { computed, onScopeDispose, readonly, ref, shallowRef, watch } from "vue";
 
 export type WorkspaceLayout = Readonly<{
@@ -20,11 +21,16 @@ export function workspaceLayout(compact: boolean): WorkspaceLayout {
 
 async function preload(layout: WorkspaceLayout) {
   await Promise.all([
-    layout.toolbar && import("../compact/CompactToolbar.vue"),
-    layout.menu && import("../compact/CompactFileCommands.vue"),
-    layout.formula && import("../compact/CompactFormulaControls.vue"),
-    layout.watch && import("../compact/CompactWatchWindow.vue"),
-    layout.status && import("../compact/CompactStatusControls.vue"),
+    layout.toolbar &&
+      loadWorkspaceView("compact-toolbar", () => import("../compact/CompactToolbar.vue")),
+    layout.menu &&
+      loadWorkspaceView("compact-menu", () => import("../compact/CompactFileCommands.vue")),
+    layout.formula &&
+      loadWorkspaceView("compact-formula", () => import("../compact/CompactFormulaControls.vue")),
+    layout.watch &&
+      loadWorkspaceView("compact-watch", () => import("../compact/CompactWatchWindow.vue")),
+    layout.status &&
+      loadWorkspaceView("compact-status", () => import("../compact/CompactStatusControls.vue")),
   ]);
 }
 

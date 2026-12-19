@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { defineAsyncComponent, onErrorCaptured } from "vue";
+import { defineAsyncComponent, onErrorCaptured, onScopeDispose, ref } from "vue";
+import { Button } from "tdesign-vue-next/es/button";
+import { Dialog } from "tdesign-vue-next/es/dialog";
+import { useAppI18n } from "../../shared/i18n";
+import { loadWorkspaceView } from "../workspace-view-loader";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { useWorkspaceLayout } from "../composables/useWorkspaceLayout";
 import type { ScriptSelection } from "../../modules/automation/script-selection";
@@ -19,7 +23,7 @@ export type WorkspaceTool =
   | "documents"
   | "assistant"
   | "automation";
-defineProps<{
+const props = defineProps<{
   tool: WorkspaceTool;
   layout: ReturnType<typeof useWorkspaceLayout>;
   openScriptSelection: () => ScriptSelection;
@@ -33,30 +37,63 @@ defineProps<{
 }>();
 const emit = defineEmits<{ close: []; unavailable: []; history: [] }>();
 
-const WorkspaceExtensionDialog = defineAsyncComponent(
-  () => import("./WorkspaceExtensionDialog.vue"),
+const { t } = useAppI18n();
+const waiting = ref(false);
+const delay = setTimeout(() => (waiting.value = true), 250);
+let disposed = false;
+
+function ready() {
+  clearTimeout(delay);
+  waiting.value = false;
+}
+function load<T>(loader: () => Promise<T>) {
+  return loadWorkspaceView(props.tool, loader).finally(ready);
+}
+onScopeDispose(() => {
+  disposed = true;
+  ready();
+});
+
+const WorkspaceExtensionDialog = defineAsyncComponent(() =>
+  load(() => import("./WorkspaceExtensionDialog.vue")),
 );
-const AutomationDialog = defineAsyncComponent(
-  () => import("../../modules/automation/AutomationDialog.vue"),
+const AutomationDialog = defineAsyncComponent(() =>
+  load(() => import("../../modules/automation/AutomationDialog.vue")),
 );
-const AssistantDialog = defineAsyncComponent(
-  () => import("../../modules/ai-assistant/AssistantDialog.vue"),
+const AssistantDialog = defineAsyncComponent(() =>
+  load(() => import("../../modules/ai-assistant/AssistantDialog.vue")),
 );
-const CollaborationDialog = defineAsyncComponent(
-  () => import("../../modules/workbook-persistence/collaboration/CollaborationDialog.vue"),
+const CollaborationDialog = defineAsyncComponent(() =>
+  load(() => import("../../modules/workbook-persistence/collaboration/CollaborationDialog.vue")),
 );
-const LocalWorkbookDocumentsDialog = defineAsyncComponent(
-  () => import("../../modules/workbook-persistence/components/LocalWorkbookDocumentsDialog.vue"),
+const LocalWorkbookDocumentsDialog = defineAsyncComponent(() =>
+  load(
+    () => import("../../modules/workbook-persistence/components/LocalWorkbookDocumentsDialog.vue"),
+  ),
 );
 
 // A disconnected or broken optional tool cannot leave the document inert.
 onErrorCaptured(() => {
-  emit("unavailable");
+  if (!disposed) emit("unavailable");
   return false;
 });
 </script>
 
 <template>
+  <Dialog
+    v-if="waiting"
+    visible
+    :header="t('extensions.loading')"
+    width="min(360px, calc(100vw - 32px))"
+    placement="center"
+    @close="emit('close')"
+  >
+    <template #footer>
+      <Button data-cancel-tool-load variant="outline" @click="emit('close')">
+        {{ t("extensions.cancel") }}
+      </Button>
+    </template>
+  </Dialog>
   <AutomationDialog
     v-if="tool === 'automation'"
     :open-selection="openScriptSelection"

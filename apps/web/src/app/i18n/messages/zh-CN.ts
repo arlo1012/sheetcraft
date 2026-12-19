@@ -1358,6 +1358,7 @@ export const zhCN = {
     failed: "操作未完成。请检查站点版本、网络连接和本地存储。",
     scanFailed: "扩展未完成检查，已恢复内置算法。请重新检查。",
     collaboration: "协作副本",
+    loading: "正在加载工具…",
     unavailable: "工具未能加载，联网后可重试。工作簿已保留。",
   },
   workspace: {

@@ -1419,6 +1419,7 @@ export const enUS = {
     scanFailed:
       "The extension could not finish. The built-in engine is active again. Run the check again.",
     collaboration: "Collaborative copy",
+    loading: "Loading tool…",
     unavailable: "The tool could not load. Reconnect and try again. Your workbook has been kept.",
   },
   workspace: {
