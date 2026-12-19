@@ -137,6 +137,52 @@ describe("number selection agent protocol", () => {
   });
 });
 
+describe("local arithmetic scripts", () => {
+  const permissions = ["read", "preview", "commit"] as const;
+
+  test("checks a full numeric result before one reviewed, reversible operation", () => {
+    const { c, extensions, sheet } = workspace();
+    const request = extensions.authorize("editor", permissions).openScriptSelection("run");
+    expect(request.cells).toEqual([
+      { address: "A1", value: 3.75 },
+      { address: "A2", value: -2.5 },
+    ]);
+    expect(request.preview([3, -2])).toEqual([
+      { address: "A1", before: "3.75", after: "3" },
+      { address: "A2", before: "-2.5", after: "-2" },
+    ]);
+    expect(c.session.history.undoStack).toHaveLength(0);
+    expect(() => request.preview([1, NaN])).toThrow("invalid-result");
+    expect(() => request.approve()).toThrow("missing-plan");
+    expect(() => request.preview([3])).toThrow("invalid-result");
+    expect(() => request.preview([3, "=A1"] as never)).toThrow("invalid-result");
+    request.preview([3, -2]);
+    expect(request.approve()).toBe(true);
+    expect(request.approve()).toBe(true);
+    expect(getCellValue(sheet, first)).toBe(3);
+    expect(getCellValue(sheet, second)).toBe(-2);
+    expect(c.session.history.undoStack).toHaveLength(1);
+    c.undo();
+    expect(getCellValue(sheet, first)).toBe(3.75);
+    expect(getCellValue(sheet, second)).toBe(-2.5);
+  });
+
+  test("cannot reuse the consent of an older task or a different selection", () => {
+    const { extensions, state, c } = workspace();
+    const session = extensions.authorize("editor", permissions);
+    const firstTask = session.openScriptSelection("run");
+    firstTask.preview([3, -2]);
+    const secondTask = session.openScriptSelection("run");
+    expect(() => firstTask.approve()).toThrow("expired");
+    secondTask.preview([3, -2]);
+    state.range.end = first;
+    expect(() => secondTask.approve()).toThrow("stale");
+    expect(c.session.history.undoStack).toHaveLength(0);
+    const readonly = extensions.authorize("viewer", ["read"]).openScriptSelection("run");
+    expect(() => readonly.preview([3])).toThrow("permission-denied");
+  });
+});
+
 describe("assistant selection ownership", () => {
   const assistant = ({ extensions }: Workspace) =>
     extensions.authorize("assistant", ["read", "preview", "commit"]);

@@ -5,6 +5,7 @@ import type {
   AssistantPurpose,
   AssistantSelection,
 } from "../modules/ai-assistant/assistant-selection";
+import type { ScriptSelection } from "../modules/automation/script-selection";
 import { createBrowserIdFactory } from "../shared/runtime/browser-id-factory";
 import type { WorkspaceRuntime } from "../shared/runtime/workspace-runtime";
 import {
@@ -40,10 +41,7 @@ function readAssistantCell(purpose: AssistantPurpose, content: CellContent) {
   return readNumber(content);
 }
 
-function assistantSelection(
-  lease: Lease<string | number>,
-  purpose: AssistantPurpose,
-): AssistantSelection {
+function reviewableSelection<T extends string | number>(lease: Lease<T>, canWrite: boolean) {
   const { cells, revision } = lease.read();
   let planId: string | undefined;
   return Object.freeze({
@@ -58,8 +56,8 @@ function assistantSelection(
         return false;
       }
     },
-    previewClean(values: readonly string[]) {
-      requireCondition(purpose === "clean", "permission-denied");
+    preview(values: readonly T[]) {
+      requireCondition(canWrite, "permission-denied");
       planId = undefined;
       const plan = lease.preview(values, revision);
       planId = plan?.planId;
@@ -74,7 +72,7 @@ function assistantSelection(
       );
     },
     approve() {
-      requireCondition(purpose === "clean" && planId, "missing-plan");
+      requireCondition(canWrite && planId, "missing-plan");
       return lease.approve(planId).count > 0;
     },
     dispose: lease.dispose,
@@ -193,12 +191,14 @@ export function createWorkspaceExtensions(runtime: WorkspaceRuntime, actions: Ho
         dispose: lease.dispose,
       });
     }
-    function openAssistantSelection(taskId: string, purpose: AssistantPurpose) {
+    function openAssistantSelection(taskId: string, purpose: AssistantPurpose): AssistantSelection {
       requireCondition(["explain", "clean", "chart", "report"].includes(purpose), "invalid-task");
-      return assistantSelection(
-        open(taskId, (content) => readAssistantCell(purpose, content)),
-        purpose,
-      );
+      const lease = open(taskId, (content) => readAssistantCell(purpose, content));
+      const { preview, ...methods } = reviewableSelection(lease, purpose === "clean");
+      return Object.freeze({ ...methods, previewClean: preview });
+    }
+    function openScriptSelection(taskId: string): ScriptSelection {
+      return reviewableSelection(open(taskId, readNumber), true);
     }
     function revoke() {
       revoked = true;
@@ -206,7 +206,13 @@ export function createWorkspaceExtensions(runtime: WorkspaceRuntime, actions: Ho
         if (current.instanceId === instanceId) current.revoke("expired");
       }
     }
-    return Object.freeze({ instanceId, openNumberSelection, openAssistantSelection, revoke });
+    return Object.freeze({
+      instanceId,
+      openNumberSelection,
+      openAssistantSelection,
+      openScriptSelection,
+      revoke,
+    });
   }
 
   const host = authorize("workspace", ["read", "preview", "commit"]);
