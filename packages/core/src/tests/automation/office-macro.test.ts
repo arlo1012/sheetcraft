@@ -53,6 +53,37 @@ test("plans the paid monthly total and numeric format across explicitly authoriz
   expect(input.sheets[1]?.regions[0]?.values).toEqual([["Old"], [null]]);
 });
 
+test.each([
+  ["Empty + 10", 10],
+  ["10 + Empty", 10],
+  ["Empty + Empty", 0],
+  ['"Total: " & 10 & Empty', "Total: 10"],
+  ['-3.75 & " USD"', "-3.75 USD"],
+])("evaluates office scalar conversion %s", (expression, expected) => {
+  const source = macro(`Worksheets("Summary").Range("B2").Value = ${expression}`);
+  expect(planOfficeMacro(source, input)).toEqual([
+    { kind: "value", sheet: "Summary", row: 1, column: 1, value: expected },
+  ]);
+});
+
+test("does not turn unsupported amounts into zero or allow concatenation beyond the cell limit", () => {
+  const target = 'Worksheets("Summary").Range("B2").Value = ';
+  expect(() => planOfficeMacro(macro(target + '10 + "unknown"'), input)).toThrow(
+    expect.objectContaining({ code: "invalid-result" }),
+  );
+  const full = {
+    sheets: [
+      {
+        name: "Summary",
+        regions: [{ row: 1, column: 1, writable: true, values: [["x".repeat(32767)]] }],
+      },
+    ],
+  };
+  expect(() =>
+    planOfficeMacro(macro(target + 'Worksheets("Summary").Range("B2").Value & 5'), full),
+  ).toThrow(expect.objectContaining({ code: "limit" }));
+});
+
 test("supports case-insensitive worksheet lookup, literal strings, staged reads and final cell changes", () => {
   const body = `Dim text As String
 text = "=" & "literal ""report"""

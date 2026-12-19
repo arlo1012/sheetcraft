@@ -375,11 +375,13 @@ class Planner {
       this.fail("invalid-result", offset);
     if (operator === "=") return left === right;
     if (operator === "<>") return left !== right;
+    // A blank cell represents VBA Empty in this subset. Null is not a supported literal.
+    if (operator === "+" && (left === null || right === null)) return left ?? right ?? 0;
     if (operator === "&") {
-      if (typeof left !== "string" || typeof right !== "string")
-        this.fail("invalid-result", offset);
-      if (left.length + right.length > MAX_CELL_TEXT) this.fail("limit", offset);
-      return left + right;
+      const prefix = String(left ?? "");
+      const suffix = String(right ?? "");
+      if (prefix.length + suffix.length > MAX_CELL_TEXT) this.fail("limit", offset);
+      return prefix + suffix;
     }
     const a = this.numeric(left, offset);
     const b = this.numeric(right, offset);

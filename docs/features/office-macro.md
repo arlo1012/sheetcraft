@@ -33,6 +33,8 @@ End Sub
 ## 支持语法
 
 - 在过程顶部用 `Dim` 声明本地变量。可选 `As Long`、`As Double`、`As String` 或 `As Variant`。`Long` 使用有符号 32 位整数。支持有限数值、双引号字符串、`Empty`、括号、算术 `+ - * /` 及字符串连接 `&`。字符串中的成对双引号表示一个引号。写回的字符串保留为字面文本。
+- 本子集把空白单元格视为 `Empty`。加法一侧为空时沿用另一侧的值，两侧都为空时结果是 0。带非数字文字的金额不会被悄悄计为 0。[VBA 加法运算符](https://learn.microsoft.com/en-us/office/vba/language/reference/user-interface-help/plus-operator)
+- `"合计 " & 10 & Empty` 得到 `"合计 10"`。空白按空串处理，数值按本机脚本的十进制字符串转换。此处不模拟 Excel 的区域、货币或日期显示，也不支持 `Null`。[VBA 字符串连接运算符](https://learn.microsoft.com/en-us/office/vba/language/reference/user-interface-help/ampersand-operator)
 - `For … To … [Step …]` 与 `Next [变量]` 支持整数边界和非零步长。可用 `If … Then`、可选 `Else` 及 `End If` 区分分支。使用 `=`、`<>`、`<`、`<=`、`>`、`>=` 比较。语句各占一行，可附单引号注释。
 - `Worksheets("名称")` 只能引用授权清单中明确列出的工作表。`Cells(行, 列)` 从 1 开始。`Range("B2")` 和 `Range("B2:B5")` 使用固定的 A1 地址。可单格读取 `.Value`，或将一个值、常见 `.NumberFormat` 格式写入所选矩形。`WorksheetFunction.Sum(Worksheets("名称").Range("地址"))` 可给数值求和，跳过文本和空白。可加固定的 `Application.` 前缀。
 
