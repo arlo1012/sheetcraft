@@ -14,6 +14,7 @@ const { values } = parseArgs({
     "out-dir": { type: "string" },
     "build-dir": { type: "string" },
     benchmark: { type: "string" },
+    plugin: { type: "string" },
     clipboard: { type: "boolean" },
     extensions: { type: "boolean" },
   },
@@ -22,12 +23,17 @@ if (values.benchmark !== undefined && !/^(ledger|formula|sparse)$/.test(values.b
   throw new Error("Expected --benchmark ledger, formula or sparse");
 if (values.benchmark && values.clipboard)
   throw new Error("Run --clipboard and --benchmark separately");
+if (
+  values.plugin !== undefined &&
+  (!values.benchmark || !/^(off|active|stopped)$/.test(values.plugin))
+)
+  throw new Error("Expected --plugin off, active or stopped together with --benchmark");
 if (values.extensions && (values.clipboard || values.benchmark))
   throw new Error("Run --extensions separately");
 const output = resolve(
   values["out-dir"] ??
     (values.benchmark
-      ? "test-results/performance/" + values.benchmark
+      ? "test-results/performance/" + (values.plugin ? values.plugin + "/" : "") + values.benchmark
       : values.clipboard
         ? "test-results/regression/clipboard"
         : values.extensions
@@ -128,7 +134,12 @@ async function run() {
   if (!existsSync(join(outDir, "index.html"))) throw new Error("Run bun run build first.");
   const { preview } = await import("vite");
   const scenario = values.benchmark
-    ? (await import("../performance/office-browser.mjs")).prepareBenchmark(values.benchmark, report)
+    ? (await import("../performance/office-browser.mjs")).prepareBenchmark(
+        values.benchmark,
+        report,
+        values.plugin,
+        outDir,
+      )
     : values.extensions
       ? (await import("./browser-extensions.mjs")).prepareExtensionTest(outDir)
       : undefined;

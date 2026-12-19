@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readGrid, waitForGrid } from "./browser-grid.mjs";
 
-function countWorkers() {
+export function countWorkers() {
   const NativeWorker = Worker;
   window.releaseWorkers = { started: 0, running: 0 };
   window.Worker = class extends NativeWorker {
@@ -43,6 +43,10 @@ async function interact(action) {
   } else if (action === "check") {
     await click("[data-release-check]");
     await find("[data-release-install]");
+  } else if (action === "close") {
+    await click("[data-release-close]");
+    await until(() => !document.querySelector("[data-extension-manager]"), "close manager");
+    return { ...window.releaseWorkers };
   } else if (action === "reject") {
     await click("[data-release-install]");
     await find('[role="alert"]');
@@ -60,6 +64,28 @@ async function interact(action) {
     status: (await find("[data-release-status]")).textContent,
     ...window.releaseWorkers,
   };
+}
+
+export async function prepareBenchmarkPlugin(evaluate, state, version) {
+  const start = performance.now();
+  const step = (action) => evaluate(`(${interact})("${action}")`);
+  const workers = () => evaluate("window.releaseWorkers");
+  const result = { id: "sheetcraft.proofreading", version, state };
+  assert.deepEqual(await workers(), { started: 0, running: 0 });
+  if (state !== "off") {
+    await step("open");
+    await step("check");
+    const active = await step("install");
+    result.activationMs = performance.now() - start;
+    assert.ok(active.status.includes(version));
+    assert.equal(active.running, 1);
+    if (state === "stopped") await step("disable");
+    await step("close");
+  }
+  const counts = await workers();
+  assert.equal(counts.running, state === "active" ? 1 : 0);
+  assert.equal(counts.started, state === "off" ? 0 : 1);
+  return { ...result, ...counts };
 }
 
 export function prepareExtensionTest(outDir) {

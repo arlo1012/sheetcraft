@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cpus, totalmem } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { checkCell, press, readGrid, waitForGrid } from "../regression/browser-grid.mjs";
 import { createOfficeFixture } from "./office-fixture.mjs";
+import { countWorkers, prepareBenchmarkPlugin } from "../regression/browser-extensions.mjs";
 
 // Runs in the isolated regression browser. Seed before loading the application so
 // startup includes IndexedDB read, snapshot validation and the initial render.
@@ -67,7 +70,10 @@ function observeScroll() {
   requestAnimationFrame(tick);
 }
 
-export function prepareBenchmark(workload, report) {
+export function prepareBenchmark(workload, report, pluginState, outDir) {
+  const release =
+    pluginState &&
+    JSON.parse(readFileSync(join(outDir, "extensions/proofreading/release.json"), "utf8"));
   const { json, description } = createOfficeFixture(workload);
   const cpu = cpus();
   report.environment = {
@@ -96,11 +102,11 @@ export function prepareBenchmark(workload, report) {
         });
       },
     },
-    run: runBenchmark,
+    run: (send, url, info) => runBenchmark(send, url, info, pluginState, release),
   };
 }
 
-async function runBenchmark(send, url, report) {
+async function runBenchmark(send, url, report, pluginState, release) {
   async function evaluate(expression) {
     const { result, exceptionDetails } = await send("Runtime.evaluate", {
       expression,
@@ -127,10 +133,18 @@ async function runBenchmark(send, url, report) {
   }
   await evaluate(`(${seed})()`);
   report.steps.push("Open seeded workbook");
+  if (pluginState) {
+    await send("Page.enable");
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${countWorkers})()` });
+  }
   await send("Page.navigate", { url });
   const ready = await waitForGrid(read, "saved", false, 120_000);
   checkCell(ready, "A1", "1");
   report.openMs = await evaluate("performance.now()");
+  if (pluginState) {
+    const plugin = await prepareBenchmarkPlugin(evaluate, pluginState, release.version);
+    report.environment.plugins.push({ ...plugin, sha256: release.sha256 });
+  }
   report.assets = await evaluate(
     "Array.from(document.scripts, s => new URL(s.src, location.href).pathname)",
   );
@@ -234,9 +248,18 @@ async function runBenchmark(send, url, report) {
     longFrameRatio: over33ms / frames.length,
   };
   report.steps.push("Verify persisted edit after reload");
+  if (pluginState) {
+    const plugin = report.environment.plugins[0];
+    assert.deepEqual(await evaluate("window.releaseWorkers"), {
+      started: plugin.started,
+      running: plugin.running,
+    });
+  }
   await send("Page.reload");
   checkCell(await waitForGrid(read, "saved", true, 120_000), "A1", "4");
   report.reloadMs = await evaluate("performance.now()");
+  if (pluginState)
+    assert.deepEqual(await evaluate("window.releaseWorkers"), { started: 0, running: 0 });
   await click(7);
   checkCell(await read(), "H1", formula ? "=G1-D1" : "10", formula ? "40" : "10");
 }

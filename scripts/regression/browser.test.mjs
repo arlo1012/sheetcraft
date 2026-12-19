@@ -14,13 +14,19 @@ test("the runner rejects unsafe fixture names and ambiguous browser scenarios", 
   for (const args of [
     ["--benchmark", "../bad"],
     ["--benchmark", "formula", "--clipboard"],
+    ["--plugin", "active"],
+    ["--benchmark", "sparse", "--plugin", "../bad"],
+    ["--extensions", "--benchmark", "sparse"],
   ]) {
     const result = spawnSync(process.execPath, [script, ...args], {
       encoding: "utf8",
       timeout: 5000,
     });
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /Expected --benchmark|Run --clipboard and --benchmark separately/);
+    assert.match(
+      result.stderr,
+      /Expected --(?:benchmark|plugin)|Run --clipboard and --benchmark separately|Run --extensions separately/,
+    );
   }
 });
 

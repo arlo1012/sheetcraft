@@ -27,6 +27,9 @@ node scripts/regression/browser.mjs --clipboard
 node scripts/regression/browser.mjs --benchmark ledger
 node scripts/regression/browser.mjs --benchmark formula
 node scripts/regression/browser.mjs --benchmark sparse
+node scripts/regression/browser.mjs --benchmark formula --plugin off
+node scripts/regression/browser.mjs --benchmark formula --plugin active
+node scripts/regression/browser.mjs --benchmark formula --plugin stopped
 ```
 
 剪贴板场景在临时页面中用 `ClipboardEvent` 和 `DataTransfer` 检查公式、TSV 和撤销重做。脚本禁用系统剪贴板访问。Excel 和 WPS 的跨应用粘贴另行验收。
@@ -36,6 +39,8 @@ node scripts/regression/browser.mjs --benchmark sparse
 预热时核对 H1 的联动计算和撤销。每轮 100 次原生按键，共 5 轮。每次都核对上一次提交值。每轮结束等待本地保存，核对 H1。最后滚动并重开验证。编辑从捕获 Enter 到第二次动画帧回调，近似上一次绘制完成的上限。保存等待包含剩余防抖和轮询时间。滚动长帧按超过 33.34 毫秒统计。堆内存每 10 次编辑及每轮结束采样，另记轮间主动回收后的值，不能代表进程真实内存峰值。
 
 脚本通过表示场景和结果校验成功。对比相同样本摘要、相同机器上各轮 p95、长帧比例、保存时间和堆内存趋势。若 `retainedHeapGrewEveryRound` 为真，先检查历史栈和资源释放。四核、8 GB、集显机器上的目标仍须单独测试。
+
+加上 `--plugin` 时使用含独立校对包的生产构建，分别测未启用、安装后启用、安装后停用。每种状态都用新配置启动。报告在 `test-results/performance/<状态>/<场景>/`，记录版本、摘要、从打开菜单到激活完成的时间、启停计数。重载后自动回到内置算法。本场景测编辑期间驻留成本，不运行整表校对。
 
 ## 文字校对插件
 
