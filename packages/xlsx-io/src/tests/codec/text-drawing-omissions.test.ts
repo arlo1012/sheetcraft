@@ -43,7 +43,7 @@ test.each(["textBox", "wordArt", "icon", "equation"] as const)(
       expect.objectContaining({
         code: "feature-omitted",
         severity: "warning",
-        locations: [`Data.drawings[${JSON.stringify(kind)}]`],
+        locations: [`Data.drawings[${JSON.stringify(kind)}].${kind}`],
       }),
     );
     expect(

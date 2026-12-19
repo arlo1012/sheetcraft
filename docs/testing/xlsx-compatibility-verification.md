@@ -1,6 +1,8 @@
 # XLSX 原生样本与自动化验收
 
-记录日期为 2026-12-19 UTC。原生样本使用 Windows 上的 WPS Spreadsheets，COM 返回版本 12.0。本机的 Excel.Application 和 Ket.Application 均启动 WPS 的 et.exe。桌面 Microsoft Excel 尚未实测。样本均使用合成数据，在独立隐藏实例中创建，打开样本副本时禁用自动化宏。
+记录日期为 2026-12-19 UTC。原生样本使用 Windows 上的 WPS Spreadsheets 12.1.0.29690，COM 返回版本 12.0。本机的 Excel.Application 和 Ket.Application 均启动 WPS 的 et.exe。桌面 Microsoft Excel 尚未实测。样本均使用合成数据，在独立隐藏实例中创建，打开样本副本时禁用自动化宏。
+
+本轮 XLSX 包全量回归 156 个测试文件，2540 项通过，2 项跳过。公开兼容性探针 11 项通过。
 
 ## S02 和 S03 数据验证及扩展
 

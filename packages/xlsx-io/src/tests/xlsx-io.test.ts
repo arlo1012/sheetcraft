@@ -840,6 +840,10 @@ describe("XLSX IO", () => {
     const encoded = await encodeXlsx(workbook);
     expect(encoded.report.issues).toEqual([
       expect.objectContaining({
+        code: "feature-omitted",
+        locations: ["Sheet1!D1.formula.function[UNKNOWN]"],
+      }),
+      expect.objectContaining({
         code: "formula-not-calculated",
         locations: ["Sheet1!D1"],
       }),
