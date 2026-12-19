@@ -195,7 +195,12 @@ export function createWorkspaceExtensions(runtime: WorkspaceRuntime, actions: Ho
       requireCondition(["explain", "clean", "chart", "report"].includes(purpose), "invalid-task");
       const lease = open(taskId, (content) => readAssistantCell(purpose, content));
       const { preview, ...methods } = reviewableSelection(lease, purpose === "clean");
-      return Object.freeze({ ...methods, previewClean: preview });
+      return Object.freeze({
+        ...methods,
+        size: lease.size,
+        signal: lease.signal,
+        previewClean: preview,
+      });
     }
     function openScriptSelection(taskId: string): ScriptSelection {
       return reviewableSelection(open(taskId, readNumber), true);

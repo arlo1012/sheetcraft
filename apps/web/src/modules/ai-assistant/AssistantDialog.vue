@@ -32,7 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{ "update:visible": [visible: boolean] }>();
 
 type Phase = "setup" | "preview" | "waiting" | "review" | "result";
-type Feedback = ModelClientErrorCode | "invalidSelection" | "stale" | "approvalFailed";
+type Feedback = ModelClientErrorCode | "invalidSelection" | "stale" | "expired" | "approvalFailed";
 type Draft = Readonly<{
   selection: AssistantSelection;
   purpose: AssistantPurpose;
@@ -64,7 +64,8 @@ const feedbackText = computed(() => {
   const code = feedback.value;
   if (!code) return "";
   if (code === "invalidSelection") return messages.value.invalidSelection[purpose.value];
-  if (code === "stale" || code === "approvalFailed") return messages.value[code];
+  if (code === "stale" || code === "expired" || code === "approvalFailed")
+    return messages.value[code];
   return messages.value.errors[code];
 });
 
@@ -98,6 +99,16 @@ watch(
       reset();
       key.value = "";
     }
+  },
+  { flush: "sync" },
+);
+watch(
+  () => draft.value?.selection.signal,
+  (signal, _, onCleanup) => {
+    if (!signal) return;
+    const revoke = () => reset(signal.reason === "stale" ? "stale" : "expired");
+    signal.addEventListener("abort", revoke, { once: true });
+    onCleanup(() => signal.removeEventListener("abort", revoke));
   },
   { flush: "sync" },
 );
@@ -137,18 +148,24 @@ function startPreview(): void {
   let selection: AssistantSelection | undefined;
   try {
     selection = props.openSelection(task);
+    const { rowCount, columnCount } = selection.size;
     if (
       !selection.cells.length ||
       selection.cells.length > MAX_ASSISTANT_CELLS ||
+      !Number.isSafeInteger(rowCount) ||
+      !Number.isSafeInteger(columnCount) ||
+      rowCount < 1 ||
+      columnCount < 1 ||
+      rowCount * columnCount !== selection.cells.length ||
       !selection.cells.every((cell) => allowedCell(cell, task))
     ) {
       selection.dispose();
       feedback.value = "invalidSelection";
       return;
     }
-    if (!selection.isCurrent()) {
+    if (!selection.isCurrent() || selection.signal.aborted) {
       selection.dispose();
-      feedback.value = "stale";
+      feedback.value = selection.signal.reason === "expired" ? "expired" : "stale";
       return;
     }
     const cells = selection.cells.map(({ address, value }) => ({ address, value }));
@@ -167,8 +184,8 @@ function stillCurrent(before: Draft, request?: AbortController): boolean {
     (request && (request.signal.aborted || activeRequest !== request))
   )
     return false;
-  if (before.selection.isCurrent()) return true;
-  reset("stale");
+  if (before.selection.isCurrent() && !before.selection.signal.aborted) return true;
+  if (draft.value === before) reset("stale");
   return false;
 }
 
@@ -213,9 +230,23 @@ async function send(): Promise<void> {
         })),
       };
     } else if (before.purpose === "chart") {
-      next = { kind: "chart", suggestion: await before.client.suggest("chart", values, signal) };
+      next = {
+        kind: "chart",
+        suggestion: await before.client.suggest(
+          "chart",
+          { ...before.selection.size, cells: values },
+          signal,
+        ),
+      };
     } else {
-      next = { kind: "report", suggestion: await before.client.suggest("report", values, signal) };
+      next = {
+        kind: "report",
+        suggestion: await before.client.suggest(
+          "report",
+          { ...before.selection.size, cells: values },
+          signal,
+        ),
+      };
     }
     if (!stillCurrent(before, request)) return;
     activeRequest = undefined;
@@ -317,7 +348,16 @@ function approve(): void {
           <dt>{{ messages.model }}</dt>
           <dd>{{ draft.model }}</dd>
         </dl>
-        <p class="assistant-dialog__supporting">{{ messages.previewNote }}</p>
+        <p class="assistant-dialog__supporting">
+          {{
+            draft.purpose === "chart" || draft.purpose === "report"
+              ? messages.previewTable(
+                  draft.selection.size.rowCount,
+                  draft.selection.size.columnCount,
+                )
+              : messages.previewNote
+          }}
+        </p>
         <ul class="assistant-dialog__cells" :aria-label="messages.previewHeading">
           <li v-for="cell in draft.cells" :key="cell.address">
             <strong>{{ cell.address }}</strong>

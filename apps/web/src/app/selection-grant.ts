@@ -105,12 +105,16 @@ function captureSelection<T extends Value>(
   const range = runtime.getSelectionRange();
   requireCondition(isCellInRange(runtime.getActiveAddress(), range), "invalid-selection");
   const cells = readPlainCells(sheet, range, readValue);
+  const size = Object.freeze({
+    rowCount: range.end.row - range.start.row + 1,
+    columnCount: range.end.column - range.start.column + 1,
+  });
   const sheetId = sheet.id;
   const generation = runtime.workbookGeneration.value;
   const revision = runtime.workbookRevision.value;
   const snapshot = Object.freeze({ generation, revision, sheetId, cells });
   const expiresAt = Date.now() + 60_000;
-  return { runtime, actions, sheet, snapshot, expiresAt, readValue };
+  return { runtime, actions, sheet, snapshot, size, expiresAt, readValue };
 }
 
 type Value = string | number;
@@ -148,6 +152,7 @@ function bindSelection<T extends Value>(
   cleanup: () => void,
 ) {
   let state: typeof initial | "expired" | "stale" = initial;
+  const revocation = new AbortController();
   const { expiresAt } = initial;
   let receipt: Receipt | undefined;
   let submitting = false;
@@ -172,6 +177,7 @@ function bindSelection<T extends Value>(
     clearTimeout(timer);
     unsubscribe();
     release();
+    revocation.abort(error);
   }
 
   function dispose() {
@@ -289,6 +295,8 @@ function bindSelection<T extends Value>(
     dispose,
     revoke,
     generation: initial.snapshot.generation,
+    size: initial.size,
+    signal: revocation.signal,
   };
 }
 

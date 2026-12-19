@@ -1,3 +1,4 @@
+import { MAX_ASSISTANT_CELLS, type AssistantSelectionSize } from "./assistant-selection";
 import {
   createOpenAiCompatibleAdapter,
   MAX_MODEL_RESPONSE_BYTES,
@@ -20,6 +21,7 @@ const MAX_TITLE_LENGTH = 120;
 const MAX_EXPLANATION_LENGTH = 2_000;
 const MAX_REPORT_BULLETS = 8;
 const MAX_BULLET_LENGTH = 400;
+const MODEL_REQUEST_TIMEOUT_MS = 60_000;
 const chartTypes = ["column", "bar", "line", "pie"] as const;
 
 export type ChartSuggestion = {
@@ -29,23 +31,20 @@ export type ChartSuggestion = {
 };
 export type ReportSuggestion = { title: string; summary: string; bullets: string[] };
 export type ModelSelectionCell = string | number;
+type ModelSelection = AssistantSelectionSize & Readonly<{ cells: readonly ModelSelectionCell[] }>;
 
 export interface ModelClient {
   explain(formulas: readonly string[], signal?: AbortSignal): Promise<string[]>;
   clean(texts: readonly string[], signal?: AbortSignal): Promise<string[]>;
-  suggest(
-    kind: "chart",
-    cells: readonly ModelSelectionCell[],
-    signal?: AbortSignal,
-  ): Promise<ChartSuggestion>;
+  suggest(kind: "chart", selection: ModelSelection, signal?: AbortSignal): Promise<ChartSuggestion>;
   suggest(
     kind: "report",
-    cells: readonly ModelSelectionCell[],
+    selection: ModelSelection,
     signal?: AbortSignal,
   ): Promise<ReportSuggestion>;
   suggest(
     kind: "chart" | "report",
-    cells: readonly ModelSelectionCell[],
+    selection: ModelSelection,
     signal?: AbortSignal,
   ): Promise<ChartSuggestion | ReportSuggestion>;
 }
@@ -71,7 +70,12 @@ const CLEAN_PROMPT =
   MAX_CELL_LENGTH +
   " characters per string.";
 
+const TABLE_ORDER =
+  "The selected rectangle has rowCount rows and columnCount columns. " +
+  "The rows array runs from top to bottom, and each row runs from left to right. ";
+
 const CHART_PROMPT =
+  TABLE_ORDER +
   "Suggest one chart based on the supplied values. " +
   'Respond as {"type":"column","title":"title","rationale":"plain text"}. ' +
   'Allowed types are "column", "bar", "line", and "pie". Use at most ' +
@@ -81,6 +85,7 @@ const CHART_PROMPT =
   " for the rationale.";
 
 const REPORT_PROMPT =
+  TABLE_ORDER +
   "Suggest one report based on the supplied values. " +
   'Respond as {"title":"title","summary":"plain text","bullets":["plain text"]}. Use at most ' +
   MAX_TITLE_LENGTH +
@@ -163,6 +168,25 @@ function selectedValues(input: readonly unknown[], numbersAllowed = false): Mode
   return values;
 }
 
+function selectedTable({ rowCount, columnCount, cells }: ModelSelection) {
+  const count = rowCount * columnCount;
+  if (
+    !Number.isSafeInteger(rowCount) ||
+    !Number.isSafeInteger(columnCount) ||
+    rowCount < 1 ||
+    columnCount < 1 ||
+    count > MAX_ASSISTANT_CELLS ||
+    !Array.isArray(cells) ||
+    cells.length !== count
+  )
+    throw new ModelClientError("invalid-input");
+  const values = selectedValues(cells, true);
+  const rows = Array.from({ length: rowCount }, (_, row) =>
+    values.slice(row * columnCount, (row + 1) * columnCount),
+  );
+  return { rowCount, columnCount, rows };
+}
+
 export function createModelClient(
   options: OpenAiCompatibleOptions | Readonly<{ adapter: ModelAdapter }>,
 ): ModelClient {
@@ -180,16 +204,36 @@ export function createModelClient(
     const input = JSON.stringify(data);
     if (encoder.encode(input).byteLength > MAX_SELECTION_BYTES)
       throw new ModelClientError("invalid-input");
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal?.addEventListener("abort", cancel, { once: true });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      cancel();
+    }, MODEL_REQUEST_TIMEOUT_MS);
+    let stopWaiting: (() => void) | undefined;
     let reply: string;
     try {
-      reply = await adapter.complete({ system: DATA_BOUNDARY + "\n" + task, input }, signal);
+      // Abort the transport and end the wait even if the adapter never settles.
+      reply = await new Promise<string>((resolve, reject) => {
+        stopWaiting = () => reject(new ModelClientError("aborted"));
+        controller.signal.addEventListener("abort", stopWaiting, { once: true });
+        adapter
+          .complete({ system: DATA_BOUNDARY + "\n" + task, input }, controller.signal)
+          .then(resolve, reject);
+      });
     } catch (error) {
-      if (signal?.aborted) throw new ModelClientError("aborted");
+      if (controller.signal.aborted) throw new ModelClientError(timedOut ? "timeout" : "aborted");
       // Only the built-in adapter already maps failures to safe, fixed diagnostics.
       if (!suppliedAdapter && error instanceof ModelClientError) throw error;
       throw new ModelClientError("request-failed");
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", cancel);
+      if (stopWaiting) controller.signal.removeEventListener("abort", stopWaiting);
     }
-    if (signal?.aborted) throw new ModelClientError("aborted");
+    if (controller.signal.aborted) throw new ModelClientError(timedOut ? "timeout" : "aborted");
     if (typeof reply !== "string") throw new ModelClientError("invalid-response");
     if (
       reply.length > MAX_MODEL_RESPONSE_BYTES ||
@@ -222,28 +266,28 @@ export function createModelClient(
 
   function suggest(
     kind: "chart",
-    cells: readonly ModelSelectionCell[],
+    selection: ModelSelection,
     signal?: AbortSignal,
   ): Promise<ChartSuggestion>;
   function suggest(
     kind: "report",
-    cells: readonly ModelSelectionCell[],
+    selection: ModelSelection,
     signal?: AbortSignal,
   ): Promise<ReportSuggestion>;
   function suggest(
     kind: "chart" | "report",
-    cells: readonly ModelSelectionCell[],
+    selection: ModelSelection,
     signal?: AbortSignal,
   ): Promise<ChartSuggestion | ReportSuggestion>;
   async function suggest(
     kind: "chart" | "report",
-    cells: readonly ModelSelectionCell[],
+    selection: ModelSelection,
     signal?: AbortSignal,
   ): Promise<ChartSuggestion | ReportSuggestion> {
     if (kind !== "chart" && kind !== "report") throw new ModelClientError("invalid-input");
-    const selected = selectedValues(cells, true);
+    const selected = selectedTable(selection);
     const prompt = kind === "chart" ? CHART_PROMPT : REPORT_PROMPT;
-    const answer = await request(prompt, { cells: selected }, signal);
+    const answer = await request(prompt, selected, signal);
     return kind === "chart" ? chartSuggestion(answer) : reportSuggestion(answer);
   }
 

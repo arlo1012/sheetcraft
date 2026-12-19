@@ -18,6 +18,8 @@ const en = {
   preview: "Preview request",
   previewHeading: "Selected data to send",
   previewNote: "The request includes only these values. Review them before sending.",
+  previewTable: (rows: number, columns: number) =>
+    `The request includes the selection size (${rows} × ${columns}) and these values in row order.`,
   send: "Confirm and send",
   waiting: "Waiting for the selected model…",
   cancel: "Cancel",
@@ -39,6 +41,7 @@ const en = {
     report: "Select 1–100 nonempty text or number cells and allow access to the selection.",
   } satisfies Record<AssistantPurpose, string>,
   stale: "The selection or its contents changed. Preview the current selection to continue.",
+  expired: "Selection access ended. Preview the current selection to continue.",
   approvalFailed: "The changes could not be applied. Preview the current selection to continue.",
   errors: {
     "invalid-configuration": "Enter a valid HTTP or HTTPS service address and model name.",
@@ -47,6 +50,7 @@ const en = {
     "http-error": "The model service rejected the request.",
     "invalid-response": "The model reply did not match the requested format.",
     "response-too-large": "The model reply exceeded the size limit.",
+    timeout: "The model request timed out. Preview the current selection to try again.",
     aborted: "The model request was cancelled.",
   } satisfies Record<ModelClientErrorCode, string>,
 };
@@ -66,6 +70,8 @@ const zh: typeof en = {
   preview: "预览请求",
   previewHeading: "将发送的选区数据",
   previewNote: "请求只包含下列值，请检查后再发送。",
+  previewTable: (rows, columns) =>
+    `请求包含选区尺寸（${rows} 行 × ${columns} 列）和下列按行排列的值。`,
   send: "确认并发送",
   waiting: "正在等待模型返回结果…",
   cancel: "取消",
@@ -84,6 +90,7 @@ const zh: typeof en = {
     report: "请选择 1–100 个含文本或数值的非空单元格，并授权访问该选区。",
   },
   stale: "选区或内容已变化。请预览当前选区后继续。",
+  expired: "选区授权已结束。请预览当前选区后继续。",
   approvalFailed: "修改未能应用。请预览当前选区后继续。",
   errors: {
     "invalid-configuration": "请输入有效的 HTTP 或 HTTPS 服务地址及模型名称。",
@@ -92,6 +99,7 @@ const zh: typeof en = {
     "http-error": "模型服务拒绝了请求。",
     "invalid-response": "模型返回的内容与所需格式不符。",
     "response-too-large": "模型返回的内容超过大小限制。",
+    timeout: "模型请求超时。请预览当前选区后重试。",
     aborted: "模型请求已取消。",
   },
 };

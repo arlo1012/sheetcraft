@@ -1,5 +1,6 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { setCellValue } from "@sheetcraft/core/workbook";
 import { ref } from "vue";
 import AssistantDialog from "../../../modules/ai-assistant/AssistantDialog.vue";
 import type {
@@ -7,6 +8,7 @@ import type {
   AssistantSelection,
 } from "../../../modules/ai-assistant/assistant-selection";
 import { createAppI18n } from "../../../shared/i18n";
+import { workspace } from "../../app/extension-workspace";
 
 const mounted: Array<{ unmount(): void }> = [];
 type Locale = "zh-CN" | "en-US";
@@ -32,10 +34,12 @@ const labels = {
   },
 } as const;
 
-function createSelection(cells: readonly AssistantCell[]) {
+function createSelection(cells: readonly AssistantCell[], columnCount = 1) {
   const current = ref(true);
   const selection = {
     cells,
+    size: { rowCount: cells.length / columnCount, columnCount },
+    signal: new AbortController().signal,
     isCurrent: () => current.value,
     previewClean: vi.fn((_values: readonly string[]) => [
       { address: "Data!B2", before: "  text ", after: "text" },
@@ -98,6 +102,7 @@ afterEach(() => {
   for (const wrapper of mounted.splice(0)) wrapper.unmount();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("AI assistant confirmation workflow", () => {
@@ -250,6 +255,58 @@ describe("AI assistant confirmation workflow", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  test("ends a hung request at grant expiry and accepts only a freshly confirmed retry", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const { extensions, sheet, c } = workspace();
+    setCellValue(sheet, { row: 0, column: 0 }, "  first ");
+    setCellValue(sheet, { row: 1, column: 0 }, "  second ");
+    const assistant = extensions.authorize("assistant", ["read", "preview", "commit"]);
+    let replyOld!: (response: Response) => void;
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            replyOld = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(modelResponse({ texts: ["first", "second"] }));
+    vi.stubGlobal("fetch", fetch);
+    const { wrapper, body } = dialog(createSelection([]).selection);
+    await wrapper.setProps({
+      openSelection: () => assistant.openAssistantSelection("clean", "clean"),
+    });
+    await enterConnection(body);
+    await choosePurpose(body, "clean");
+    await click(body, labels["en-US"].preview);
+    await vi.advanceTimersByTimeAsync(49_999);
+    await click(body, labels["en-US"].send);
+
+    const signal = fetch.mock.calls[0]![1]!.signal!;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(signal.aborted).toBe(false);
+    expect(body.text()).toContain("Waiting for the selected model");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signal.aborted).toBe(true);
+    expect(body.text()).toContain("Selection access ended.");
+    expect(body.text()).not.toContain("Waiting for the selected model");
+    expect(body.text()).not.toContain("temporary-test-key");
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await click(body, labels["en-US"].preview);
+    await click(body, labels["en-US"].send);
+    replyOld(modelResponse({ texts: ["old first", "old second"] }));
+    await flushPromises();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const review = body.get('[aria-label="Review text changes"]');
+    expect(review.text()).toContain("first");
+    expect(review.text()).toContain("second");
+    expect(review.text()).not.toContain("old first");
+    expect(c.session.history.undoStack).toHaveLength(0);
+    await click(body, labels["en-US"].apply);
+    expect(c.session.history.undoStack).toHaveLength(1);
+  });
+
   test("rejects over-limit selections and formula-ineligible cells at preview", async () => {
     const { selection } = createSelection(
       Array.from({ length: 101 }, (_, index) => ({ address: "A" + (index + 1), value: "=1" })),
@@ -291,8 +348,20 @@ describe("AI assistant confirmation workflow", () => {
   });
 
   test("chart and report suggestions never create an approval action", async () => {
-    const first = createSelection([{ address: "Data!B2", value: 4 }]);
-    const second = createSelection([{ address: "Data!C2", value: "label" }]);
+    const first = createSelection(
+      ["Label", "Sales", "Volume", "North", 4, 8].map((value, index) => ({
+        address: `Data!${"BCD"[index % 3]}${2 + Math.floor(index / 3)}`,
+        value,
+      })),
+      3,
+    );
+    const second = createSelection(
+      ["Label", "Sales", "Volume", "North", 4, 8].map((value, index) => ({
+        address: `Data!${"CD"[index % 2]}${4 + Math.floor(index / 2)}`,
+        value,
+      })),
+      2,
+    );
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(
@@ -310,7 +379,17 @@ describe("AI assistant confirmation workflow", () => {
     await enterConnection(body);
     await choosePurpose(body, "chart");
     await click(body, labels["en-US"].preview);
+    expect(body.text()).toContain("selection size (2 × 3)");
     await click(body, labels["en-US"].send);
+    const chartRequest = JSON.parse(String(fetch.mock.calls[0]![1]?.body));
+    expect(JSON.parse(chartRequest.messages[1].content)).toEqual({
+      rowCount: 2,
+      columnCount: 3,
+      rows: [
+        ["Label", "Sales", "Volume"],
+        ["North", 4, 8],
+      ],
+    });
     expect(body.text()).toContain("Sales trend");
     expect(body.text()).toContain("Column");
     expect(body.find(".t-dialog__footer").exists()).toBe(false);
@@ -320,7 +399,18 @@ describe("AI assistant confirmation workflow", () => {
     await wrapper.setProps({ visible: true, openSelection: () => second.selection });
     await choosePurpose(body, "report");
     await click(body, labels["en-US"].preview);
+    expect(body.text()).toContain("selection size (3 × 2)");
     await click(body, labels["en-US"].send);
+    const reportRequest = JSON.parse(String(fetch.mock.calls[1]![1]?.body));
+    expect(JSON.parse(reportRequest.messages[1].content)).toEqual({
+      rowCount: 3,
+      columnCount: 2,
+      rows: [
+        ["Label", "Sales"],
+        ["Volume", "North"],
+        [4, 8],
+      ],
+    });
     expect(body.text()).toContain("Sales report");
     expect(body.text()).toContain("Group by region.");
     expect(body.find(".t-dialog__footer").exists()).toBe(false);

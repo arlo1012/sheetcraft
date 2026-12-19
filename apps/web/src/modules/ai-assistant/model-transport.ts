@@ -18,6 +18,7 @@ export type ModelClientErrorCode =
   | "http-error"
   | "invalid-response"
   | "response-too-large"
+  | "timeout"
   | "aborted";
 
 const ERRORS: Readonly<Record<ModelClientErrorCode, string>> = {
@@ -27,6 +28,7 @@ const ERRORS: Readonly<Record<ModelClientErrorCode, string>> = {
   "http-error": "The model endpoint returned an HTTP error.",
   "invalid-response": "The model response did not match the requested format.",
   "response-too-large": "The model response exceeded the size limit.",
+  timeout: "The model request timed out.",
   aborted: "The model request was cancelled.",
 };
 
