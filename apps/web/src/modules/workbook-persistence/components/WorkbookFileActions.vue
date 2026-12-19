@@ -79,6 +79,11 @@ const noticeLabel = computed(() => {
   if (notice.value === "persistence.finishEditing") return t("persistence.finishEditingShort");
   return t(props.feedback?.error ? "persistence.fileActionError" : "persistence.autosavePaused");
 });
+const jsonOriginNotice = computed(() =>
+  props.feedback?.key === "persistence.jsonSourceWarningsOmitted"
+    ? t(props.feedback.key)
+    : undefined,
+);
 const { open, floatingStyles, dismiss, toggleMenu, onTriggerKeydown } = useMenu({
   triggerRef,
   menuSurfaceRef,
@@ -141,6 +146,18 @@ function onFileChange(event: Event): void {
         {{ noticeLabel }}
       </span>
     </TTooltip>
+    <TTooltip v-if="jsonOriginNotice" :content="jsonOriginNotice" placement="bottom-left">
+      <span
+        class="workbook-file-actions__notice"
+        role="status"
+        aria-live="polite"
+        :data-save-status="status"
+        data-workbook-file="json-origin-warning"
+      >
+        <Info :size="14" aria-hidden="true" />
+        <span class="workbook-file-actions__notice-label">{{ jsonOriginNotice }}</span>
+      </span>
+    </TTooltip>
     <button
       v-if="canReset"
       type="button"
@@ -156,7 +173,7 @@ function onFileChange(event: Event): void {
       {{ t("persistence.recoveryActions") }}
     </button>
     <span
-      v-if="!notice"
+      v-if="!notice && !jsonOriginNotice"
       class="workbook-file-actions__status"
       :class="{ 'workbook-file-actions__status--error': status === 'error' }"
       :title="t('persistence.localOnly')"
@@ -298,6 +315,11 @@ function onFileChange(event: Event): void {
     font-size: var(--sheetcraft-font-size-body-small);
     line-height: var(--sheetcraft-line-height-body-small);
     white-space: nowrap;
+  }
+
+  &__notice-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   &__status {

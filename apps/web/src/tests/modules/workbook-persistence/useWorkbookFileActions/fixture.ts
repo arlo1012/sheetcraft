@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { createWorkbook, type Workbook } from "@sheetcraft/core/workbook";
 import { useWorkbookFileActions } from "../../../../modules/workbook-persistence/useWorkbookFileActions";
+import type { WorkbookLocalMetadata } from "../../../../modules/workbook-persistence/workbookStore";
 import type {
   WorkbookPersistenceError,
   useWorkbookPersistence,
@@ -27,6 +28,7 @@ export function createWorkbookFile(text: () => Promise<string>): Pick<File, "tex
 
 export function mountFileActions(options?: {
   workbook?: Workbook;
+  localMetadata?: WorkbookLocalMetadata;
   flushPendingEdits?: () => boolean;
   hasPendingEdits?: () => boolean;
   isBlocked?: () => boolean;
@@ -39,6 +41,7 @@ export function mountFileActions(options?: {
   const saveNow = vi.fn(async () => true);
   const reload = vi.fn(async () => false);
   const replaceDocument = vi.fn(async (_workbook: Workbook) => {});
+  const getLocalMetadata = vi.fn((_workbook: Workbook) => options?.localMetadata);
   const persistence = {
     loading,
     error,
@@ -47,6 +50,7 @@ export function mountFileActions(options?: {
     saveNow,
     reload,
     replaceDocument,
+    getLocalMetadata,
   } as unknown as Persistence;
   const flushPendingEdits = vi.fn(options?.flushPendingEdits ?? (() => true));
   const hasPendingEdits = vi.fn(options?.hasPendingEdits ?? (() => false));
@@ -74,7 +78,15 @@ export function mountFileActions(options?: {
     dirty,
     flushPendingEdits,
     hasPendingEdits,
-    persistence: { loading, error, resetDocument, saveNow, reload, replaceDocument },
+    persistence: {
+      loading,
+      error,
+      resetDocument,
+      saveNow,
+      reload,
+      replaceDocument,
+      getLocalMetadata,
+    },
     workbook,
     wrapper,
   };

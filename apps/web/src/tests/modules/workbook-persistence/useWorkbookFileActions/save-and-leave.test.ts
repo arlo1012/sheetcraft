@@ -5,6 +5,9 @@ import { UnsupportedPictureDocumentError } from "../../../../modules/sheet-image
 import { createWorkbook } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { mount } from "@vue/test-utils";
+import WorkbookFileActions from "../../../../modules/workbook-persistence/components/WorkbookFileActions.vue";
+import { createAppI18n } from "../../../../shared/i18n";
 import { createWorkbookFile, mountFileActions } from "./fixture";
 
 const mocks = vi.hoisted(() => ({ downloadWorkbookJson: vi.fn() }));
@@ -87,6 +90,37 @@ describe("useWorkbookFileActions save and leave", () => {
       error: false,
     });
   });
+
+  test.each([
+    ["en-US", "JSON omits XLSX source warnings."],
+    ["zh-CN", "JSON 备份不含 XLSX 来源告警。"],
+  ] as const)(
+    "shows an XLSX source advisory after one JSON download in %s",
+    async (locale, caption) => {
+      const fixture = mountActions({
+        localMetadata: {
+          xlsxWorksheetExtensionLoss: { count: 1, locations: ["Data.extLst[urn:review]"] },
+        },
+      });
+      const menu = mount(WorkbookFileActions, {
+        props: { status: "saved", disabled: false },
+        global: { plugins: [createAppI18n(locale)] },
+      });
+      wrappers.push(menu);
+      expect(menu.find('[data-workbook-file="json-origin-warning"]').exists()).toBe(false);
+
+      await fixture.actions.exportJson();
+      expect(fixture.persistence.getLocalMetadata).toHaveBeenCalledExactlyOnceWith(
+        fixture.workbook,
+      );
+      expect(mocks.downloadWorkbookJson).toHaveBeenCalledExactlyOnceWith(fixture.workbook);
+      expect(fixture.actions.confirmation.value).toBeUndefined();
+      await menu.setProps({ feedback: fixture.actions.feedback.value });
+      const advisory = menu.get('[data-workbook-file="json-origin-warning"]');
+      expect(advisory.text()).toContain(caption);
+      expect(advisory.attributes("role")).toBe("status");
+    },
+  );
 
   test.each([
     [new WorkbookFileError("missing-image"), "persistence.exportMissingImage"],

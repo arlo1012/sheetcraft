@@ -990,6 +990,7 @@ export const zhCN = {
     exportUnsupportedShapes:
       "无法导出：工作簿包含暂不支持 JSON 导出的形状功能。当前工作簿仍保留在页面中。",
     exportStarted: "已开始下载 JSON 文件。",
+    jsonSourceWarningsOmitted: "JSON 备份不含 XLSX 来源告警。",
     imported: "已导入工作簿，撤销历史从此文件重新开始。",
     restored: "已恢复本地副本。",
     reloadFailed: "没有可恢复的本地副本，当前工作簿未被替换。",

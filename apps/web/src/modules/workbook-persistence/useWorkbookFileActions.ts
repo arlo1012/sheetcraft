@@ -122,10 +122,14 @@ export function useWorkbookFileActions(options: {
     if (options.isBlocked?.()) return;
     if (busy.value || persistence.loading.value || confirmation.value || !flushEdits()) return;
     try {
-      if (options.assetStore)
-        await downloadWorkbookBundle(options.getWorkbook(), options.assetStore);
-      else downloadWorkbookJson(options.getWorkbook());
-      feedback.value = { key: "persistence.exportStarted", error: false };
+      const workbook = options.getWorkbook();
+      const sourceWarnings = persistence.getLocalMetadata(workbook)?.xlsxWorksheetExtensionLoss;
+      if (options.assetStore) await downloadWorkbookBundle(workbook, options.assetStore);
+      else downloadWorkbookJson(workbook);
+      feedback.value = {
+        key: sourceWarnings ? "persistence.jsonSourceWarningsOmitted" : "persistence.exportStarted",
+        error: false,
+      };
     } catch (error) {
       feedback.value = { key: exportFailureKey(error), error: true };
     }

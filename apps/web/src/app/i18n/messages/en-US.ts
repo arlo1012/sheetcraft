@@ -1042,6 +1042,7 @@ export const enUS = {
     exportUnsupportedShapes:
       "This workbook contains shape features that JSON export does not yet support. Your workbook is still here.",
     exportStarted: "JSON download started.",
+    jsonSourceWarningsOmitted: "JSON omits XLSX source warnings.",
     imported: "Workbook imported. Undo history starts from this file.",
     restored: "Local copy restored.",
     reloadFailed: "No local copy could be restored. The current workbook has not been replaced.",
