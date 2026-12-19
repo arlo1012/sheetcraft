@@ -1,19 +1,9 @@
-import { getCellSparkline, setCellSparkline } from "../workbook.js";
-import { cloneCellSparkline, translateCellSparkline, type CellSparkline } from "../sparklines.js";
+import { translateCellSparkline } from "../sparklines.js";
 import { translateFormulaForCopy } from "../formula/references.js";
-import { isFormulaError, type CellContent, type FormulaValue } from "../formula/types.js";
+import { isFormulaError, type FormulaValue } from "../formula/types.js";
 import {
-  cloneCellContent,
-  cloneCellHyperlink,
-  cloneCellNote,
-  cloneCellThreadedComments,
-  getCellNote,
-  getCellThreadedComments,
-  cloneCellNamedStyleBinding,
   createWorkbookEvaluator,
   createSheetEvaluator,
-  getCellContent,
-  getCellHyperlink,
   getCellStyle,
   getCellNamedStyle,
   setCellHyperlink,
@@ -21,6 +11,8 @@ import {
   setCellThreadedComments,
   setCellNamedStyle,
   setCellContent,
+  setCellSparkline,
+  type Cell,
   type CellAddress,
   type CellRange,
   type SheetFilter,
@@ -33,7 +25,7 @@ import {
 } from "../conditional-formatting.js";
 import { createCellColorResolver, getCellColor, type CellColorTarget } from "../cell-color.js";
 import { MergedCellRangeResolver } from "../merged-cells.js";
-import { cloneCellStyle, mergeCellStyle, type CellStyle } from "../style.js";
+import { mergeCellStyle } from "../style.js";
 import {
   getCellBorderTargetKey,
   getExactCellBorderPatch,
@@ -54,6 +46,7 @@ import {
   invalidCommandPayload,
   normalizeRange,
   assertCellRange,
+  parseCellKey,
 } from "./helpers.js";
 import { createBatchSetCellContentsCommand } from "./values.js";
 
@@ -331,22 +324,31 @@ function isInsideRange(address: CellAddress, range: CellRange): boolean {
   );
 }
 
-function getTranslatedContent(
-  content: CellContent | undefined,
-  source: CellAddress,
-  destination: CellAddress,
-): CellContent | undefined {
-  if (!content) return undefined;
-  if (content.kind !== "formula") return cloneCellContent(content);
-  return {
-    kind: "formula",
-    formula: {
-      source: translateFormulaForCopy(content.formula.source, {
-        row: destination.row - source.row,
-        column: 0,
-      }),
-    },
-  };
+function hasCellMetadata(cell?: Cell): boolean {
+  return Boolean(
+    cell &&
+    (cell.style ||
+      cell.namedStyle ||
+      cell.hyperlink ||
+      cell.note ||
+      cell.threadedComments ||
+      cell.sparkline),
+  );
+}
+
+function translateSortedCell(cell: Cell, rows: number): Cell {
+  const { content, sparkline } = cell;
+  if (content?.kind !== "formula" && !sparkline) return cell;
+  const offset = { row: rows, column: 0 };
+  const next = { ...cell };
+  if (content?.kind === "formula") {
+    next.content = {
+      kind: "formula",
+      formula: { source: translateFormulaForCopy(content.formula.source, offset) },
+    };
+  }
+  if (sparkline) next.sparkline = translateCellSparkline(sparkline, offset);
+  return next;
 }
 
 function validateSortCommand(
@@ -559,129 +561,95 @@ export function applySortSheetRangeCommand(
   ).sort((left, right) =>
     compareSortEntries(left, right, keys, caseSensitive, compareText, customOrderRanks),
   );
+  if (sortedRows.every((entry, offset) => entry.row === dataStart + offset)) return null;
   const destinationBySourceRow = new Map<number, number>();
   for (let offset = 0; offset < sortedRows.length; offset += 1) {
     const source = sortedRows[offset];
     if (source) destinationBySourceRow.set(source.row, dataStart + offset);
   }
-  if ([...destinationBySourceRow].every(([source, destination]) => source === destination))
-    return null;
 
-  // Sorting only relocates sparse cell state inside the requested rectangle.
-  // Its inverse therefore snapshots those addresses, rather than the full sheet.
-  const captured = [...sheet.cells].flatMap(([key, cell]) => {
-    const separator = key.indexOf(":");
-    const address = {
-      row: Number(key.slice(0, separator)),
-      column: Number(key.slice(separator + 1)),
-    };
-    if (!isInsideRange(address, sortableRange)) return [];
-    return [
-      {
-        address,
-        ...(cell.content === undefined ? {} : { content: cloneCellContent(cell.content) }),
-        ...(cell.style ? { style: cloneCellStyle(cell.style) } : {}),
-        ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
-        ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
-        ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
-        ...(cell.threadedComments
-          ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
-          : {}),
-        ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
-      },
-    ];
-  });
-  const nextByAddress = new Map<
-    string,
-    {
-      address: CellAddress;
-      content?: CellContent;
-      style?: CellStyle;
-      namedStyle?: import("../workbook.js").CellNamedStyleBinding;
-      hyperlink?: import("../workbook.js").CellHyperlink;
-      note?: import("../workbook.js").CellNote;
-      threadedComments?: import("../workbook.js").CellThreadedComment[];
-      sparkline?: CellSparkline;
-    }
-  >();
-  const affected = new Map<string, CellAddress>();
-  for (const cell of captured) {
-    const destinationRow = destinationBySourceRow.get(cell.address.row);
-    if (destinationRow === undefined) throw new Error("Missing sorted destination row.");
-    const address = { row: destinationRow, column: cell.address.column };
-    const key = getCellBorderTargetKey(address);
-    nextByAddress.set(key, {
+  // Plan every destination before writing. A source without an incoming cell
+  // must be cleared, including a sparse hole in the middle of a permutation.
+  const moves = new Map<string, { address: CellAddress; next?: Cell }>();
+  let hasBorders = false;
+  for (const [key, cell] of sheet.cells) {
+    const style = cell.style;
+    // A border just outside the rectangle can share an edge with a sorted cell.
+    if (style && (style.borderTop || style.borderRight || style.borderBottom || style.borderLeft))
+      hasBorders = true;
+    const source = parseCellKey(key);
+    if (!isInsideRange(source, sortableRange)) continue;
+    const row = destinationBySourceRow.get(source.row);
+    if (row === undefined) throw new Error("Missing sorted destination row.");
+    const address = { row, column: source.column };
+    if (!moves.has(key)) moves.set(key, { address: source });
+    moves.set(getCellBorderTargetKey(address), {
       address,
-      ...(cell.content === undefined
-        ? {}
-        : {
-            content: getTranslatedContent(cell.content, cell.address, address),
-          }),
-      ...(cell.style ? { style: cloneCellStyle(cell.style) } : {}),
-      ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
-      ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
-      ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
-      ...(cell.threadedComments
-        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
-        : {}),
-      ...(cell.sparkline
-        ? {
-            sparkline: translateCellSparkline(cell.sparkline, {
-              row: address.row - cell.address.row,
-              column: 0,
-            }),
-          }
-        : {}),
+      next: translateSortedCell(cell, row - source.row),
     });
-    affected.set(getCellBorderTargetKey(cell.address), cell.address);
-    affected.set(key, address);
   }
 
+  // Workbook setters replace records. The batch factory clones the original
+  // values once, after all changes (including shared edges) have been collected.
   const inverseByAddress = new Map<string, CellContentChange>();
-  const captureInverse = (address: CellAddress): void => {
-    const key = getCellBorderTargetKey(address);
-    if (inverseByAddress.has(key)) return;
+  const captureInverse = (key: string, address: CellAddress, previous?: Cell) => {
     inverseByAddress.set(key, {
-      sheetId: command.sheetId,
-      address: { ...address },
-      content: getCellContent(sheet, address),
-      style: cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined) ?? null,
-      namedStyle: cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address)) ?? null,
-      hyperlink: cloneCellHyperlink(getCellHyperlink(sheet, address)) ?? null,
-      note: cloneCellNote(getCellNote(sheet, address)) ?? null,
-      threadedComments: cloneCellThreadedComments(getCellThreadedComments(sheet, address)) ?? null,
-      sparkline: cloneCellSparkline(getCellSparkline(sheet, address)) ?? null,
+      sheetId: sheet.id,
+      address,
+      content: previous?.content ?? null,
+      style: previous?.style ?? null,
+      namedStyle: previous?.namedStyle ?? null,
+      hyperlink: previous?.hyperlink ?? null,
+      note: previous?.note ?? null,
+      threadedComments: previous?.threadedComments ?? null,
+      sparkline: previous?.sparkline ?? null,
     });
   };
-  for (const [key, address] of affected) {
-    captureInverse(address);
-    const next = nextByAddress.get(key);
-    setCellContent(sheet, address, next?.content ?? null);
-    setCellNamedStyle(sheet, address, next?.style ?? null, next?.namedStyle ?? null);
-    setCellHyperlink(sheet, address, next?.hyperlink ?? null);
-    setCellNote(sheet, address, next?.note ?? null);
-    setCellThreadedComments(sheet, address, next?.threadedComments ?? null);
-    setCellSparkline(sheet, address, next?.sparkline ?? null);
+  for (const [key, { address, next }] of moves) {
+    const previous = sheet.cells.get(key);
+    const changed = setCellContent(sheet, address, next?.content);
+    if (!hasCellMetadata(previous) && !hasCellMetadata(next)) {
+      // Keep the complete target set for tables. A single-cell inverse can
+      // otherwise be interpreted as a table header edit.
+      if (changed || sheet.tables?.length)
+        inverseByAddress.set(key, {
+          sheetId: sheet.id,
+          address,
+          content: previous?.content ?? null,
+        });
+      continue;
+    }
+    captureInverse(key, address, previous);
+    setCellNamedStyle(sheet, address, next?.style, next?.namedStyle);
+    setCellHyperlink(sheet, address, next?.hyperlink);
+    setCellNote(sheet, address, next?.note);
+    setCellThreadedComments(sheet, address, next?.threadedComments);
+    setCellSparkline(sheet, address, next?.sparkline);
   }
 
-  const mergeResolver = new MergedCellRangeResolver(sheet.mergedCells);
-  const targets = new Map<string, { address: CellAddress; patch: CellBorderPatch }>();
-  for (const rawAddress of affected.values()) {
-    const address = mergeResolver.getAnchor(rawAddress) ?? rawAddress;
-    targets.set(getCellBorderTargetKey(address), {
-      address,
-      patch: getExactCellBorderPatch(getCellStyle(sheet, address)),
+  if (hasBorders) {
+    const mergeResolver = new MergedCellRangeResolver(sheet.mergedCells);
+    const targets = new Map<string, { address: CellAddress; patch: CellBorderPatch }>();
+    for (const { address: rawAddress } of moves.values()) {
+      const address = mergeResolver.getAnchor(rawAddress) ?? rawAddress;
+      targets.set(getCellBorderTargetKey(address), {
+        address,
+        patch: getExactCellBorderPatch(getCellStyle(sheet, address)),
+      });
+    }
+    reconcileCellBorderTargets(targets, (rawAddress, patch) => {
+      const address = mergeResolver.getAnchor(rawAddress) ?? rawAddress;
+      const key = getCellBorderTargetKey(address);
+      if (!inverseByAddress.has(key)) captureInverse(key, address, sheet.cells.get(key));
+      setCellNamedStyle(
+        sheet,
+        address,
+        mergeCellStyle(getCellStyle(sheet, address), patch),
+        getCellNamedStyle(sheet, address),
+      );
     });
   }
-  reconcileCellBorderTargets(targets, (rawAddress, patch) => {
-    const address = mergeResolver.getAnchor(rawAddress) ?? rawAddress;
-    captureInverse(address);
-    setCellNamedStyle(
-      sheet,
-      address,
-      mergeCellStyle(getCellStyle(sheet, address), patch),
-      getCellNamedStyle(sheet, address),
-    );
-  });
-  return createBatchSetCellContentsCommand([...inverseByAddress.values()]);
+  return inverseByAddress.size
+    ? createBatchSetCellContentsCommand([...inverseByAddress.values()])
+    : null;
 }
