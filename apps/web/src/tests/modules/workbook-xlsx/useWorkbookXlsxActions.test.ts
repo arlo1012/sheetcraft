@@ -242,6 +242,38 @@ describe("useWorkbookXlsxActions", () => {
     fixture.scope.stop();
   });
 
+  test("keeps the current document when inspection identifies a macro-enabled source", async () => {
+    const report = {
+      issues: [
+        {
+          code: "macro-content",
+          severity: "block" as const,
+          count: 1,
+          locations: ["[Content_Types].xml"],
+        },
+      ],
+    };
+    const fixture = mountActions(
+      createWorkerFactory((request, worker) => {
+        response(worker, {
+          id: request.id,
+          ok: false,
+          error: { message: "Blocked macro-enabled workbook", report },
+        });
+      }),
+    );
+    const current = fixture.getWorkbook();
+    await fixture.actions.importXlsx(file());
+    expect(fixture.actions.confirmation.value).toBeUndefined();
+    expect(fixture.actions.feedback.value).toEqual({ key: "xlsx.feedback.blocked", error: true });
+    expect(fixture.actions.report.value).toEqual(report);
+    await fixture.actions.confirm();
+    expect(fixture.getWorkbook()).toBe(current);
+    expect(fixture.replaceDocument).not.toHaveBeenCalled();
+    expect(fixture.download).not.toHaveBeenCalled();
+    fixture.scope.stop();
+  });
+
   test("rejects oversized files before allocating their bytes", async () => {
     const factory = vi.fn(
       createWorkerFactory(() => {

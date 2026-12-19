@@ -3,6 +3,7 @@ import { decodeWithNativeXlsx, encodeWithNativeXlsx } from "./codec.js";
 import { mergeCompatibilityReports } from "./report.js";
 import {
   XlsxAbortError,
+  XlsxCompatibilityError,
   type XlsxDecodeOptions,
   type XlsxDecodeResult,
   type XlsxEncodeOptions,
@@ -50,6 +51,12 @@ export async function encodeXlsx(
   workbook: Workbook,
   options?: XlsxEncodeOptions,
 ): Promise<XlsxEncodeResult> {
+  const filename = options?.filename?.trim();
+  if (filename && /\.xlsm$/i.test(filename)) {
+    throw new XlsxCompatibilityError("XLSX export cannot preserve a macro-enabled workbook.", {
+      issues: [{ code: "macro-content", severity: "block", count: 1, locations: [filename] }],
+    });
+  }
   return encodeWithNativeXlsx(workbook, options);
 }
 
