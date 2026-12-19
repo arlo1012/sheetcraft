@@ -362,7 +362,7 @@ function paint(): void {
         backgroundUrl ? backgroundImages.get(backgroundUrl) : undefined,
         frame,
       );
-    const paintScene = (showGridLines: boolean) =>
+    const paintScene = (showGridLines: boolean) => {
       paintSheetScene(context!, scene!, frame.layout, {
         palette: {
           ...props.environment.cells,
@@ -381,6 +381,23 @@ function paint(): void {
         attributedBidiMode: splitTextLayer ? "dom" : "plain",
         skipCellIndicators: splitTextLayer,
       });
+      // Use the same opaque backing surface as committed text for identical font rasterization.
+      const draft = inlineDraft.value;
+      if (draft && !keepCellText.value) {
+        const { rect, clip, layout, style } = draft;
+        context!.save();
+
+        context!.beginPath();
+        context!.rect(clip.x, clip.y, clip.width, clip.height);
+        context!.clip();
+        context!.beginPath();
+        context!.rect(rect.x, rect.y, rect.width - 1, rect.height - 1);
+        context!.clip();
+        context!.translate(rect.x, rect.y);
+        paintCellText(context!, layout, style, props.environment.cells.text);
+        context!.restore();
+      }
+    };
     if (props.pageView?.mode === "page-layout") {
       paintPageLayoutBackground(
         context,
@@ -497,18 +514,6 @@ function paint(): void {
     overlayContext.restore();
   }
 
-  const draft = inlineDraft.value;
-  if (draft && !keepCellText.value) {
-    const { rect, clip, layout, style } = draft;
-    overlayContext.save();
-    overlayContext.translate(frame.body.x, frame.body.y);
-    overlayContext.beginPath();
-    overlayContext.rect(clip.x, clip.y, clip.width, clip.height);
-    overlayContext.clip();
-    overlayContext.translate(rect.x, rect.y);
-    paintCellText(overlayContext, layout, style, props.environment.cells.text);
-    overlayContext.restore();
-  }
   paintSheetUnderlay(overlayContext, frame, props.overlays, props.environment.overlays);
 
   if (splitTextLayer) {
@@ -580,12 +585,13 @@ watch(
     () => props.paintImages,
     () => props.editing,
     keepCellText,
+    inlineDraft,
     () => (props.editing ? `${props.activeCell.row}:${props.activeCell.column}` : ""),
   ],
   () => invalidate(),
   { flush: "post" },
 );
-watch([() => props.headers, () => props.overlays, inlineDraft], () => invalidateOverlay(), {
+watch([() => props.headers, () => props.overlays], () => invalidateOverlay(), {
   flush: "post",
 });
 watch(cellTextFontRevision, clearCanvasTextMetrics, { flush: "sync" });

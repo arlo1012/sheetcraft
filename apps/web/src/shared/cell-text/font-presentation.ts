@@ -201,8 +201,8 @@ export function getCellTextRunInputCssStyle(
   }
 
   let scriptCss: CSSProperties = {};
-  if (run.fontScript === "superscript" || run.fontScript === "subscript") {
-    scriptCss = getCellTextInlineScriptStyle(run.fontScript);
+  if (effectiveScript) {
+    scriptCss = getCellTextInlineScriptStyle(effectiveScript);
   } else if (run.fontScript === false) {
     scriptCss = { position: "relative", top: "0px" };
   }

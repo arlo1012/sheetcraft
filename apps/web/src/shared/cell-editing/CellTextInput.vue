@@ -9,6 +9,7 @@ import {
   type WorkbookTheme,
 } from "@sheetcraft/core/workbook-theme";
 import { getCellTextRunInputCssStyle } from "../cell-text/font-presentation";
+import { cellTextFormatShortcut } from "./cell-text-format-shortcut";
 import { ensureCellFontResource } from "../cell-text/font-resources";
 import type {
   CellEditSelectionFormatState,
@@ -39,6 +40,7 @@ const props = defineProps<{
   label: string;
   readOnly?: boolean;
   wrap?: boolean;
+  hideDecorations?: boolean;
   placeholder?: string;
 }>();
 const emit = defineEmits<{
@@ -76,7 +78,10 @@ function captureSelection(): void {
 }
 
 function applySpanCss(span: HTMLSpanElement, css: CSSProperties): void {
-  if (css.fontFamily !== undefined) span.style.fontFamily = JSON.stringify(String(css.fontFamily));
+  if (css.fontFamily !== undefined) {
+    const family = String(css.fontFamily);
+    span.style.fontFamily = family.includes(",") ? family : JSON.stringify(family);
+  }
   if (css.fontSize !== undefined) span.style.fontSize = String(css.fontSize);
   if (css.fontWeight !== undefined) span.style.fontWeight = String(css.fontWeight);
   if (css.fontStyle !== undefined) span.style.fontStyle = String(css.fontStyle);
@@ -92,6 +97,7 @@ function render(): void {
   const element = root.value;
   if (!element || composing) return;
   const fonts = JSON.stringify({
+    hideDecorations: props.hideDecorations,
     fontRuns: props.fontRuns ?? [],
     baseStyle: props.baseStyle ?? null,
     theme: props.theme ?? null,
@@ -104,6 +110,7 @@ function render(): void {
       const css = getCellTextRunInputCssStyle(segment, {
         baseStyle: props.baseStyle,
         theme: props.theme,
+        includeDecorations: !props.hideDecorations,
       });
       if (!Object.keys(css).length) return element.ownerDocument.createTextNode(segment.text);
       const span = element.ownerDocument.createElement("span");
@@ -129,7 +136,14 @@ function render(): void {
 }
 
 watch(
-  () => [props.modelValue, props.fontRuns, props.baseStyle, props.theme, props.readOnly],
+  () => [
+    props.modelValue,
+    props.fontRuns,
+    props.baseStyle,
+    props.theme,
+    props.readOnly,
+    props.hideDecorations,
+  ],
   () => void nextTick(render),
   { deep: true },
 );
@@ -342,25 +356,8 @@ function onKeydown(event: KeyboardEvent): void {
     history(event.key.toLowerCase() === "y" || event.shiftKey);
     return;
   }
-  if (
-    editable() &&
-    !composing &&
-    (event.ctrlKey || event.metaKey) &&
-    !event.altKey &&
-    !event.shiftKey &&
-    !event.isComposing
-  ) {
-    const key = event.key.toLowerCase();
-    const shortcutPatch: CellTextRunFormatPatch | undefined =
-      key === "b"
-        ? { bold: true }
-        : key === "i"
-          ? { italic: true }
-          : key === "u"
-            ? { underline: true }
-            : key === "5"
-              ? { strikethrough: true }
-              : undefined;
+  if (editable() && !composing) {
+    const shortcutPatch = cellTextFormatShortcut(event);
     if (shortcutPatch && applySelectionFormat(shortcutPatch, { toggle: true })) {
       event.preventDefault();
       event.stopPropagation();

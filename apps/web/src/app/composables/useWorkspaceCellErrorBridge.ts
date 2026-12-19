@@ -157,18 +157,28 @@ export function useWorkspaceCellErrorBridge(options: WorkspaceCellErrorBridgeOpt
   });
 
   function applyCellOrSelectionStyle(patch: CellStylePatch): void {
-    if (cellEditSession.state.active && cellEditSession.state.richTextMode) {
+    const gridEdit = cellEditSession.state.active && cellEditSession.state.surface === "grid";
+    if (cellEditSession.state.active && (gridEdit || cellEditSession.state.richTextMode)) {
       const keys = Object.keys(patch);
       if (keys.length > 0 && keys.every((key) => RICH_RUN_STYLE_KEYS.has(key))) {
         const targetAddress = cellEditSession.state.owner?.address ?? options.getActiveAddress();
         const baseStyle = options.getCellDisplayStyle(targetAddress);
         const selection = cellEditSession.state.selection;
+        const key = keys[0];
+        const toggle =
+          gridEdit &&
+          keys.length === 1 &&
+          (key === "bold" || key === "italic" || key === "underline" || key === "strikethrough") &&
+          (patch[key] === true || patch[key] === null);
         if (
           cellEditSession.applySelectionFormat(
-            patch as Parameters<typeof cellEditSession.applySelectionFormat>[0],
-            { baseStyle, start: selection.start, end: selection.end },
+            (toggle ? { [key]: true } : patch) as Parameters<
+              typeof cellEditSession.applySelectionFormat
+            >[0],
+            { baseStyle, start: selection.start, end: selection.end, toggle },
           )
         ) {
+          if (gridEdit) void nextTick(options.focusCellEditor);
           return;
         }
       }

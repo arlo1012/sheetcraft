@@ -20,6 +20,24 @@ describe("cell editor", () => {
     expect(input.classes()).not.toContain("has-canvas-text");
   });
 
+  test.each(["b", "i", "u", "5"] as const)(
+    "promotes a plain selection to a formatted run with Ctrl+%s",
+    async (key) => {
+      const editSession = useCellEditSession({ onCommit: () => true });
+      const { wrapper } = mountSheetGrid({ editSession });
+      const input = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+      await input.trigger("keydown", { key: "a" });
+      await input.setValue("abcde");
+      input.element.setSelectionRange(1, 4);
+      await input.trigger("keydown", { key, ctrlKey: true });
+      await nextTick();
+      const field = { b: "bold", i: "italic", u: "underline", "5": "strikethrough" }[key];
+      expect(editSession.state.draftFontRuns).toEqual([{ start: 1, end: 4, [field]: true }]);
+      expect(editSession.state.selection).toMatchObject({ start: 1, end: 4 });
+      expect(wrapper.get("[data-cell-editor]").classes()).toContain("has-canvas-text");
+    },
+  );
+
   test("replaces content with printable input and commits with Enter", async () => {
     const { session, sheet, wrapper } = mountSheetGrid();
     const editor = wrapper.get("textarea.cell-editor");

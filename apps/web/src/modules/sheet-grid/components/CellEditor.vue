@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, useId, watch, type CSSProperties } from "vue";
 import type { CellTextLayout } from "../../../shared/cell-text/text-presentation";
 import { browserCellTextMeasurer } from "../../../shared/cell-text/text-metrics";
+import { cellTextFormatShortcut } from "../../../shared/cell-editing/cell-text-format-shortcut";
 import { cellCaretAtPoint } from "../cell-caret";
 import { useAppI18n } from "../../../shared/i18n";
 import { insertTextAtSelection } from "../../../shared/forms/text-selection";
@@ -90,6 +91,7 @@ const maximumFrameSize = computed(() => ({
 const expanded = computed(
   () =>
     props.editing &&
+    !props.draftLayout &&
     (measuredWidth.value > minimumFrameSize.value.width ||
       measuredHeight.value > minimumFrameSize.value.height),
 );
@@ -135,7 +137,8 @@ const formulaAssistActive = computed(
 
 async function measureEditor(): Promise<void> {
   const sequence = ++measurementSequence;
-  if (!props.editing) {
+  // A DOM scrollWidth rounded differently must not expand a draft that fits the grid.
+  if (!props.editing || props.draftLayout) {
     measuredWidth.value = minimumFrameSize.value.width;
     measuredHeight.value = minimumFrameSize.value.height;
     return;
@@ -186,6 +189,7 @@ watch(
     props.modelValue,
     props.editing,
     props.wrapText,
+    props.draftLayout,
     edge.value,
     props.cellRect.x,
     props.cellRect.y,
@@ -304,7 +308,13 @@ function focus(options?: {
         browserCellTextMeasurer,
       );
       props.editSession?.setCaret(offset);
-      options = { selection: { start: offset, end: offset, direction: "none" } };
+      options = {
+        selection: props.editSession?.state.selection ?? {
+          start: offset,
+          end: offset,
+          direction: "none",
+        },
+      };
     }
   }
   if (useRichText.value) {
@@ -478,6 +488,18 @@ function onBlur(event: FocusEvent): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  const patch = cellTextFormatShortcut(event);
+  if (patch && props.editing && !props.composing && !useRichText.value && props.editSession) {
+    captureSelection();
+    if (
+      props.editSession.applySelectionFormat(patch, { toggle: true, baseStyle: props.baseStyle })
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      void nextTick(() => richInputRef.value?.focus());
+      return;
+    }
+  }
   if (formulaAssistRef.value?.handleKeydown(event)) {
     event.preventDefault();
     event.stopPropagation();
@@ -527,7 +549,8 @@ defineExpose({
       surface="grid"
       :label="accessibleLabel"
       :wrap="wrapText"
-      :style="style"
+      :hide-decorations="Boolean(draftLayout)"
+      :style="{ ...style, textDecoration: undefined }"
       :data-cell-editor="addressLabel"
       @update:model-value="emit('update:modelValue', $event)"
       @focus="onFocus"
@@ -559,13 +582,14 @@ defineExpose({
       :data-cell-editor="addressLabel"
       :data-cell-edit-session="editSession?.id"
       data-cell-edit-surface="grid"
-      :style="editing ? style : undefined"
+      :style="editing ? (draftLayout ? { ...style, textDecoration: undefined } : style) : undefined"
       @input="onInput"
       @beforeinput="onBeforeInput"
       @focus="onFocus"
       @mousedown.stop
       @dblclick.stop
       @select="captureSelection"
+      @mouseup="captureSelection"
       @keyup="captureSelection"
       @click="captureSelection"
       @keydown="onKeydown"
@@ -666,9 +690,6 @@ defineExpose({
     white-space: pre-wrap;
   }
 
-  &.has-canvas-text :deep(span) {
-    text-decoration: none;
-  }
   &.has-canvas-text,
   &.has-formula-colors {
     -webkit-text-fill-color: transparent;

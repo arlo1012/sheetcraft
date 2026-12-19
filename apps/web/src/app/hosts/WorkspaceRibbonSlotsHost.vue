@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref } from "vue";
+import { computed, defineAsyncComponent, ref } from "vue";
 import { canUseSheetPermission, isPictureGroup } from "@sheetcraft/core";
 import type { CellAddress, CellRange, Sheet } from "@sheetcraft/core/workbook";
 import type { SelectionMode } from "@sheetcraft/sheet-engine/selection";
@@ -219,6 +219,26 @@ const {
   csvActions,
   cellEditSession,
 } = props;
+
+const ribbonStyle = computed(() => {
+  const cell = controller.activeSelectionStyle.value;
+  const { active, surface, owner } = cellEditSession.state;
+  if (!active || surface !== "grid" || !owner) return cell;
+  const base = viewState.activeSheetDisplay.value.getCellStyle(owner.address);
+  const selection = cellEditSession.getSelectionFormatState(base);
+  if (!selection.canFormat) return cell;
+  const toggle = (
+    key: "bold" | "italic" | "underline" | "strikethrough",
+  ): "on" | "off" | "mixed" =>
+    selection.mixed[key] ? "mixed" : selection.style[key] ? "on" : "off";
+  return {
+    ...cell,
+    bold: toggle("bold"),
+    italic: toggle("italic"),
+    underline: toggle("underline"),
+    strikethrough: toggle("strikethrough"),
+  };
+});
 </script>
 
 <template>
@@ -257,7 +277,7 @@ const {
         :hyperlink-disabled="inertState.hyperlinkInsertDisabled.value"
         :image-disabled="inertState.objectEditDisabled.value"
         :theme="inertState.workbookTheme.value"
-        :state="controller.activeSelectionStyle.value"
+        :state="ribbonStyle"
         :disabled="!controller.isFormattingSupported.value || inertState.protectedFormatting.value"
         :conditional-formatting-disabled="inertState.activeSheetProtected.value"
         :read-only="inertState.activeSheetProtected.value"

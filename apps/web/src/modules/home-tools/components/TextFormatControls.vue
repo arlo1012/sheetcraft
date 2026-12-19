@@ -50,6 +50,11 @@ const items = computed<readonly TextStyleToggleItem[]>(() => [
   },
 ]);
 
+function keepGridSelection(event: MouseEvent): void {
+  const active = (event.currentTarget as Element).ownerDocument.activeElement;
+  if (active?.matches('[data-cell-edit-surface="grid"].is-editing')) event.preventDefault();
+}
+
 function onToggle(key: TextStyleToggleKey): void {
   const styleKey = key === "strike" ? "strikethrough" : key;
   const current = props.state[styleKey];
@@ -63,6 +68,7 @@ function onToggle(key: TextStyleToggleKey): void {
     variant="ribbon"
     :items="items"
     :label="t('format.emphasis')"
+    @mousedown="keepGridSelection"
     @toggle="onToggle"
   />
 </template>
