@@ -28,24 +28,7 @@ export function requireCondition(condition: unknown, reason: string): asserts co
   if (!condition) throw new Error(reason);
 }
 
-function readPlainCells<T extends Value>(
-  sheet: Sheet,
-  { start, end }: CellRange,
-  readValue: (content: CellContent) => T,
-) {
-  const height = end.row - start.row + 1;
-  const width = end.column - start.column + 1;
-  requireCondition(
-    [start.row, start.column, end.row, end.column].every(Number.isSafeInteger) &&
-      start.row >= 0 &&
-      start.column >= 0 &&
-      end.row < MAX_SHEET_ROWS &&
-      end.column < MAX_SHEET_COLUMNS &&
-      height > 0 &&
-      width > 0 &&
-      height * width <= 100,
-    "invalid-selection",
-  );
+export function requirePlainSheet(sheet: Sheet) {
   // Even a single edit adjacent to a table can expand it. Conditional formats can hide values.
   requireCondition(
     !sheet.properties.hidden &&
@@ -64,6 +47,27 @@ function readPlainCells<T extends Value>(
       ].some((items) => items?.length),
     "unsupported-sheet",
   );
+}
+
+function readPlainCells<T extends Value>(
+  sheet: Sheet,
+  { start, end }: CellRange,
+  readValue: (content: CellContent) => T,
+) {
+  const height = end.row - start.row + 1;
+  const width = end.column - start.column + 1;
+  requireCondition(
+    [start.row, start.column, end.row, end.column].every(Number.isSafeInteger) &&
+      start.row >= 0 &&
+      start.column >= 0 &&
+      end.row < MAX_SHEET_ROWS &&
+      end.column < MAX_SHEET_COLUMNS &&
+      height > 0 &&
+      width > 0 &&
+      height * width <= 100,
+    "invalid-selection",
+  );
+  requirePlainSheet(sheet);
   const cells = [];
   for (let row = start.row; row <= end.row; row++) {
     requireCondition(getRowHeight(sheet, row) > 0, "hidden-row");
@@ -76,6 +80,7 @@ function readPlainCells<T extends Value>(
           !cell.namedStyle &&
           !cell.hyperlink &&
           !cell.note &&
+          !cell.threadedComments?.length &&
           !cell.sparkline,
         "unsupported-cell",
       );
@@ -85,7 +90,7 @@ function readPlainCells<T extends Value>(
   return Object.freeze(cells);
 }
 
-function requireReady(runtime: WorkspaceRuntime, actions: HostActions) {
+export function requireReady(runtime: WorkspaceRuntime, actions: HostActions) {
   requireCondition(!runtime.isBusy() && !runtime.coordinator.hasActiveEdit(), "busy");
   requireCondition(actions.hasStableSelection(), "selection-unavailable");
 }

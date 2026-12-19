@@ -1,4 +1,9 @@
-export type ScriptChange = Readonly<{ address: string; before: string; after: string }>;
+export type ScriptChange = Readonly<{
+  address: string;
+  before: string;
+  after: string;
+  format?: boolean;
+}>;
 
 /** Host only. The worker receives a copy of the numbers and returns candidate values. */
 export interface ScriptSelection {
