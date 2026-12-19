@@ -101,6 +101,25 @@ async function control(action) {
         "compact tools again",
       );
       break;
+    case "start-watch":
+      await click('[data-ribbon-category="formulas"]');
+      await click('[data-formula-audit="watch-window"]');
+      await until(() => find("[data-watch-reference-input] input"), "watch draft input");
+      find("[data-watch-reference-input] input").focus();
+      break;
+    case "finish-watch":
+      await click("[data-compact-watch-add]");
+      await until(
+        () => find("[data-compact-watch-reference] input")?.value === "B7",
+        "B7 draft after layout switch",
+      );
+      await click("[data-compact-watch-confirm]");
+      await until(
+        () => find("[data-compact-watch] li strong")?.textContent.includes("B7"),
+        "saved B7 reference",
+      );
+      await click("[data-compact-watch-toggle]");
+      break;
     case "watch":
       await click("[data-compact-watch-toggle]");
       await click("[data-compact-watch-add]");
@@ -272,6 +291,14 @@ export function prepareLayoutTest() {
       assert.equal(restored.recovery, false);
       assert.equal(restored.compact, false);
       crash = false;
+      await reload();
+      await step("start-watch");
+      await send("Input.insertText", { text: "B7" });
+      await step("open");
+      await step("all");
+      await step("finish-watch");
+      await step("restore");
+      report.steps.push("Preserved an unsubmitted B7 watch across layout replacement");
       await reload();
       const initial = await read();
       const clickFirst = async () => {

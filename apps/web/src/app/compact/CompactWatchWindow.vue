@@ -92,7 +92,7 @@ function save() {
       width="min(380px, calc(100vw - 32px))"
       @close="cancel"
     >
-      <label
+      <label data-compact-watch-reference
         >{{ tAuditing("watchReferencePlaceholder") }}
         <Input
           :value="draft"

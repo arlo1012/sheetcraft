@@ -434,7 +434,7 @@ function mountWatchWindowLayouts() {
     wrapper,
     body,
     standardInput: () => wrapper.get<HTMLInputElement>("[data-watch-reference-input] input"),
-    dialogInput: () => body.get<HTMLInputElement>(".t-dialog input"),
+    dialogInput: () => body.get<HTMLInputElement>("[data-compact-watch-reference] input"),
     async toggleLayout(value: boolean) {
       compact.value = value;
       await nextTick();
