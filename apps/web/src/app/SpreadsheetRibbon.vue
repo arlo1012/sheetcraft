@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTemplateRef } from "vue";
+import { onBeforeUpdate, ref, useTemplateRef } from "vue";
 import { useAppI18n } from "../shared/i18n";
 import LocaleSwitcher from "./LocaleSwitcher.vue";
 import RibbonTab from "./RibbonTab.vue";
@@ -34,13 +34,17 @@ type PanelSlots = {
   }) => unknown;
 };
 
-defineSlots<
+const slots = defineSlots<
   PanelSlots & {
     "file-actions"?: () => unknown;
     "quick-actions"?: () => unknown;
     recovery?: () => unknown;
   }
 >();
+const expanded = ref(false);
+onBeforeUpdate(() => {
+  if (!slots["quick-actions"]) expanded.value = false;
+});
 </script>
 
 <template>
@@ -51,7 +55,19 @@ defineSlots<
   >
     <div class="spreadsheet-ribbon__categories">
       <nav class="spreadsheet-ribbon__category-list" :aria-label="t('ribbon.categories')">
-        <slot v-if="$slots['quick-actions']" name="quick-actions" />
+        <button
+          v-if="$slots['quick-actions']"
+          type="button"
+          class="spreadsheet-ribbon__toggle"
+          data-ribbon-expand
+          :data-cell-edit-session="editSessionId"
+          :aria-expanded="expanded"
+          :aria-controls="expanded ? `${tabId}-panel` : undefined"
+          @click="expanded = !expanded"
+        >
+          {{ t(expanded ? "extensions.lessTools" : "extensions.moreTools") }}
+        </button>
+        <slot v-if="$slots['quick-actions'] && !expanded" name="quick-actions" />
         <div
           v-else
           ref="tabList"
@@ -96,7 +112,7 @@ defineSlots<
       <LocaleSwitcher />
     </div>
     <section
-      v-if="!$slots['quick-actions']"
+      v-if="!$slots['quick-actions'] || expanded"
       :id="`${tabId}-panel`"
       class="spreadsheet-ribbon__panel"
       role="tabpanel"
@@ -113,6 +129,8 @@ defineSlots<
 </template>
 
 <style scoped lang="scss">
+@use "./compact/controls";
+
 .spreadsheet-ribbon {
   display: flex;
   flex-direction: column;
@@ -133,6 +151,14 @@ defineSlots<
     display: flex;
     min-width: 0;
     padding-left: 4px;
+  }
+
+  &__toggle {
+    @include controls.action;
+    flex: none;
+    align-self: center;
+    font-size: var(--sheetcraft-font-size-body-small);
+    color: var(--sheetcraft-text-secondary);
   }
 
   &__tabs {

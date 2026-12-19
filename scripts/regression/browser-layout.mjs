@@ -83,6 +83,24 @@ async function control(action) {
         "full compact UI",
       );
       break;
+    case "categories":
+      await click("[data-ribbon-expand]");
+      for (const category of ["insert", "data", "review", "view"]) {
+        const selector = `[data-ribbon-category="${category}"]`;
+        await click(selector);
+        await until(
+          () =>
+            find(selector)?.getAttribute("aria-selected") === "true" &&
+            find('[role="tabpanel"]')?.getAttribute("aria-labelledby") === find(selector).id,
+          `expanded ${category} tools`,
+        );
+      }
+      await click("[data-ribbon-expand]");
+      await until(
+        () => find("[data-compact-toolbar]") && !find(".spreadsheet-ribbon__panel"),
+        "compact tools again",
+      );
+      break;
     case "watch":
       await click("[data-compact-watch-toggle]");
       await click("[data-compact-watch-add]");
@@ -288,6 +306,13 @@ export function prepareLayoutTest() {
       assert.equal(compact.left, before.left);
       assert.ok(compact.recovery && compact.formula);
       await narrow(true);
+      const returned = await step("categories");
+      assert.equal(returned.stable, true);
+      assert.equal(returned.selection, compact.selection);
+      assert.ok(returned.compact && returned.status && returned.recovery);
+      report.steps.push(
+        "Opened insert, data, review and view tools and returned to compact controls",
+      );
       await step("watch");
       await step("undo");
       await evaluate(

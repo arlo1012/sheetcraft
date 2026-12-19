@@ -1379,6 +1379,8 @@ export const enUS = {
     formula: "Formula bar",
     watch: "Watch window",
     status: "Status bar",
+    moreTools: "More tools",
+    lessTools: "Fewer tools",
     restore: "Restore default UI",
     applyLayout: "Apply layout",
     resetZoom: "Reset zoom to 100%",

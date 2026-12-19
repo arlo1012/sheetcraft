@@ -1321,6 +1321,8 @@ export const zhCN = {
     formula: "公式栏",
     watch: "监视窗口",
     status: "状态栏",
+    moreTools: "更多工具",
+    lessTools: "收起工具",
     restore: "恢复默认界面",
     applyLayout: "应用界面",
     resetZoom: "恢复 100% 缩放",

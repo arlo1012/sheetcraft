@@ -1,5 +1,5 @@
 import { mount, type VueWrapper } from "@vue/test-utils";
-import { h, nextTick } from "vue";
+import { h, nextTick, ref } from "vue";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import SpreadsheetRibbon from "../../../app/SpreadsheetRibbon.vue";
 import type {
@@ -46,6 +46,51 @@ function expectSelectedTab(wrapper: VueWrapper, category: RibbonCategory) {
 }
 
 describe("SpreadsheetRibbon tab navigation", () => {
+  test("keeps every category reachable from compact controls without changing layouts", async () => {
+    const compact = ref(true);
+    const wrapper = mount(
+      {
+        setup: () => () =>
+          h(
+            SpreadsheetRibbon,
+            { hasTable: true },
+            {
+              ...(compact.value ? { "quick-actions": () => h("span", "Quick tools") } : {}),
+              "data-tools": () => h("span", "Filter values"),
+            },
+          ),
+      },
+      { attachTo: document.body, global: { plugins: [createAppI18n("en-US")] } },
+    );
+    mounted.push(wrapper);
+    const toggle = wrapper.get<HTMLButtonElement>("[data-ribbon-expand]");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false);
+    toggle.element.focus();
+    await toggle.trigger("click");
+    expect(document.activeElement).toBe(toggle.element);
+    expect(toggle.attributes("aria-controls")).toBe(
+      wrapper.get('[role="tabpanel"]').attributes("id"),
+    );
+    for (const category of ["insert", "review", "view", "table", "data"] as const) {
+      await tab(wrapper, category).trigger("click");
+      expectSelectedTab(wrapper, category);
+    }
+    expect(wrapper.text()).toContain("Filter values");
+    await toggle.trigger("click");
+    expect(wrapper.text()).toContain("Quick tools");
+    expect(wrapper.find('[role="tabpanel"]').exists()).toBe(false);
+    await toggle.trigger("click");
+    expectSelectedTab(wrapper, "data");
+    compact.value = false;
+    await nextTick();
+    expect(wrapper.find("[data-ribbon-expand]").exists()).toBe(false);
+    expectSelectedTab(wrapper, "data");
+    compact.value = true;
+    await nextTick();
+    expect(wrapper.text()).toContain("Quick tools");
+  });
+
   test("prefetches once without mounting the formulas panel until selected", async () => {
     const prefetchFormulas = vi.fn();
     const formulas = vi.fn(() => h("div", { "data-formulas-panel": "" }));
