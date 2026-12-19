@@ -14,6 +14,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./automation/number-script": {
+      "types": "./dist/automation/number-script.d.ts",
+      "import": "./dist/automation/number-script.js"
+    },
     "./collaboration": {
       "types": "./dist/collaboration/index.d.ts",
       "import": "./dist/collaboration/index.js"
