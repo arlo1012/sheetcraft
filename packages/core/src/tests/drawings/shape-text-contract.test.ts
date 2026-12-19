@@ -1,3 +1,4 @@
+import { elementChart } from "../charts/chart-elements-fixture.js";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import {
   areShapeTextsEqual,
@@ -172,6 +173,7 @@ describe("strict opt-in shape text contract", () => {
           ...textDrawing(),
           kind,
           shapeText: model,
+          ...(kind === "chart" ? { chart: elementChart() } : {}),
           ...(kind === "camera" ? { camera: { range: null, gridLines: true } } : {}),
         } as unknown as SheetDrawing;
         expect(() => normalizeSheetDrawing(drawing)).toThrow(/Only shape or text box/);

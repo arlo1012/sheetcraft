@@ -40,7 +40,12 @@ describe("strict bounded shape group ownership", () => {
     expect(() =>
       normalizeShapeGroupChild({ ...leaf(), shapeFrame: group().shapeFrame } as ShapeGroupChild),
     ).toThrow();
-    for (const kind of ["picture", "wordArt", "icon", "equation", "chart", "camera", "control"])
+    const equation = { ...leaf(), kind: "equation" } as ShapeGroupChild;
+    expect(normalizeShapeGroupChild(equation)).toEqual(equation);
+    expect(() =>
+      normalizeShapeGroupChild({ ...equation, shapeFlipX: true } as ShapeGroupChild),
+    ).toThrow();
+    for (const kind of ["picture", "wordArt", "icon", "chart", "camera", "control"])
       expect(() => normalizeShapeGroupChild({ ...leaf(), kind } as ShapeGroupChild)).toThrow();
     for (const field of ["rotation", "angleDeg", "width", "source", "anchor"])
       expect(() =>
@@ -91,9 +96,12 @@ describe("strict bounded shape group ownership", () => {
       expect(() => normalizeShapeGroup(value)).toThrow(/data fields|accessors/);
     }
     expect(reads).toBe(0);
+    expect(() => normalizeShapeGroup(Object.assign(Object.create({}), group()))).toThrow(
+      /ordinary/,
+    );
     expect(() =>
       normalizeShapeGroup(Object.assign(Object.create({ hidden: true }), group())),
-    ).toThrow(/ordinary/);
+    ).toThrow(/Shape visibility must be an own data field/);
     expect(() => normalizeShapeGroup({ ...group(), [Symbol("hidden")]: true })).toThrow(/Unknown/);
   });
   test("whole-tree duplicate and reused ownership rejection happens before leaf appearance clone", () => {

@@ -190,7 +190,9 @@ describe("standard shape flips", () => {
       for (const kind of ["wordArt", "icon", "equation"] as const)
         expect(() =>
           normalizeSheetDrawing({ ...legacy(), kind, [field]: value } as SheetDrawing),
-        ).toThrow(/shapes or text boxes/);
+        ).toThrow(
+          kind === "equation" ? /Unknown shape control drawing field/ : /shapes or text boxes/,
+        );
   });
 
   test.each([43, 54, 55])(

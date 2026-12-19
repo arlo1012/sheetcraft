@@ -1,3 +1,4 @@
+import { elementDrawing } from "../charts/chart-elements-fixture.js";
 import { expect, test, vi } from "vitest";
 import { createTestWorkbookSession } from "../helpers.js";
 import { getActiveSheet, type FloatingImage } from "../../workbook.js";
@@ -175,9 +176,10 @@ test("picture permissions never unlock a cell or enable the drawing collection",
       ),
     ),
   ).toThrow(/protected/);
-  expect(() => f.run({ type: "setSheetDrawings", sheetId: f.sheet.id, drawings: [] })).toThrow(
-    /protected/,
-  );
+  // Empty to empty preserves all drawing owners. Exercise an actual insertion.
+  expect(() =>
+    f.run({ type: "setSheetDrawings", sheetId: f.sheet.id, drawings: [elementDrawing()] }),
+  ).toThrow(/protected/);
   expect(serializeWorkbook(f.session.workbook)).toEqual(before);
 });
 test("invalid lock accessors and inherited flags cannot unlock protected objects", () => {

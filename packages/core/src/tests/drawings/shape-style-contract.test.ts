@@ -1,3 +1,4 @@
+import { elementChart } from "../charts/chart-elements-fixture.js";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import {
   cloneShapeStyle,
@@ -109,7 +110,11 @@ describe("strict typed shape appearance contract", () => {
     ] as const)
       for (const shapeStyle of [fullStyle(), {}, undefined])
         expect(() =>
-          normalizeSheetDrawing({ ...withStyle(shapeStyle), kind } as unknown as SheetDrawing),
+          normalizeSheetDrawing({
+            ...withStyle(shapeStyle),
+            kind,
+            ...(kind === "chart" ? { chart: elementChart() } : {}),
+          } as unknown as SheetDrawing),
         ).toThrow(/Only a shape/);
     expect(() =>
       normalizeSheetDrawing({

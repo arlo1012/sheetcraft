@@ -105,7 +105,9 @@ describe("canonical Equation root placement contract", () => {
     for (const value of [undefined, {}])
       expect(() =>
         normalizeSheetDrawing({ ...framedEquationDrawing(), [key]: value } as SheetDrawing),
-      ).toThrow(/conflicting/);
+      ).toThrow(
+        key === "chart" ? /Chart payloads require an own chart drawing kind/ : /conflicting/,
+      );
   });
 
   test("mandatory source fields, symbols, undefined choices, mirror mismatch and malformed trees fail", () => {

@@ -1,3 +1,4 @@
+import { elementChart } from "../charts/chart-elements-fixture.js";
 import { describe, expect, test } from "vitest";
 import {
   MAX_SHAPE_FREE_PATH_COMMANDS,
@@ -342,9 +343,13 @@ describe("bounded numeric free shape contract", () => {
   test("drawing geometry is exclusive and shape-only; open endpoints and sparse flips survive normalization", () => {
     const base = freePathDrawing();
     for (const kind of ["textBox", "wordArt", "icon", "equation", "chart", "attachment", "control"])
-      expect(() => normalizeSheetDrawing({ ...base, kind } as SheetDrawing)).toThrow(
-        /Only a shape/,
-      );
+      expect(() =>
+        normalizeSheetDrawing({
+          ...base,
+          kind,
+          ...(kind === "chart" ? { chart: elementChart() } : {}),
+        } as SheetDrawing),
+      ).toThrow(/Only a shape/);
     expect(() =>
       normalizeSheetDrawing({ ...base, kind: "camera", camera: { range: null, gridLines: true } }),
     ).toThrow(/Only a shape/);
