@@ -19,6 +19,7 @@ test("the runner rejects unsafe fixture names and ambiguous browser scenarios", 
     ["--extensions", "--benchmark", "sparse"],
     ["--extensions", "--assistant"],
     ["--layout", "--assistant"],
+    ["--automation", "--extensions"],
   ]) {
     const result = spawnSync(process.execPath, [script, ...args], {
       encoding: "utf8",

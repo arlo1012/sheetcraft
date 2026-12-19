@@ -19,13 +19,19 @@ const { values } = parseArgs({
     extensions: { type: "boolean" },
     assistant: { type: "boolean" },
     layout: { type: "boolean" },
+    automation: { type: "boolean" },
   },
 });
 if (values.benchmark !== undefined && !/^(ledger|formula|sparse)$/.test(values.benchmark))
   throw new Error("Expected --benchmark ledger, formula or sparse");
-const selected = ["benchmark", "clipboard", "extensions", "assistant", "layout"].filter(
-  (key) => values[key],
-);
+const selected = [
+  "benchmark",
+  "clipboard",
+  "extensions",
+  "assistant",
+  "layout",
+  "automation",
+].filter((key) => values[key]);
 if (selected.length > 1) throw new Error("Run browser scenarios separately");
 if (
   values.plugin !== undefined &&
@@ -142,6 +148,8 @@ async function run() {
   if (values.extensions)
     scenario = (await import("./browser-extensions.mjs")).prepareExtensionTest(outDir);
   if (values.assistant) scenario = (await import("./browser-assistant.mjs")).prepareAssistantTest();
+  if (values.automation)
+    scenario = (await import("./browser-automation.mjs")).prepareAutomationTest();
   if (values.layout) scenario = (await import("./browser-layout.mjs")).prepareLayoutTest();
   let server, child, socket, send, page;
   const profile = mkdtempSync(join(tmpdir(), "sheetcraft-regression-"));

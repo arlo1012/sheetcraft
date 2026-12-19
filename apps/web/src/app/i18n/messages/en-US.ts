@@ -1391,6 +1391,7 @@ export const enUS = {
       restored:
         "The compact layout encountered a problem. The default layout is back and you can save your workbook.",
     },
+    automation: "Local scripts",
     assistant: "AI spreadsheet assistant",
     documents: "Local documents and templates",
     title: "Manage extensions",

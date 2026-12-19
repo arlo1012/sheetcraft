@@ -63,3 +63,7 @@ node scripts/regression/browser.mjs --benchmark formula --plugin stopped
 场景使用真实网格和本机预览服务。先仅换公式栏，再断网请求尚未加载的区域，检查原界面仍可用。随后在隔离预览服务内替换精简工具栏的响应，使其在挂载时抛出异常，核对默认界面恢复。最后用正常构建切换全部区域，检查网格节点、选区、双轴滚动、添加监视、单次撤销、本地保存和重开。测试产物不改写磁盘上的生产包。
 
 在 360 × 660 的 CSS 视口和 1.25 倍设备像素比下，检测文件入口及恢复按钮的实际点击位置，并检查 Chromium 的无障碍树。该项不覆盖屏幕阅读器朗读、操作系统缩放或中文输入法实机验收。报告位置为 `test-results/regression/layout/report.json`。
+
+## 本地脚本
+
+`node scripts/regression/browser.mjs --automation` 在隔离的临时浏览器中输入 `3.75`，核对运行前无 Worker、受限语法的错误行列、停止与超时、TypeScript 舍入、两步录制、修改草稿后旧预览失效、确认和一次撤销。停止和超时测试在测试页面拦住向真实 Worker 发送的消息，模拟无回复。正常路径使用生产构建中的解释器。结果写入 `test-results/regression/automation/report.json`。

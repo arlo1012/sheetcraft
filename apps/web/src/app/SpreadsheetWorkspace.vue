@@ -5,10 +5,8 @@ import type { OpenPluginSelection } from "./selection-plugin-library";
 import { useWorkspaceLayout, workspaceLayout } from "./composables/useWorkspaceLayout";
 import WorkspaceLayoutBoundary from "./hosts/WorkspaceLayoutBoundary.vue";
 import CompactSelectionStatistics from "../modules/workbook/components/CompactSelectionStatistics.vue";
-import { Files, Puzzle, Sparkles, Users } from "lucide-vue-next";
+import WorkspaceToolsMenu from "./hosts/WorkspaceToolsMenu.vue";
 import type { AssistantPurpose } from "../modules/ai-assistant/assistant-selection";
-import MenuItem from "../shared/menu/MenuItem.vue";
-import MenuSeparator from "../shared/menu/MenuSeparator.vue";
 import WorkspaceToolsHost, { type WorkspaceTool } from "./hosts/WorkspaceToolsHost.vue";
 import {
   createSetSheetPageDecorationCommand,
@@ -1090,6 +1088,12 @@ function resetLayout() {
     if (ok) void nextTick(focusCellEditor);
   });
 }
+function openScriptSelection() {
+  if (workspaceTool.value !== "automation") throw new Error("closed");
+  return extensions
+    .authorize("local-script", ["read", "preview", "commit"])
+    .openScriptSelection("run");
+}
 function openAssistantSelection(purpose: AssistantPurpose) {
   if (workspaceTool.value !== "assistant") throw new Error("closed");
   const instance = extensions.authorize(
@@ -1245,30 +1249,10 @@ defineExpose({ extensions });
         </button>
       </template>
       <template #workspace-actions="{ close }">
-        <MenuSeparator />
-        <MenuItem
-          v-if="!compact.menu || fileActions.canReset.value"
-          data-workspace-tool="documents"
-          @select="openWorkspaceTool('documents', close)"
-        >
-          <template #icon><Files :size="15" /></template>
-          {{ t("extensions.documents") }}
-        </MenuItem>
-        <MenuItem data-workspace-tool="extensions" @select="openWorkspaceTool('extensions', close)">
-          <template #icon><Puzzle :size="15" /></template>
-          {{ t("extensions.title") }}
-        </MenuItem>
-        <MenuItem data-workspace-tool="assistant" @select="openWorkspaceTool('assistant', close)">
-          <template #icon><Sparkles :size="15" /></template>
-          {{ t("extensions.assistant") }}
-        </MenuItem>
-        <MenuItem
-          data-workspace-tool="collaboration"
-          @select="openWorkspaceTool('collaboration', close)"
-        >
-          <template #icon><Users :size="15" /></template>
-          {{ t("extensions.collaboration") }}
-        </MenuItem>
+        <WorkspaceToolsMenu
+          :include-documents="!compact.menu || fileActions.canReset.value"
+          @open="openWorkspaceTool($event, close)"
+        />
       </template>
     </WorkspaceRibbonSlotsHost>
 
@@ -1752,6 +1736,7 @@ defineExpose({ extensions });
     :layout="layout"
     :open-assistant-selection="openAssistantSelection"
     :open-plugin-selection="openPluginSelection"
+    :open-script-selection="openScriptSelection"
     :documents="documentOptions"
     @history="fileActions.requestHistory"
     :workbook="session.workbook"

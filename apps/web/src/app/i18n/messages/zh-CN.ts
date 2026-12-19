@@ -1332,6 +1332,7 @@ export const zhCN = {
       deferred: "当前输入或图片裁剪结束后将切换界面。",
       restored: "精简界面遇到问题，已恢复默认界面。工作簿仍可保存。",
     },
+    automation: "本地脚本",
     assistant: "AI 表格助手",
     documents: "本地文档与模板",
     title: "扩展管理",

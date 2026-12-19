@@ -2,6 +2,7 @@
 import { defineAsyncComponent, onErrorCaptured } from "vue";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { useWorkspaceLayout } from "../composables/useWorkspaceLayout";
+import type { ScriptSelection } from "../../modules/automation/script-selection";
 import type { OpenPluginSelection } from "../selection-plugin-library";
 import type {
   AssistantPurpose,
@@ -11,10 +12,16 @@ import type { useProofreadingExtension } from "../../modules/text-proofreading/u
 import type { useTextReviewExtension } from "../../modules/review-tools/useTextReviewExtension";
 import type { useLocalWorkbookDocuments } from "../../modules/workbook-persistence/useLocalWorkbookDocuments";
 
-export type WorkspaceTool = "extensions" | "collaboration" | "documents" | "assistant";
+export type WorkspaceTool =
+  | "extensions"
+  | "collaboration"
+  | "documents"
+  | "assistant"
+  | "automation";
 defineProps<{
   tool: WorkspaceTool;
   layout: ReturnType<typeof useWorkspaceLayout>;
+  openScriptSelection: () => ScriptSelection;
   openPluginSelection: OpenPluginSelection;
   openAssistantSelection: (purpose: AssistantPurpose) => AssistantSelection;
   workbook: Workbook;
@@ -26,6 +33,9 @@ const emit = defineEmits<{ close: []; unavailable: []; history: [] }>();
 
 const WorkspaceExtensionDialog = defineAsyncComponent(
   () => import("./WorkspaceExtensionDialog.vue"),
+);
+const AutomationDialog = defineAsyncComponent(
+  () => import("../../modules/automation/AutomationDialog.vue"),
 );
 const AssistantDialog = defineAsyncComponent(
   () => import("../../modules/ai-assistant/AssistantDialog.vue"),
@@ -45,6 +55,11 @@ onErrorCaptured(() => {
 </script>
 
 <template>
+  <AutomationDialog
+    v-if="tool === 'automation'"
+    :open-selection="openScriptSelection"
+    @close="emit('close')"
+  />
   <AssistantDialog
     v-if="tool === 'assistant'"
     visible
