@@ -31,7 +31,6 @@ import { normalizeSheetDrawings } from "./sheet-drawings.js";
 import { cloneCellSparkline } from "./sparklines.js";
 import {
   areCellStylesEqual,
-  cloneCellStyle,
   normalizeCellStyle,
   normalizeCellStylePatch,
   type CellStylePatch,
@@ -45,7 +44,6 @@ import {
   areCellContentsEqual,
   areCellThreadedCommentsEqual,
   cloneCellThreadedComments,
-  cloneCellContent,
   cloneCellHyperlink,
   cloneCellNamedStyleBinding,
   cloneCellNote,
@@ -62,6 +60,7 @@ import {
   MIN_ROW_HEIGHT,
   normalizeCellContent,
   normalizeCellStyleForBinding,
+  type Cell,
   type CellAddress,
   type CellRange,
   type FloatingImage,
@@ -74,6 +73,7 @@ import {
   type SheetFilterValue,
   type SheetFilterValueCondition,
   type SheetMetadata,
+  type SheetSparseCell,
   type SheetSparseState,
   type SheetTable,
 } from "./workbook.js";
@@ -879,70 +879,55 @@ function areSheetMetadataEqual(left: SheetMetadata, right: SheetMetadata): boole
   );
 }
 
-function normalizeSparseCells(
-  source: Iterable<SheetSparseState["cells"][number]>,
-): SheetSparseState["cells"] {
-  const cellKeys = new Set<string>();
-  const cells: SheetSparseState["cells"] = [];
-  for (const cell of source) {
-    if (!isSheetAddressInBounds(cell.address)) {
-      throw new RangeError(
-        `Cell address ${cell.address.row}:${cell.address.column} is outside the sheet.`,
-      );
-    }
-    const content = normalizeCellContent(cell.content);
-    const namedStyle = cloneCellNamedStyleBinding(cell.namedStyle);
-    const style = normalizeCellStyleForBinding(cell.style, namedStyle);
-    const hyperlink = cloneCellHyperlink(cell.hyperlink);
-    const note = cloneCellNote(cell.note);
-    const sparkline = cloneCellSparkline(cell.sparkline);
-    const threadedComments = cloneCellThreadedComments(cell.threadedComments);
-    const empty =
-      content === undefined &&
-      !style &&
-      !namedStyle &&
-      !hyperlink &&
-      !note &&
-      !sparkline &&
-      !threadedComments;
-    // A legacy default-RGB-only style can normalize to an empty direct style.
-    if (empty && !normalizeCellStyle(cell.style)) {
-      throw new Error(
-        "Sparse state cells must contain content, style, named style, hyperlink, note, sparkline, or threaded comments.",
-      );
-    }
-    const address = { ...cell.address };
-    const key = createCellKey(address);
-    if (cellKeys.has(key)) {
-      throw new Error(`Sparse state contains duplicate cell ${key}.`);
-    }
-    cellKeys.add(key);
-    if (empty) continue;
-    cells.push({
-      address,
-      ...(content === undefined ? {} : { content }),
-      ...(style ? { style } : {}),
-      ...(namedStyle ? { namedStyle } : {}),
-      ...(hyperlink ? { hyperlink } : {}),
-      ...(note ? { note } : {}),
-      ...(sparkline ? { sparkline } : {}),
-      ...(threadedComments ? { threadedComments } : {}),
-    });
+function normalizeSparseCell(address: CellAddress, cell: Cell): SheetSparseCell | undefined {
+  if (!isSheetAddressInBounds(address)) {
+    throw new RangeError(`Cell address ${address.row}:${address.column} is outside the sheet.`);
   }
-  return cells;
+  const content = normalizeCellContent(cell.content);
+  const namedStyle = cloneCellNamedStyleBinding(cell.namedStyle);
+  const style = normalizeCellStyleForBinding(cell.style, namedStyle);
+  const hyperlink = cloneCellHyperlink(cell.hyperlink);
+  const note = cloneCellNote(cell.note);
+  const sparkline = cloneCellSparkline(cell.sparkline);
+  const threadedComments = cloneCellThreadedComments(cell.threadedComments);
+  const empty =
+    content === undefined &&
+    !style &&
+    !namedStyle &&
+    !hyperlink &&
+    !note &&
+    !sparkline &&
+    !threadedComments;
+  // A legacy default-RGB-only style can normalize to an empty direct style.
+  if (empty && !normalizeCellStyle(cell.style)) {
+    throw new Error(
+      "Sparse state cells must contain content, style, named style, hyperlink, note, sparkline, or threaded comments.",
+    );
+  }
+  if (empty) return;
+  return {
+    address,
+    ...(content === undefined ? {} : { content }),
+    ...(style ? { style } : {}),
+    ...(namedStyle ? { namedStyle } : {}),
+    ...(hyperlink ? { hyperlink } : {}),
+    ...(note ? { note } : {}),
+    ...(sparkline ? { sparkline } : {}),
+    ...(threadedComments ? { threadedComments } : {}),
+  };
 }
 
 export function normalizeSheetSparseState(state: SheetSparseState): SheetSparseState {
-  return normalizeSparseMetadata(state, normalizeSparseCells(presentCells(state.cells)));
-}
-
-function* presentCells(
-  cells: SheetSparseState["cells"],
-): Iterable<SheetSparseState["cells"][number]> {
-  const length = cells.length;
-  for (let index = 0; index < length; index += 1) {
-    if (index in cells) yield cells[index]!;
-  }
+  const cellKeys = new Set<string>();
+  const cells: SheetSparseCell[] = [];
+  state.cells.forEach((cell) => {
+    const entry = normalizeSparseCell({ ...cell.address }, cell);
+    const key = createCellKey(cell.address);
+    if (cellKeys.has(key)) throw new Error(`Sparse state contains duplicate cell ${key}.`);
+    cellKeys.add(key);
+    if (entry) cells.push(entry);
+  });
+  return normalizeSparseMetadata(state, cells);
 }
 
 function normalizeSparseMetadata(
@@ -1121,27 +1106,19 @@ function areSheetSparseStatesEqual(left: SheetSparseState, right: SheetSparseSta
   );
 }
 
-function* copySparseCells(sheet: Sheet): Iterable<SheetSparseState["cells"][number]> {
+export function createSheetSparseState(sheet: Sheet): SheetSparseState {
+  const cells: SheetSparseCell[] = [];
   for (const [key, cell] of sheet.cells) {
     const separator = key.indexOf(":");
-    yield {
-      address: {
-        row: Number(key.slice(0, separator)),
-        column: Number(key.slice(separator + 1)),
-      },
-      ...(cell.content === undefined ? {} : { content: cloneCellContent(cell.content) }),
-      ...(cell.style ? { style: cloneCellStyle(cell.style) } : {}),
-      ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
-      ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
-      ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
-      ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
-      ...(cell.threadedComments ? { threadedComments: cell.threadedComments } : {}),
+    const address = {
+      row: Number(key.slice(0, separator)),
+      column: Number(key.slice(separator + 1)),
     };
+    // Map keys already enforce uniqueness when each address has one spelling.
+    if (createCellKey(address) !== key) throw new Error(`Invalid sheet cell key ${key}.`);
+    const entry = normalizeSparseCell(address, cell);
+    if (entry) cells.push(entry);
   }
-}
-
-export function createSheetSparseState(sheet: Sheet): SheetSparseState {
-  const cells = normalizeSparseCells(copySparseCells(sheet));
   return normalizeSparseMetadata(
     {
       rowHeights: [...sheet.rowHeights].map(([index, size]) => ({ index, size })),
@@ -1196,18 +1173,9 @@ function populateSheetFromNormalizedState(sheet: Sheet, nextState: SheetSparseSt
   sheet.columnWidths.clear();
   sheet.hiddenRows?.clear();
   sheet.hiddenColumns?.clear();
-  for (const cell of nextState.cells) {
-    sheet.cells.set(createCellKey(cell.address), {
-      ...(cell.content === undefined ? {} : { content: cloneCellContent(cell.content) }),
-      ...(cell.style ? { style: cloneCellStyle(cell.style) } : {}),
-      ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
-      ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
-      ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
-      ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
-      ...(cell.threadedComments
-        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
-        : {}),
-    });
+  // Both callers pass a fresh normalized state. The sheet can take its detached payloads.
+  for (const { address, ...cell } of nextState.cells) {
+    sheet.cells.set(createCellKey(address), cell);
   }
   for (const dimension of nextState.rowHeights) {
     sheet.rowHeights.set(dimension.index, dimension.size);

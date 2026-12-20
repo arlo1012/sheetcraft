@@ -1,15 +1,51 @@
 import { expect, test } from "vitest";
 import { deserializeWorkbook, serializeWorkbook } from "../../serialization.js";
 import {
+  createSheet,
   createSheetSparseState,
   getActiveSheet,
   normalizeSheetSparseState,
+  replaceSheetSparseState,
+  setCellHyperlink,
+  setCellNamedStyle,
   setCellContent,
   setCellNote,
   setCellStyle,
   setCellValue,
 } from "../../workbook.js";
 import { createTestWorkbook } from "../helpers.js";
+
+test("detaches sparse cell payloads from both the source and the restore input", () => {
+  const sheet = createSheet("Sheet 1", "s1");
+  const target = createSheet("Sheet 2", "s2");
+  const address = { row: 2, column: 4 };
+  setCellNamedStyle(sheet, address, { bold: true }, { styleId: "accent", includes: ["font"] });
+  setCellHyperlink(sheet, address, { target: "#Sheet2!B3" });
+  setCellContent(sheet, address, { kind: "formula", formula: { source: "=A1+1" } });
+  const input = createSheetSparseState(sheet);
+  const expected = structuredClone(input.cells);
+  expect(replaceSheetSparseState(target, input)).toBe(true);
+  const cell = input.cells[0]!;
+  delete cell.style!.bold;
+  cell.namedStyle!.includes.length = 0;
+  cell.hyperlink!.target = "#A2";
+  if (cell.content?.kind !== "formula") throw new Error("Missing formula");
+  cell.content.formula.source = "=0";
+  expect(createSheetSparseState(sheet).cells).toEqual(expected);
+  expect(createSheetSparseState(target).cells).toEqual(expected);
+  const source = sheet.cells.get("2:4")!;
+  const restored = target.cells.get("2:4")!;
+  expect(restored).not.toHaveProperty("address");
+  expect(source.style).not.toBe(restored.style);
+  expect(source.content).not.toBe(restored.content);
+});
+
+test("an invalid map key cannot alias a different cell in a sparse snapshot", () => {
+  const sheet = getActiveSheet(createTestWorkbook());
+  setCellValue(sheet, { row: 1, column: 2 }, 1);
+  sheet.cells.set("01:2", { content: { kind: "literal", value: 2 } });
+  expect(() => createSheetSparseState(sheet)).toThrow("Invalid sheet cell key");
+});
 
 test("serializing unsorted sparse cells detaches saved values and keeps their canonical order", () => {
   const workbook = createTestWorkbook();
