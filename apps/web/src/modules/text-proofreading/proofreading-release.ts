@@ -1,3 +1,9 @@
+import {
+  fetchReleaseAsset,
+  isReleaseDigest,
+  isReleaseVersion,
+  verifyReleaseDigest,
+} from "../../shared/extensions/release-assets";
 import { emptyDictionary, type WordDictionary, type WordIssue } from "./proofreading";
 
 export type ProofreadingRelease = Readonly<{
@@ -15,7 +21,6 @@ export type ScanResult = { issues: WordIssue[]; truncated: boolean };
 type Text = { text: string };
 
 const permissions = ["review.text", "review.dictionary"];
-const prefix = "extensions/proofreading/";
 
 export function validateRelease(value: unknown): ProofreadingRelease {
   const manifest = value as Partial<ProofreadingRelease> | null;
@@ -24,10 +29,8 @@ export function validateRelease(value: unknown): ProofreadingRelease {
     manifest.id !== "sheetcraft.proofreading" ||
     manifest.apiVersion !== 1 ||
     manifest.dictionaryVersion !== 3 ||
-    typeof manifest.version !== "string" ||
-    !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(manifest.version) ||
-    typeof manifest.sha256 !== "string" ||
-    !/^[a-f0-9]{64}$/.test(manifest.sha256) ||
+    !isReleaseVersion(manifest.version) ||
+    !isReleaseDigest(manifest.sha256) ||
     manifest.entry !== `proofreading-${manifest.version}-${manifest.sha256.slice(0, 12)}.js`
   )
     throw new Error("incompatible-release");
@@ -48,31 +51,8 @@ export function validateRelease(value: unknown): ProofreadingRelease {
   }) as ProofreadingRelease;
 }
 
-// Only the operator's static release directory is trusted. Never accept a
-// package URL, worker source or checksum supplied by a workbook or plugin.
-async function fetchAsset(path: string, signal: AbortSignal, limit: number) {
-  const url = new URL(prefix + path, new URL(import.meta.env.BASE_URL, location.href));
-  if (url.origin !== location.origin) throw new Error("unexpected-origin");
-  const response = await fetch(url, {
-    redirect: "error",
-    credentials: "omit",
-    cache: "no-store",
-    signal,
-  });
-  if (
-    !response.ok ||
-    response.redirected ||
-    (response.url && response.url !== url.href) ||
-    Number(response.headers.get("Content-Length")) > limit
-  )
-    throw new Error("release-unavailable");
-  const bytes = await response.arrayBuffer();
-  if (!bytes.byteLength || bytes.byteLength > limit) throw new Error("invalid-size");
-  return bytes;
-}
-
 export async function checkProofreadingRelease(signal: AbortSignal) {
-  const raw = await fetchAsset("release.json", signal, 8192);
+  const raw = await fetchReleaseAsset("proofreading", "release.json", signal, 8192);
   return validateRelease(JSON.parse(new TextDecoder().decode(raw)));
 }
 
@@ -160,11 +140,9 @@ function scanner(worker: Worker) {
 export type ProofreadingScanner = ReturnType<typeof scanner>;
 
 export async function startProofreadingRelease(release: ProofreadingRelease, signal: AbortSignal) {
-  const bytes = await fetchAsset(release.entry, signal, 256 * 1024);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  if (sha256 !== release.sha256) throw new Error("integrity-mismatch");
-  signal.throwIfAborted();
+  const checked = validateRelease(release);
+  const bytes = await fetchReleaseAsset("proofreading", checked.entry, signal, 256 * 1024);
+  await verifyReleaseDigest(bytes, checked.sha256, signal);
   const source = URL.createObjectURL(new Blob([bytes], { type: "text/javascript" }));
   try {
     const staged = scanner(new Worker(source, { name: "sheetcraft.proofreading" }));
