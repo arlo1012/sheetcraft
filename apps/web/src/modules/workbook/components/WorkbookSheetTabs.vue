@@ -4,6 +4,7 @@ import {
   ChevronLast,
   ChevronLeft,
   ChevronRight,
+  Ellipsis,
   LockKeyhole,
   Pin,
   Plus,
@@ -49,6 +50,7 @@ const props = defineProps<{
   activeSheetId: string;
   groupedSheetIds?: readonly string[];
   structureProtected?: boolean;
+  compact?: boolean;
   actions: SheetTabActions & Partial<SheetTabGroupActions>;
 }>();
 
@@ -64,6 +66,14 @@ const emit = defineEmits<{
 
 const visibleSheets = computed(() => getVisibleSheets(props.sheets));
 const hiddenSheets = computed(() => props.sheets.filter((sheet) => sheet.properties.hidden));
+const activeSheetIndex = computed(() =>
+  visibleSheets.value.findIndex((sheet) => sheet.id === props.activeSheetId),
+);
+const activeSheet = computed(() => visibleSheets.value[activeSheetIndex.value]);
+const previousSheet = computed(() => visibleSheets.value[activeSheetIndex.value - 1]);
+const nextSheet = computed(() =>
+  activeSheet.value ? visibleSheets.value[activeSheetIndex.value + 1] : undefined,
+);
 const localGroupedSheetIds = ref<string[]>([]);
 const localGroupAnchorId = ref<string | null>(null);
 const effectiveGroupedIds = computed<string[]>(() => {
@@ -127,6 +137,13 @@ function setTabColor(sheet: Sheet, color: string | null): void {
 }
 
 const renamingSheetId = ref<string>();
+const renderedSheets = computed(() => {
+  if (!props.compact) return visibleSheets.value;
+  // Keep the keyed input mounted when switching layouts while renaming another sheet.
+  const sheet =
+    visibleSheets.value.find((sheet) => sheet.id === renamingSheetId.value) ?? activeSheet.value;
+  return sheet ? [sheet] : [];
+});
 const renameValue = ref("");
 const renameInput = ref<HTMLInputElement>();
 const isRenameComposing = ref(false);
@@ -135,6 +152,7 @@ const tabList = ref<HTMLDivElement>();
 const navigation = ref<HTMLDivElement>();
 const addButton = ref<HTMLElement>();
 const overflowButton = ref<HTMLElement>();
+const compactMenuButton = ref<HTMLElement>();
 const groupBadge = ref<HTMLElement>();
 const hasOverflow = ref(false);
 const canScrollLeft = ref(false);
@@ -180,10 +198,10 @@ function startRename(sheet: Sheet): void {
 }
 
 function commitRename(sheet: Sheet): void {
-  if (isRenameComposing.value) return;
+  if (renamingSheetId.value !== sheet.id || isRenameComposing.value) return;
   const name = renameValue.value.trim();
   renamingSheetId.value = undefined;
-  if (name !== sheet.name) {
+  if (!props.structureProtected && name !== sheet.name) {
     props.actions.rename({ sheetId: sheet.id, name });
   }
   void nextTick(() => tabButtons.get(sheet.id)?.focus());
@@ -211,10 +229,11 @@ function onRenameKeydown(sheet: Sheet, event: KeyboardEvent): void {
 
 function closeMenu(restoreFocus = false): void {
   const sheetId = openMenuSheetId.value;
+  const trigger = menuAnchor.value === compactMenuButton.value ? compactMenuButton.value : null;
   openMenuSheetId.value = undefined;
   menuAnchor.value = null;
   if (restoreFocus && sheetId) {
-    void nextTick(() => tabButtons.get(sheetId)?.focus());
+    void nextTick(() => (trigger ?? tabButtons.get(sheetId))?.focus());
   }
 }
 
@@ -222,6 +241,19 @@ function openMenu(sheet: Sheet, pointer?: { clientX: number; clientY: number }):
   const trigger = tabButtons.get(sheet.id) ?? null;
   menuAnchor.value = pointer ? createContextMenuPoint(pointer, trigger) : trigger;
   openMenuSheetId.value = sheet.id;
+}
+
+function openCompactMenu(): void {
+  if (!activeSheet.value || !compactMenuButton.value) return;
+  if (
+    openMenuSheetId.value === activeSheet.value.id &&
+    menuAnchor.value === compactMenuButton.value
+  ) {
+    closeMenu(true);
+    return;
+  }
+  menuAnchor.value = compactMenuButton.value;
+  openMenuSheetId.value = activeSheet.value.id;
 }
 
 function renameFromMenu(sheet: Sheet): void {
@@ -325,7 +357,7 @@ function addSheet(): void {
 
 function updateScrollState(): void {
   const list = tabList.value;
-  if (!list) return;
+  if (!list || props.compact) return;
   if (navigation.value && addButton.value) {
     const navigationMargin = Number.parseFloat(getComputedStyle(navigation.value).marginRight) || 0;
     emit(
@@ -349,8 +381,9 @@ function updateScrollState(): void {
 
 function revealActiveSheet(): void {
   const list = tabList.value;
+  if (!list || props.compact) return;
   const item = tabButtons.get(props.activeSheetId)?.parentElement;
-  if (!list || !item) return;
+  if (!item) return;
   const viewport = list.getBoundingClientRect();
   const tab = item.getBoundingClientRect();
   if (tab.left < viewport.left) {
@@ -361,7 +394,12 @@ function revealActiveSheet(): void {
   updateScrollState();
 }
 
-function scrollTabs(direction: -1 | 1): void {
+function navigateTabs(direction: -1 | 1): void {
+  if (props.compact) {
+    const sheet = direction < 0 ? previousSheet.value : nextSheet.value;
+    if (sheet) selectSheet(sheet.id);
+    return;
+  }
   const list = tabList.value;
   if (!list) return;
   closeMenu();
@@ -379,7 +417,7 @@ function scrollTabsToEdge(direction: -1 | 1): void {
 
 function onTabWheel(event: WheelEvent): void {
   const list = tabList.value;
-  if (!list || !hasOverflow.value || event.ctrlKey || event.deltaX !== 0) return;
+  if (!list || props.compact || !hasOverflow.value || event.ctrlKey || event.deltaX !== 0) return;
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? list.clientWidth : 1;
   const previous = list.scrollLeft;
   list.scrollLeft += event.deltaY * unit;
@@ -401,12 +439,21 @@ watch(
   () => {
     if (
       openMenuSheetId.value &&
-      !visibleSheets.value.some((sheet) => sheet.id === openMenuSheetId.value)
+      !renderedSheets.value.some((sheet) => sheet.id === openMenuSheetId.value)
     )
       closeMenu();
     void nextTick(revealActiveSheet);
   },
   { flush: "post" },
+);
+
+watch(
+  () => props.compact,
+  () => {
+    closeMenu();
+    clearDragState();
+    void nextTick(revealActiveSheet);
+  },
 );
 
 onMounted(() => {
@@ -498,11 +545,7 @@ function applyLocalGroupSelection(
   }
 }
 
-function onTabClick(sheetId: string, event: MouseEvent): void {
-  if (suppressNextTabClick) {
-    suppressNextTabClick = false;
-    return;
-  }
+function selectWithModifiers(sheetId: string, event: MouseEvent | KeyboardEvent): void {
   const ctrlKey = event.ctrlKey || event.metaKey;
   const shiftKey = event.shiftKey;
   if (props.actions.selectGroup) {
@@ -525,6 +568,14 @@ function onTabClick(sheetId: string, event: MouseEvent): void {
   }
   applyLocalGroupSelection(sheetId, { ctrlKey, shiftKey });
   emit("selectGroup", { sheetId, ctrlKey, shiftKey });
+}
+
+function onTabClick(sheetId: string, event: MouseEvent): void {
+  if (suppressNextTabClick) {
+    suppressNextTabClick = false;
+    return;
+  }
+  selectWithModifiers(sheetId, event);
 }
 
 function onSheetContextMenu(sheet: Sheet, event: MouseEvent): void {
@@ -580,7 +631,7 @@ function suppressTabClick(): void {
 }
 
 function onTabDragStart(sheetId: string, event: DragEvent): void {
-  if (props.structureProtected || renamingSheetId.value === sheetId) {
+  if (props.compact || props.structureProtected || renamingSheetId.value === sheetId) {
     event.preventDefault();
     return;
   }
@@ -675,17 +726,20 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="workbook-sheet-tabs">
+  <div class="workbook-sheet-tabs" :class="{ 'workbook-sheet-tabs--compact': compact }">
     <div ref="navigation" class="workbook-sheet-tabs__navigation">
       <WorkbookSheetNavigator
         :sheets="sheets"
         :active-sheet-id="activeSheetId"
+        :grouped-sheet-ids="compact ? effectiveGroupedIds : undefined"
         @select="selectSheet"
+        @select-group="selectWithModifiers"
         :structure-protected="structureProtected"
         @restore="restoreSheet"
         @open="closeMenu()"
       />
       <span
+        v-if="!compact"
         v-icon-action="!canScrollLeft"
         class="workbook-sheet-tabs__scroll"
         :aria-label="t('sheetTabs.scrollFirst')"
@@ -695,24 +749,25 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
         <ChevronFirst :size="12" aria-hidden="true" />
       </span>
       <span
-        v-icon-action="!canScrollLeft"
+        v-icon-action="compact ? !previousSheet : !canScrollLeft"
         class="workbook-sheet-tabs__scroll"
-        :aria-label="t('sheetTabs.scrollLeft')"
-        :title="t('sheetTabs.scrollLeft')"
-        @click="scrollTabs(-1)"
+        :aria-label="t(compact ? 'sheetTabs.previousSheet' : 'sheetTabs.scrollLeft')"
+        :title="t(compact ? 'sheetTabs.previousSheet' : 'sheetTabs.scrollLeft')"
+        @click="navigateTabs(-1)"
       >
         <ChevronLeft :size="12" aria-hidden="true" />
       </span>
       <span
-        v-icon-action="!canScrollRight"
+        v-icon-action="compact ? !nextSheet : !canScrollRight"
         class="workbook-sheet-tabs__scroll"
-        :aria-label="t('sheetTabs.scrollRight')"
-        :title="t('sheetTabs.scrollRight')"
-        @click="scrollTabs(1)"
+        :aria-label="t(compact ? 'sheetTabs.nextSheet' : 'sheetTabs.scrollRight')"
+        :title="t(compact ? 'sheetTabs.nextSheet' : 'sheetTabs.scrollRight')"
+        @click="navigateTabs(1)"
       >
         <ChevronRight :size="12" aria-hidden="true" />
       </span>
       <span
+        v-if="!compact"
         v-icon-action="!canScrollRight"
         class="workbook-sheet-tabs__scroll"
         :aria-label="t('sheetTabs.scrollLast')"
@@ -730,7 +785,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
     >
       <div class="workbook-sheet-tabs__list" role="tablist" :aria-label="t('sheetTabs.list')">
         <div
-          v-for="sheet in visibleSheets"
+          v-for="sheet in renderedSheets"
           :key="sheet.id"
           class="workbook-sheet-tabs__item"
           :class="{
@@ -783,7 +838,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
             aria-keyshortcuts="Shift+F10 Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
             :tabindex="sheet.id === props.activeSheetId ? 0 : -1"
             :title="t('sheetTabs.renameHint', { name: sheet.name })"
-            :draggable="!structureProtected && renamingSheetId !== sheet.id"
+            :draggable="!compact && !structureProtected && renamingSheetId !== sheet.id"
             @click="onTabClick(sheet.id, $event)"
             @dblclick="startRename(sheet)"
             @dragstart="onTabDragStart(sheet.id, $event)"
@@ -807,7 +862,7 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
         </div>
       </div>
     </div>
-    <div v-if="hasOverflow" ref="overflowButton" class="workbook-sheet-tabs__overflow">
+    <div v-if="!compact && hasOverflow" ref="overflowButton" class="workbook-sheet-tabs__overflow">
       <WorkbookSheetNavigator
         variant="overflow"
         :sheets="sheets"
@@ -818,6 +873,22 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
         @open="closeMenu()"
       />
     </div>
+    <span
+      v-if="compact && activeSheet"
+      ref="compactMenuButton"
+      v-icon-action
+      class="workbook-sheet-tabs__menu-trigger"
+      :aria-label="t('sheetTabs.menu', { name: activeSheet.name })"
+      :title="t('sheetTabs.menu', { name: activeSheet.name })"
+      aria-haspopup="menu"
+      :aria-expanded="openMenuSheetId === activeSheet.id"
+      :aria-controls="
+        openMenuSheetId === activeSheet.id ? `workbook-sheet-menu-${activeSheet.id}` : undefined
+      "
+      @click="openCompactMenu"
+    >
+      <Ellipsis :size="16" aria-hidden="true" />
+    </span>
     <span
       ref="addButton"
       v-icon-action="structureProtected"
@@ -1039,7 +1110,8 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
   }
 
   &__add,
-  &__scroll {
+  &__scroll,
+  &__menu-trigger {
     display: inline-grid;
     flex: 0 0 auto;
     align-self: center;
@@ -1090,6 +1162,26 @@ function onTabKeydown(sheetId: string, event: KeyboardEvent): void {
     line-height: var(--sheetcraft-line-height-body-small);
     font-weight: var(--sheetcraft-font-weight-medium);
     white-space: nowrap;
+  }
+
+  &--compact {
+    .workbook-sheet-tabs__viewport {
+      overflow-x: hidden;
+    }
+
+    .workbook-sheet-tabs__list,
+    .workbook-sheet-tabs__item,
+    .workbook-sheet-tabs__tab,
+    .workbook-sheet-tabs__rename-input {
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+
+    .workbook-sheet-tabs__group-badge {
+      flex-shrink: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 }
 </style>

@@ -83,6 +83,27 @@ afterEach(() => {
 });
 
 describe("WorkbookStatusBar sheet tabs resize", () => {
+  test("uses a compact region while retaining the scrollbar and editing guard", async () => {
+    const wrapper = mountStatusBar();
+    const scrollbar = wrapper.get('[data-horizontal-scrollbar="true"]').element;
+    const sheets = wrapper.get(".workbook-status-bar__sheets");
+    const tab = wrapper.get('[role="tab"]').element;
+
+    await wrapper.setProps({
+      compactSheetTabs: true,
+      sheetTabsDisabled: true,
+      editSessionId: "edit",
+    });
+    expect(wrapper.find('[role="separator"]').exists()).toBe(false);
+    expect(wrapper.get('[data-horizontal-scrollbar="true"]').element).toBe(scrollbar);
+    expect(wrapper.get('[role="tab"]').element).toBe(tab);
+    expect(sheets.attributes()).toHaveProperty("inert");
+    expect(sheets.attributes("data-cell-edit-session")).toBe("edit");
+
+    await wrapper.setProps({ compactSheetTabs: false });
+    expect(separator(wrapper).getAttribute("aria-controls")).toBe(sheets.element.id);
+  });
+
   test("exposes the sheet tabs splitter with its bounded default width", async () => {
     vi.stubGlobal("ResizeObserver", MockResizeObserver);
     const wrapper = mountStatusBar();

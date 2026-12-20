@@ -15,10 +15,16 @@ import { getVisibleSheets } from "../sheet-navigation";
 const props = defineProps<{
   sheets: readonly Sheet[];
   activeSheetId: string;
+  groupedSheetIds?: readonly string[];
   structureProtected?: boolean;
   variant?: "all" | "overflow";
 }>();
-const emit = defineEmits<{ select: [sheetId: string]; restore: [sheetId: string]; open: [] }>();
+const emit = defineEmits<{
+  select: [sheetId: string];
+  selectGroup: [sheetId: string, event: MouseEvent | KeyboardEvent];
+  restore: [sheetId: string];
+  open: [];
+}>();
 const { t } = useAppI18n();
 const triggerRef = ref<HTMLElement | null>(null);
 const menuSurfaceRef = ref<InstanceType<typeof MenuSurface> | null>(null);
@@ -56,9 +62,21 @@ function toggleMenu(): void {
   else openMenu();
 }
 
-function selectSheet(sheetId: string): void {
+function selectSheet(sheetId: string, event: MouseEvent | KeyboardEvent): void {
   dismiss("programmatic", true);
-  emit("select", sheetId);
+  if (props.groupedSheetIds && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+    emit("selectGroup", sheetId, event);
+  } else {
+    emit("select", sheetId);
+  }
+}
+
+function isGrouped(sheetId: string): boolean {
+  return Boolean(
+    props.groupedSheetIds &&
+    props.groupedSheetIds.length > 1 &&
+    props.groupedSheetIds.includes(sheetId),
+  );
 }
 
 function restoreSheet(sheetId: string): void {
@@ -130,15 +148,24 @@ watch(open, (isOpen) => {
         :checked="sheet.id === activeSheetId"
         :title="sheet.name"
         :data-workbook-sheet-id="sheet.id"
-        @select="selectSheet(sheet.id)"
+        :data-sheet-grouped="isGrouped(sheet.id) ? 'true' : undefined"
+        :aria-description="
+          isGrouped(sheet.id)
+            ? t('sheetTabs.groupBadge', { count: groupedSheetIds?.length ?? 0 })
+            : undefined
+        "
+        @select="selectSheet(sheet.id, $event)"
       >
         {{ sheet.name }}
         <template
           v-if="
-            sheet.properties.tabColor || (sheet.properties.pinned && sheet.id !== activeSheetId)
+            isGrouped(sheet.id) ||
+            sheet.properties.tabColor ||
+            (sheet.properties.pinned && sheet.id !== activeSheetId)
           "
           #shortcut
         >
+          <Layers v-if="isGrouped(sheet.id)" :size="13" aria-hidden="true" />
           <Pin v-if="sheet.properties.pinned && sheet.id !== activeSheetId" :size="13" />
           <span
             v-if="sheet.properties.tabColor"

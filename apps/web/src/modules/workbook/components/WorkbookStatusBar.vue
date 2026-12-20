@@ -26,6 +26,7 @@ const props = withDefaults(
     viewActions: WorkbookViewActions;
     groupedSheetIds?: readonly string[];
     sheetTabsDisabled?: boolean;
+    compactSheetTabs?: boolean;
     structureProtected?: boolean;
     activeSheetId: string;
     editSessionId?: string;
@@ -135,6 +136,7 @@ onBeforeUnmount(() => {
       <div
         :id="sheetsRegionId"
         class="workbook-status-bar__sheets"
+        :class="{ 'workbook-status-bar__sheets--compact': compactSheetTabs }"
         :inert="sheetTabsDisabled"
         :data-cell-edit-session="editSessionId"
       >
@@ -143,11 +145,13 @@ onBeforeUnmount(() => {
           :structure-protected="structureProtected"
           :active-sheet-id="activeSheetId"
           :grouped-sheet-ids="groupedSheetIds"
+          :compact="compactSheetTabs"
           @content-width="sheetsContentWidth = $event"
           :actions="sheetActions"
         />
       </div>
       <div
+        v-if="!compactSheetTabs"
         class="workbook-status-bar__splitter"
         :class="{ 'is-resizing': resizing }"
         role="separator"
@@ -280,6 +284,12 @@ onBeforeUnmount(() => {
     flex: 0 0 var(--sheet-tabs-width);
     min-width: 0;
     overflow: hidden;
+
+    &--compact {
+      flex: 0 1 auto;
+      max-width: 75%;
+      border-right: 1px solid var(--sheetcraft-sheet-bar-border);
+    }
   }
 
   &__splitter {
