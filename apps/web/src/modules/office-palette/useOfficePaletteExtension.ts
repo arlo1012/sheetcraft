@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef } from "vue";
+import { getLocalStorage } from "../../shared/storage/localStorage";
 import {
   checkOfficePaletteRelease,
   downloadOfficePalette,
@@ -22,15 +23,7 @@ type PaletteState = PaletteStorageState & {
 };
 const noSchemes: readonly OfficePaletteScheme[] = Object.freeze([]);
 
-function browserStorage(): PaletteStorage | undefined {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return undefined;
-  }
-}
-
-export function useOfficePaletteExtension(storage: PaletteStorage | undefined = browserStorage()) {
+export function useOfficePaletteExtension(storage: PaletteStorage | undefined = getLocalStorage()) {
   const state = shallowRef<PaletteState>({});
   const candidate = shallowRef<OfficePaletteRelease>();
   const busy = ref(false);

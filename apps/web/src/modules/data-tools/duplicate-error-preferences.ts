@@ -1,4 +1,5 @@
 import { normalizeColor } from "../../shared/color/palette";
+import { getLocalStorage } from "../../shared/storage/localStorage";
 
 export const ERROR_CHECK_RULE_KEYS = [
   "duplicateEntries",
@@ -55,14 +56,6 @@ export type DuplicateErrorChecksPreferences = ErrorCheckSettings & {
 
 export const DUPLICATE_ERROR_CHECKS_STORAGE_KEY = "sheetcraft.duplicateErrorChecks";
 const STORAGE_VERSION = 4;
-
-function getStorage(): Storage | undefined {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return undefined;
-  }
-}
 
 function isIgnoredIssue(value: unknown): value is DuplicateErrorIgnoredIssue {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -181,7 +174,7 @@ function clonePreferences(
 
 /** Reads browser-only warning preferences. Invalid or unavailable storage uses safe defaults. */
 export function readDuplicateErrorChecks(
-  storage: Storage | undefined = getStorage(),
+  storage: Storage | undefined = getLocalStorage(),
 ): DuplicateErrorChecksPreferences {
   if (!storage) return defaultPreferences();
   try {
@@ -217,7 +210,7 @@ export function readDuplicateErrorChecks(
 /** Writes a complete, versioned browser preference record without throwing in restricted hosts. */
 export function writeDuplicateErrorChecks(
   preferences: DuplicateErrorChecksPreferences,
-  storage: Storage | undefined = getStorage(),
+  storage: Storage | undefined = getLocalStorage(),
 ): boolean {
   const parsed = parsePreferences(preferences);
   if (!parsed || !storage) return false;

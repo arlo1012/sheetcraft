@@ -1,3 +1,5 @@
+import { getLocalStorage } from "../../shared/storage/localStorage";
+
 export type CustomSortList = {
   id: string;
   values: string[];
@@ -93,14 +95,6 @@ export const BUILTIN_SORT_LISTS: readonly CustomSortList[] = [
   },
 ];
 
-function getStorage(): Storage | undefined {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return undefined;
-  }
-}
-
 function isCustomSortList(value: unknown): value is CustomSortList {
   if (!value || typeof value !== "object") return false;
   const { id, values } = value as Record<string, unknown>;
@@ -139,7 +133,7 @@ export function parseCustomSortList(text: string): string[] {
 }
 
 export function readCustomSortLists(): CustomSortList[] {
-  const storage = getStorage();
+  const storage = getLocalStorage();
   if (!storage) return [];
   try {
     const stored: unknown = JSON.parse(storage.getItem(STORAGE_KEY) ?? "null");
@@ -160,7 +154,7 @@ export function readCustomSortLists(): CustomSortList[] {
 
 export function writeCustomSortLists(lists: readonly CustomSortList[]): boolean {
   if (!isCustomSortListCollection(lists)) return false;
-  const storage = getStorage();
+  const storage = getLocalStorage();
   if (!storage) return false;
   try {
     storage.setItem(

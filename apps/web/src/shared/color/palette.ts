@@ -1,3 +1,5 @@
+import { getLocalStorage } from "../storage/localStorage";
+
 export const RECENT_COLORS_STORAGE_KEY = "sheetcraft.recent-colors.v1";
 
 export const PRESET_COLORS = [
@@ -82,18 +84,10 @@ export function normalizeColor(color: string | null | undefined): string | undef
   return /^#[0-9a-f]{6}$/.test(normalized) ? normalized : undefined;
 }
 
-function getStorage(): Storage | undefined {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return undefined;
-  }
-}
-
 let memoryRecentColors: string[] | undefined;
 let failedStorage: Storage | undefined;
 
-export function readRecentColors(storage: Storage | undefined = getStorage()): string[] {
+export function readRecentColors(storage: Storage | undefined = getLocalStorage()): string[] {
   if (!storage || storage === failedStorage) return memoryRecentColors ?? [];
   try {
     const value = storage?.getItem(RECENT_COLORS_STORAGE_KEY);
@@ -122,7 +116,7 @@ export function readRecentColors(storage: Storage | undefined = getStorage()): s
 
 export function recordRecentColor(
   color: string,
-  storage: Storage | undefined = getStorage(),
+  storage: Storage | undefined = getLocalStorage(),
 ): string[] {
   const normalized = normalizeColor(color);
   if (!normalized) return readRecentColors(storage);
