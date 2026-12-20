@@ -986,7 +986,7 @@ export const enUS = {
     historyFailed:
       "Could not restore this version. Check available browser storage or choose another version.",
     historyMissingImage:
-      "This version is missing images. The current workbook is unchanged. Choose another version.",
+      "Some images in this version are missing or unreadable. The current workbook is unchanged. Choose another version.",
     historyUnsaved:
       "Restore stopped because your changes could not be saved. Save or export a backup first.",
     importNotSaved:
@@ -1009,6 +1009,8 @@ export const enUS = {
     saved: "Saved locally",
     saveError: "Not saved",
     autosavePaused: "Autosave paused",
+    quotaShort: "Storage full",
+    conflictShort: "Version conflict",
     fileActionError: "File operation failed",
     finishEditingShort: "Finish editing first",
     localOnly: "Saved in this browser. Export a JSON file to keep a separate backup.",

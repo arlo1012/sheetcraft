@@ -42,6 +42,40 @@ function dispatchBeforeUnload(): BeforeUnloadEvent {
 }
 
 describe("useWorkbookFileActions save and leave", () => {
+  test.each([
+    ["en-US", "quota", "Storage full", "browser storage", "unsupported version", "composition"],
+    ["zh-CN", "conflict", "版本冲突", "其他标签页", "不支持的版本", "输入法"],
+  ] as const)(
+    "keeps %s storage and file failures visible in either order",
+    async (locale, error, label, cause, invalid, editing) => {
+      const menu = mount(WorkbookFileActions, {
+        props: {
+          status: "saved",
+          disabled: false,
+          feedback: { key: "persistence.invalidJson", error: true },
+        },
+        global: { plugins: [createAppI18n(locale)] },
+      });
+      wrappers.push(menu);
+      const feedback = () => menu.get('[data-workbook-file="feedback"]');
+      await menu.setProps({ status: "error", error });
+      expect(feedback().text()).toContain(label);
+      expect(feedback().attributes("aria-label")).toContain(cause);
+      expect(feedback().attributes("aria-label")).toContain(invalid);
+      await menu.setProps({ feedback: { key: "persistence.finishEditing", error: true } });
+      expect(feedback().attributes("aria-label")).toContain(cause);
+      expect(feedback().attributes("aria-label")).toContain(editing);
+      expect(feedback().attributes("aria-label")).not.toContain(invalid);
+      await menu.setProps({ feedback: { key: `persistence.${error}`, error: true } });
+      expect(feedback().text()).toBe(label);
+      expect(feedback().attributes("aria-label")?.split(cause)).toHaveLength(2);
+      await menu.setProps({ feedback: { key: "persistence.exportStarted", error: false } });
+      expect(feedback().text()).toBe(label);
+      await menu.setProps({ status: "saved", error: undefined });
+      expect(menu.find('[data-workbook-file="feedback"]').exists()).toBe(false);
+    },
+  );
+
   test("flushes before Ctrl+S and saves the current document", async () => {
     const fixture = mountActions();
     const event = new KeyboardEvent("keydown", { key: "s", ctrlKey: true, cancelable: true });

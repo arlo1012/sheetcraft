@@ -72,12 +72,23 @@ const errorKeys: Record<WorkbookPersistenceError, MessageKey> = {
   quota: "persistence.quota",
 };
 const notice = computed(() => {
-  if (props.feedback?.error) return props.feedback.key;
-  return props.error ? errorKeys[props.error] : undefined;
-});
-const noticeLabel = computed(() => {
-  if (notice.value === "persistence.finishEditing") return t("persistence.finishEditingShort");
-  return t(props.feedback?.error ? "persistence.fileActionError" : "persistence.autosavePaused");
+  const storage = props.error && errorKeys[props.error];
+  const action = props.feedback?.error && props.feedback.key;
+  if (!storage && !action) return;
+  const labels: string[] = [];
+  const messages: string[] = [];
+  if (storage) {
+    if (props.error === "quota") labels.push(t("persistence.quotaShort"));
+    else if (props.error === "conflict") labels.push(t("persistence.conflictShort"));
+    else labels.push(t("persistence.autosavePaused"));
+    messages.push(t(storage));
+  }
+  if (action && action !== storage) {
+    if (action === "persistence.finishEditing") labels.push(t("persistence.finishEditingShort"));
+    else labels.push(t("persistence.fileActionError"));
+    messages.push(t(action));
+  }
+  return { label: labels.join(" · "), content: messages.join(" ") };
 });
 const jsonOriginNotice = computed(() =>
   props.feedback?.key === "persistence.jsonSourceWarningsOmitted"
@@ -134,16 +145,16 @@ function onFileChange(event: Event): void {
       {{ t("persistence.file") }}
       <ChevronDown :size="12" aria-hidden="true" />
     </button>
-    <TTooltip v-if="notice" :content="t(notice)" placement="bottom-left">
+    <TTooltip v-if="notice" :content="notice.content" placement="bottom-left">
       <span
         class="workbook-file-actions__notice"
         role="status"
-        :aria-label="t(notice)"
+        :aria-label="notice.content"
         :data-save-status="status"
         data-workbook-file="feedback"
       >
         <Info :size="14" aria-hidden="true" />
-        {{ noticeLabel }}
+        <span class="workbook-file-actions__notice-label">{{ notice.label }}</span>
       </span>
     </TTooltip>
     <TTooltip v-if="jsonOriginNotice" :content="jsonOriginNotice" placement="bottom-left">
