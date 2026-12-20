@@ -391,32 +391,23 @@ export function readXlsxAutoFilter(
             ? null
             : decodeCustomFilter(attribute(criteria[1]?.[1] ?? "", "operator"), second);
         const operator = truthy(attribute(custom[1] ?? "", "and")) ? "and" : "or";
-        if (left?.kind === "number" && right?.kind === "number" && left.kind === right.kind) {
-          const between =
-            operator === "and" &&
-            (left.operator === "greaterThan" || left.operator === "greaterThanOrEqual") &&
-            (right.operator === "lessThan" || right.operator === "lessThanOrEqual");
-          const notBetween =
-            operator === "or" && left.operator === "lessThan" && right.operator === "greaterThan";
-          if (between || notBetween)
-            condition = {
-              kind: "number",
-              operator: between ? "between" : "notBetween",
-              value: left.value,
-              value2: right.value,
-            };
-          else
-            condition = {
-              kind: "compound",
-              operator,
-              conditions: [left, right],
-            };
-        } else if (left && right) {
+        // "between" includes both endpoints. Keep strict comparisons as a pair.
+        if (
+          left?.kind === "number" &&
+          right?.kind === "number" &&
+          ((operator === "and" &&
+            left.operator === "greaterThanOrEqual" &&
+            right.operator === "lessThanOrEqual") ||
+            (operator === "or" && left.operator === "lessThan" && right.operator === "greaterThan"))
+        ) {
           condition = {
-            kind: "compound",
-            operator,
-            conditions: [left, right],
+            kind: "number",
+            operator: operator === "and" ? "between" : "notBetween",
+            value: left.value,
+            value2: right.value,
           };
+        } else if (left && right) {
+          condition = { kind: "compound", operator, conditions: [left, right] };
         } else unsupported = true;
       } else unsupported = true;
     }

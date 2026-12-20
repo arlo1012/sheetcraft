@@ -51,6 +51,43 @@ test.each([
 );
 
 test.each([
+  ["greaterThan", "lessThan", 30],
+  ["greaterThanOrEqual", "lessThan", 50],
+  ["greaterThan", "lessThanOrEqual", 70],
+  ["greaterThanOrEqual", "lessThanOrEqual", 90],
+] as const)("keeps %s and %s boundaries when recalculating and clearing", async (lo, hi, sum) => {
+  // Compare 1..5 against 2 and 4. Excluded endpoints are filtered, not manual hides.
+  const rows = [1, 2, 3, 4, 5].map((value) => {
+    const r = value + 1;
+    const hidden =
+      value === 1 ||
+      value === 5 ||
+      (value === 2 && lo === "greaterThan") ||
+      (value === 4 && hi === "lessThan");
+    return `<row r="${r}"${hidden ? ' hidden="1"' : ""}><c r="A${r}"><v>${value}</v></c><c r="B${r}"><v>${value * 10}</v></c></row>`;
+  });
+  const { workbook } =
+    await readSheet(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+    <sheetPr filterMode="1"/><sheetData>
+    <row r="1"><c r="A1" t="str"><v>Score</v></c><c r="B1" t="str"><v>Amount</v></c><c r="C1"><f>SUBTOTAL(9,B2:B6)</f><v>${sum}</v></c></row>
+    ${rows.join("")}</sheetData>
+    <autoFilter ref="A1:B6"><filterColumn colId="0"><customFilters and="1"><customFilter operator="${lo}" val="2"/><customFilter operator="${hi}" val="4"/></customFilters></filterColumn></autoFilter>
+  </worksheet>`);
+  for (const current of [
+    workbook,
+    (await decodeXlsx((await encodeXlsx(workbook)).bytes)).workbook,
+  ]) {
+    const sheet = getActiveSheet(current);
+    const subtotal = () =>
+      createWorkbookEvaluator(current, sheet.id).getComputedValue({ row: 0, column: 2 });
+    expect(subtotal()).toBe(sum);
+    expect(sheet.hiddenRows?.size ?? 0).toBe(0);
+    applyWorkbookCommand(current, createClearSheetFilterCommand(sheet.id));
+    expect(subtotal()).toBe(150);
+  }
+});
+
+test.each([
   ["inactive worksheet", 'filterMode="1"', 'filterMode="0"'],
   ["missing formula cache", "<v>100</v>", ""],
   ["contradictory visible row", "<v>100</v>", "<v>0</v>"],
