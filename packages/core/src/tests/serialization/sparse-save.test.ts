@@ -40,6 +40,24 @@ test("detaches sparse cell payloads from both the source and the restore input",
   expect(source.content).not.toBe(restored.content);
 });
 
+test("restoring plain and note-only cells keeps only the fields present in each payload", () => {
+  const workbook = createTestWorkbook();
+  const sheet = getActiveSheet(workbook);
+  setCellValue(sheet, { row: 1, column: 0 }, 0);
+  setCellValue(sheet, { row: 2, column: 0 }, false);
+  setCellNote(sheet, { row: 3, column: 0 }, { text: "standalone" });
+  const snapshot = serializeWorkbook(workbook);
+  const restored = getActiveSheet(deserializeWorkbook(snapshot));
+  expect([...restored.cells]).toStrictEqual([
+    ["1:0", { content: { kind: "literal", value: 0 } }],
+    ["2:0", { content: { kind: "literal", value: false } }],
+    ["3:0", { note: { text: "standalone" } }],
+  ]);
+  const target = createSheet("Copy", "copy");
+  replaceSheetSparseState(target, createSheetSparseState(sheet));
+  expect([...target.cells]).toStrictEqual([...restored.cells]);
+});
+
 test("an invalid map key cannot alias a different cell in a sparse snapshot", () => {
   const sheet = getActiveSheet(createTestWorkbook());
   setCellValue(sheet, { row: 1, column: 2 }, 1);

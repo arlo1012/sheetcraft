@@ -905,16 +905,18 @@ function normalizeSparseCell(address: CellAddress, cell: Cell): SheetSparseCell 
     );
   }
   if (empty) return;
-  return {
-    address,
-    ...(content === undefined ? {} : { content }),
-    ...(style ? { style } : {}),
-    ...(namedStyle ? { namedStyle } : {}),
-    ...(hyperlink ? { hyperlink } : {}),
-    ...(note ? { note } : {}),
-    ...(sparkline ? { sparkline } : {}),
-    ...(threadedComments ? { threadedComments } : {}),
-  };
+  const entry: SheetSparseCell = content === undefined ? { address } : { address, content };
+  attachCellMetadata(entry, { style, namedStyle, hyperlink, note, sparkline, threadedComments });
+  return entry;
+}
+
+function attachCellMetadata(target: Cell, source: Cell): void {
+  if (source.style) target.style = source.style;
+  if (source.namedStyle) target.namedStyle = source.namedStyle;
+  if (source.hyperlink) target.hyperlink = source.hyperlink;
+  if (source.note) target.note = source.note;
+  if (source.sparkline) target.sparkline = source.sparkline;
+  if (source.threadedComments) target.threadedComments = source.threadedComments;
 }
 
 export function normalizeSheetSparseState(state: SheetSparseState): SheetSparseState {
@@ -1173,9 +1175,12 @@ function populateSheetFromNormalizedState(sheet: Sheet, nextState: SheetSparseSt
   sheet.columnWidths.clear();
   sheet.hiddenRows?.clear();
   sheet.hiddenColumns?.clear();
-  // Both callers pass a fresh normalized state. The sheet can take its detached payloads.
-  for (const { address, ...cell } of nextState.cells) {
-    sheet.cells.set(createCellKey(address), cell);
+  // Object rest reserves extra space on every plain cell. Normalization already
+  // detached the payloads, so only attach the optional fields that are present.
+  for (const entry of nextState.cells) {
+    const cell: Cell = entry.content === undefined ? {} : { content: entry.content };
+    attachCellMetadata(cell, entry);
+    sheet.cells.set(createCellKey(entry.address), cell);
   }
   for (const dimension of nextState.rowHeights) {
     sheet.rowHeights.set(dimension.index, dimension.size);
