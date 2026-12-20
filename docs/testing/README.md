@@ -28,6 +28,10 @@
 
 ## 专项结果
 
+2026-12-20 UTC 执行 `node scripts/regression/local-ci.mjs --full --browser`。应用代码到 `5114875a`，生产入口 `index-CZgywaig.js`，Chrome 159.0.8154.108。Core 5,971、Sheet Engine 619、XLSX IO 2,684、Web 12,802，共 22,076 项通过。XLSX IO 另有 2 项因[缺少原始样本](xlsx-compatibility-verification.md)跳过。格式、类型、模块边界、包兼容、构建体积及全部 9 个回归步骤通过。
+
+[基础编辑](../../scripts/regression/browser-grid.mjs)增加了在中文组字时点击公式栏、检查光标、撤销和重做。[剪贴板](../../scripts/regression/browser-clipboard.mjs)增加了 15 万行粘贴被拦截、上限提示及不占撤销步骤的检查。页面在隔离配置内接收 Chromium 输入法事件和合成粘贴事件。真实系统输入法、桌面剪贴板和实体打印另验。
+
 要区分大表重开时的存储读取和页面恢复成本，使用[浏览器分段计时](../../scripts/regression/browser.md)中的 `--batch --reload-timing`。请与进程内存采样分开运行，保持普通批量回归的计时条件。
 
 | 核对目标         | 验收材料                                                                                                                                                                                                                                                                                                                |
