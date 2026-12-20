@@ -561,7 +561,26 @@ describe("sheet filter commands", () => {
       ),
     );
     const before = structuredClone(sheet.filter);
+    const comparison = { kind: "date", operator: "lessThan", value: 40000 };
     const malformedFilters = [
+      {
+        range: before!.range,
+        columns: [
+          {
+            column: 0,
+            allowedValues: [],
+            condition: {
+              kind: "compound",
+              operator: "and",
+              conditions: [comparison, comparison, comparison],
+            },
+          },
+        ],
+      },
+      {
+        range: before!.range,
+        columns: [{ column: 0, allowedValues: [{ kind: "unrecognized", value: "a" }] }],
+      },
       undefined,
       false,
       {},

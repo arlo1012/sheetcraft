@@ -52,52 +52,13 @@ import {
   type Sheet,
   type SheetDimensionAxis,
   type SheetFilter,
-  type SheetFilterCondition,
   type SheetMetadata,
   type SheetSubtotalMetadata,
   type SheetTable,
   type Workbook,
 } from "../workbook.js";
+import { cloneFilterPayload, cloneSheetFilterCondition } from "../sheet-metadata.js";
 import { invalidCommandPayload } from "./helpers.js";
-
-export function cloneSheetFilterCondition(condition: SheetFilterCondition): SheetFilterCondition {
-  return condition.kind === "compound"
-    ? { ...condition, conditions: [{ ...condition.conditions[0] }, { ...condition.conditions[1] }] }
-    : condition.kind === "color-set"
-      ? { ...condition, colors: [...condition.colors] }
-      : { ...condition };
-}
-
-export function cloneSheetFilter(filter: SheetFilter): SheetFilter {
-  return {
-    range: { start: { ...filter.range.start }, end: { ...filter.range.end } },
-    columns: filter.columns.map((column) => ({
-      column: column.column,
-      allowedValues: column.allowedValues.map((value) => ({ ...value })),
-      ...(column.condition ? { condition: cloneSheetFilterCondition(column.condition) } : {}),
-    })),
-    ...(filter.allowMergedCells === undefined ? {} : { allowMergedCells: filter.allowMergedCells }),
-    ...(filter.advanced
-      ? {
-          advanced: {
-            ...(filter.advanced.criteria
-              ? {
-                  criteria: {
-                    sheetId: filter.advanced.criteria.sheetId,
-                    range: {
-                      start: { ...filter.advanced.criteria.range.start },
-                      end: { ...filter.advanced.criteria.range.end },
-                    },
-                  },
-                }
-              : {}),
-            uniqueOnly: filter.advanced.uniqueOnly,
-            hiddenRows: filter.advanced.hiddenRows.map((interval) => ({ ...interval })),
-          },
-        }
-      : {}),
-  };
-}
 
 export function cloneSubtotalMetadata(entry: SheetSubtotalMetadata): SheetSubtotalMetadata {
   return {
@@ -113,7 +74,7 @@ export function cloneSubtotalMetadata(entry: SheetSubtotalMetadata): SheetSubtot
 export function cloneSheetMetadata(metadata: SheetMetadata): SheetMetadata {
   return {
     freezePanes: { ...metadata.freezePanes },
-    filter: metadata.filter ? cloneSheetFilter(metadata.filter) : null,
+    filter: metadata.filter ? cloneFilterPayload(metadata.filter) : null,
     mergedCells: metadata.mergedCells.map((range) => ({
       start: { ...range.start },
       end: { ...range.end },

@@ -231,18 +231,35 @@ export function normalizeSheetDuplicateRules(
 }
 export function cloneSheetFilterCondition(condition: SheetFilterCondition): SheetFilterCondition {
   return condition.kind === "compound"
-    ? { ...condition, conditions: [{ ...condition.conditions[0] }, { ...condition.conditions[1] }] }
+    ? {
+        ...condition,
+        conditions: condition.conditions.map((item) => ({
+          ...item,
+        })) as typeof condition.conditions,
+      }
     : condition.kind === "color-set"
       ? { ...condition, colors: [...condition.colors] }
       : { ...condition };
 }
 
 export function cloneSheetFilter(filter: SheetFilter): SheetFilter {
+  return copySheetFilter(filter, cloneFilterValue);
+}
+
+/** Preserve unknown kinds until payload validation can reject them. */
+export function cloneFilterPayload(filter: SheetFilter): SheetFilter {
+  return copySheetFilter(filter, (value) => ({ ...value }));
+}
+
+function copySheetFilter(
+  filter: SheetFilter,
+  copyValue: (value: SheetFilterValue) => SheetFilterValue,
+): SheetFilter {
   return {
     range: { start: { ...filter.range.start }, end: { ...filter.range.end } },
     columns: filter.columns.map((column) => ({
       column: column.column,
-      allowedValues: column.allowedValues.map(cloneFilterValue),
+      allowedValues: column.allowedValues.map(copyValue),
       ...(column.condition ? { condition: cloneSheetFilterCondition(column.condition) } : {}),
     })),
     ...(filter.allowMergedCells === undefined ? {} : { allowMergedCells: filter.allowMergedCells }),

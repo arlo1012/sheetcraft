@@ -35,7 +35,11 @@ import {
   type SheetFilterValue,
   type Workbook,
 } from "../workbook.js";
-import { cloneSheetFilter, normalizeSheetFilterForSheet } from "../sheet-metadata.js";
+import {
+  cloneFilterPayload,
+  cloneSheetFilter,
+  normalizeSheetFilterForSheet,
+} from "../sheet-metadata.js";
 import type { SetSheetFilterCommand } from "./contracts.js";
 import {
   assertCellAddress,
@@ -47,47 +51,6 @@ import {
 } from "./helpers.js";
 
 export type HiddenRowInterval = { start: number; end: number };
-
-function cloneFilter(filter: SheetFilter): SheetFilter {
-  return {
-    range: { start: { ...filter.range.start }, end: { ...filter.range.end } },
-    columns: filter.columns.map((column) => ({
-      column: column.column,
-      allowedValues: column.allowedValues.map((value) => ({ ...value })),
-      ...(column.condition ? { condition: cloneFilterCondition(column.condition) } : {}),
-    })),
-    ...(filter.allowMergedCells === undefined ? {} : { allowMergedCells: filter.allowMergedCells }),
-    ...(filter.advanced
-      ? {
-          advanced: {
-            ...(filter.advanced.criteria
-              ? {
-                  criteria: {
-                    sheetId: filter.advanced.criteria.sheetId,
-                    range: {
-                      start: { ...filter.advanced.criteria.range.start },
-                      end: { ...filter.advanced.criteria.range.end },
-                    },
-                  },
-                }
-              : {}),
-            uniqueOnly: filter.advanced.uniqueOnly,
-            hiddenRows: filter.advanced.hiddenRows.map((interval) => ({ ...interval })),
-          },
-        }
-      : {}),
-  };
-}
-
-function cloneFilterCondition(
-  condition: NonNullable<SheetFilter["columns"][number]["condition"]>,
-): NonNullable<SheetFilter["columns"][number]["condition"]> {
-  return condition.kind === "compound"
-    ? { ...condition, conditions: [{ ...condition.conditions[0] }, { ...condition.conditions[1] }] }
-    : condition.kind === "color-set"
-      ? { ...condition, colors: [...condition.colors] }
-      : { ...condition };
-}
 
 function parseCellKey(key: string): CellAddress {
   const separator = key.indexOf(":");
@@ -393,7 +356,7 @@ export function createSetSheetFilterCommand(
   return {
     type: "setSheetFilter",
     sheetId,
-    filter: filter === null ? null : cloneFilter(filter),
+    filter: filter === null ? null : cloneFilterPayload(filter),
   };
 }
 
@@ -422,7 +385,7 @@ export function applySetSheetFilterCommand(
 ): SetSheetFilterCommand | null {
   const sheet = getSheetOrThrow(workbook, command.sheetId);
   const cloned = validateCommandPayload("filter", command.filter, () =>
-    command.filter === null ? null : cloneFilter(command.filter),
+    command.filter === null ? null : cloneFilterPayload(command.filter),
   );
   if (
     cloned &&
