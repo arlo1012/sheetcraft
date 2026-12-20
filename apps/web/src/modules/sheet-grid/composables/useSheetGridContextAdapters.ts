@@ -106,7 +106,7 @@ export function useSheetGridContextAdapters(options: UseSheetGridContextAdapters
       .filter((table) => table.headerRow && table.filterButton)
       .map((table) => ({
         tableId: table.id,
-        range: {
+        range: table.filter?.range ?? {
           start: table.range.start,
           end: {
             ...table.range.end,

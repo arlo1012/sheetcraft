@@ -2,6 +2,7 @@ import { mount } from "@vue/test-utils";
 import { defineComponent, h, nextTick, reactive } from "vue";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
+  createSetCellContentCommand,
   createSetSheetProtectionCommand,
   createSheetFilterHiddenRowIntervals,
 } from "@sheetcraft/core/commands";
@@ -211,6 +212,100 @@ describe("Show All for structured tables", () => {
 });
 
 describe("Reapply filter for the selected target", () => {
+  test.each(["missing", "empty"] as const)(
+    "reapplies and clears a covering worksheet advanced filter when table criteria are %s",
+    async (tableConditions) => {
+      const table = rankTable("Sales", 0);
+      table.filter = tableConditions === "empty" ? { range: table.range, columns: [] } : null;
+      const f = fixture(table, { row: 1, column: 0 });
+      for (const [row, value] of ["Team", "East", "East", "West"].entries()) {
+        setCellContent(f.sheet, { row, column: 0 }, { kind: "literal", value });
+      }
+      f.controller.openAdvancedFilter();
+      f.controller.applyAdvancedFilter({
+        mode: "inPlace",
+        listRange: "A1:B4",
+        criteriaRange: "",
+        destination: "",
+        uniqueOnly: true,
+        overwrite: false,
+      });
+      expect(f.sheet.filter?.advanced).toMatchObject({ uniqueOnly: true, hiddenRows: [] });
+      executeWorkbookCommand(
+        f.session,
+        createSetCellContentCommand(
+          f.sheet.id,
+          { row: 2, column: 1 },
+          { kind: "literal", value: 10 },
+        ),
+      );
+      await nextTick();
+      expect(f.reapply.attributes("aria-disabled")).toBe("false");
+      expect(f.clear.attributes("aria-disabled")).toBe("false");
+
+      await f.reapply.trigger("click");
+      expect(createSheetFilterHiddenRowIntervals(f.sheet)).toEqual([{ start: 2, end: 2 }]);
+      expect(undoWorkbookCommand(f.session)).toBe(true);
+      expect(createSheetFilterHiddenRowIntervals(f.sheet)).toEqual([]);
+      await f.reapply.trigger("click");
+      await f.clear.trigger("click");
+
+      expect(f.sheet.filter).toBeNull();
+      expect(createSheetFilterHiddenRowIntervals(f.sheet)).toEqual([]);
+      expect(f.sheet.tables).toEqual([table]);
+      expect(undoWorkbookCommand(f.session)).toBe(true);
+      expect(createSheetFilterHiddenRowIntervals(f.sheet)).toEqual([{ start: 2, end: 2 }]);
+    },
+  );
+
+  test("keeps the advanced filter untouched for active table criteria or a cell outside its range", async () => {
+    const table = rankTable("Sales", 8);
+    const f = fixture(table, { row: 9, column: 1 });
+    const advanced = {
+      range: table.range,
+      columns: [],
+      advanced: { uniqueOnly: true, hiddenRows: [] },
+    };
+    f.sheet.filter = advanced;
+    await nextTick();
+    await f.clear.trigger("click");
+    expect(f.sheet.tables?.[0]?.filter?.columns).toEqual([]);
+    expect(f.sheet.filter).toEqual(advanced);
+
+    const unrelated = {
+      ...advanced,
+      range: { start: { row: 0, column: 0 }, end: { row: 3, column: 1 } },
+    };
+    f.sheet.filter = unrelated;
+    await nextTick();
+    expect(f.clear.attributes("aria-disabled")).toBe("true");
+    f.controller.clearFilter();
+    f.controller.reapplyFilter();
+    expect(f.sheet.filter).toEqual(unrelated);
+    expect(f.sheet.tables?.[0]?.filter?.range).toEqual(table.range);
+  });
+
+  test("keeps worksheet advanced operations behind sheet protection", async () => {
+    const table = rankTable("Sales", 0);
+    table.filter = null;
+    const f = fixture(table, { row: 1, column: 0 });
+    f.sheet.filter = {
+      range: table.range,
+      columns: [],
+      advanced: { uniqueOnly: true, hiddenRows: [{ start: 2, end: 2 }] },
+    };
+    executeWorkbookCommand(
+      f.session,
+      createSetSheetProtectionCommand(f.sheet.id, true, { editableRanges: [], autoFilter: true }),
+    );
+    await nextTick();
+    expect(f.clear.attributes("aria-disabled")).toBe("true");
+    expect(f.reapply.attributes("aria-disabled")).toBe("true");
+    await f.clear.trigger("click");
+    await f.reapply.trigger("click");
+    expect(createSheetFilterHiddenRowIntervals(f.sheet)).toEqual([{ start: 2, end: 2 }]);
+  });
+
   test.each([
     ["yyyy-mm-dd hh:mm:ss", "date"],
     ["[h]:mm:ss", "number"],

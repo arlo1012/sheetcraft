@@ -1,7 +1,14 @@
-import { nextTick } from "vue";
+import { defineComponent, nextTick } from "vue";
+import { mount } from "@vue/test-utils";
 import { describe, expect, test } from "vitest";
 import { getCanvasLayout, mountSheetGrid } from "./fixture";
+import { createSetSheetProtectionCommand } from "@sheetcraft/core/commands";
+import { executeWorkbookCommand, undoWorkbookCommand } from "@sheetcraft/core/history";
+import { createBuiltinTableStyles } from "@sheetcraft/core/table-styles";
+import { createSheetEvaluator, setCellValue } from "@sheetcraft/core/workbook";
 import SheetSurface from "../../../../../modules/sheet-grid/components/SheetSurface.vue";
+import { useDataToolsController } from "../../../../../modules/data-tools/useDataToolsController";
+import { createAppI18n } from "../../../../../shared/i18n";
 import MenuItem from "../../../../../shared/menu/MenuItem.vue";
 import type { SheetRenderFrame } from "../../../../../modules/sheet-rendering/sheet-render-frame";
 
@@ -33,6 +40,97 @@ describe("SheetGrid data controls", () => {
     await buttons[1]!.trigger("click");
     expect(actions.data.filterColumnRequest.mock.calls[0]?.[0]).toMatchObject({ column: 1 });
     expect(sheet.filter?.range.start.row).toBe(0);
+  });
+
+  test("opens and updates the stored table filter subrange through its header control", async () => {
+    const range = { start: { row: 0, column: 1 }, end: { row: 3, column: 2 } };
+    const region = { column: 1, allowedValues: [{ kind: "string" as const, value: "East" }] };
+    const oldAmount = { column: 2, allowedValues: [{ kind: "number" as const, value: 10 }] };
+    const { actions, session, sheet, wrapper } = mountSheetGrid({
+      beforeMount(target) {
+        for (const [row, values] of [
+          ["Name", "Region", "Amount", "Status"],
+          ["A", "East", 10, "Open"],
+          ["B", "East", 20, "Open"],
+          ["C", "West", 30, "Closed"],
+          ["D", "East", 100, "Open"],
+          ["Total", "East", 160, ""],
+        ].entries()) {
+          for (const [column, value] of values.entries())
+            setCellValue(target, { row, column }, value);
+        }
+        target.tables = [
+          {
+            id: "sales",
+            name: "SalesTable",
+            range: { start: { row: 0, column: 0 }, end: { row: 5, column: 3 } },
+            columns: ["Name", "Region", "Amount", "Status"].map((name) => ({ id: name, name })),
+            style: createBuiltinTableStyles()[0]!,
+            headerRow: true,
+            totalRow: true,
+            firstColumn: false,
+            lastColumn: false,
+            bandedRows: true,
+            bandedColumns: false,
+            filterButton: true,
+            filter: { range, columns: [region, oldAmount] },
+          },
+        ];
+      },
+    });
+    const address = { row: 0, column: 2 };
+    let controller!: ReturnType<typeof useDataToolsController>;
+    const host = mount(
+      defineComponent({
+        setup() {
+          controller = useDataToolsController({
+            notify: () => {},
+            getWorkbook: () => session.workbook,
+            getSelection: () => ({ address, range: { start: address, end: address } }),
+            getSheetEvaluator: () => createSheetEvaluator(sheet),
+            getGeneration: () => 0,
+            getRevision: () => session.history.revision,
+            isBusy: () => false,
+            execute: (command) => executeWorkbookCommand(session, command),
+            flush: () => true,
+            focusSheet: () => {},
+          });
+          return () => null;
+        },
+      }),
+      { global: { plugins: [createAppI18n("en-US")] } },
+    );
+    try {
+      actions.data.filterColumnRequest.mockImplementation(controller.openColumnFilter);
+      executeWorkbookCommand(
+        session,
+        createSetSheetProtectionCommand(sheet.id, true, { editableRanges: [], autoFilter: true }),
+      );
+      await nextTick();
+      const buttons = wrapper.findAll(".sheet-data-controls__filter");
+      expect(buttons.map((button) => button.attributes("data-filter-column"))).toEqual(["1", "2"]);
+      expect(buttons[1]!.classes()).toContain("is-active");
+      await buttons[1]!.trigger("click");
+      expect(actions.data.filterColumnRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ column: 2, range, tableId: "sales" }),
+      );
+      expect(controller.filterState.value).toMatchObject({
+        columnLabel: "Amount (C)",
+        appliedKeys: oldAmount.allowedValues,
+        values: [{ key: { kind: "number", value: 10 } }, { key: { kind: "number", value: 20 } }],
+      });
+      const includedKeys = [{ kind: "number" as const, value: 20 }];
+      controller.applyColumnFilter({ includedKeys });
+      expect(sheet.tables?.[0]?.filter).toMatchObject({
+        range,
+        columns: [region, { column: 2, allowedValues: includedKeys }],
+      });
+      expect(undoWorkbookCommand(session)).toBe(true);
+      expect(sheet.tables?.[0]?.filter).toMatchObject({ range, columns: [region, oldAmount] });
+    } finally {
+      host.unmount();
+      wrapper.unmount();
+    }
   });
 
   test("keeps a collapsed group reopen control on a visible header boundary", async () => {

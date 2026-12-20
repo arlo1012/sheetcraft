@@ -147,7 +147,7 @@ describe("spreadsheet workspace data tools", () => {
     expect(sheet.filter).toBeNull();
   });
 
-  test("clears only the table under the active cell, even for a shorter imported filter", () => {
+  test("clears the selected table filter or its covering worksheet advanced filter", () => {
     const controller = mountController();
     const sheet = controller.activeSheet.value;
     const range = { start: { row: 0, column: 0 }, end: { row: 3, column: 0 } };
@@ -189,6 +189,20 @@ describe("spreadsheet workspace data tools", () => {
     expect(controller.undo()).toBe(true);
     expect(sheet.tables[0]?.filter).toEqual(filter);
     expect(sheet.filter).toEqual(other);
+
+    const emptyTableFilter = { ...filter, columns: [] };
+    const advanced = {
+      range,
+      columns: [],
+      advanced: { uniqueOnly: true, hiddenRows: [{ start: 1, end: 1 }] },
+    };
+    sheet.tables[0]!.filter = emptyTableFilter;
+    sheet.filter = advanced;
+    controller.clearFilter();
+    expect(sheet.filter).toBeNull();
+    expect(sheet.tables[0]?.filter).toEqual(emptyTableFilter);
+    expect(controller.undo()).toBe(true);
+    expect(sheet.filter).toEqual(advanced);
   });
 
   test("sorts the selected rectangle and clears a stale clipboard outline", () => {
