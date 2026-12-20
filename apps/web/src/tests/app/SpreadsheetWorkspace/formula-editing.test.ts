@@ -612,6 +612,61 @@ describe("workspace formula authoring", () => {
     expect(memory.store.save).toHaveBeenCalledOnce();
   });
 
+  test("keeps a grid composition active through a formula-bar click and transfers the final caret", async () => {
+    const memory = createMemoryStore();
+    const wrapper = await mountWorkspace(memory.store);
+    const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+    const formula = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
+    editor.element.focus();
+    await editor.trigger("keydown", { key: "F2" });
+    await editor.setValue("p");
+    await editor.trigger("compositionstart");
+    await editor.setValue("pzhong");
+
+    const click = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+    formula.element.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(editor.element);
+    await editor.setValue("p中文");
+    await editor.trigger("compositionend", { data: "中文" });
+    await flushPromises();
+
+    expect(document.activeElement).toBe(formula.element);
+    expect(formula.element.value).toBe("p中文");
+    expect(formula.element.selectionStart).toBe(3);
+    expect(formula.element.selectionEnd).toBe(3);
+    await formula.trigger("keydown", { key: "z", ctrlKey: true });
+    expect(formula.element.value).toBe("p");
+    await formula.trigger("keydown", { key: "y", ctrlKey: true });
+    expect(formula.element.value).toBe("p中文");
+    expect(memory.store.save).not.toHaveBeenCalled();
+    await formula.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(
+      wrapper.getComponent(SheetSurface).props("display").getComputedValue({ row: 0, column: 0 }),
+    ).toBe("p中文");
+  });
+
+  test("a later grid destination supersedes a pending composition focus transfer", async () => {
+    const wrapper = await mountWorkspace(createMemoryStore().store);
+    const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+    const formula = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
+    editor.element.focus();
+    await editor.trigger("compositionstart");
+    await editor.setValue("zhong");
+    await formula.trigger("mousedown", { button: 0 });
+    await triggerCanvasCell(wrapper, { row: 1, column: 1 }, "mousedown", { button: 0 });
+    await editor.setValue("中文");
+    await editor.trigger("compositionend", { data: "中文" });
+    await flushPromises();
+    expect(editor.attributes("data-cell-editor")).toBe("B2");
+    expect(document.activeElement).toBe(editor.element);
+    expect(formula.element.value).toBe("");
+    expect(
+      wrapper.getComponent(SheetSurface).props("display").getComputedValue({ row: 0, column: 0 }),
+    ).toBe("中文");
+  });
+
   test.each(["insertFromComposition", "insertCompositionText"])(
     "ignores a trailing %s after a deferred grid click",
     async (inputType) => {

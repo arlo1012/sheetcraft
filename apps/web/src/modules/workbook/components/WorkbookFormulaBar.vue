@@ -230,6 +230,37 @@ function context() {
   };
 }
 
+function deferGridCompositionFocus(event: MouseEvent): void {
+  if (
+    event.button !== 0 ||
+    props.readOnly ||
+    props.previewing ||
+    !isComposing.value ||
+    editSession.state.surface !== "grid" ||
+    !(event.target instanceof Element) ||
+    !event.target.closest("[data-formula-input]")
+  )
+    return;
+  const source = document.activeElement;
+  if (!isCellEditSessionTarget(source, editSession.id)) return;
+  // Moving focus now makes the browser commit the unfinished preedit text.
+  event.preventDefault();
+  const generation = editSession.state.generation;
+  editSession.deferUntilCompositionEnd(() => {
+    void nextTick(() => {
+      if (
+        document.activeElement === source &&
+        editSession.state.active &&
+        editSession.state.generation === generation &&
+        !editSession.state.composing &&
+        !props.readOnly &&
+        !props.previewing
+      )
+        focus({ preserveSelection: true });
+    });
+  });
+}
+
 function onFormulaFocus(): void {
   if (props.readOnly || props.previewing) return;
   formulaFocused.value = true;
@@ -646,7 +677,7 @@ defineExpose({
           >
         </slot>
       </div>
-      <div class="workbook-formula-bar__formula">
+      <div class="workbook-formula-bar__formula" @mousedown.capture="deferGridCompositionFocus">
         <template v-if="useRichText">
           <span class="ui-visually-hidden">{{ editorLabel }}</span>
           <CellTextInput
