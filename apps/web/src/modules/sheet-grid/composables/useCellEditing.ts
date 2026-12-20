@@ -150,16 +150,16 @@ export function useCellEditing(options: {
         pendingSelectionAfterComposition = destination;
         return false;
       }
-      if (editSession.pendingCommit) return false;
+      const { pendingCommit } = editSession;
+      if (pendingCommit) return false;
       const generation = editSession.state.generation;
       const sheetId = options.getSheetId?.();
       const address = { ...options.getActiveCell() };
       const focused = typeof document === "undefined" ? null : document.activeElement;
       const gridHadFocus =
-        focused &&
+        focused !== null &&
         isCellEditSessionTarget(focused, editSession.id) &&
-        focused?.closest("[data-cell-edit-surface]")?.getAttribute("data-cell-edit-surface") ===
-          "grid";
+        focused.closest('[data-cell-edit-surface="grid"]') !== null;
       options.onClearClipboard();
       if (!editSession.finish(finishOptions)) {
         const pending = editSession.pendingCommit;
@@ -180,9 +180,7 @@ export function useCellEditing(options: {
                 // A rich-text input can be replaced by the grid as the draft closes.
                 return (
                   document.activeElement === focused ||
-                  (gridHadFocus &&
-                    !focused?.isConnected &&
-                    document.activeElement === document.body)
+                  (gridHadFocus && !focused.isConnected && document.activeElement === document.body)
                 );
               });
             }
