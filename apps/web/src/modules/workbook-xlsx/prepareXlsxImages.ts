@@ -24,6 +24,7 @@ import {
   type Workbook,
 } from "@sheetcraft/core/workbook";
 import type { ImageAsset, ImageAssetStore } from "../image-assets/imageAssetStore";
+import { readStoredImageSource } from "../../shared/image-assets/readEncodedImageSource";
 import { paintImagePresentation } from "../../shared/images/imageAppearance";
 import { getImagePresentation } from "../../shared/images/imagePresentation";
 import type { XlsxWorkerImage } from "./xlsxWorkerProtocol";
@@ -36,7 +37,7 @@ type ImageReference = Readonly<{
   transform?: ImageTransform;
   nativeFrame?: boolean;
   nativeGeometry?: boolean;
-  issueLocation?: string;
+  issueLocation: string;
 }>;
 type EncodedImage = "png" | "jpeg" | "gif";
 
@@ -270,11 +271,15 @@ function collectImageReferences(
   const references: ImageReference[] = [];
   for (const sheet of snapshot.sheets) {
     if (sheet.pageDecoration?.backgroundAssetId)
-      references.push({ assetId: sheet.pageDecoration.backgroundAssetId });
+      references.push({
+        assetId: sheet.pageDecoration.backgroundAssetId,
+        issueLocation: `${sheet.name}.pageDecoration.background`,
+      });
     for (const cell of sheet.cells) {
       if (cell.content?.kind !== "image") continue;
       references.push({
         assetId: cell.content.image.assetId,
+        issueLocation: `${sheet.name}!${formatFormulaAddress(cell.address)}`,
         transform: normalizeImageTransform(cell.content.image.transform),
       });
     }
@@ -282,6 +287,7 @@ function collectImageReferences(
       const image = requireStandalonePicture(root);
       references.push({
         assetId: image.assetId,
+        issueLocation: `${sheet.name}.floatingImages[${JSON.stringify(image.id)}]`,
         ...(isFramedPictureObject(image)
           ? {
               nativeFrame: true,
@@ -293,7 +299,6 @@ function collectImageReferences(
                 image.frame.source.heightRatio !== 1 ||
                 image.frame.source.offsetXRatio !== 0 ||
                 image.frame.source.offsetYRatio !== 0,
-              issueLocation: `${sheet.name}.floatingImages[${JSON.stringify(image.id)}]`,
             }
           : { transform: normalizeImageTransform(image.transform) }),
       });
@@ -403,35 +408,73 @@ async function rasterize(
   }
 }
 
-async function prepareVariant(
-  asset: ImageAsset,
-  transform: ImageTransform | undefined,
-  signal: AbortSignal | undefined,
+type PreparedAsset = ImageAsset & { sourceBytes?: ArrayBuffer };
+
+function sourceFailure(reference: ImageReference, message: string): XlsxWorkerFailure {
+  return new XlsxWorkerFailure(message, {
+    issues: [
+      {
+        code: "image-omitted",
+        severity: "block",
+        count: 1,
+        locations: [`${reference.issueLocation}.source`],
+      },
+    ],
+  });
+}
+
+async function readExportAsset(
+  store: ImageAssetStore,
   reference: ImageReference,
+  keepOriginal: boolean,
+  signal?: AbortSignal,
+): Promise<PreparedAsset> {
+  const { assetId } = reference;
+  try {
+    const stored = await abortable(store.get(assetId), signal);
+    if (!stored) throw sourceFailure(reference, `XLSX export is missing image asset ${assetId}.`);
+    const source = await abortable(
+      readStoredImageSource(assetId, stored, { verifyContentId: true }),
+      signal,
+    );
+    if (source.header.mimeType !== stored.mimeType)
+      throw sourceFailure(reference, "Stored picture type does not match the source bytes.");
+    // A rasterized variant needs the validated blob, not a second copy of the file.
+    const asset: PreparedAsset = { ...stored, blob: source.blob };
+    if (keepOriginal && extensionFor(stored.mimeType))
+      asset.sourceBytes = source.originalBytes.buffer;
+    return asset;
+  } catch (error) {
+    assertNotAborted(signal);
+    if (error instanceof XlsxWorkerFailure) throw error;
+    throw sourceFailure(reference, "XLSX export could not verify the stored picture.");
+  }
+}
+
+async function prepareVariant(
+  asset: PreparedAsset,
+  reference: ImageReference,
+  signal: AbortSignal | undefined,
 ): Promise<Pick<XlsxWorkerImage, "bytes" | "extension" | "width" | "height">> {
+  const { transform } = reference;
   const extension = extensionFor(asset.mimeType);
-  const unsupported = (message: string): never => {
-    throw new XlsxWorkerFailure(message, {
-      issues: [
-        {
-          code: "feature-omitted",
-          severity: "block",
-          count: 1,
-          locations: [`${reference.issueLocation ?? reference.assetId}.source`],
-        },
-      ],
-    });
-  };
   if (reference.nativeFrame && (!extension || transform))
-    unsupported("Native picture frames require original PNG, JPEG or GIF bytes.");
+    throw sourceFailure(
+      reference,
+      "Native picture frames require original PNG, JPEG or GIF bytes.",
+    );
   if (extension && !transform) {
     assertNotAborted(signal);
-    const bytes = await abortable(asset.blob.arrayBuffer(), signal);
+    const bytes = asset.sourceBytes;
+    if (!bytes) throw sourceFailure(reference, "Missing original picture bytes.");
     if (reference.nativeGeometry) {
       try {
         assertNativePictureSourceOrientation(new Uint8Array(bytes), extension);
       } catch {
-        unsupported("Native picture geometry cannot verify this source's orientation metadata.");
+        throw sourceFailure(
+          reference,
+          "Native picture geometry cannot verify this source's orientation metadata.",
+        );
       }
     }
     return {
@@ -454,7 +497,7 @@ export async function prepareXlsxImages(
   assertNotAborted(signal);
   const references = collectImageReferences(snapshot, options?.skipGeometrySupportCheck ?? false);
   if (references.length === 0) return [];
-  if (!assetStore) throw new Error("XLSX export cannot read image assets.");
+  if (!assetStore) throw sourceFailure(references[0]!, "XLSX export cannot read image assets.");
   const variants = new Map<string, ImageReference>();
   for (const reference of references) {
     const key = imageKey(reference.assetId, reference.transform);
@@ -466,22 +509,25 @@ export async function prepareXlsxImages(
             ...previous,
             nativeFrame: previous.nativeFrame || reference.nativeFrame,
             nativeGeometry: previous.nativeGeometry || reference.nativeGeometry,
-            issueLocation: previous.issueLocation ?? reference.issueLocation,
           }
         : reference,
     );
   }
-  const assets = new Map<string, ImageAsset>();
+  const assets = new Map<string, PreparedAsset>();
   const result: XlsxWorkerImage[] = [];
   for (const reference of variants.values()) {
     assertNotAborted(signal);
     let asset = assets.get(reference.assetId);
     if (!asset) {
-      asset = await abortable(assetStore.get(reference.assetId), signal);
-      if (!asset) throw new Error(`XLSX export is missing image asset ${reference.assetId}.`);
+      asset = await readExportAsset(
+        assetStore,
+        reference,
+        variants.has(imageKey(reference.assetId, undefined)),
+        signal,
+      );
       assets.set(reference.assetId, asset);
     }
-    const prepared = await prepareVariant(asset, reference.transform, signal, reference);
+    const prepared = await prepareVariant(asset, reference, signal);
     result.push({
       assetId: reference.assetId,
       ...(reference.transform ? { transform: reference.transform } : {}),

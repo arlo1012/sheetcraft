@@ -859,6 +859,8 @@ export const enUS = {
       importedUnsaved:
         "The imported workbook is open, but its local copy could not be saved. Keep this tab open and save a backup or retry saving. The original file is unchanged.",
       tooLarge: "This XLSX file exceeds the 25 MB import limit. Your document was not replaced.",
+      imageExportBlocked:
+        "A picture could not be exported safely. No file was downloaded. Check the location below, then restore or reinsert the original picture and try again.",
       invalidImages:
         "A picture is missing, damaged, unsupported, or exceeds the image size limit. Import was stopped; your current document was not replaced.",
       imageStorageFailed:

@@ -1,3 +1,5 @@
+import { createHash, webcrypto } from "node:crypto";
+import { gif, jpeg, png, webp, vp8l } from "../image-assets/image-header-fixtures";
 import { framedPicture } from "../sheet-images/framed-picture-fixture";
 import type { PictureFrameAnchor } from "@sheetcraft/core/picture-frame";
 import type { FramedFloatingImage } from "@sheetcraft/core/picture-object";
@@ -10,13 +12,20 @@ import {
   assertXlsxPictureGeometrySupport,
 } from "../../../modules/workbook-xlsx/prepareXlsxImages";
 
+function sourceBytes(type: string, width = 80, height = 40) {
+  if (type === "image/gif") return gif(width, height);
+  if (type === "image/jpeg") return jpeg(width, height);
+  if (type === "image/webp") return webp(vp8l(width, height));
+  return png(width, height);
+}
+
 function imageAsset(id: string, mimeType = "image/png", width = 80, height = 40): ImageAsset {
   return {
     id,
     mimeType,
     width,
     height,
-    blob: new Blob([new Uint8Array([1, 2, 3])], { type: mimeType }),
+    blob: new Blob([sourceBytes(mimeType, width, height)], { type: mimeType }),
   };
 }
 
@@ -113,7 +122,7 @@ describe("prepareXlsxImages", () => {
         height: 40,
       });
       expect(prepared[0]?.transform).toBeUndefined();
-      expect(new Uint8Array(prepared[0]!.bytes)).toEqual(new Uint8Array([1, 2, 3]));
+      expect(new Uint8Array(prepared[0]!.bytes)).toEqual(png(80, 40));
       expect(decode).not.toHaveBeenCalled();
       expect(serializeWorkbook(workbook)).toEqual(before);
       expect(image.frame.anchor).toEqual(anchor);
@@ -374,7 +383,7 @@ describe("prepareXlsxImages", () => {
       );
 
       expect(result[0]).toMatchObject({ extension, width: 80, height: 40 });
-      expect(new Uint8Array(result[0]!.bytes)).toEqual(new Uint8Array([1, 2, 3]));
+      expect(new Uint8Array(result[0]!.bytes)).toEqual(sourceBytes(mimeType));
     },
   );
 
@@ -431,6 +440,66 @@ describe("prepareXlsxImages", () => {
     );
     expect(raster.canvas).toMatchObject({ width: 0, height: 0 });
     expect(urls.revokeObjectURL).toHaveBeenCalledWith("blob:webp");
+  });
+
+  test("validates the original once when a rotated reference precedes the original", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    const { workbook, sheet } = imageSnapshot();
+    const bytes = png(80, 40);
+    const assetId = `image-${createHash("sha256").update(bytes).digest("hex")}`;
+    for (const column of [0, 1]) {
+      const image = {
+        assetId,
+        altText: "Photo",
+        ...(column ? {} : { transform: { rotation: 90 as const } }),
+      };
+      setCellContent(sheet, { row: 0, column }, { kind: "image", image });
+    }
+    const snapshot = serializeWorkbook(workbook);
+    const raster = installRaster();
+    vi.stubGlobal("URL", { createObjectURL: () => "blob:photo", revokeObjectURL: vi.fn() });
+    const asset = imageAsset(assetId);
+    const replacement = new Blob([png(80, 40, [], [8, 2, 0, 0, 0])], { type: asset.mimeType });
+    const failure = {
+      name: "XlsxWorkerFailure",
+      report: { issues: [{ severity: "block", locations: ["Images!A1.source"] }] },
+    };
+    await expect(
+      prepareXlsxImages(snapshot, store({ ...asset, blob: replacement })),
+    ).rejects.toMatchObject(failure);
+    expect(raster.context.drawImage).not.toHaveBeenCalled();
+    const read = vi.spyOn(asset.blob, "arrayBuffer");
+    const prepared = await prepareXlsxImages(snapshot, store(asset));
+    expect(read).toHaveBeenCalledOnce();
+    expect(prepared).toHaveLength(2);
+    expect(raster.context.drawImage).toHaveBeenCalledOnce();
+    expect(new Uint8Array(prepared.find((item) => !item.transform)!.bytes)).toEqual(bytes);
+  });
+
+  test("blocks malformed or unreadable legacy bytes and preserves cancellation", async () => {
+    const { workbook, sheet } = imageSnapshot();
+    setCellContent(
+      sheet,
+      { row: 0, column: 0 },
+      { kind: "image", image: { assetId: "legacy", altText: "Photo" } },
+    );
+    const snapshot = serializeWorkbook(workbook);
+    const asset = imageAsset("legacy");
+    const read = vi
+      .spyOn(asset.blob, "arrayBuffer")
+      .mockResolvedValueOnce(new ArrayBuffer(asset.blob.size))
+      .mockRejectedValueOnce(new Error("unreadable"))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    for (let i = 0; i < 2; i++)
+      await expect(prepareXlsxImages(snapshot, store(asset))).rejects.toMatchObject({
+        name: "XlsxWorkerFailure",
+        report: { issues: [{ severity: "block", locations: ["Images!A1.source"] }] },
+      });
+    const controller = new AbortController();
+    const operation = prepareXlsxImages(snapshot, store(asset), controller.signal);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    controller.abort();
+    await expect(operation).rejects.toMatchObject({ name: "AbortError" });
   });
 
   test("fails rather than omitting a missing store or image asset", async () => {

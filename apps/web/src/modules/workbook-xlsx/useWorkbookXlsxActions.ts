@@ -36,6 +36,7 @@ export type XlsxFeedbackKey =
   | "xlsx.feedback.blocked"
   | "xlsx.feedback.tooLarge"
   | "xlsx.feedback.invalidImages"
+  | "xlsx.feedback.imageExportBlocked"
   | "xlsx.feedback.imageStorageFailed"
   | "chart.elementExportBlocked"
   | "chart.sourceExportBlocked"
@@ -269,6 +270,14 @@ export function useWorkbookXlsxActions(options: {
     }
     if (isWorkbookStoreConflict(error)) {
       feedback.value = { key: "persistence.conflict", error: true };
+      return;
+    }
+    if (
+      report.value?.issues.some(
+        (issue) => issue.code === "image-omitted" && issue.severity === "block",
+      )
+    ) {
+      feedback.value = { key: "xlsx.feedback.imageExportBlocked", error: true };
       return;
     }
     if (error instanceof XlsxImportImageError) {

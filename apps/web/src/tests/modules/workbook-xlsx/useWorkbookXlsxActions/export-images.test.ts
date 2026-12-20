@@ -1,5 +1,6 @@
 import { decodeXlsx } from "@sheetcraft/xlsx-io";
 import { readFileSync } from "node:fs";
+import { png as pngBytes } from "../../image-assets/image-header-fixtures";
 import { framedPicture } from "../../sheet-images/framed-picture-fixture";
 import { effectScope, ref } from "vue";
 import { describe, expect, test, vi } from "vitest";
@@ -26,7 +27,7 @@ function imageAsset(): ImageAsset {
     mimeType: "image/png",
     width: 2,
     height: 1,
-    blob: new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }),
+    blob: new Blob([pngBytes(2, 1)], { type: "image/png" }),
   };
 }
 
@@ -410,7 +411,7 @@ describe("XLSX export image preparation", () => {
     fixture.scope.stop();
   });
 
-  test.each(["store", "asset", "read"] as const)(
+  test.each(["store", "asset", "read", "malformed"] as const)(
     "fails without downloading when image %s is unavailable",
     async (missing) => {
       const fixture = mountActions(
@@ -419,6 +420,7 @@ describe("XLSX export image preparation", () => {
           : {
               get: vi.fn(async () => {
                 if (missing === "read") throw new Error("storage unavailable");
+                if (missing === "malformed") return { ...imageAsset(), blob: new Blob(["broken"]) };
                 return undefined;
               }),
               put: vi.fn(),
@@ -427,7 +429,18 @@ describe("XLSX export image preparation", () => {
       await fixture.actions.exportXlsx();
       expect(fixture.workerFactory).not.toHaveBeenCalled();
       expect(fixture.download).not.toHaveBeenCalled();
-      expect(fixture.actions.feedback.value).toEqual({ key: "xlsx.feedback.failed", error: true });
+      expect(fixture.actions.feedback.value).toEqual({
+        key: "xlsx.feedback.imageExportBlocked",
+        error: true,
+      });
+      expect(fixture.actions.report.value?.issues).toEqual([
+        {
+          code: "image-omitted",
+          severity: "block",
+          count: 1,
+          locations: [`${getActiveSheet(fixture.workbook).name}!A1.source`],
+        },
+      ]);
       expect(fixture.actions.confirmation.value).toBeUndefined();
       expect(fixture.actions.busy.value).toBe(false);
       fixture.scope.stop();

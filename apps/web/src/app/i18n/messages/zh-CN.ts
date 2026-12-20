@@ -826,6 +826,8 @@ export const zhCN = {
       importedUnsaved:
         "已打开导入的工作簿，但本地副本保存失败。请保留此页面并另存备份或重试保存，原始文件未被修改。",
       tooLarge: "此 XLSX 文件超过 25 MB 导入限制，当前文档未被替换。",
+      imageExportBlocked:
+        "无法安全导出图片，已停止下载。请检查下方位置，恢复或重新插入原图后重试。",
       invalidImages:
         "文件中的图片缺失、损坏、格式不受支持或超过图片大小限制，已停止导入，当前文档未被替换。",
       imageStorageFailed:
