@@ -2,7 +2,7 @@ import { canEditSheetDrawingCollection } from "../shape-protection.js";
 import { areCellTextFontRunsEqual, replaceCellTextByDiff } from "../text-font-runs.js";
 import { canEditPictureForest, canEditPictureRoot } from "../picture-protection.js";
 import { planFloatingPictureToCell } from "../picture-cell-conversion.js";
-import { getSheetFilters } from "./filter.js";
+import { getFilterTable, matchesFilterRange } from "../filter-values.js";
 import { WorkbookDomainError } from "../errors.js";
 import { MAX_SHEET_ROWS, MAX_SHEET_COLUMNS } from "../sheet-limits.js";
 import { canEditCell, canEditRange } from "../protection.js";
@@ -210,15 +210,14 @@ export function allowProtectedCellCommand(workbook: Workbook, command: WorkbookC
     return true;
   }
   if (command.type === "setSheetFilter") {
-    const existing = command.tableId
-      ? sheet.tables?.find((table) => table.id === command.tableId)?.filter
-      : getSheetFilters(sheet).find(
-          (filter) => JSON.stringify(filter.range) === JSON.stringify(command.filter?.range),
-        );
+    const table = getFilterTable(sheet, command.filter?.range, command.tableId);
+    const existing = table ? table.filter : sheet.filter;
     if (
       !sheet.protection?.autoFilter ||
+      (command.tableId != null && !table) ||
       !existing ||
       !command.filter ||
+      !matchesFilterRange(existing.range, command.filter.range) ||
       JSON.stringify(existing.advanced) !== JSON.stringify(command.filter.advanced)
     )
       reject(sheet.id);

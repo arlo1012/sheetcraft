@@ -504,8 +504,8 @@ export type SetSheetFilterCommand = {
   type: "setSheetFilter";
   sheetId: string;
   filter: SheetFilter | null;
-  /** Optional owning table ID used by targeted table-filter undo inverses. */
-  tableId?: string;
+  /** Table ID, null for the worksheet, or omitted to infer a table from an exact range. */
+  tableId?: string | null;
 };
 
 export type SortDirection = "ascending" | "descending";

@@ -1,5 +1,7 @@
 import { createFormulaError } from "../formula/types.js";
 import {
+  getFilterTable,
+  matchesFilterRange,
   getSheetFilters,
   getSheetFilterValue,
   getSheetFilterValueKey,
@@ -142,25 +144,31 @@ function createRowMatcher(
     matchers.every((matches) => matches(row, mergedRows));
 }
 
+/** A table's active filter can cover only a subrange of the table. */
+export function getSheetFilterForRange(
+  sheet: Sheet,
+  range: CellRange,
+  tableId?: string | null,
+): SheetFilter | undefined {
+  if (tableId === undefined)
+    return getSheetFilters(sheet).find((filter) => matchesFilterRange(filter.range, range));
+  const filter = tableId === null ? sheet.filter : getFilterTable(sheet, range, tableId)?.filter;
+  return filter && matchesFilterRange(filter.range, range) ? filter : undefined;
+}
+
 /** Counts values visible to a column's filter menu, applying every other active criterion. */
 export function getSheetFilterColumnValueCounts(
   sheet: Sheet,
   filterRange: SheetFilter["range"],
   column: number,
   evaluator: SheetEvaluator = createSheetEvaluator(sheet),
-  options?: { allowMergedCells?: boolean },
+  options?: { allowMergedCells?: boolean; tableId?: string | null },
 ): Array<{ value: SheetFilterValue; count: number; address?: CellAddress }> {
   const range = normalizeRange(filterRange);
   assertCellRange(range);
   if (!Number.isInteger(column) || column < range.start.column || column > range.end.column)
     throw new RangeError("Filter column is outside the filter range.");
-  const active = getSheetFilters(sheet).find(
-    (filter) =>
-      filter.range.start.row === range.start.row &&
-      filter.range.end.row === range.end.row &&
-      filter.range.start.column === range.start.column &&
-      filter.range.end.column === range.end.column,
-  );
+  const active = getSheetFilterForRange(sheet, range, options?.tableId);
   const allowMergedCells = options?.allowMergedCells ?? active?.allowMergedCells ?? false;
   const otherColumns = active?.columns.filter((entry) => entry.column !== column) ?? [];
   const relevant = new Set([column, ...otherColumns.map((entry) => entry.column)]);
@@ -230,7 +238,7 @@ export function getSheetFilterColumnDistinctValues(
   filterRange: SheetFilter["range"],
   column: number,
   evaluator?: SheetEvaluator,
-  options?: { allowMergedCells?: boolean },
+  options?: { allowMergedCells?: boolean; tableId?: string | null },
 ): SheetFilterValue[] {
   const range = normalizeRange(filterRange);
   assertCellRange(range);
@@ -241,13 +249,7 @@ export function getSheetFilterColumnDistinctValues(
   if (column < range.start.column || column > range.end.column) {
     throw new RangeError("Filter column is outside the filter range.");
   }
-  const active = getSheetFilters(sheet).find(
-    (filter) =>
-      filter.range.start.row === range.start.row &&
-      filter.range.end.row === range.end.row &&
-      filter.range.start.column === range.start.column &&
-      filter.range.end.column === range.end.column,
-  );
+  const active = getSheetFilterForRange(sheet, range, options?.tableId);
   const allowMergedCells = options?.allowMergedCells ?? active?.allowMergedCells ?? false;
   if (allowMergedCells && hasSheetFilterMergedCells(sheet, range, [column])) {
     const mergedRows = createSheetFilterMergedRows(sheet, range, [column]);
@@ -443,20 +445,10 @@ export function applySetSheetFilterCommand(
   const filter = validateCommandPayload("filter", command.filter, () =>
     normalizeSheetFilterForSheet(cloned, sheet.mergedCells),
   );
-  const tableIndex =
-    command.tableId !== undefined
-      ? (sheet.tables ?? []).findIndex((table) => table.id === command.tableId)
-      : (sheet.tables ?? []).findIndex(
-          (table) =>
-            table.range.start.row === filter?.range.start.row &&
-            table.range.end.row - (table.totalRow ? 1 : 0) === filter?.range.end.row &&
-            table.range.start.column === filter?.range.start.column &&
-            table.range.end.column === filter?.range.end.column,
-        );
-  if (command.tableId !== undefined && tableIndex < 0)
+  const table = getFilterTable(sheet, filter?.range, command.tableId);
+  if (command.tableId != null && !table)
     throw invalidCommandPayload("tableId", command.tableId, "Table does not exist.");
-  if (tableIndex >= 0) {
-    const table = sheet.tables![tableIndex]!;
+  if (table) {
     if (
       filter &&
       (filter.range.start.row < table.range.start.row ||
@@ -473,8 +465,8 @@ export function applySetSheetFilterCommand(
     const previous = table.filter ? cloneSheetFilter(table.filter) : null;
     const next = filter ? cloneSheetFilter(filter) : null;
     if (JSON.stringify(previous) === JSON.stringify(next)) return null;
-    sheet.tables = sheet.tables!.map((entry, index) =>
-      index === tableIndex ? { ...entry, filter: next } : entry,
+    sheet.tables = sheet.tables!.map((entry) =>
+      entry === table ? { ...entry, filter: next } : entry,
     );
     return {
       type: "setSheetFilter",
@@ -490,6 +482,7 @@ export function applySetSheetFilterCommand(
   return {
     type: "setSheetFilter",
     sheetId: command.sheetId,
+    tableId: null,
     filter: previous,
   };
 }

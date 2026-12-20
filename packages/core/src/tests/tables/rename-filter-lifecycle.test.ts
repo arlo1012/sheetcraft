@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
+import { createSetSheetProtectionCommand } from "../../commands/index.js";
 import { createSetCellContentCommand } from "../../commands/values.js";
 import {
+  getSheetFilterColumnValueCounts,
+  createClearSheetFilterCommand,
   createSetSheetFilterCommand,
   createSetSheetFilterCriteriaCommand,
 } from "../../commands/filter.js";
@@ -95,6 +98,71 @@ function setFormula(f: ReturnType<typeof fixture>, row: number, column: number, 
 }
 
 describe("observed table rename and filtered-resize lifecycle", () => {
+  test("clears, undoes and reapplies a sheet filter without retargeting its same-range table", () => {
+    const { session, sheet, table } = fixture(true, true);
+    const originalTable = structuredClone(sheet.tables![0]!.filter);
+    const originalSheet = {
+      range: table.range,
+      columns: [{ column: 1, allowedValues: [{ kind: "number" as const, value: 3 }] }],
+    };
+    sheet.filter = structuredClone(originalSheet);
+    executeWorkbookCommand(session, {
+      ...createSetSheetFilterCriteriaCommand(sheet.id, table.range, []),
+      tableId: null,
+    });
+    expect(sheet.filter?.columns).toEqual([]);
+    expect(sheet.tables![0]!.filter).toEqual(originalTable);
+    undoWorkbookCommand(session);
+    expect(sheet.filter).toEqual(originalSheet);
+    redoWorkbookCommand(session);
+    expect(sheet.filter?.columns).toEqual([]);
+    executeWorkbookCommand(session, createClearSheetFilterCommand(sheet.id));
+    expect(sheet.filter).toBeNull();
+    undoWorkbookCommand(session);
+    expect(sheet.filter).toEqual({ range: table.range, columns: [] });
+    expect(sheet.tables![0]!.filter).toEqual(originalTable);
+  });
+
+  test("counts dropdown values using other conditions of the requested owner", () => {
+    const { sheet, table } = fixture(true);
+    sheet.filter = {
+      range: table.range,
+      columns: [{ column: 0, allowedValues: [{ kind: "string", value: "South" }] }],
+    };
+    const values = (tableId: string | null) =>
+      getSheetFilterColumnValueCounts(sheet, table.range, 1, undefined, { tableId }).map(
+        ({ value }) => value,
+      );
+    expect(values(null)).toEqual([{ kind: "number", value: 3 }]);
+    expect(values(table.id)).toEqual([
+      { kind: "number", value: 2 },
+      { kind: "number", value: 4 },
+    ]);
+  });
+
+  test("protected criteria cannot add a second owner or change a table's filter range", () => {
+    const { session, sheet, table } = fixture(true);
+    executeWorkbookCommand(
+      session,
+      createSetSheetProtectionCommand(sheet.id, true, { editableRanges: [], autoFilter: true }),
+    );
+    const same = createSetSheetFilterCriteriaCommand(sheet.id, table.range, []);
+    const smaller = createSetSheetFilterCriteriaCommand(
+      sheet.id,
+      { ...table.range, end: { row: 2, column: 2 } },
+      [],
+    );
+    const before = serializeWorkbook(session.workbook);
+    const revision = session.history.revision;
+    expect(() => executeWorkbookCommand(session, { ...same, tableId: null })).toThrow();
+    expect(() => executeWorkbookCommand(session, { ...smaller, tableId: table.id })).toThrow();
+    expect(serializeWorkbook(session.workbook)).toEqual(before);
+    expect(session.history.revision).toBe(revision);
+    executeWorkbookCommand(session, { ...same, tableId: table.id });
+    expect(sheet.tables![0]!.filter?.columns).toEqual([]);
+    expect(sheet.filter).toBeNull();
+  });
+
   test.each([
     ["=[@Qty]*10", "=[@Units]*10"],
     ["=SUM([Qty])", "=SUM([Units])"],

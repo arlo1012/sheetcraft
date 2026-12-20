@@ -356,6 +356,27 @@ export function createSheetFilterColumnMatcher(
   };
 }
 
+export function matchesFilterRange(owner: CellRange, range: CellRange, totalRow = false) {
+  return (
+    owner.start.row === range.start.row &&
+    owner.end.row - Number(totalRow) === range.end.row &&
+    owner.start.column === range.start.column &&
+    owner.end.column === range.end.column
+  );
+}
+
+/** The same owner must be used for permission checks and command application. */
+export function getFilterTable(
+  sheet: Sheet,
+  range: CellRange | undefined,
+  tableId: string | null | undefined,
+) {
+  if (tableId === null) return undefined;
+  if (tableId !== undefined) return sheet.tables?.find((table) => table.id === tableId);
+  if (!range) return undefined;
+  return sheet.tables?.find((table) => matchesFilterRange(table.range, range, table.totalRow));
+}
+
 /** Includes the worksheet filter and every table-owned filter. */
 export function getSheetFilters(sheet: Sheet): SheetFilter[] {
   return [
