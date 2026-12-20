@@ -151,8 +151,8 @@ export function createIndexedDbImageAssetStore(): ImageAssetStore {
           if (existing.some((key) => key !== undefined)) return false;
           for (const asset of assets) {
             store.add(asset, asset.id);
-            // Array keys keep metadata outside the existing string asset ID space.
-            store.add(asset.id, [PENDING_IMPORT_KEY, asset.id]);
+            // A missing asset can be restaged even if its pending marker survived.
+            store.put(asset.id, [PENDING_IMPORT_KEY, asset.id]);
           }
           return true;
         }),

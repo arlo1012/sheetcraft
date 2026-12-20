@@ -1,6 +1,8 @@
 import { deserializeWorkbook } from "@sheetcraft/core/serialization";
 import type { Workbook } from "@sheetcraft/core/workbook";
-import type { ImageAssetStore } from "../image-assets/imageAssetStore";
+import type { ImageAsset, ImageAssetStore } from "../image-assets/imageAssetStore";
+import { readEncodedImageSource } from "../image-assets/readEncodedImageSource";
+import { ImageAssetError } from "../image-assets/imageAssetValidation";
 import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls";
 import type { LocalWorkbookDirectory } from "./localWorkbookDirectory";
 import type { WorkbookStore } from "./workbookStore";
@@ -20,7 +22,7 @@ type Source =
 type Location = { source: Source; position?: number; revision?: number; previous?: true };
 type Marker = {
   id: string;
-  bytes: "present" | "missing" | "unavailable";
+  bytes: "present" | "missing" | "invalid" | "unavailable";
   references: Location[];
 };
 
@@ -138,10 +140,27 @@ export async function inspectPendingWorkbookImages(options: {
 
   for (const marker of markers.values()) {
     options.signal?.throwIfAborted();
+    let asset: ImageAsset | undefined;
     try {
-      marker.bytes = (await options.assets?.get(marker.id)) ? "present" : "missing";
+      asset = await options.assets?.get(marker.id);
     } catch {
-      marker.bytes = "unavailable";
+      continue;
+    }
+    options.signal?.throwIfAborted();
+    if (asset === undefined) {
+      marker.bytes = "missing";
+      continue;
+    }
+    if (asset?.id !== marker.id || !(asset.blob instanceof Blob)) {
+      marker.bytes = "invalid";
+      continue;
+    }
+    try {
+      // Use the same bounded encoded-source check as local document opening.
+      await readEncodedImageSource(asset.blob);
+      marker.bytes = "present";
+    } catch (cause) {
+      if (cause instanceof ImageAssetError) marker.bytes = "invalid";
     }
   }
   options.signal?.throwIfAborted();

@@ -14,6 +14,7 @@ const asset: ImageAsset = {
 
 type MockTransaction = IDBTransaction & {
   read: IDBRequest;
+  put: ReturnType<typeof vi.fn>;
   add: ReturnType<typeof vi.fn>;
   deleteKey: ReturnType<typeof vi.fn>;
   lookup: Map<IDBValidKey, IDBRequest>;
@@ -100,9 +101,8 @@ describe("recoverable picture asset storage", () => {
     await f.opened();
     expect(f.transactions).toHaveLength(1);
     const transaction = f.transactions[0]!;
-    const put = (transaction as unknown as { put: ReturnType<typeof vi.fn> }).put;
-    expect(put).toHaveBeenNthCalledWith(1, asset, asset.id);
-    expect(put).toHaveBeenNthCalledWith(2, second, second.id);
+    expect(transaction.put).toHaveBeenNthCalledWith(1, asset, asset.id);
+    expect(transaction.put).toHaveBeenNthCalledWith(2, second, second.id);
     expect(finished).toBe(false);
     transaction.oncomplete?.(new Event("complete"));
     await saved;
@@ -124,9 +124,9 @@ describe("recoverable picture asset storage", () => {
     await f.opened();
     const transaction = f.transactions[0]!;
     transaction.lookup.get(asset.id)!.onsuccess?.(new Event("success"));
-    await vi.waitFor(() => expect(transaction.add).toHaveBeenCalledTimes(2));
-    expect(transaction.add).toHaveBeenNthCalledWith(1, asset, asset.id);
-    expect(transaction.add).toHaveBeenNthCalledWith(2, asset.id, ["pending-import", asset.id]);
+    await vi.waitFor(() => expect(transaction.put).toHaveBeenCalledOnce());
+    expect(transaction.add).toHaveBeenCalledExactlyOnceWith(asset, asset.id);
+    expect(transaction.put).toHaveBeenCalledWith(asset.id, ["pending-import", asset.id]);
     transaction.oncomplete?.(new Event("complete"));
     await expect(writing).resolves.toBe(true);
 
@@ -152,6 +152,29 @@ describe("recoverable picture asset storage", () => {
     transaction.oncomplete?.(new Event("complete"));
     await expect(staging).resolves.toBe(false);
     expect(transaction.add).not.toHaveBeenCalled();
+    expect(transaction.put).not.toHaveBeenCalled();
+  });
+
+  test("restages missing picture bytes when a pending marker already exists", async () => {
+    const f = fixture();
+    const marker = ["pending-import", asset.id];
+    const records = new Map<string, unknown>([[JSON.stringify(marker), asset.id]]);
+    const staging = f.store.imports!.stage([asset]).catch((cause: unknown) => cause);
+    await f.opened();
+    const transaction = f.transactions[0]!;
+    transaction.add.mockImplementation((value: unknown, key: IDBValidKey) => {
+      const encoded = JSON.stringify(key);
+      if (records.has(encoded)) throw new DOMException("Key exists", "ConstraintError");
+      records.set(encoded, value);
+    });
+    transaction.put.mockImplementation((value: unknown, key: IDBValidKey) => {
+      records.set(JSON.stringify(key), value);
+    });
+    transaction.lookup.get(asset.id)!.onsuccess?.(new Event("success"));
+    await vi.waitFor(() => expect(records.get(JSON.stringify(asset.id))).toEqual(asset));
+    transaction.oncomplete?.(new Event("complete"));
+    expect(await staging).toBe(true);
+    expect(records.get(JSON.stringify(marker))).toBe(asset.id);
   });
 
   test("an exception while scheduling the marker aborts the transaction holding the image", async () => {
@@ -161,11 +184,9 @@ describe("recoverable picture asset storage", () => {
     });
     await f.opened();
     const transaction = f.transactions[0]!;
-    transaction.add
-      .mockImplementationOnce(() => undefined)
-      .mockImplementationOnce(() => {
-        throw new DOMException("Quota", "QuotaExceededError");
-      });
+    transaction.put.mockImplementationOnce(() => {
+      throw new DOMException("Quota", "QuotaExceededError");
+    });
     transaction.lookup.get(asset.id)!.onsuccess?.(new Event("success"));
     await staging;
     expect(transaction.abort).toHaveBeenCalledOnce();

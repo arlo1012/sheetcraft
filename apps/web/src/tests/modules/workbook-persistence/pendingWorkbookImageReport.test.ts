@@ -10,6 +10,7 @@ import { createWorkbook, getActiveSheet, getCell, setCellContent } from "@sheetc
 import { createMemoryImageAssetStore } from "../../../modules/image-assets/imageAssetStore";
 import { createIndexedDbLocalWorkbookDirectory } from "../../../modules/workbook-persistence/localWorkbookDirectory";
 import { inspectPendingWorkbookImages } from "../../../modules/workbook-persistence/pendingWorkbookImageReport";
+import { actualPng } from "../image-assets/image-header-fixtures";
 import { installLocalDirectoryDatabase } from "./localWorkbookDirectory/fixture";
 
 const sharedId = `image-${"a".repeat(64)}`;
@@ -33,9 +34,9 @@ async function stageAssets(...ids: string[]) {
     ids.map((id) => ({
       id,
       mimeType: "image/png",
-      width: 1,
-      height: 1,
-      blob: new Blob(["image bytes"]),
+      width: 8,
+      height: 4,
+      blob: new Blob([actualPng], { type: "image/png" }),
     })),
   );
   return assets;
@@ -93,7 +94,6 @@ test("reports shared references across the workbook stores and keeps assets reac
   ]);
   expect(report.images[0]?.references).toHaveLength(5);
   expect(JSON.stringify(report)).not.toContain(privateText);
-  expect(JSON.stringify(report)).not.toContain("image bytes");
   expect(restore).not.toHaveBeenCalled();
   expect(await assets.imports!.listPending()).toEqual([sharedId, undoId, privateText]);
   expect(undoWorkbookCommand(session)).toBe(true);
@@ -101,6 +101,46 @@ test("reports shared references across the workbook stores and keeps assets reac
     picture(undoId),
   );
   expect(await assets.get(undoId)).toBeDefined();
+});
+
+test("distinguishes invalid image bytes from missing and unreadable storage records", async () => {
+  const corruptId = `image-${"c".repeat(64)}`;
+  const mismatchedId = `image-${"d".repeat(64)}`;
+  const missingId = `image-${"e".repeat(64)}`;
+  const failedReadId = `image-${"f".repeat(64)}`;
+  const unreadableBlobId = `image-${"0".repeat(64)}`;
+  const pendingIds = [sharedId, corruptId, mismatchedId, missingId, failedReadId, unreadableBlobId];
+  const assets = await stageAssets(...pendingIds);
+  const valid = (await assets.get(sharedId))!;
+  const corrupt = { ...valid, id: corruptId, blob: new Blob([privateText]) };
+  const unreadableBlob = new Blob([actualPng], { type: "image/png" });
+  vi.spyOn(unreadableBlob, "arrayBuffer").mockRejectedValue(new DOMException(privateText));
+  await assets.put(corrupt);
+  await assets.put({ ...valid, id: unreadableBlobId, blob: unreadableBlob });
+  const get = assets.get.bind(assets);
+  vi.spyOn(assets, "get").mockImplementation((id) => {
+    if (id === mismatchedId) return Promise.resolve(valid);
+    if (id === missingId) return Promise.resolve(undefined);
+    if (id === failedReadId) return Promise.reject(new Error(privateText));
+    return get(id);
+  });
+  const report = await inspectPendingWorkbookImages({
+    getWorkbook: () => makeWorkbook(corruptId),
+    assets,
+    directory: { inspectEntries: async () => ({ invalidCount: 0, entries: [] }), read: vi.fn() },
+    store: { load: async () => undefined },
+  });
+  expect(report.images).toEqual([
+    { id: sharedId, bytes: "present", references: [] },
+    { id: corruptId, bytes: "invalid", references: [{ source: "open-workbook" }] },
+    { id: mismatchedId, bytes: "invalid", references: [] },
+    { id: missingId, bytes: "missing", references: [] },
+    { id: failedReadId, bytes: "unavailable", references: [] },
+    { id: unreadableBlobId, bytes: "unavailable", references: [] },
+  ]);
+  expect(JSON.stringify(report)).not.toContain(privateText);
+  expect(await get(corruptId)).toEqual(corrupt);
+  expect(await assets.imports!.listPending()).toEqual(pendingIds);
 });
 
 test("records unreadable or vanished snapshots while reporting valid directory references", async () => {
