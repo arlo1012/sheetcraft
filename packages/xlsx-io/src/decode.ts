@@ -60,6 +60,7 @@ import {
   findFormulaSupportLoss,
   formulaSupportLossLocation,
 } from "./native/formula-compatibility.js";
+import { restoreFilterVisibility } from "./native/filter-visibility.js";
 import type { NativeRow } from "./native/model.js";
 import { readNativeWorkbook } from "./native/reader.js";
 import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
@@ -769,6 +770,7 @@ export async function decodeWithNativeXlsx(
       ...(pageSetups[sheetIndex] ? { pageSetup: pageSetups[sheetIndex] } : {}),
       floatingImages: [],
     });
+    restoreFilterVisibility(sheet, sourceSheet, metadata, report);
     for (const { address, comments } of pendingThreadedComments) {
       setCellThreadedComments(sheet, address, comments);
       for (const comment of comments) {

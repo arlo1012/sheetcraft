@@ -883,6 +883,8 @@ export const enUS = {
         formulaCacheDiscarded: "Cached formula values will be discarded",
         formulaNotCalculated: "Some formulas have no calculated result",
         filterOmitted: "Filter settings cannot be retained",
+        filterRowVisibility:
+          "The file does not distinguish filtered rows from manually hidden rows. Check hidden rows after clearing filters.",
         filterTableNormalized: "Filter or table settings will be adjusted",
         numericTableTotals: "Numeric constants in table total rows cannot be exported safely",
         advancedFilterCriteriaOmitted: "Advanced filter criteria cannot be retained",

@@ -41,7 +41,12 @@ export type NativeSheetState = "visible" | "hidden" | "veryHidden";
 export type NativeSheetData = {
   name: string;
   state?: NativeSheetState;
-  properties: { defaultRowHeight?: number; defaultColWidth?: number; tabColor?: { argb?: string } };
+  properties: {
+    filterMode?: boolean;
+    defaultRowHeight?: number;
+    defaultColWidth?: number;
+    tabColor?: { argb?: string };
+  };
   views?: Array<Record<string, unknown>> | null;
   rows: Map<number, NativeRow>;
   columns: Map<number, NativeColumn>;

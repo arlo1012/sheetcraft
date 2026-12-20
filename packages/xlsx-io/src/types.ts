@@ -19,6 +19,7 @@ export type XlsxCompatibilityCode =
   | "formula-definition-omitted"
   | "formula-not-calculated"
   | "filter-omitted"
+  | "filter-row-visibility"
   | "filter-table-normalized"
   | "table-totals-numeric-constant"
   | "advanced-filter-criteria-omitted"

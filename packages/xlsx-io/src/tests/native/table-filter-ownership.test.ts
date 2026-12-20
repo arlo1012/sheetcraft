@@ -66,6 +66,29 @@ function eastFilter(): SheetFilter {
 }
 
 describe("native table filter ownership", () => {
+  test("recovers a WPS table filter without worksheet filterMode or product metadata", async () => {
+    const workbook = fixture();
+    const entries = unzipSync((await encodeXlsx(workbook)).bytes);
+    const sheetPath = "xl/worksheets/sheet1.xml";
+    const tablePath = "xl/tables/table1.xml";
+    entries[sheetPath] = strToU8(
+      strFromU8(entries[sheetPath]!).replace('<row r="2"', '<row r="2" hidden="1"'),
+    );
+    entries[tablePath] = strToU8(
+      strFromU8(entries[tablePath]!).replace(
+        /<autoFilter\b[^>]*(?:\/>|>[\s\S]*?<\/autoFilter>)/,
+        '<autoFilter ref="A1:E5"><filterColumn colId="0"><filters><filter val="East"/></filters></filterColumn></autoFilter>',
+      ),
+    );
+    const result = await decodeXlsx(zipSync(entries));
+    const sheet = getActiveSheet(result.workbook);
+    expect(result.report.issues).toContainEqual(
+      expect.objectContaining({ code: "filter-row-visibility" }),
+    );
+    expect(sheet.hiddenRows).toEqual(new Set());
+    expect(createSheetFilterHiddenRowIntervals(sheet)).toEqual([{ start: 1, end: 1 }]);
+  });
+
   test("omits unsupported table criteria without hiding rows matched by supported columns", async () => {
     const workbook = fixture();
     getActiveSheet(workbook).filter = eastFilter();

@@ -848,6 +848,7 @@ export const zhCN = {
         formulaCacheDiscarded: "公式缓存值将被舍弃",
         formulaNotCalculated: "部分公式没有可用的计算结果",
         filterOmitted: "筛选设置无法保留",
+        filterRowVisibility: "文件未区分筛选隐藏与手动隐藏。清除筛选后，请核对隐藏行。",
         filterTableNormalized: "筛选或表格设置将被调整",
         numericTableTotals: "表格总计行的数字常量无法安全导出",
         advancedFilterCriteriaOmitted: "高级筛选条件无法保留",

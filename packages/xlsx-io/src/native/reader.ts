@@ -177,6 +177,7 @@ function readWorksheet(
   for (const key of ["defaultRowHeight", "defaultColWidth"] as const)
     if (numberAttribute(format, key) !== undefined) properties[key] = numberAttribute(format, key);
   const sheetProperties = child(root, "sheetPr");
+  if (flag(sheetProperties, "filterMode")) properties.filterMode = true;
   const tabColor = readColor(child(sheetProperties, "tabColor"), palette);
   if (sheetProperties.tabColor !== undefined)
     properties.tabColor = typeof tabColor?.argb === "string" ? { argb: tabColor.argb } : {};

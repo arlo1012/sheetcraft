@@ -39,6 +39,7 @@ const issueLabels: Readonly<Record<string, MessageKey>> = {
   "formula-cache-discarded": "xlsx.report.issues.formulaCacheDiscarded",
   "formula-not-calculated": "xlsx.report.issues.formulaNotCalculated",
   "filter-omitted": "xlsx.report.issues.filterOmitted",
+  "filter-row-visibility": "xlsx.report.issues.filterRowVisibility",
   "filter-table-normalized": "xlsx.report.issues.filterTableNormalized",
   "table-totals-numeric-constant": "xlsx.report.issues.numericTableTotals",
   "advanced-filter-criteria-omitted": "xlsx.report.issues.advancedFilterCriteriaOmitted",

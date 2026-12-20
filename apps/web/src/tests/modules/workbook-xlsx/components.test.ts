@@ -34,6 +34,12 @@ describe("XLSX feedback", () => {
                 count: 12,
                 locations: ["Sheet1!B2", "Sheet1.floatingImages[logo]"],
               },
+              {
+                code: "filter-row-visibility",
+                severity: "warning",
+                count: 1,
+                locations: ["Sales"],
+              },
               { code: "future-feature", severity: "warning", count: 1, locations: [] },
             ],
           },
@@ -47,9 +53,11 @@ describe("XLSX feedback", () => {
       expect(report.text()).toContain("10");
       expect(report.text()).toContain("Sheet1!B2");
       expect(report.text()).toContain("Sheet1.floatingImages[logo]");
+      expect(report.text()).toContain("Sales");
+      expect(report.text()).toContain(locale === "en-US" ? "manually hidden rows" : "手动隐藏");
       expect(report.text()).toContain("future-feature");
       expect(report.text()).not.toContain("xlsx.report");
-      expect(body.findAll("[data-xlsx-issue]")).toHaveLength(2);
+      expect(body.findAll("[data-xlsx-issue]")).toHaveLength(3);
       await wrapper.setProps({ confirmation: "export" });
       await flushPromises();
       const confirm = body
