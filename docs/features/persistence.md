@@ -46,6 +46,8 @@ Core 的 `serializeWorkbook` 写入 V116。`deserializeWorkbook` 可读取 V116 
 
 ## 导入图片诊断与恢复
 
+浏览器意外关闭本地数据库连接时，[工作簿库和图片库](../../apps/web/src/shared/storage/indexedDbConnection.ts)都在下一次操作时重新打开。已中止的事务会报告失败，不自动重复写入。先核对页面的保存状态，再决定是否重试。多图导入中断后的状态见[恢复验收](../testing/local-documents.md)。
+
 在确认导入带图片的 JSON 或 XLSX 后，应用先把新图片和待确认标记一起写入图片库，再提交工作簿。导入成功后清除相应标记。如果图片写入后发生版本冲突、取消或工作簿写入失败，已提交的图片与标记会保留。重新打开最新副本再导入相同文件，可复用内容相同的图片。若只有标记清除失败，已保存的工作簿仍然可用，诊断报告中可能还有记录。
 
 「文件 → 本地文档 → 下载图片诊断报告」按需下载 `sheetcraft-pending-images.json`。报告列出带标记的图片 ID、是否存在图片记录，以及在打开的工作簿、持久化当前记录、本地历史、目录文档、模板及其旧版本中发现的引用。`position` 是该来源列表内的位置，从 1 开始。报告不含文件名、工作簿或工作表名、单元格内容、路径和图片数据。每次顺序读取单个版本，最多报告 1,000 个标记及读取 32 个目录版本。`unreadable`、`omittedMarkers`、`omittedDirectoryVersions` 和 `invalidDirectoryEntries` 表示未检查到的记录。
