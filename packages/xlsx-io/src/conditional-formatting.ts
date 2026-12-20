@@ -292,7 +292,10 @@ export function readXlsxDxfStyle(
   return { style, unsupported };
 }
 
-export function readXlsxDxfEntries(stylesXml: string | undefined): string[] {
+export function readXlsxDxfEntries(
+  stylesXml: string | undefined,
+  visit?: (xml: string, index: number) => void,
+): string[] {
   const container = /<(?:[a-z_][\w.-]*:)?dxfs\b[^>]*>([\s\S]*?)<\/(?:[a-z_][\w.-]*:)?dxfs>/i.exec(
     stylesXml ?? "",
   )?.[1];
@@ -301,7 +304,10 @@ export function readXlsxDxfEntries(stylesXml: string | undefined): string[] {
         ...container.matchAll(
           /<(?:[a-z_][\w.-]*:)?dxf\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[a-z_][\w.-]*:)?dxf>)/gi,
         ),
-      ].map((entry) => entry[2] ?? "")
+      ].map((entry, index) => {
+        visit?.(entry[0], index);
+        return entry[2] ?? "";
+      })
     : [];
 }
 

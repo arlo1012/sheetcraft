@@ -1,4 +1,5 @@
 import type { ExcelDateSystem } from "@sheetcraft/core/formula";
+import { validateCellNumberFormatCode } from "@sheetcraft/core/number-format";
 import { strFromU8, strToU8 } from "fflate/browser";
 import { OoxmlPackage } from "./ooxml-package.js";
 import {
@@ -33,6 +34,8 @@ import {
   readCalculatedColumnFormula,
 } from "./table-calculated-columns.js";
 import { columnIndex, columnLabel } from "./codec-shared.js";
+import { builtinNumberFormat, builtinNumberFormatId } from "./number-format.js";
+import { xlsxNumberFormats } from "./cell-styles.js";
 import { attribute, escapeXml as encodeXml } from "./xml-text.js";
 
 type ImportedTable = SheetTable;
@@ -325,9 +328,26 @@ function tableFilterButton(
   );
 }
 
+// A table data DXF is independent of cell overrides. Accept only a standalone
+// number format, never make font/fill/border loss look like a successful import.
+function columnFormatCode(dxf: string): string | undefined {
+  const attrs =
+    /^<dxf\s*>\s*<numFmt((?:\s+(?:numFmtId|formatCode)\s*=\s*(?:"[^"<]*"|'[^'<]*')){2})\s*\/>\s*<\/dxf>$/.exec(
+      dxf,
+    )?.[1];
+  if (!attrs) return;
+  const id = attribute(attrs, "numFmtId");
+  const code = attribute(attrs, "formatCode");
+  if (!id || !/^\d+$/.test(id) || !Number.isSafeInteger(Number(id)) || !code || code.length > 255)
+    return;
+  if (Number(id) < 164 && builtinNumberFormat(Number(id)) !== code) return;
+  return code;
+}
+
 function reportUnsupportedTableMetadata(
   root: XmlNode,
   name: string,
+  columns: SheetTable["columns"],
   report?: CompatibilityReportBuilder,
 ): void {
   if (!report) return;
@@ -357,13 +377,14 @@ function reportUnsupportedTableMetadata(
     `${name}.tableStyleInfo`,
   );
   inspect(child(root, "tableColumns"), ["@_count", "tableColumn"], `${name}.tableColumns`);
-  for (const column of nodes(child(root, "tableColumns").tableColumn))
+  for (const [index, column] of nodes(child(root, "tableColumns").tableColumn).entries())
     inspect(
       column,
       [
         "@_id",
         "@_name",
         "@_hiddenButton",
+        ...(columns[index]?.dataNumberFormatCode === undefined ? [] : ["@_dataDxfId"]),
         "@_totalsRowLabel",
         "@_totalsRowFunction",
         "calculatedColumnFormula",
@@ -377,6 +398,7 @@ function readTable(
   xml: string,
   styles: ReadonlyMap<string, TableStyleDefinition>,
   dxfs: readonly string[],
+  columnFormats: ReadonlyMap<number, string>,
   dateSystem: ExcelDateSystem,
   report?: CompatibilityReportBuilder,
   expandSeconds?: SecondGroupValues,
@@ -404,20 +426,26 @@ function readTable(
   const columns = nodes(child(root, "tableColumns").tableColumn).map((column, index) => {
     const id = attr(column, "id") || String(index + 1);
     const columnName = attr(column, "name") || `Column${index + 1}`;
+    const knownColumn =
+      scalarLayout &&
+      namespaces.get(JSON.stringify([attr(column, "id"), attr(column, "name")])) === true;
+    const dxfId = attr(column, "dataDxfId");
+    const format =
+      knownColumn && /^\d+$/.test(dxfId) ? columnFormats.get(Number(dxfId)) : undefined;
     const calculatedColumnFormula = readCalculatedColumnFormula(
       column,
       report,
       `${name}[${columnName}]`,
-      scalarLayout &&
-        namespaces.get(JSON.stringify([attr(column, "id"), attr(column, "name")])) === true,
+      knownColumn,
     );
     return {
       id,
       name: columnName,
+      ...(format && validateCellNumberFormatCode(format) ? { dataNumberFormatCode: format } : {}),
       ...(calculatedColumnFormula === undefined ? {} : { calculatedColumnFormula }),
     };
   });
-  reportUnsupportedTableMetadata(root, name, report);
+  reportUnsupportedTableMetadata(root, name, columns, report);
   if (root.autoFilter !== undefined && !/<autoFilter\b/i.test(xml))
     report?.add("feature-omitted", "warning", `${name}.filterNamespace`);
   return {
@@ -451,7 +479,11 @@ export function readXlsxTableMetadata(
 } {
   const pkg = OoxmlPackage.resolve(source);
   const stylesXml = pkg.stylesText ?? "";
-  const dxfs = readXlsxDxfEntries(stylesXml);
+  const columnFormats = new Map<number, string>();
+  const dxfs = readXlsxDxfEntries(stylesXml, (element, index) => {
+    const code = columnFormatCode(element);
+    if (code !== undefined) columnFormats.set(index, code);
+  });
   const themeXml = pkg.themeText;
   // Table-style DXFs currently store resolved colors in Core. Resolve their
   // actual workbook palette/tint without changing live cell-theme bindings.
@@ -464,7 +496,15 @@ export function readXlsxTableMetadata(
       const table = pkg.getText(targets.get(attribute(part[1] ?? "", "r:id") ?? "") ?? "");
       const parsed =
         table !== undefined
-          ? readTable(table, styles.definitions, dxfs, dateSystem, report, secondReaders?.[index])
+          ? readTable(
+              table,
+              styles.definitions,
+              dxfs,
+              columnFormats,
+              dateSystem,
+              report,
+              secondReaders?.[index],
+            )
           : null;
       return parsed ? [parsed] : [];
     });
@@ -538,6 +578,7 @@ function tableXml(
   tableId: number,
   sheet: Sheet,
   totalsCells: ReturnType<typeof readGeneratedTableTotalsCells>,
+  columnDxfIds: ReadonlyMap<string, number>,
   workbook?: Workbook,
   report?: CompatibilityReportBuilder,
 ): string {
@@ -545,7 +586,10 @@ function tableXml(
   const columns = table.columns
     .map((column, index) => {
       const totals = xlsxTableTotalsColumn(sheet, table, index, totalsCells);
-      const attrs = `id="${index + 1}" name="${encodeXml(column.name)}"${totals.attributes}`;
+      const dxfId = column.dataNumberFormatCode
+        ? columnDxfIds.get(column.dataNumberFormatCode)
+        : undefined;
+      const attrs = `id="${index + 1}" name="${encodeXml(column.name)}"${dxfId === undefined ? "" : ` dataDxfId="${dxfId}"`}${totals.attributes}`;
       const body = calculatedColumnXml(workbook, sheet, table, index, report) + totals.body;
       return body ? `<tableColumn ${attrs}>${body}</tableColumn>` : `<tableColumn ${attrs}/>`;
     })
@@ -574,14 +618,36 @@ function tableXml(
 function writeTableStyles(
   entries: Record<string, Uint8Array>,
   styles: readonly TableStyleDefinition[],
+  columnFormats: ReadonlySet<string>,
   defaultStyleId?: string,
   pivotStyles: readonly PivotTableStyleDefinition[] = [],
   defaultPivotStyleId?: string,
-): Map<string, string> {
-  const source = strFromU8(entries["xl/styles.xml"]!);
+) {
+  let source = strFromU8(entries["xl/styles.xml"]!);
   const custom = styles.filter((style) => Object.keys(style.elements).length);
   const customPivots = pivotStyles.filter((style) => Object.keys(style.elements).length);
   const dxfXml = readXlsxDxfEntries(source).map((entry) => `<dxf>${entry}</dxf>`);
+  const dxfIds = new Map(dxfXml.map((xml, id) => [xml, id]));
+  function registerDxf(xml: string): number {
+    const existing = dxfIds.get(xml);
+    if (existing !== undefined) return existing;
+    const id = dxfXml.length;
+    dxfXml.push(xml);
+    dxfIds.set(xml, id);
+    return id;
+  }
+  const columnDxfIds = new Map<string, number>();
+  if (columnFormats.size) {
+    const formats = xlsxNumberFormats(source);
+    for (const code of columnFormats) {
+      const id = builtinNumberFormatId(code) ?? formats.id(code);
+      columnDxfIds.set(
+        code,
+        registerDxf(`<dxf><numFmt numFmtId="${id}" formatCode="${encodeXml(code)}"/></dxf>`),
+      );
+    }
+    source = formats.write();
+  }
   const entriesByName = new Map<
     string,
     {
@@ -636,12 +702,7 @@ function writeTableStyles(
       const elements = Object.entries(entry.elements)
         .flatMap(([type, value]) => {
           if (!value) return [];
-          const xml = tableDxfXml(value);
-          let dxfId = dxfXml.indexOf(xml);
-          if (dxfId < 0) {
-            dxfId = dxfXml.length;
-            dxfXml.push(xml);
-          }
+          const dxfId = registerDxf(tableDxfXml(value));
           return [
             `<tableStyleElement type="${type}" dxfId="${dxfId}"${value.stripeSize ? ` size="${value.stripeSize}"` : ""}/>`,
           ];
@@ -671,7 +732,7 @@ function writeTableStyles(
       () => tableStylesContainer,
     ),
   );
-  return pivotStyleNames;
+  return { pivotStyleNames, columnDxfIds };
 }
 
 function nextRelationshipId(xml: string): number {
@@ -709,11 +770,25 @@ export function writeXlsxTableMetadata(
   )
     return new Map();
   const stylesById = new Map(styles.map((style) => [style.id, style]));
-  for (const table of sheets.flatMap((sheet) => sheet.tables ?? []))
+  const columnFormats = new Set<string>();
+  for (const table of sheets.flatMap((sheet) => sheet.tables ?? [])) {
     if (!stylesById.has(table.style.id)) stylesById.set(table.style.id, table.style);
-  const pivotStyleNames = writeTableStyles(
+    for (const column of table.columns) {
+      const code = column.dataNumberFormatCode;
+      if (code === undefined || columnFormats.has(code)) continue;
+      if (validateCellNumberFormatCode(code)) columnFormats.add(code);
+      else
+        context?.report?.add(
+          "feature-omitted",
+          "warning",
+          `${table.name}[${column.name}].columnMetadata`,
+        );
+    }
+  }
+  const { pivotStyleNames, columnDxfIds } = writeTableStyles(
     entries,
     [...stylesById.values()],
+    columnFormats,
     defaultStyleId,
     pivotStyles,
     defaultPivotStyleId,
@@ -739,7 +814,15 @@ export function writeXlsxTableMetadata(
       const currentId = tableId++;
       const relation = `rId${relationshipId++}`;
       entries[`xl/tables/table${currentId}.xml`] = strToU8(
-        tableXml(table, currentId, sheet, totalsCells, context?.workbook, context?.report),
+        tableXml(
+          table,
+          currentId,
+          sheet,
+          totalsCells,
+          columnDxfIds,
+          context?.workbook,
+          context?.report,
+        ),
       );
       addContentType(entries, currentId);
       rels = rels.replace(

@@ -302,12 +302,42 @@ function namedAlignment(style: CellStyleDefinition["style"]): string {
   return attrs.length ? `<alignment ${attrs.join(" ")}/>` : "";
 }
 
+/** Allocate custom IDs against the current styles part, including formats added by earlier writers. */
+export function xlsxNumberFormats(xml: string) {
+  const entries = entryXml(collection(xml, "numFmts") ?? "", "numFmt");
+  const originalCount = entries.length;
+  const ids = new Map<string, number>();
+  let next = 164;
+  for (const entry of entries) {
+    const attrs = /<numFmt\b([^>]*)/i.exec(entry)?.[1] ?? "";
+    const id = Number(attribute(attrs, "numFmtId"));
+    if (!Number.isInteger(id)) continue;
+    next = Math.max(next, id + 1);
+    const code = attribute(attrs, "formatCode");
+    if (code && !ids.has(code)) ids.set(code, id);
+  }
+  return {
+    id(code: string): number {
+      const existing = ids.get(code);
+      if (existing !== undefined) return existing;
+      const id = next++;
+      ids.set(code, id);
+      entries.push(`<numFmt numFmtId="${id}" formatCode="${encodeXml(code)}"/>`);
+      return id;
+    },
+    write: () =>
+      entries.length === originalCount
+        ? xml
+        : replaceCollection(xml, "numFmts", "numFmt", entries.join("")),
+  };
+}
+
 function serializeCellStyles(xml: string, styles: readonly CellStyleDefinition[]): string {
   if (!styles.length) return xml;
   const fonts = entryXml(collection(xml, "fonts") ?? "", "font");
   const fills = entryXml(collection(xml, "fills") ?? "", "fill");
   const borders = entryXml(collection(xml, "borders") ?? "", "border");
-  const numberFormats = entryXml(collection(xml, "numFmts") ?? "", "numFmt");
+  const numberFormats = xlsxNumberFormats(xml);
   const styleXfs = entryXml(collection(xml, "cellStyleXfs") ?? "", "xf");
   const cellStyles = entryXml(collection(xml, "cellStyles") ?? "", "cellStyle");
   const styleNames = new Set(
@@ -317,10 +347,6 @@ function serializeCellStyles(xml: string, styles: readonly CellStyleDefinition[]
       )
       .filter(Boolean),
   );
-  const numberFormatIds = numberFormats
-    .map((entry) => Number(attribute(/<numFmt\b([^>]*)/i.exec(entry)?.[1] ?? "", "numFmtId")))
-    .filter(Number.isInteger);
-  let nextNumberFormatId = Math.max(163, ...numberFormatIds) + 1;
   for (const definition of styles) {
     if (!definition.name || styleNames.has(definition.name.toLowerCase())) continue;
     const dxf = xlsxDxfXml(definition.style);
@@ -328,21 +354,10 @@ function serializeCellStyles(xml: string, styles: readonly CellStyleDefinition[]
     const fillId = appendUnique(fills, dxfChild(dxf, "fill"));
     const borderId = appendUnique(borders, dxfChild(dxf, "border"));
     const numberFormat = definition.style.numberFormat;
-    let numFmtId = 0;
-    if (numberFormat && typeof numberFormat === "object") {
-      const code = toExcelNumberFormat(numberFormat);
-      const existing = numberFormats.findIndex(
-        (entry) => attribute(/<numFmt\b([^>]*)/i.exec(entry)?.[1] ?? "", "formatCode") === code,
-      );
-      if (existing >= 0)
-        numFmtId = Number(
-          attribute(/<numFmt\b([^>]*)/i.exec(numberFormats[existing]!)?.[1] ?? "", "numFmtId"),
-        );
-      else {
-        numFmtId = nextNumberFormatId++;
-        numberFormats.push(`<numFmt numFmtId="${numFmtId}" formatCode="${encodeXml(code)}"/>`);
-      }
-    }
+    const numFmtId =
+      numberFormat && typeof numberFormat === "object"
+        ? numberFormats.id(toExcelNumberFormat(numberFormat))
+        : 0;
     const xfId = styleXfs.length;
     const includes = normalizeCellStyleIncludes(definition.includes);
     styleXfs.push(
@@ -352,8 +367,7 @@ function serializeCellStyles(xml: string, styles: readonly CellStyleDefinition[]
       `<cellStyle name="${encodeXml(definition.name)}" xfId="${xfId}"${definition.builtinId === undefined ? "" : ` builtinId="${definition.builtinId}"`}/>`,
     );
   }
-  let result = xml;
-  result = replaceCollection(result, "numFmts", "numFmt", numberFormats.join(""));
+  let result = numberFormats.write();
   result = replaceCollection(result, "fonts", "font", fonts.join(""));
   result = replaceCollection(result, "fills", "fill", fills.join(""));
   result = replaceCollection(result, "borders", "border", borders.join(""));
