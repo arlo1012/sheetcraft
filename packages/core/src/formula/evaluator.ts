@@ -597,23 +597,35 @@ export function createWorkbookEvaluator(
     return addresses.sort((a, b) => a.row - b.row || a.column - b.column);
   };
 
-  const valueFor = (targetSheetId: string, address: CellAddress): FormulaValue => {
-    if (!isSheetAddressInBounds(address) || !workbook.sheets.has(targetSheetId))
-      return createFormulaError("REF");
-    const content = contentFor(targetSheetId, address);
-    const spill = spills.get(keyFor(targetSheetId, address));
-    if (!content && spill) return spill.value;
-    if (!content) discoverSpillAt(targetSheetId, address);
-    const discovered = spills.get(keyFor(targetSheetId, address));
-    if (!content && discovered) return discovered.value;
-    if (!content) return null;
+  const memoizedValue = (key: string): FormulaValue => {
+    // A completed formula can return null when it references a blank cell.
+    const cached = memo.get(key);
+    return cached === undefined ? createFormulaError("CYCLE") : cached;
+  };
+
+  const cellValue = (
+    targetSheetId: string,
+    address: CellAddress,
+    content: CellContent | undefined,
+  ): FormulaValue => {
+    if (!content) {
+      if (!workbook.sheets.has(targetSheetId)) return createFormulaError("REF");
+      const key = keyFor(targetSheetId, address);
+      const spill = spills.get(key);
+      if (spill) return spill.value;
+      discoverSpillAt(targetSheetId, address);
+      return spills.get(key)?.value ?? null;
+    }
     if (content.kind === "literal") return content.value;
     if (content.kind === "error") return createFormulaError(content.error.code);
     if (content.kind === "image") return createFormulaError("VALUE");
-    // A completed formula can return null when it references a blank cell.
-    const cached = memo.get(keyFor(targetSheetId, address));
-    return cached === undefined ? createFormulaError("CYCLE") : cached;
+    return memoizedValue(keyFor(targetSheetId, address));
   };
+
+  const valueFor = (targetSheetId: string, address: CellAddress): FormulaValue =>
+    isSheetAddressInBounds(address)
+      ? cellValue(targetSheetId, address, contentFor(targetSheetId, address))
+      : createFormulaError("REF");
 
   const registerSpill = (
     targetSheetId: string,
@@ -1898,9 +1910,10 @@ export function createWorkbookEvaluator(
   const resolve = (targetSheetId: string, target: CellAddress): FormulaValue => {
     if (!isSheetAddressInBounds(target)) return createFormulaError("REF");
     const targetKey = keyFor(targetSheetId, target);
-    if (memo.has(targetKey)) return memo.get(targetKey) ?? null;
+    const resolved = memo.get(targetKey);
+    if (resolved !== undefined) return resolved;
     const source = contentFor(targetSheetId, target);
-    if (source?.kind !== "formula") return valueFor(targetSheetId, target);
+    if (source?.kind !== "formula") return cellValue(targetSheetId, target, source);
     const hydrateCachedFormula = (
       currentSheetId: string,
       address: CellAddress,
@@ -1918,7 +1931,7 @@ export function createWorkbookEvaluator(
       return true;
     };
     if (hydrateCachedFormula(targetSheetId, target, source)) {
-      return valueFor(targetSheetId, target);
+      return memoizedValue(targetKey);
     }
     const simulation = getFormulaAst(source.formula.source);
     if (simulation) {
@@ -1939,7 +1952,8 @@ export function createWorkbookEvaluator(
       const content = contentFor(frame.sheetId, frame.address);
       if (content?.kind !== "formula") continue;
       if (frame.stage === "prepare") {
-        if (hydrateCachedFormula(frame.sheetId, frame.address, content)) continue;
+        if (frameKey !== targetKey && hydrateCachedFormula(frame.sheetId, frame.address, content))
+          continue;
         if (visiting.has(frameKey)) {
           markCircularReference(frameKey);
           continue;
@@ -2008,7 +2022,7 @@ export function createWorkbookEvaluator(
       visiting.delete(frameKey);
       reportEvaluated(frame.sheetId, frame.address, content.formula.source, runtime);
     }
-    return valueFor(targetSheetId, target);
+    return memoizedValue(targetKey);
   };
 
   const compute = (targetSheetId: string, address: CellAddress): FormulaValue => {

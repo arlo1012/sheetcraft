@@ -11,6 +11,25 @@ import {
 } from "../../workbook.js";
 
 describe("sheet formula evaluation", () => {
+  test("checks the session cache once per formula and accepts a cached blank", () => {
+    const workbook = createTestWorkbook();
+    const sheet = getActiveSheet(workbook);
+    const a = { row: 0, column: 0 };
+    const b = { row: 0, column: 1 };
+    setCellContent(sheet, a, { kind: "formula", formula: { source: "=10" } });
+    setCellContent(sheet, b, { kind: "formula", formula: { source: "=A1+2" } });
+    const lookups: string[] = [];
+    const evaluator = createWorkbookEvaluator(workbook, sheet.id, {
+      getCachedFormulaValue: (_, address, source) => {
+        lookups.push(source);
+        return address.column === 0 ? null : undefined;
+      },
+    });
+    expect(evaluator.getComputedValue(b)).toBe(2);
+    expect(evaluator.getComputedValue(a)).toBeNull();
+    expect(lookups).toEqual(["=A1+2", "=10"]);
+  });
+
   test("publishes dependencies once and preserves cached scalar and spill results", () => {
     const workbook = createTestWorkbook();
     const sheet = getActiveSheet(workbook);
