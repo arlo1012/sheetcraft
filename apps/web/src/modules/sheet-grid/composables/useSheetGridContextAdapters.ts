@@ -40,7 +40,7 @@ export type SheetGridContextAdapterProps = {
   readonly tableNames?: readonly string[];
   readonly referenceEditor?: FormulaReferenceEditor | null;
   readonly commentAnchorAddress?: CellAddress;
-  readonly errorCells?: ReadonlySet<string>;
+  readonly errorCells?: Pick<ReadonlySet<string>, "has">;
 };
 
 export type UseSheetGridContextAdaptersOptions = {

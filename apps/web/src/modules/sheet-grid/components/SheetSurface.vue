@@ -97,7 +97,7 @@ const props = withDefaults(
     draftRuns?: readonly CellTextFontRun[];
     sourceRuns?: readonly CellTextFontRun[];
     displayText?: string;
-    errorCells?: ReadonlySet<string>;
+    errorCells?: Pick<ReadonlySet<string>, "has">;
     errorIndicatorColor?: string | null;
     label: string;
     title?: string;

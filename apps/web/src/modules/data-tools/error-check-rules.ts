@@ -117,7 +117,7 @@ export function getSpillObstructingRanges(
   }));
 }
 
-function parseCellKey(cellKey: string): CellAddress {
+export function parseCellKey(cellKey: string): CellAddress {
   const separator = cellKey.indexOf(":");
   return {
     row: Number(cellKey.slice(0, separator)),

@@ -110,14 +110,14 @@ export function useWorkspaceCellErrorBridge(options: WorkspaceCellErrorBridgeOpt
     getMutationDelta: options.getMutationDelta,
   });
   const {
-    errorCells: duplicateErrorCells,
+    gridErrorCells: duplicateErrorCells,
     settings: duplicateCheckSettings,
     ignoredCount: ignoredDuplicateCount,
   } = duplicateErrorChecks;
 
   const activeCellErrorKind = computed(() => {
     const address = options.getActiveAddress();
-    return duplicateErrorChecks.errorKinds.value.get(`${address.row}:${address.column}`);
+    return duplicateErrorChecks.getGridErrorKind(`${address.row}:${address.column}`);
   });
 
   function trimActiveCellErrorSpaces(): void {

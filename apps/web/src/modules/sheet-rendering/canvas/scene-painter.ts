@@ -43,7 +43,7 @@ function clipRect(context: CanvasRenderingContext2D, rect: Rect): void {
 type CellIndicatorOptions = {
   errorIndicator?: string;
   editingCell?: CellAddress;
-  errorCells?: ReadonlySet<string>;
+  errorCells?: { has(key: string): boolean; readonly size?: number };
 };
 
 function paneScroll(layout: SheetViewportLayout, id: FrozenPaneId) {
@@ -67,7 +67,7 @@ function paintPaneCellIndicators(
   paneId: FrozenPaneId,
   options: CellIndicatorOptions,
 ): void {
-  if (options.errorCells?.size) {
+  if (options.errorCells && options.errorCells.size !== 0) {
     context.fillStyle = options.errorIndicator ?? "#008a00";
     for (const cell of cells) {
       if (
@@ -172,7 +172,7 @@ export function paintSheetScene(
     skipBackground?: boolean;
     editingCell?: CellAddress;
     editingTextWidth?: number;
-    errorCells?: ReadonlySet<string>;
+    errorCells?: CellIndicatorOptions["errorCells"];
     imageUrls?: ReadonlyMap<string, string>;
     imageTheme?: WorkbookTheme;
     images: CanvasImageCache;

@@ -5,7 +5,15 @@ import {
   type SheetEvaluator,
   type Workbook,
 } from "@sheetcraft/core/workbook";
-import { collectSheetErrorIssues, type ErrorCheckIssue } from "./error-check-rules";
+import type { ErrorCheckSettings } from "./duplicate-error-preferences";
+import {
+  collectSheetErrorIssues,
+  ERROR_CHECK_KIND_TO_SETTING,
+  parseCellKey,
+  pickPrimaryErrorCheckKind,
+  type ErrorCheckIssue,
+  type ErrorCheckKind,
+} from "./error-check-rules";
 
 export type ReadErrorCheckMutationDelta = (
   sheetId: string,
@@ -38,6 +46,40 @@ function supportsLocalDiagnostics(
     !sheet.tables?.length &&
     !includeEmptyReferences
   );
+}
+
+/**
+ * Large sheets share the same rules between the active cell and visible canvas
+ * cells. Keep only a bounded set of results for this display revision.
+ */
+export function createGridErrorLookup(
+  workbook: Workbook,
+  sheet: Sheet,
+  getEvaluator: () => SheetEvaluator,
+  settings: ErrorCheckSettings,
+) {
+  if (
+    sheet.cells.size <= MAX_INCREMENTAL_ADDRESSES ||
+    !supportsLocalDiagnostics(workbook, sheet, settings.formulaRefersToEmpty)
+  )
+    return;
+
+  const evaluator = getEvaluator();
+  const seen = new Map<string, ErrorCheckKind | undefined>();
+  function get(key: string) {
+    if (!settings.enabled) return;
+    if (seen.has(key)) return seen.get(key);
+    if (!sheet.cells.has(key)) return;
+    const issues = collectSheetErrorIssues(workbook, sheet, evaluator, {
+      addresses: [parseCellKey(key)],
+      includeEmptyReferences: false,
+    }).filter(({ kind }) => settings[ERROR_CHECK_KIND_TO_SETTING[kind]]);
+    const kind = issues.length ? pickPrimaryErrorCheckKind(issues) : undefined;
+    if (seen.size >= MAX_INCREMENTAL_ADDRESSES) seen.clear();
+    seen.set(key, kind);
+    return kind;
+  }
+  return { get, has: (key: string) => get(key) !== undefined };
 }
 
 function groupIssues(issues: readonly ErrorCheckIssue[]): Map<string, ErrorCheckIssue[]> {

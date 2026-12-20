@@ -1,5 +1,5 @@
 import { ref } from "vue";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSetCellContentCommand } from "@sheetcraft/core/commands";
 import { createWorkbookCalculationSession } from "@sheetcraft/core/formula";
 import {
@@ -18,6 +18,7 @@ import {
   type CellAddress,
   type SheetEvaluator,
 } from "@sheetcraft/core/workbook";
+import { DUPLICATE_ERROR_CHECKS_STORAGE_KEY } from "../../../../modules/data-tools/duplicate-error-preferences";
 import type { ReadErrorCheckMutationDelta } from "../../../../modules/data-tools/error-check-index";
 import { useDuplicateErrorChecks } from "../../../../modules/data-tools/useDuplicateErrorChecks";
 
@@ -55,6 +56,106 @@ function fixture() {
 }
 
 describe("incremental background error checks", () => {
+  afterEach(() => localStorage.removeItem(DUPLICATE_ERROR_CHECKS_STORAGE_KEY));
+
+  test("the grid checks only requested addresses and shares results with the active cell", () => {
+    const f = fixture();
+    for (let row = 0; row < 5_000; row++) {
+      f.formula(row, 0, "=1");
+    }
+    setCellValue(f.sheet, at(4_999, 3), " 72 ");
+    const reads = vi.spyOn(f.sheet.cells, Symbol.iterator);
+    const getComputedValue = vi.fn(() => 1);
+    const checks = useDuplicateErrorChecks({
+      ...f.options,
+      getEvaluator: () => ({ getComputedValue }) as SheetEvaluator,
+    });
+    expect(checks.ignoredCount.value).toBe(0);
+    const first = checks.gridErrorCells.value;
+    expect(first.has("0:0")).toBe(false);
+    expect(checks.getGridErrorKind("0:0")).toBeUndefined();
+    expect(getComputedValue).toHaveBeenCalledTimes(1);
+    expect(first.has("4999:3")).toBe(true);
+    expect(checks.getGridErrorKind("4999:3")).toBe("number-stored-as-text");
+    expect(first.has("5000:3")).toBe(false);
+    expect(reads).not.toHaveBeenCalled();
+
+    f.calculationRevision.value++;
+    expect(checks.gridErrorCells.value).not.toBe(first);
+    expect(checks.getGridErrorKind("0:0")).toBeUndefined();
+    expect(getComputedValue).toHaveBeenCalledTimes(2);
+    // Going past the cache limit evicts the original entry without a sheet scan.
+    for (let row = 1; row < 5_000; row++) checks.getGridErrorKind(`${row}:0`);
+    getComputedValue.mockClear();
+    expect(checks.getGridErrorKind("0:0")).toBeUndefined();
+    expect(getComputedValue).toHaveBeenCalledTimes(1);
+    checks.applySettings({ ...checks.settings.value, numberStoredAsText: false });
+    expect(checks.getGridErrorKind("4999:3")).toBe("leading-trailing-spaces");
+    checks.setEnabled(false);
+    expect(checks.gridErrorCells.value.has("4999:3")).toBe(false);
+    checks.setEnabled(true);
+    setCellValue(f.sheet, at(4_999, 3), 72);
+    f.change([at(4_999, 3)]);
+    expect(checks.gridErrorCells.value.has("4999:3")).toBe(false);
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  test("grid warnings agree with the full scan and invalidate stale exceptions off screen", () => {
+    const f = fixture();
+    for (let row = 0; row < 5_000; row++) setCellValue(f.sheet, at(row, 0), row);
+    const target = at(4_999, 0);
+    setCellValue(f.sheet, target, " 52 ");
+    f.formula(0, 1, "=A1/0");
+    f.formula(1, 1, "=SUM(A1:A3)");
+    const keys = ["0:1", "1:1", "4999:0", "5:0"];
+    const seen = keys.map((key) => f.checks.getGridErrorKind(key));
+    expect(seen).toEqual(keys.map((key) => f.checks.errorKinds.value.get(key)));
+    expect(seen[0]).toBe("formula-error");
+    expect(seen[3]).toBeUndefined();
+    f.checks.ignoreCell(target);
+    expect(f.checks.ignoredCount.value).toBe(1);
+    expect(f.checks.gridErrorCells.value.has("4999:0")).toBe(false);
+
+    f.checks.setEnabled(false);
+    setCellValue(f.sheet, target, 52);
+    f.change([target]);
+    expect(f.checks.ignoredCount.value).toBe(0);
+    setCellValue(f.sheet, target, " 52 ");
+    f.change([target]);
+    f.checks.setEnabled(true);
+    expect(f.checks.gridErrorCells.value.has("4999:0")).toBe(true);
+    expect(f.checks.getGridErrorKind("4999:0")).toBe("number-stored-as-text");
+  });
+
+  test("switches between on-demand and whole-sheet checks as restrictions change", () => {
+    const f = fixture();
+    for (let row = 0; row < 5_000; row++) setCellValue(f.sheet, at(row, 0), row);
+    const end = at(4_999, 0);
+    setCellValue(f.sheet, end, 0);
+    const reads = vi.spyOn(f.sheet.cells, Symbol.iterator);
+    expect(f.checks.gridErrorCells.value.has("4999:0")).toBe(false);
+    expect(reads).not.toHaveBeenCalled();
+
+    f.sheet.duplicateRules = [{ id: "unique", kind: "reject", range: { start: at(0, 0), end } }];
+    f.change([], []);
+    expect(f.checks.getGridErrorKind("0:0")).toBe("duplicate");
+    expect(f.checks.gridErrorCells.value.has("4999:0")).toBe(true);
+    expect(reads).toHaveBeenCalled();
+    reads.mockClear();
+
+    f.sheet.duplicateRules = [];
+    f.change([], []);
+    expect(f.checks.gridErrorCells.value.has("0:0")).toBe(false);
+    expect(f.checks.getGridErrorKind("4999:0")).toBeUndefined();
+    expect(reads).not.toHaveBeenCalled();
+
+    f.workbook.calculation.mode = "manual";
+    f.formula(0, 1, "=1/0");
+    f.change([at(0, 1)]);
+    expect(f.checks.getGridErrorKind("0:1")).toBe("formula-error");
+    expect(reads).toHaveBeenCalled();
+  });
+
   test("reuses diagnostics for a filter only with a complete calculation report", () => {
     const f = fixture();
     f.formula(0, 0, "=1/0");

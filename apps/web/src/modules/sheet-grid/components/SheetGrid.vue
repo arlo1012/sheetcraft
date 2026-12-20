@@ -206,7 +206,7 @@ const props = withDefaults(
     dateSystem?: ExcelDateSystem;
     /** Resolved for the active cell by the Web data-tools adapter. */
     validationInfo?: ActiveCellValidationInfo;
-    errorCells?: ReadonlySet<string>;
+    errorCells?: Pick<ReadonlySet<string>, "has">;
     activeCellError?: CellErrorDescription;
     inputError?: { address: CellAddress; title: string; message: string };
     errorIndicatorColor?: string | null;

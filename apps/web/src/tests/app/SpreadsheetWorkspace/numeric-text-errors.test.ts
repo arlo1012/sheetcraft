@@ -81,6 +81,37 @@ describe("numeric text cell errors", () => {
     expect(grid.props("errorCells")).toEqual(new Set(["0:0"]));
   });
 
+  test("ignore all includes unvisited cells of the same kind on large sheets", async () => {
+    const { grid, sheet, enter } = await setup();
+    for (let row = 1; row < 5_000; row++) {
+      setCellContent(sheet, { row, column: 0 }, { kind: "literal", value: row });
+    }
+    setCellContent(sheet, { row: 4_999, column: 1 }, { kind: "literal", value: "007" });
+    setCellContent(
+      sheet,
+      { row: 4_999, column: 2 },
+      { kind: "formula", formula: { source: "=1/0" } },
+    );
+    await enter("'0012");
+    const trigger = "[data-sheet-cell-error-trigger]";
+    expect(grid.get(trigger).attributes("aria-label")).toBe("Numbers stored as text");
+    await grid.get(trigger).trigger("click");
+    await new DOMWrapper(document.body)
+      .get('[data-sheet-cell-error-action="ignore-all"]')
+      .trigger("click");
+    await flushPromises();
+
+    expect(grid.find(trigger).exists()).toBe(false);
+    const errors = grid.props("errorCells")!;
+    expect(errors.has("0:0")).toBe(false);
+    expect(errors.has("4999:1")).toBe(false);
+    expect(errors.has("4999:2")).toBe(true);
+    expect(getCellContent(sheet, { row: 4_999, column: 1 })).toEqual({
+      kind: "literal",
+      value: "007",
+    });
+  });
+
   test("distinguishes numeric text from actual numbers and ordinary text", async () => {
     const { grid, enter } = await setup();
     await enter("'0012");
