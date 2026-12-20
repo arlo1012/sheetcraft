@@ -297,6 +297,40 @@ test("cancelling a queued install retires its staged worker without writing cons
   expect(localStorage.getItem(storageKey)).toBeNull();
 });
 
+test("a committed upgrade switches scanners before the lock promise settles", async () => {
+  localStorage.setItem(storageKey, JSON.stringify(release));
+  const { extension } = mountExtension();
+  const original = scanner();
+  const replacement = scanner();
+  check.mockResolvedValueOnce(release).mockResolvedValueOnce(update);
+  start.mockResolvedValueOnce(original).mockResolvedValueOnce(replacement);
+  await extension.enable();
+  await extension.check();
+
+  const committed = deferred<void>();
+  const finish = deferred<void>();
+  vi.stubGlobal("navigator", {
+    locks: {
+      async request(_key: string, _options: LockOptions, commit: () => void) {
+        commit();
+        committed.resolve();
+        await finish.promise;
+      },
+    },
+  });
+
+  const installing = extension.install();
+  await committed.promise;
+  extension.cancel();
+  finish.resolve();
+  await installing;
+  expect(localStorage.getItem(storageKey)).toBe(JSON.stringify(update));
+  expect(extension.installed.value).toEqual(update);
+  expect(extension.scanner.value).toBe(replacement);
+  expect(original.stop).toHaveBeenCalledOnce();
+  expect(replacement.stop).not.toHaveBeenCalled();
+});
+
 test("a denied lock never retries an unguarded write", async () => {
   localStorage.setItem(storageKey, JSON.stringify(release));
   const { extension } = mountExtension();

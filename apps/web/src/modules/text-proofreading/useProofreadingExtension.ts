@@ -65,14 +65,12 @@ export function useProofreadingExtension() {
     syncInstalled();
   }
 
-  function writeInstalled(signal: AbortSignal, release?: Installed) {
+  function commitInstalled(signal: AbortSignal, commit: (storage: Storage) => void) {
     return withLocalStorageLock(storageKey, signal, () => {
       const { storage, changed } = syncInstalled();
       if (changed) return;
       if (!storage) throw new Error("storage-unavailable");
-      if (release) storage.setItem(storageKey, JSON.stringify(release));
-      else storage.removeItem(storageKey);
-      installed.value = release;
+      commit(storage);
     });
   }
 
@@ -87,7 +85,10 @@ export function useProofreadingExtension() {
     let staged: ProofreadingScanner | undefined;
     try {
       if (action === "uninstall") {
-        await writeInstalled(signal);
+        await commitInstalled(signal, (storage) => {
+          storage.removeItem(storageKey);
+          installed.value = undefined;
+        });
         return;
       }
       const releases = await import("./proofreading-release");
@@ -110,17 +111,27 @@ export function useProofreadingExtension() {
       }
       if (!stored.storage) throw new Error("storage-unavailable");
       staged = await releases.startProofreadingRelease(release, signal);
-      if (action === "install") {
-        const { version, sha256 } = release;
-        await writeInstalled(signal, { version, sha256 });
+      function activate() {
+        const previous = scanner.value;
+        scanner.value = staged;
+        staged = undefined;
+        candidate.value = undefined;
+        previous?.stop();
       }
-      signal.throwIfAborted();
-      if (syncInstalled().changed) return;
-      const previous = scanner.value;
-      scanner.value = staged;
-      staged = undefined;
-      candidate.value = undefined;
-      previous?.stop();
+
+      if (action === "install") {
+        const accepted = { version: release.version, sha256: release.sha256 };
+        await commitInstalled(signal, (storage) => {
+          // The dialog can close before the lock promise settles. Transfer
+          // ownership of the staged worker in the same turn as consent.
+          storage.setItem(storageKey, JSON.stringify(accepted));
+          installed.value = accepted;
+          activate();
+        });
+      } else {
+        signal.throwIfAborted();
+        if (!syncInstalled().changed) activate();
+      }
     } catch {
       if (!signal.aborted) failed.value = true;
     } finally {
