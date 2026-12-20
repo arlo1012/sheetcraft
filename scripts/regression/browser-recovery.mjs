@@ -93,14 +93,12 @@ function click(tab, selector) {
   );
 }
 
-// Both sources can describe a conflict. Check the action's own message too.
-function conflictVisible(autosave) {
+function conflictVisible() {
   const notice = document.querySelector('[data-workbook-file="feedback"]');
-  const label = autosave
-    ? /^(自动保存已暂停|Autosave paused)$/
-    : /^(文件操作失败|File operation failed)$/;
   return (
-    label.test(notice?.textContent.trim()) &&
+    notice?.checkVisibility({ visibilityProperty: true }) &&
+    notice.dataset.saveStatus === "error" &&
+    /^(版本冲突|Version conflict)$/.test(notice.textContent.trim()) &&
     /其他标签页|another tab/i.test(notice.getAttribute("aria-label"))
   );
 }
@@ -108,7 +106,7 @@ function conflictVisible(autosave) {
 export async function exerciseConcurrentRecovery(browser, url, report, trackPage) {
   const recover = '[data-workbook-file="recover"]';
   const menu = '[data-workbook-file="menu"]';
-  const conflict = `(${conflictVisible})(false)`;
+  const conflict = `(${conflictVisible})()`;
   const read = (tab) => tab.evaluate(`(${readGrid})()`);
   const current = (tab, damage = false) => tab.evaluate(`(${storedCopy})(${damage})`);
   const focus = (tab) => {
@@ -255,7 +253,7 @@ export async function exerciseConcurrentRecovery(browser, url, report, trackPage
 
   report.steps.push("SR-29: retain the unsaved edit in the stale tab");
   await edit(editor, "345");
-  await until(editor, `(${conflictVisible})(true)`);
+  await until(editor, conflict);
   await selectA1(editor);
   const retained = await read(editor);
   checkCell(retained, "A1", "345", "345");
