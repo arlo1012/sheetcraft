@@ -136,7 +136,11 @@ export function ordinaryColumnChartSource(
 
   if (chart.source !== undefined) {
     const src = chart.source;
-    const data = getSheetChartData(sheet, chart, evaluator, (id) => sheetById.get(id));
+    // Keep explicit native vectors aligned to the referenced cells. Their
+    // existing checks below still reject unsupported manual hides.
+    const data = getSheetChartData(sheet, { ...chart, showHidden: true }, evaluator, (id) =>
+      sheetById.get(id),
+    );
     if (
       data.diagnostics?.some(
         (entry) => entry.code === "broken-reference" || entry.code === "length-mismatch",
@@ -236,20 +240,23 @@ export function ordinaryColumnChartSource(
     { length: range.end.column - firstColumn + 1 },
     (_, index) => firstColumn + index,
   );
-  // Compact visible cells cannot be represented by this contiguous native range.
+  const byColumns = chart.seriesBy === "columns";
+  // WPS keeps full references for column charts and packs the visible data rows
+  // into both caches. Hidden series, columns and headers need separate evidence.
+  const canCompactRows =
+    chart.type === "column" &&
+    byColumns &&
+    chart.headerRow &&
+    chart.headerColumn &&
+    !sheet.hiddenRows?.has(range.start.row);
   if (
     !chart.showHidden &&
-    (Array.from(
-      { length: range.end.row - range.start.row + 1 },
-      (_, i) => range.start.row + i,
-    ).some((row) => sheet.hiddenRows?.has(row)) ||
-      Array.from(
-        { length: range.end.column - range.start.column + 1 },
-        (_, i) => range.start.column + i,
-      ).some((column) => sheet.hiddenColumns?.has(column)))
+    ((!canCompactRows &&
+      (sheet.hiddenRows?.has(range.start.row) || rows.some((row) => sheet.hiddenRows?.has(row)))) ||
+      sheet.hiddenColumns?.has(range.start.column) ||
+      columns.some((column) => sheet.hiddenColumns?.has(column)))
   )
     return;
-  const byColumns = chart.seriesBy === "columns";
   const allValueRanges = byColumns
     ? columns.map((column) => ({
         start: { row: firstRow, column },
@@ -305,7 +312,11 @@ export function ordinaryColumnChartSource(
     })
   )
     return;
-  const data = getSheetChartData(sheet, chart, evaluator);
+  const data = getSheetChartData(
+    sheet,
+    canCompactRows ? chart : { ...chart, showHidden: true },
+    evaluator,
+  );
   if (!data.series.length) return;
   const isScatter = chart.type === "scatter";
   const expectedSeriesCount = isScatter
@@ -327,7 +338,8 @@ export function ordinaryColumnChartSource(
     return;
   }
   if (
-    data.categories.length !== (byColumns ? rows.length : columns.length) ||
+    !data.categories.length ||
+    (!canCompactRows && data.categories.length !== (byColumns ? rows.length : columns.length)) ||
     !data.series.some((series) => series.values.some((value) => value !== null)) ||
     [...data.categories, ...data.series.map((series) => series.name)].some(
       (value) => value.length > 32767 || !validXmlText(value),

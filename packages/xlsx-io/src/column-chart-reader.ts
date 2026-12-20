@@ -68,6 +68,7 @@ function numericCacheMatches(
     cache.length === expected.length &&
     cache.every((value, index) => {
       if (value === expected[index]) return true;
+      if (!allowTextZero || labels || expected[index] !== null || value !== 0) return false;
       // Observed WPS saves ordinary nonnumeric text as 0 in numCache. Recover
       // Core's missing point from the literal worksheet source, with a warning.
       // WPS also retains an exact empty literal string's source identity while
@@ -79,10 +80,6 @@ function numericCacheMatches(
         column: span.start.column + (span.start.row === span.end.row ? index : 0),
       });
       if (
-        allowTextZero &&
-        !labels &&
-        expected[index] === null &&
-        value === 0 &&
         cell?.kind === "literal" &&
         typeof cell.value === "string" &&
         (cell.value === "" || (cell.value.trim() !== "" && !Number.isFinite(Number(cell.value))))
@@ -397,6 +394,7 @@ function recoverSource(
   sheet: Sheet,
   series: readonly XmlNode[],
   base: Omit<SheetChart, "range" | "headerRow" | "headerColumn" | "seriesBy">,
+  categoryCount: number | undefined,
 ): { chart: SheetChart; normalized: boolean } {
   const values = series.map((item) => {
     only(single(item, "val"), ["numRef"]);
@@ -430,8 +428,18 @@ function recoverSource(
               end: block.end,
             },
           });
-          const source = ordinaryColumnChartSource(workbook, sheet, chart);
+          let source = ordinaryColumnChartSource(workbook, sheet, chart);
           if (!source || source.valueRanges.length !== series.length) continue;
+          const fullCount =
+            seriesBy === "columns"
+              ? block.end.row - block.start.row + 1
+              : block.end.column - block.start.column + 1;
+          if (source.data.categories.length < fullCount && categoryCount === fullCount) {
+            // Also accept a producer that saved every point, provided every
+            // cache matches the full range. Keep the chart's visibility setting.
+            source = ordinaryColumnChartSource(workbook, sheet, { ...chart, showHidden: true });
+            if (!source) continue;
+          }
           let matches = true;
           let normalized = false;
           for (const [index, item] of series.entries()) {
@@ -446,7 +454,7 @@ function recoverSource(
               source.valueRanges[index]!,
               sheet,
               chart.labels,
-              chart.type === "column",
+              chart.type === "column" && source.data.categories.length === fullCount,
             );
             if (!numeric.matches) {
               matches = false;
@@ -863,7 +871,7 @@ export function readXlsxColumnCharts(
         recovered = recoverScatterSource(workbook, sheet, orderedSeriesNodes, base);
       } else {
         try {
-          recovered = recoverSource(workbook, sheet, orderedSeriesNodes, base);
+          recovered = recoverSource(workbook, sheet, orderedSeriesNodes, base, categoryCount);
         } catch (err) {
           if (["column", "bar", "line", "area", "radar", "combo"].includes(chartType)) {
             recovered = recoverExplicitSource(workbook, sheet, orderedSeriesNodes, base);
