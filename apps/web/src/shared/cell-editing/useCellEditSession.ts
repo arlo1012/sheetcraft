@@ -297,6 +297,7 @@ export function useCellEditSession(options: {
   type TypingFontAffinity = { caret: number; surface: CellEditSurface; style?: CellTextRunStyle };
   type DraftSnapshot = CellTextDocument & {
     selection: CellEditSelection;
+    pasted: boolean;
     typingFontAffinity?: TypingFontAffinity;
   };
   type DraftEdit = CellTextDocument & { typingFontAffinity?: TypingFontAffinity };
@@ -367,6 +368,7 @@ export function useCellEditSession(options: {
   function snapshot(): DraftSnapshot {
     return {
       text: mutableState.draft,
+      pasted: pastedDraft,
       ...(mutableState.draftFontRuns
         ? { fontRuns: cloneCellTextFontRuns(mutableState.draftFontRuns) }
         : {}),
@@ -385,7 +387,7 @@ export function useCellEditSession(options: {
     };
   }
 
-  function applyDocument(document: CellTextDocument, record = true): void {
+  function applyDocument(document: CellTextDocument, record = true): boolean {
     const normalizedRuns = normalizeCellTextFontRuns(document.text, document.fontRuns);
     // Formula source has no character-font metadata; escaped literals still do.
     const fontRuns =
@@ -394,7 +396,7 @@ export function useCellEditSession(options: {
       document.text === mutableState.draft &&
       areCellTextFontRunsEqual(fontRuns, mutableState.draftFontRuns)
     )
-      return;
+      return false;
     if (record && !mutableState.composing) {
       undoDrafts.push(snapshot());
       if (undoDrafts.length > 200) undoDrafts.shift();
@@ -409,6 +411,7 @@ export function useCellEditSession(options: {
       mutableState.selection.end,
       mutableState.selection.direction,
     );
+    return true;
   }
 
   function editedDocument(
@@ -454,8 +457,8 @@ export function useCellEditSession(options: {
     return replaceCellTextByDiff(before, value);
   }
 
-  function applyDraftEdit(document: DraftEdit): void {
-    applyDocument(document);
+  function applyDraftEdit(document: DraftEdit, pasted: boolean): void {
+    if (applyDocument(document) && pasted) pastedDraft = true;
     typingFontAffinity = undefined;
     if (document.typingFontAffinity) {
       setCaret(document.typingFontAffinity.caret);
@@ -543,13 +546,8 @@ export function useCellEditSession(options: {
   function setDraft(value: string): void {
     if (!mutableState.active) return;
     const before = compositionStart ?? pendingInput ?? snapshot();
-    applyDraftEdit(
-      editedDocument(
-        before,
-        value,
-        mutableState.composing ? compositionPlain : pendingInputPlain || nextInputPlain,
-      ),
-    );
+    const pasted = mutableState.composing ? compositionPlain : pendingInputPlain || nextInputPlain;
+    applyDraftEdit(editedDocument(before, value, pasted), pasted);
     pendingInput = undefined;
     pendingInputPlain = false;
     nextInputPlain = false;
@@ -641,7 +639,8 @@ export function useCellEditSession(options: {
       caret += inputPrefix;
       text = input;
     }
-    applyDocument({ text, fontRuns });
+    if (applyDocument({ text, fontRuns }) && (pendingInputPlain || nextInputPlain))
+      pastedDraft = true;
     setCaret(caret);
     typingFontAffinity = replacementOptions.preserveTypingFont
       ? {
@@ -674,6 +673,7 @@ export function useCellEditSession(options: {
     if (!previous) return false;
     to.push(snapshot());
     applyDocument(previous, false);
+    pastedDraft = previous.pasted;
     typingFontAffinity =
       previous.typingFontAffinity?.surface === mutableState.surface
         ? {
@@ -686,6 +686,8 @@ export function useCellEditSession(options: {
         : undefined;
     setSelection(previous.selection.start, previous.selection.end, previous.selection.direction);
     pendingInput = undefined;
+    pendingInputPlain = false;
+    nextInputPlain = false;
     return true;
   }
   function undoDraft(): boolean {
@@ -696,10 +698,7 @@ export function useCellEditSession(options: {
   }
 
   function markPasted(): void {
-    if (mutableState.active) {
-      pastedDraft = true;
-      nextInputPlain = true;
-    }
+    if (mutableState.active) nextInputPlain = true;
   }
 
   function setSelection(
@@ -874,8 +873,9 @@ export function useCellEditSession(options: {
     mutableState.draft = before.text;
     mutableState.draftFontRuns = cloneCellTextFontRuns(before.fontRuns);
     mutableState.selection = { ...before.selection };
+    pastedDraft = before.pasted;
     typingFontAffinity = before.typingFontAffinity ? { ...before.typingFontAffinity } : undefined;
-    applyDraftEdit(document);
+    applyDraftEdit(document, compositionPlain);
     compositionStart = undefined;
     compositionPlain = false;
     if (!document.typingFontAffinity) {

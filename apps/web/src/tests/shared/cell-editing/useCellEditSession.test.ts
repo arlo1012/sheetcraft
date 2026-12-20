@@ -4,6 +4,26 @@ import { useCellEditSession } from "../../../shared/cell-editing/useCellEditSess
 const firstTarget = { sheetId: "sheet-a", address: { row: 2, column: 3 } };
 
 describe("useCellEditSession", () => {
+  test.each([false, true])("draft history restores the input origin with redo=%s", (redo) => {
+    const commits: unknown[] = [];
+    const session = useCellEditSession({
+      onCommit: (payload) => {
+        commits.push(payload);
+      },
+    });
+    session.begin({ ...firstTarget, input: "" }, { surface: "grid", mode: "replace" });
+    session.setDraft("2026-12-20");
+    session.markPasted();
+    session.setDraft("pasted");
+    expect(session.undoDraft()).toBe(true);
+    if (redo) expect(session.redoDraft()).toBe(true);
+    expect(session.finish()).toBe(true);
+    expect(commits).toEqual([
+      redo
+        ? { ...firstTarget, input: "pasted", inputOrigin: "paste" }
+        : { ...firstTarget, input: "2026-12-20" },
+    ]);
+  });
   test("native paste origin survives surface changes and rejected commits but resets after success", () => {
     const commits: unknown[] = [];
     let accepted = false;
