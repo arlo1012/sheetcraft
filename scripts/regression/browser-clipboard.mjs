@@ -127,4 +127,23 @@ export async function exerciseClipboard(send, url, report) {
   checkCell(await read(), "E4", "中英");
   await click("D5");
   checkCell(await read(), "D5", "11");
+
+  report.steps.push("Reject oversized TSV with a visible limit and no undo entry");
+  await click("F5");
+  const limitVisible = () => evaluate('document.body.innerText.includes("100,000")');
+  assert.equal(await limitVisible(), false);
+  assert.equal(
+    await evaluate(
+      `(${dispatchClipboard})("paste", [["text/plain", "7\\n".repeat(150000)]]).handled`,
+    ),
+    true,
+  );
+  await settled();
+  assert.equal(await limitVisible(), true);
+  checkCell(await read(), "F5", "");
+  await press(send, "z", 2);
+  await click("D5");
+  checkCell(await read(), "D5", "");
+  await press(send, "y", 2);
+  checkCell(await read(), "D5", "11");
 }

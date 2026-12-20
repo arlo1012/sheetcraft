@@ -106,15 +106,18 @@ async function restoreFirstVersion() {
 export async function exerciseGrid(send, url, report) {
   let grid;
   const log = (step) => report.steps.push(step);
-  async function read() {
+  async function evaluate(expression) {
     const { result, exceptionDetails } = await send("Runtime.evaluate", {
-      expression: `(${readGrid})()`,
+      expression,
       returnByValue: true,
     });
     if (exceptionDetails)
       throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-    report.lastState = result.value;
     return result.value;
+  }
+  async function read() {
+    report.lastState = await evaluate(`(${readGrid})()`);
+    return report.lastState;
   }
 
   async function open(reload) {
@@ -126,14 +129,18 @@ export async function exerciseGrid(send, url, report) {
     grid = state.grid;
   }
 
+  async function clickAt(x, y) {
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    }
+  }
+
   // This scenario uses only single-letter columns in a default, unscrolled sheet.
   async function click(cell, input, display) {
     log(`Click ${cell}`);
     const x = grid.x + (cell.charCodeAt(0) - 65 + 0.5) * grid.w;
     const y = grid.y + (Number(cell.slice(1)) - 0.5) * grid.h;
-    for (const type of ["mousePressed", "mouseReleased"]) {
-      await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
-    }
+    await clickAt(x, y);
     checkCell(await read(), cell, input, display);
   }
 
@@ -217,6 +224,31 @@ export async function exerciseGrid(send, url, report) {
   await press(send, "Tab");
   checkCell(await read(), "G4", "");
   await click("F4", "a\nb");
+
+  log("Finish grid composition after clicking the formula bar");
+  await click("A3", "");
+  await press(send, "p");
+  await send("Input.imeSetComposition", { text: "zhong", selectionStart: 5, selectionEnd: 5 });
+  const target = await evaluate(`(() => {
+    const r = document.querySelector("[data-formula-input]").getBoundingClientRect();
+    return { x: r.x + 20, y: r.y + r.height / 2 };
+  })()`);
+  await clickAt(target.x, target.y);
+  await send("Input.insertText", { text: "中文" });
+  assert.equal((await read()).input, "p中文");
+  assert.deepEqual(
+    await evaluate(`(() => {
+    const e = document.activeElement;
+    return [e.matches("[data-formula-input]"), e.selectionStart, e.selectionEnd];
+  })()`),
+    [true, 3, 3],
+  );
+  await history("z");
+  assert.equal((await read()).input, "p");
+  await history("y");
+  assert.equal((await read()).input, "p中文");
+  await press(send, "Enter");
+  await click("A3", "p中文", "p中文");
   await waitForGrid(read, "saved", true);
 
   log("Restore the first saved version from the File menu");

@@ -15,6 +15,7 @@ node scripts/regression/browser.mjs
 - 按 [SR-22](../../docs/testing/sheet-runtime.md#enter-提交回归) 点击 J1 并键入 5，用浏览器原生 Enter 提交。检查 J2 的编辑态、未提交文本、公式栏原文和 `ISBLANK`。再给 J2 填入 `keep`，改写 J1，验证下一格和撤销、重做。另测 Alt+Enter 换行和 Tab 移动。
 - 用 Enter 逐格录入 SR-03 的数据，核对 A2 留空、D1 计算结果 30 → 59 → 28、撤销和重做、自动保存与刷新重开。B1 和 C1 分别录入，原清单中同时覆盖两格的操作仍需单独验收。
 - 在“文件 → 本地历史版本”中恢复首次保存的版本，确认 J1 回到 5，J2、A1 和 D1 均为空。整个过程使用独立的临时浏览器配置。
+- 在网格里键入 `p`，用 Chromium 组合输入接口发送 `zhong`，候选尚未提交时用鼠标点击公式栏。确认 `中文` 后检查 `p中文`、光标位置、一次撤销与重做以及回车后的值。此项不覆盖真实输入法的候选窗口。
 - 在同一配置中继续[多标签页恢复回归](browser-recovery.mjs)。一页选中历史版本后，另一页把 A1 改成 728 并等待保存。旧页分别尝试恢复、导入原 JSON、新建空白工作簿和自动保存 345。逐项用新标签页重开，确认 A1 仍为 728、修订号不变，旧页的 345 仍可读。
 - 仅在该临时配置内，保留修订号并把当前快照换成测试用的损坏数据。一页打开重置确认，另一页用备份修复。旧页确认重置时必须提示版本冲突并收起“放弃并新建”入口。重开后仍是修复版本。报告的 `recovery` 字段记录原始、保存、修复三次修订号和两边的值。
 - 另开两页，预览 CSV 并选中“替换工作簿”，以及预览[带图片的 WPS 样本](../../packages/xlsx-io/src/tests/images/fixtures/b2-wps-desktop-untouched.xlsx)。另一页保存 728 后再确认两个导入。分别检查对话框提示和重开的 A1、修订号。图片库中应有一份 756 字节的图片和一条待确认标记。完成损坏副本修复后，在新页重新导入同一 XLSX。再开一页，验证 12 个浮动图片对象共享一个资源，且标记已经清除。`imports` 记录两次冲突后的值、资源大小、待确认数和重试后结果。脚本把文件字节交给浏览器的文件输入框，未操作桌面软件。
@@ -43,7 +44,7 @@ node scripts/regression/browser.mjs --benchmark formula --small --batch
 node scripts/regression/browser.mjs --benchmark ledger --batch --cpu-slowdown 2
 ```
 
-剪贴板场景在临时页面中用 `ClipboardEvent` 和 `DataTransfer` 检查公式、TSV 和撤销重做。脚本禁用系统剪贴板访问。Excel 和 WPS 的跨应用粘贴另行验收。
+剪贴板场景在临时页面中用 `ClipboardEvent` 和 `DataTransfer` 检查公式、TSV 和撤销重做。粘贴单列 15 万行时检查页面显示 10 万格上限、目标格不变，下一次撤销仍作用于之前成功的粘贴。脚本禁用系统剪贴板访问。Excel 和 WPS 的跨应用粘贴另行验收。
 
 可选 `--cpu-slowdown 2` 至 `6` 对本次独立 Chromium 页指定整数倍 CPU 限速。报告会写入 `environment.cpuSlowdownFactor`，默认输出在 `test-results/performance/cpu-2x/` 等独立目录。该设置用于查找耗时明显放大的操作。主机内存、磁盘、图形和处理器数量仍按实机记录，结果不能用于四核、8 GB、集显办公机的正式验收。
 
