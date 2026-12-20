@@ -102,10 +102,10 @@ async function setupImport() {
   wrappers.push(wrapper);
   await persistence.ready;
 
-  const candidate = workbookWithImages("candidate", ["shared", "new", "duplicate-new"]);
+  const candidate = workbookWithImages("candidate", ["new", "shared", "duplicate-new"]);
   const images = [
-    { id: "shared", bytes: actualPng },
     { id: "new", bytes: newPng },
+    { id: "shared", bytes: actualPng },
     { id: "duplicate-new", bytes: newPng },
     { id: "unused", bytes: unreferencedPng },
   ].map(({ id, bytes }) => ({
@@ -187,6 +187,21 @@ test("does not reuse an unreadable local record even when its bytes match the im
   expect(f.workbookId()).toBe("original");
   expect(await f.assetStore.get(f.shared.id)).toBe(damaged);
   expect(await f.assetStore.get(f.newId)).toBeUndefined();
+});
+
+test("leaves the full batch untouched when an existing ID contains different valid bytes", async () => {
+  const f = await setupImport();
+  const conflicting = { ...f.shared, blob: new Blob([newPng], { type: "image/png" }) };
+  await f.assetStore.put(conflicting);
+  await f.actions.importJson(f.file);
+  await f.actions.confirm();
+  expect(f.actions.feedback.value).toEqual({ key: "persistence.importNotSaved", error: true });
+  expect(f.replace).not.toHaveBeenCalled();
+  expect(f.workbookId()).toBe("original");
+  expect(f.stage).not.toHaveBeenCalled();
+  expect(await f.assetStore.get(f.shared.id)).toBe(conflicting);
+  expect(await f.assetStore.get(f.newId)).toBeUndefined();
+  expect(await f.imports.listPending()).toEqual([]);
 });
 
 test("image storage quota failure keeps the active document and history", async () => {

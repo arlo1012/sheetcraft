@@ -1,6 +1,6 @@
 import type { ImageAsset } from "./imageAssetStore";
 
-import { readEncodedImageSource } from "./readEncodedImageSource";
+import { getImageContentId, readEncodedImageSource } from "./readEncodedImageSource";
 import { ImageAssetError, assertImagePixelBudget } from "./imageAssetValidation";
 export {
   MAX_IMAGE_BYTES,
@@ -9,16 +9,6 @@ export {
   ImageAssetError,
 } from "./imageAssetValidation";
 
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-async function contentHash(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  if (globalThis.crypto?.subtle)
-    return bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
-  return `unhashed-${globalThis.crypto?.randomUUID?.() ?? randomId()}`;
-}
-
 function randomId(): string {
   const bytes = new Uint8Array(16);
   globalThis.crypto?.getRandomValues?.(bytes);
@@ -26,7 +16,7 @@ function randomId(): string {
     for (let index = 0; index < bytes.length; index += 1)
       bytes[index] = Math.floor(Math.random() * 256);
   }
-  return bytesToHex(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 async function dimensions(
@@ -70,7 +60,9 @@ export async function prepareImageAsset(file: Blob, signal?: AbortSignal): Promi
   signal?.throwIfAborted();
   const { bytes, blob, header } = await readEncodedImageSource(file);
   const size = await dimensions(blob, signal);
-  const id = await contentHash(bytes);
+  const id =
+    (await getImageContentId(bytes)) ??
+    `image-unhashed-${globalThis.crypto?.randomUUID?.() ?? randomId()}`;
   signal?.throwIfAborted();
-  return { id: `image-${id}`, mimeType: header.mimeType, ...size, blob };
+  return { id, mimeType: header.mimeType, ...size, blob };
 }

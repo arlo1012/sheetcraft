@@ -116,7 +116,7 @@ export function useLocalWorkbookDocuments(options: {
       const asset = await options.assetStore?.get(id);
       if (!asset) throw new DirectoryActionError("missing-image");
       try {
-        await readStoredImageSource(id, asset);
+        await readStoredImageSource(id, asset, { verifyContentId: true });
       } catch {
         throw new DirectoryActionError("invalid-image");
       }

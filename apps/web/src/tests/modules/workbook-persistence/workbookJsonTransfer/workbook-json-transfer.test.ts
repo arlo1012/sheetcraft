@@ -1,3 +1,4 @@
+import { createHash, webcrypto } from "node:crypto";
 import { readWorkbookBundleFile } from "../workbook-bundle-fixture";
 import { createGraphicDrawing } from "../../../../modules/sheet-drawings/drawing-defaults";
 import { pictureGroup } from "../../sheet-images/picture-group-fixture";
@@ -19,6 +20,7 @@ import {
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { DEFAULT_SHEET_WATERMARK } from "@sheetcraft/core/page-decoration";
 import { createMemoryImageAssetStore } from "../../../../modules/image-assets/imageAssetStore";
+import { actualPng, pngChunk } from "../../image-assets/image-header-fixtures";
 
 function createTestWorkbook() {
   const workbook = createWorkbook({ id: "workbook", sheetId: "sheet", sheetName: "Budget" });
@@ -279,6 +281,89 @@ describe("workbook JSON transfer", () => {
       cause,
     });
     expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  test("does not download a multi-image backup if one asset is unreadable or has different bytes", async () => {
+    const workbook = createTestWorkbook();
+    const id = `image-${createHash("sha256").update(actualPng).digest("hex")}`;
+    for (const [column, assetId] of ["legacy", id].entries()) {
+      setCellContent(
+        getActiveSheet(workbook),
+        { row: 1, column },
+        {
+          kind: "image",
+          image: { assetId, altText: "test" },
+        },
+      );
+    }
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:verified-backup");
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL: vi.fn() });
+    vi.stubGlobal("crypto", webcrypto);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const store = createMemoryImageAssetStore();
+    const original = {
+      id,
+      mimeType: "image/png",
+      width: 1,
+      height: 1,
+      blob: new Blob([actualPng]),
+    };
+    await store.put({ ...original, id: "legacy" });
+    const otherPng = new Uint8Array([
+      ...actualPng.slice(0, -12),
+      ...pngChunk("tEXt", new TextEncoder().encode("Comment\0different bytes")),
+      ...actualPng.slice(-12),
+    ]);
+    for (const damaged of [
+      { ...original, blob: new Blob([otherPng]) },
+      { ...original, blob: new Blob(["broken image"]) },
+      { ...original, width: 0 },
+    ]) {
+      await store.put(damaged);
+      await expect(downloadWorkbookBundle(workbook, store)).rejects.toMatchObject({
+        code: "image-read-failed",
+      });
+      expect(await store.get(id)).toBe(damaged);
+    }
+    expect(click).not.toHaveBeenCalled();
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    await store.put(original);
+    await downloadWorkbookBundle(workbook, store);
+    expect(click).toHaveBeenCalledOnce();
+    const backup = createObjectURL.mock.calls[0]![0];
+    const { images } = JSON.parse(await backup.text());
+    expect(images.map(({ id, data }: { id: string; data: string }) => [id, data])).toEqual([
+      ["legacy", Buffer.from(actualPng).toString("base64")],
+      [id, Buffer.from(actualPng).toString("base64")],
+    ]);
+  });
+
+  test("backs up exact legacy SVG bytes even when the display source needs a viewport", async () => {
+    const workbook = createTestWorkbook();
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 4"><path d="M0 0H8V4Z"/></svg>';
+    const id = "old-svg";
+    setCellContent(
+      getActiveSheet(workbook),
+      { row: 1, column: 0 },
+      {
+        kind: "image",
+        image: { assetId: id, altText: "" },
+      },
+    );
+    const store = createMemoryImageAssetStore();
+    await store.put({ id, mimeType: "image/svg+xml", width: 8, height: 4, blob: new Blob([svg]) });
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:legacy-svg-backup");
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL: vi.fn() });
+    vi.stubGlobal("crypto", undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    await downloadWorkbookBundle(workbook, store);
+    const backup = createObjectURL.mock.calls[0]![0];
+    expect(JSON.parse(await backup.text()).images).toMatchObject([
+      { id, mimeType: "image/svg+xml", data: btoa(svg) },
+    ]);
   });
 
   test.each(["url", "click"])("classifies %s download failures and cleans up", (stage) => {

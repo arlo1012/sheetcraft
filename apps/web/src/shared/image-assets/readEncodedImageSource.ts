@@ -3,6 +3,17 @@ import { inspectSvgImageSource } from "./inspectSvgImageSource";
 import type { ImageAsset } from "./imageAssetStore";
 import { assertStoredImageAsset, ImageAssetError, MAX_IMAGE_BYTES } from "./imageAssetValidation";
 
+const CONTENT_IMAGE_ID = /^image-[\da-f]{64}$/;
+
+export async function getImageContentId(
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<string | undefined> {
+  if (!globalThis.crypto?.subtle) return;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `image-${hex}`;
+}
+
 function isXmlSource(bytes: Uint8Array): boolean {
   // Detection uses content, never a filename or an untrusted MIME declaration.
   let offset = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
@@ -14,9 +25,19 @@ function isXmlSource(bytes: Uint8Array): boolean {
   );
 }
 
-export function readStoredImageSource(id: string, asset: ImageAsset) {
+export async function readStoredImageSource(
+  id: string,
+  asset: ImageAsset,
+  { verifyContentId = false } = {},
+) {
   assertStoredImageAsset(id, asset);
-  return readEncodedImageSource(asset.blob);
+  const source = await readEncodedImageSource(asset.blob);
+  if (verifyContentId && CONTENT_IMAGE_ID.test(id)) {
+    // Some older SVG sources need display normalization. Check the stored bytes.
+    const storedId = await getImageContentId(source.originalBytes);
+    if (storedId !== undefined && id !== storedId) throw new ImageAssetError("invalid-image");
+  }
+  return source;
 }
 
 /** Validate the actual source before exposing it to any pixel decoder. */
@@ -33,9 +54,9 @@ export async function readEncodedImageSource(file: Blob) {
       source.bytes === bytes && file.type === header.mimeType
         ? file
         : new Blob([source.bytes], { type: header.mimeType });
-    return { bytes: source.bytes, blob, header };
+    return { bytes: source.bytes, originalBytes: bytes, blob, header };
   }
   const header = inspectEncodedImageHeader(bytes);
   const blob = file.type === header.mimeType ? file : new Blob([bytes], { type: header.mimeType });
-  return { bytes, blob, header };
+  return { bytes, originalBytes: bytes, blob, header };
 }

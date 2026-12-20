@@ -471,7 +471,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
           if (disposed) return "failed";
           if (!asset) return "missing-image";
           try {
-            await readStoredImageSource(assetId, asset);
+            await readStoredImageSource(assetId, asset, { verifyContentId: true });
           } catch {
             return "missing-image";
           }

@@ -1,3 +1,4 @@
+import { createHash, webcrypto } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
 import { createSetCellContentCommand } from "@sheetcraft/core/commands";
 import {
@@ -13,8 +14,8 @@ import { inspectPendingWorkbookImages } from "../../../modules/workbook-persiste
 import { actualPng } from "../image-assets/image-header-fixtures";
 import { installLocalDirectoryDatabase } from "./localWorkbookDirectory/fixture";
 
-const sharedId = `image-${"a".repeat(64)}`;
-const undoId = `image-${"b".repeat(64)}`;
+const sharedId = `image-${createHash("sha256").update(actualPng).digest("hex")}`;
+const undoId = `image-unhashed-${"b".repeat(32)}`;
 const privateText = "C:/example/quarterly-financial-report";
 const address = { row: 0, column: 0 };
 const picture = (id: string) => ({
@@ -104,12 +105,14 @@ test("reports shared references across the workbook stores and keeps assets reac
 });
 
 test("distinguishes invalid image bytes from missing and unreadable storage records", async () => {
+  vi.stubGlobal("crypto", webcrypto);
   const corruptId = `image-${"c".repeat(64)}`;
   const mismatchedId = `image-${"d".repeat(64)}`;
   const missingId = `image-${"e".repeat(64)}`;
   const failedReadId = `image-${"f".repeat(64)}`;
   const unreadableBlobId = `image-${"0".repeat(64)}`;
   const invalidSizeId = `image-${"1".repeat(64)}`;
+  const differentBytesId = `image-${"2".repeat(64)}`;
   const pendingIds = [
     sharedId,
     corruptId,
@@ -118,6 +121,7 @@ test("distinguishes invalid image bytes from missing and unreadable storage reco
     failedReadId,
     unreadableBlobId,
     invalidSizeId,
+    differentBytesId,
   ];
   const assets = await stageAssets(...pendingIds);
   const valid = (await assets.get(sharedId))!;
@@ -148,6 +152,7 @@ test("distinguishes invalid image bytes from missing and unreadable storage reco
     { id: failedReadId, bytes: "unavailable", references: [] },
     { id: unreadableBlobId, bytes: "unavailable", references: [] },
     { id: invalidSizeId, bytes: "invalid", references: [] },
+    { id: differentBytesId, bytes: "invalid", references: [] },
   ]);
   expect(JSON.stringify(report)).not.toContain(privateText);
   expect(await get(corruptId)).toEqual(corrupt);

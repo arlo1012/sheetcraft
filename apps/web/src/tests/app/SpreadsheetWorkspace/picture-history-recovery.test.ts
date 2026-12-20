@@ -1,3 +1,4 @@
+import { createHash, webcrypto } from "node:crypto";
 import { createSetFloatingImageCommand } from "@sheetcraft/core/commands";
 import { deserializeWorkbook } from "@sheetcraft/core/serialization";
 import type { FloatingImage } from "@sheetcraft/core/workbook";
@@ -21,6 +22,7 @@ afterEach(() => {
 });
 
 test("redo from another sheet preserves original picture bytes through a workbook switch and recovery", async () => {
+  vi.stubGlobal("crypto", webcrypto);
   installDatabase();
   const openWorkbook = indexedDB.open.bind(indexedDB);
   installLocalDirectoryDatabase();
@@ -32,7 +34,7 @@ test("redo from another sheet preserves original picture bytes through a workboo
   const workbookStore = createIndexedDbWorkbookStore();
   const directory = createIndexedDbLocalWorkbookDirectory();
   const imageAssetStore = createMemoryImageAssetStore();
-  const assetId = `image-${"a".repeat(64)}`;
+  const assetId = `image-${createHash("sha256").update(actualPng).digest("hex")}`;
   const blob = new Blob([actualPng], { type: "image/png" });
   await imageAssetStore.imports!.stage([
     { id: assetId, mimeType: blob.type, width: 8, height: 4, blob },

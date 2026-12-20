@@ -152,7 +152,7 @@ export async function inspectPendingWorkbookImages(options: {
       continue;
     }
     try {
-      await readStoredImageSource(marker.id, asset);
+      await readStoredImageSource(marker.id, asset, { verifyContentId: true });
       marker.bytes = "present";
     } catch (cause) {
       if (cause instanceof ImageAssetError) marker.bytes = "invalid";

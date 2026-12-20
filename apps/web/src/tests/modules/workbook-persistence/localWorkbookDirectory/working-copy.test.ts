@@ -1,3 +1,4 @@
+import { createHash, webcrypto } from "node:crypto";
 import { flushPromises, mount } from "@vue/test-utils";
 import { effectScope, ref } from "vue";
 import { afterEach, expect, test, vi } from "vitest";
@@ -10,7 +11,7 @@ import { createIndexedDbLocalWorkbookDirectory } from "../../../../modules/workb
 import { useLocalWorkbookDocuments } from "../../../../modules/workbook-persistence/useLocalWorkbookDocuments";
 import type { useWorkbookPersistence } from "../../../../modules/workbook-persistence/useWorkbookPersistence";
 import { WorkbookStoreError } from "../../../../modules/workbook-persistence/workbookStore";
-import { actualPng } from "../../image-assets/image-header-fixtures";
+import { actualGif, actualPng } from "../../image-assets/image-header-fixtures";
 import { installLocalDirectoryDatabase } from "./fixture";
 
 const localMetadata = { xlsxWorksheetExtensionLoss: { count: 1, locations: ["Data extLst"] } };
@@ -106,24 +107,28 @@ test("opens a template as an independent working workbook with the same assets a
 test.each([
   { damage: "unreadable bytes", height: 1, blob: new Blob(["damaged bytes"]) },
   { damage: "invalid dimensions", height: 0, blob: new Blob([actualPng]) },
+  { damage: "different valid bytes", height: 1, blob: new Blob([actualGif]) },
 ])("keeps the current workbook when a candidate picture has $damage", async ({ height, blob }) => {
+  vi.stubGlobal("crypto", webcrypto);
   const f = fixture();
   const scope = effectScope();
   const files = scope.run(() => useLocalWorkbookDocuments(f.options))!;
   try {
     const candidate = createWorkbook({ id: "candidate", sheetId: "sheet" });
+    const assetId = `image-${createHash("sha256").update(actualPng).digest("hex")}`;
     setCellContent(
       getActiveSheet(candidate),
       { row: 0, column: 0 },
-      { kind: "image", image: { assetId: "unreadable", altText: "" } },
+      { kind: "image", image: { assetId, altText: "" } },
     );
-    await f.assetStore.put({
-      id: "unreadable",
+    const stored = {
+      id: assetId,
       width: 1,
       height,
       mimeType: "image/png",
       blob,
-    });
+    };
+    await f.assetStore.put(stored);
     const template = await f.directory.create("Damaged template", "template", {
       snapshot: serializeWorkbook(candidate),
     });
@@ -133,6 +138,13 @@ test.each([
     expect(files.error.value).toBe("invalid-image");
     expect(f.replaceDocument).not.toHaveBeenCalled();
     expect((await f.directory.list())[0]?.lastOpenedAt).toBeUndefined();
+    expect(await f.assetStore.get(assetId)).toBe(stored);
+
+    await f.assetStore.put({ ...stored, height: 1, blob: new Blob([actualPng]) });
+    files.requestOpen(template);
+    await files.confirm();
+    expect(files.error.value).toBeUndefined();
+    expect(f.replaceDocument).toHaveBeenCalledOnce();
   } finally {
     scope.stop();
   }

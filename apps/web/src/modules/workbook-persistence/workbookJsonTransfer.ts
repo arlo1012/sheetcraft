@@ -15,6 +15,7 @@ import { isShapeGroupDrawing, traverseShapeGroup } from "@sheetcraft/core/shape-
 import { prepareImageAsset, MAX_IMAGE_BYTES } from "../image-assets/prepareImageAsset";
 import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls";
 import type { ImageAsset, ImageAssetStore } from "../image-assets/imageAssetStore";
+import { readStoredImageSource } from "../image-assets/readEncodedImageSource";
 import type { inspectPendingWorkbookImages } from "./pendingWorkbookImageReport";
 
 export type WorkbookFileErrorCode =
@@ -325,18 +326,18 @@ export async function downloadWorkbookBundle(
       throw new WorkbookFileError("image-storage-unavailable", { cause: error });
     }
     if (!asset) throw new WorkbookFileError("missing-image");
-    let data: string;
+    let source: Awaited<ReturnType<typeof readStoredImageSource>>;
     try {
-      data = toBase64(new Uint8Array(await asset.blob.arrayBuffer()));
+      source = await readStoredImageSource(id, asset, { verifyContentId: true });
     } catch (error) {
       throw new WorkbookFileError("image-read-failed", { cause: error });
     }
     images.push({
       id,
-      mimeType: asset.mimeType,
+      mimeType: source.header.mimeType,
       width: asset.width,
       height: asset.height,
-      data,
+      data: toBase64(source.originalBytes),
     });
   }
   const blob = new Blob(

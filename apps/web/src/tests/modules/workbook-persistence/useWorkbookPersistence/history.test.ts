@@ -1,3 +1,4 @@
+import { createHash, webcrypto } from "node:crypto";
 import { describe, expect, test, vi } from "vitest";
 import { getActiveSheet } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
@@ -8,7 +9,7 @@ import {
   WorkbookStoreError,
   type WorkbookHistoryStore,
 } from "../../../../modules/workbook-persistence/workbookStore";
-import { actualPng } from "../../image-assets/image-header-fixtures";
+import { actualGif, actualPng } from "../../image-assets/image-header-fixtures";
 import { framedPicture } from "../../sheet-images/framed-picture-fixture";
 import {
   asReceipt,
@@ -149,7 +150,10 @@ describe("local version recovery", () => {
   test("verifies stored picture records and bytes before saving a draft or replacing it", async () => {
     const { store, history, save } = historyStore();
     const picture = createWorkbookWithValue("previous");
-    const image = framedPicture();
+    const image = {
+      ...framedPicture(),
+      assetId: `image-${createHash("sha256").update(actualPng).digest("hex")}`,
+    };
     getActiveSheet(picture).floatingImages = [image];
     history.read.mockResolvedValue({
       revision: 3,
@@ -167,6 +171,7 @@ describe("local version recovery", () => {
     await assetStore.put(asset);
     const get = vi.spyOn(assetStore, "get");
     const f = mountPersistence({ store, assetStore, debounceMs: 60_000 });
+    vi.stubGlobal("crypto", webcrypto);
     try {
       await f.persistence.ready;
       f.edit("keep this edit");
@@ -175,6 +180,7 @@ describe("local version recovery", () => {
         { ...asset, width: 0 },
         { ...asset, width: 8192, height: 8192 },
         { ...asset, blob: new Blob(["broken"], { type: "image/png" }) },
+        { ...asset, blob: new Blob([actualGif], { type: "image/gif" }) },
       ]) {
         get.mockResolvedValueOnce(damaged);
         expect(await f.persistence.history!.restore("previous")).toBe("missing-image");
@@ -188,6 +194,7 @@ describe("local version recovery", () => {
       expect(f.value()).toBe("previous");
     } finally {
       f.wrapper.unmount();
+      vi.unstubAllGlobals();
     }
   });
 
