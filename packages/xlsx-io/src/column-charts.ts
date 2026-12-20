@@ -1,6 +1,7 @@
 import {
   getSheetChartData,
   normalizeSheetChart,
+  type ChartData,
   type SheetChart,
 } from "@sheetcraft/core/sheet-charts";
 import { normalizeSheetDrawing, type SheetChartDrawing } from "@sheetcraft/core/sheet-drawings";
@@ -81,6 +82,10 @@ const SUPPORTED_ORDINARY_CHART_TYPES = new Set([
   "radar",
   "combo",
 ]);
+
+function hasNumericChartPoints(data: ChartData): boolean {
+  return data.series.some(({ values }) => values.some((value) => value !== null));
+}
 
 function vectorRangeHasHiddenCells(target: Sheet, span: CellRange): boolean {
   const vertical = span.start.column === span.end.column;
@@ -312,11 +317,20 @@ export function ordinaryColumnChartSource(
     })
   )
     return;
-  const data = getSheetChartData(
+  let data = getSheetChartData(
     sheet,
     canCompactRows ? chart : { ...chart, showHidden: true },
     evaluator,
   );
+  if (!hasNumericChartPoints(data)) {
+    // A filter can hide every number while the underlying chart is still live.
+    if (!canCompactRows || data.categories.length >= rows.length) return;
+    const full = getSheetChartData(sheet, { ...chart, showHidden: true }, evaluator);
+    if (!hasNumericChartPoints(full)) return;
+    // Per-point label settings need category indices even while all rows are hidden.
+    if (!data.categories.length && chart.labels && chart.elements?.labelScope === "lastCategory")
+      data = full;
+  }
   if (!data.series.length) return;
   const isScatter = chart.type === "scatter";
   const expectedSeriesCount = isScatter
@@ -338,9 +352,7 @@ export function ordinaryColumnChartSource(
     return;
   }
   if (
-    !data.categories.length ||
     (!canCompactRows && data.categories.length !== (byColumns ? rows.length : columns.length)) ||
-    !data.series.some((series) => series.values.some((value) => value !== null)) ||
     [...data.categories, ...data.series.map((series) => series.name)].some(
       (value) => value.length > 32767 || !validXmlText(value),
     )

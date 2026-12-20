@@ -124,7 +124,7 @@ describe("ordinary native clustered-column charts", () => {
     "rotated",
     "detached",
     "empty",
-    "all-data-rows-hidden",
+    "source-without-numeric-values",
     "hidden-column",
     "hidden-header-row",
     "hidden-category-column",
@@ -141,7 +141,11 @@ describe("ordinary native clustered-column charts", () => {
         createWorkbookEvaluator(f.workbook, f.sheet.id),
       );
     if (mode === "empty") f.drawing.chart.range = null;
-    if (mode === "all-data-rows-hidden") f.sheet.hiddenRows = new Set([1, 2, 3]);
+    if (mode === "source-without-numeric-values") {
+      f.sheet.hiddenRows = new Set([1, 2, 3]);
+      for (const row of [1, 2, 3])
+        for (const column of [1, 2]) setCellContent(f.sheet, { row, column }, null);
+    }
     if (mode === "hidden-column") (f.sheet.hiddenColumns ??= new Set()).add(1);
     if (mode === "hidden-header-row") (f.sheet.hiddenRows ??= new Set()).add(0);
     if (mode === "hidden-category-column") (f.sheet.hiddenColumns ??= new Set()).add(0);

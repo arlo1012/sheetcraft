@@ -203,9 +203,15 @@ export function columnChartXml(
   const percentStacked = chart.stacked && chart.presentation?.percentStacked === true;
   const grouping = percentStacked ? "percentStacked" : chart.stacked ? "stacked" : "clustered";
   const lineGrouping = percentStacked ? "percentStacked" : chart.stacked ? "stacked" : "standard";
-  const category = source.categoryRange
-    ? `<c:cat><c:strRef><c:f>${xml(columnChartReference(source.categorySheetName ?? sheetName, source.categoryRange))}</c:f><c:strCache>${stringCache(source.data.categories)}</c:strCache></c:strRef></c:cat>`
+  const noVisibleRows = source.data.categories.length === 0;
+  const categoryFormula = source.categoryRange
+    ? `<c:f>${xml(columnChartReference(source.categorySheetName ?? sheetName, source.categoryRange))}</c:f>`
     : "";
+  const category = !categoryFormula
+    ? ""
+    : noVisibleRows
+      ? `<c:cat><c:numRef>${categoryFormula}<c:numCache><c:ptCount val="0"/></c:numCache></c:numRef></c:cat>`
+      : `<c:cat><c:strRef>${categoryFormula}<c:strCache>${stringCache(source.data.categories)}</c:strCache></c:strRef></c:cat>`;
   const isScatter = chart.type === "scatter";
   const isPie = chart.type === "pie" || chart.type === "doughnut";
   const plottedOffset = isScatter && source.data.series.length > 1 ? 1 : 0;
@@ -414,10 +420,13 @@ export function columnChartXml(
       const paint = colors[index]
         ? `<a:srgbClr val="${nativeChartRgb(colors[index])!}"/>`
         : `<a:schemeClr val="accent${(index % 6) + 1}"/>`;
+      const cache = noVisibleRows
+        ? ""
+        : `<c:numCache><c:formatCode>${xml(numberFormat)}</c:formatCode><c:ptCount val="${source.data.categories.length}"/>${points}</c:numCache>`;
       const valXml =
         valRange === null
           ? `<c:val><c:numLit><c:formatCode>${xml(numberFormat)}</c:formatCode><c:ptCount val="${source.data.categories.length}"/>${points}</c:numLit></c:val>`
-          : `<c:val><c:numRef><c:f>${xml(columnChartReference(valSheet, valRange))}</c:f><c:numCache><c:formatCode>${xml(numberFormat)}</c:formatCode><c:ptCount val="${source.data.categories.length}"/>${points}</c:numCache></c:numRef></c:val>`;
+          : `<c:val><c:numRef><c:f>${xml(columnChartReference(valSheet, valRange))}</c:f>${cache}</c:numRef></c:val>`;
       const serLbls = seriesLabelsXml(index, drawKind === "column" || drawKind === "bar");
       if (drawKind === "line") {
         const lineWidth = Math.round((settings?.strokeWidth ?? 3) * 9525);

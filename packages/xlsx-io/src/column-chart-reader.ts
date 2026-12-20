@@ -5,7 +5,10 @@ import type {
   PieStyle,
   ScatterStyle,
 } from "@sheetcraft/core/chart-presentation";
-import type { ChartSourceSeries } from "@sheetcraft/core/chart-source";
+import {
+  createChartSourceHiddenRowTest,
+  type ChartSourceSeries,
+} from "@sheetcraft/core/chart-source";
 import { normalizeSheetDrawing, type SheetChartDrawing } from "@sheetcraft/core/sheet-drawings";
 import {
   createWorkbookEvaluator,
@@ -54,6 +57,29 @@ function textCacheMatches(reference: XmlNode, expected: readonly string[]): bool
   );
 }
 
+function rectangularCategoryCacheMatches(
+  series: XmlNode,
+  sheet: Sheet,
+  range: CellRange,
+  categories: readonly string[],
+): boolean {
+  const cat = single(series, "cat");
+  // With no visible rows WPS uses a numeric placeholder for the text range.
+  const kind = categories.length ? "strRef" : "numRef";
+  only(cat, [kind]);
+  const reference = single(cat, kind);
+  if (!sameRange(chartReferenceRange(reference, sheet.name), range)) return false;
+  if (categories.length) return textCacheMatches(reference, categories);
+  only(reference, ["f", "numCache"]);
+  const cache = single(reference, "numCache");
+  only(cache, ["ptCount"]);
+  const count = single(cache, "ptCount");
+  return (
+    attr(count, "val") === "0" &&
+    Object.keys(count).every((key) => key === "@_val" || key.startsWith("@_xmlns"))
+  );
+}
+
 function numericCacheMatches(
   reference: XmlNode,
   expected: readonly (number | null)[],
@@ -61,6 +87,7 @@ function numericCacheMatches(
   sheet: Sheet,
   labels: boolean,
   allowTextZero: boolean,
+  pointRows?: readonly number[],
 ): { matches: boolean; normalized: boolean } {
   const cache = readChartCache(reference, true);
   let normalized = false;
@@ -76,7 +103,9 @@ function numericCacheMatches(
       // Never normalize real numbers, blanks, whitespace-only text, booleans,
       // errors, numeric-looking strings, formulas or value-labelled zeros.
       const cell = getCellContent(sheet, {
-        row: span.start.row + (span.start.column === span.end.column ? index : 0),
+        row:
+          pointRows?.[index] ??
+          span.start.row + (span.start.column === span.end.column ? index : 0),
         column: span.start.column + (span.start.row === span.end.row ? index : 0),
       });
       if (
@@ -396,6 +425,7 @@ function recoverSource(
   base: Omit<SheetChart, "range" | "headerRow" | "headerColumn" | "seriesBy">,
   categoryCount: number | undefined,
 ): { chart: SheetChart; normalized: boolean } {
+  let isRowHidden: ReturnType<typeof createChartSourceHiddenRowTest> | undefined;
   const values = series.map((item) => {
     only(single(item, "val"), ["numRef"]);
     return chartReferenceRange(single(single(item, "val"), "numRef"), sheet.name);
@@ -440,6 +470,21 @@ function recoverSource(
             source = ordinaryColumnChartSource(workbook, sheet, { ...chart, showHidden: true });
             if (!source) continue;
           }
+          const noVisibleRows = source.data.categories.length === 0;
+          let pointRows: number[] | undefined;
+          if (!noVisibleRows && source.data.categories.length < fullCount) {
+            isRowHidden ??= createChartSourceHiddenRowTest(
+              sheet,
+              createWorkbookEvaluator(workbook, sheet.id),
+            );
+            pointRows = [];
+            // A compact cache index must be resolved to the original visible row
+            // before applying the ordinary text-as-zero compatibility rule.
+            for (let row = block.start.row; row <= block.end.row; row++) {
+              if (!isRowHidden(row)) pointRows.push(row);
+            }
+            if (pointRows.length !== source.data.categories.length) continue;
+          }
           let matches = true;
           let normalized = false;
           for (const [index, item] of series.entries()) {
@@ -448,19 +493,24 @@ function recoverSource(
               matches = false;
               break;
             }
-            const numeric = numericCacheMatches(
-              value,
-              source.data.series[index]!.values,
-              source.valueRanges[index]!,
-              sheet,
-              chart.labels,
-              chart.type === "column" && source.data.categories.length === fullCount,
-            );
-            if (!numeric.matches) {
-              matches = false;
-              break;
+            if (noVisibleRows) {
+              only(value, ["f"]);
+            } else {
+              const numeric = numericCacheMatches(
+                value,
+                source.data.series[index]!.values,
+                source.valueRanges[index]!,
+                sheet,
+                chart.labels,
+                chart.type === "column",
+                pointRows,
+              );
+              if (!numeric.matches) {
+                matches = false;
+                break;
+              }
+              normalized ||= numeric.normalized;
             }
-            normalized ||= numeric.normalized;
             only(single(item, "tx"), ["strRef"]);
             const title = single(single(item, "tx"), "strRef");
             const nameRange = source.nameRanges[index]!;
@@ -487,17 +537,15 @@ function recoverSource(
             // Legacy generated labels migrate to the current Core default;
             // this is reported rather than described as label-lossless.
             if (!nameRange && cachedName !== currentName) normalized = true;
-            if (source.categoryRange) {
-              only(single(item, "cat"), ["strRef"]);
-              const category = single(single(item, "cat"), "strRef");
-              if (
-                !sameRange(chartReferenceRange(category, sheet.name), source.categoryRange) ||
-                !textCacheMatches(category, source.data.categories)
-              ) {
-                matches = false;
-                break;
-              }
-            } else if (item.cat !== undefined) {
+            const categoriesMatch = source.categoryRange
+              ? rectangularCategoryCacheMatches(
+                  item,
+                  sheet,
+                  source.categoryRange,
+                  source.data.categories,
+                )
+              : item.cat === undefined;
+            if (!categoriesMatch) {
               matches = false;
               break;
             }
