@@ -173,12 +173,11 @@ function axisBands(options: {
 }): Array<{ start: number; end: number; title: { start: number; end: number } | null }> {
   const bands: Array<{ start: number; end: number; title: { start: number; end: number } | null }> =
     [];
+  const firstPageTitle =
+    options.title && options.title.start < options.start ? options.title : null;
   let start = options.start;
   while (start <= options.end) {
-    const repeat =
-      start === options.start && options.title && options.title.start >= start
-        ? null
-        : options.title;
+    const repeat = bands.length === 0 ? firstPageTitle : options.title;
     const reserved = repeat
       ? Array.from({ length: repeat.end - repeat.start + 1 }, (_, index) =>
           options.size(repeat.start + index),
@@ -190,14 +189,16 @@ function axisBands(options: {
     for (let index = start; index <= options.end; index += 1) {
       if (index !== start && options.breaks.includes(index)) break;
       const size = options.size(index);
-      if (index !== start && used + size > available) break;
+      if (used > 0 && size > 0 && used + size > available) break;
       used += size;
       end = index;
     }
-    bands.push({ start, end, title: repeat });
+    // Two manual breaks can surround a band with no remaining visible cells.
+    if (used > 0) bands.push({ start, end, title: repeat });
     start = end + 1;
   }
-  return bands;
+  if (bands.length > 0) return bands;
+  return [{ start: options.start, end: options.end, title: firstPageTitle }];
 }
 
 function createPreviewBands(

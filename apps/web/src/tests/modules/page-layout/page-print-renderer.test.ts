@@ -3,6 +3,7 @@ import { createSheetEvaluator, createWorkbook, getActiveSheet } from "@sheetcraf
 import { DEFAULT_SHEET_PAGE_SETUP } from "@sheetcraft/core/page-setup";
 import { framedPicture } from "../sheet-images/framed-picture-fixture";
 import { pictureGroup } from "../sheet-images/picture-group-fixture";
+import { createPrintPreviewPdfBytes } from "../../../modules/page-layout/page-print-pdf";
 import {
   createPrintPreviewDocument,
   createPrintPreviewRenderer,
@@ -101,6 +102,94 @@ describe("print preview pagination", () => {
     });
     expect(preview.setup.scale).toBeLessThan(100);
     expect(preview.pages).toHaveLength(1);
+  });
+
+  test("omits pages between manual breaks when their rows or columns are hidden", () => {
+    const { sheet } = documentFor();
+    for (const [address, value] of [
+      ["0:0", "Header"],
+      ["0:1", "HiddenColumn"],
+      ["0:3", "RightHeader"],
+      ["1:0", "FilteredRow"],
+      ["2:0", "FilteredRow"],
+      ["3:0", "VisibleRow"],
+      ["3:3", "LastValue"],
+    ] as const) {
+      sheet.cells.set(address, { content: { kind: "literal", value } });
+    }
+    const range = { start: { row: 0, column: 0 }, end: { row: 3, column: 3 } };
+    sheet.filter = {
+      range,
+      columns: [{ column: 0, allowedValues: [{ kind: "string", value: "VisibleRow" }] }],
+    };
+    sheet.hiddenColumns = new Set([1, 2]);
+    const preview = createPrintPreviewDocument({
+      sheet,
+      evaluator: createSheetEvaluator(sheet),
+      setup: {
+        ...DEFAULT_SHEET_PAGE_SETUP,
+        printArea: range,
+        rowBreaks: [1, 3],
+        columnBreaks: [1, 3],
+      },
+    });
+    expect(preview.pagination.pageCount).toBe(preview.pages.length);
+    expect(
+      preview.pages.map(({ pageNumber, row, column }) => [pageNumber, row.start, column.start]),
+    ).toEqual([
+      [1, 0, 0],
+      [2, 3, 0],
+      [3, 0, 3],
+      [4, 3, 3],
+    ]);
+
+    const pdf = new TextDecoder().decode(
+      createPrintPreviewPdfBytes(preview, { compressContentStreams: false }),
+    );
+    expect(pdf).toMatch(/\/Type \/Pages \/Kids \[.*\] \/Count 4/u);
+    for (const text of ["Header", "RightHeader", "VisibleRow", "LastValue"]) {
+      expect(pdf).toContain(`(${text}) Tj`);
+    }
+    expect(pdf).not.toContain("HiddenColumn");
+    expect(pdf).not.toContain("FilteredRow");
+  });
+
+  test("prints the first visible title in place after skipping a leading hidden band", () => {
+    const { sheet } = documentFor();
+    sheet.hiddenRows = new Set([0]);
+    const preview = createPrintPreviewDocument({
+      sheet,
+      evaluator: createSheetEvaluator(sheet),
+      setup: {
+        ...DEFAULT_SHEET_PAGE_SETUP,
+        scale: 110,
+        printArea: { start: { row: 0, column: 0 }, end: { row: 3, column: 0 } },
+        rowBreaks: [1, 3],
+        printTitles: { rows: { start: 1, end: 1 }, columns: null, bottomRows: null },
+      },
+    });
+    expect(preview.pages).toMatchObject([
+      { pageNumber: 1, row: { start: 1, end: 2 }, titleRows: null },
+      { pageNumber: 2, row: { start: 3, end: 3 }, titleRows: { start: 1, end: 1 } },
+    ]);
+  });
+
+  test("keeps a single preview page when the entire print area is hidden", () => {
+    const { sheet } = documentFor();
+    sheet.hiddenRows = new Set([0, 1]);
+    sheet.hiddenColumns = new Set([0, 1]);
+    const preview = createPrintPreviewDocument({
+      sheet,
+      evaluator: createSheetEvaluator(sheet),
+      setup: {
+        ...DEFAULT_SHEET_PAGE_SETUP,
+        printArea: { start: { row: 0, column: 0 }, end: { row: 1, column: 1 } },
+        rowBreaks: [1],
+        columnBreaks: [1],
+      },
+    });
+    expect(preview.pages).toHaveLength(1);
+    expect(preview.pagination.pageCount).toBe(1);
   });
 
   test("reserves repeated title rows before each later page body", () => {

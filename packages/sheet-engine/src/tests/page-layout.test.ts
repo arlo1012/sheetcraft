@@ -328,6 +328,37 @@ describe("page layout", () => {
     expect(pagination.getVisiblePages(pagination.getPage(0, 0)!.paperRect)).toHaveLength(1);
   });
 
+  test("numbers only bands with visible cells inside the print area", () => {
+    const geometry = createSheetGeometry({
+      rowCount: 5,
+      columnCount: 4,
+      rowHeight: 20,
+      columnWidth: 80,
+      hiddenColumns: [1, 2],
+    });
+    const rows = createRowVisibilityIndex({
+      rowCount: 5,
+      defaultRowHeight: 20,
+      hiddenRows: [1, 3],
+    });
+    const pagination = createSheetPagination({
+      geometry,
+      rows,
+      setup: { ...DEFAULT_SHEET_PAGE_SETUP, rowBreaks: [1, 2, 3], columnBreaks: [1, 3] },
+      printRange: { start: { row: 0, column: 0 }, end: { row: 3, column: 3 } },
+      layoutRange: { start: { row: 0, column: 0 }, end: { row: 4, column: 3 } },
+    });
+
+    expect(pagination.pageCount).toBe(4);
+    expect(pagination.getPage(0, 0)?.pageNumber).toBe(1);
+    expect(pagination.getPage(2, 0)?.pageNumber).toBe(2);
+    expect(pagination.getPage(0, 2)?.pageNumber).toBe(3);
+    expect(pagination.getPage(2, 2)?.pageNumber).toBe(4);
+    expect(pagination.getPage(1, 0)?.pageNumber).toBeUndefined();
+    expect(pagination.getPage(0, 1)?.pageNumber).toBeUndefined();
+    expect(pagination.getPage(3, 0)?.pageNumber).toBeUndefined();
+  });
+
   test("does not turn paper margins and gaps into editable cells", () => {
     const { geometry, rows, pagination } = fixture();
     const projection = createPageLayoutProjection({ geometry, rows, pagination });

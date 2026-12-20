@@ -38,7 +38,7 @@ export type SheetPageMargin = "top" | "bottom" | "left" | "right" | "header" | "
 export type SheetPage = {
   rowPage: number;
   columnPage: number;
-  /** Undefined for a layout-only paper band outside the actual print area. */
+  /** Undefined for a layout-only paper band with no visible cells in the print area. */
   pageNumber: number | undefined;
   range: CellRange;
   /** Continuous, unscaled sheet coordinates, useful for page-break preview. */
@@ -609,6 +609,20 @@ function createColumnPages(
   );
 }
 
+function selectPrintedAxes(
+  axes: readonly PageAxis[],
+  printStart: number,
+  printEnd: number,
+  hasVisibleCell: (start: number, end: number) => boolean,
+): PageAxis[] {
+  const overlapping = axes.filter((axis) => axis.end >= printStart && axis.start <= printEnd);
+  const visible = overlapping.filter((axis) =>
+    hasVisibleCell(Math.max(axis.start, printStart), Math.min(axis.end, printEnd)),
+  );
+  // Keep one page position when the print range is entirely hidden on this axis.
+  return visible.length > 0 ? visible : overlapping.slice(0, 1);
+}
+
 function getPageDimensions(
   setup: SheetPageSetup,
   scale = setup.scale,
@@ -977,11 +991,22 @@ export function createSheetPagination(options: {
   );
   const pageGap = PAGE_GAP / printScale;
   const stride = { width: paperSize.width + pageGap, height: paperSize.height + pageGap };
-  const printedRows = rowPages.axes.filter(
-    (axis) => axis.end >= printRange.start.row && axis.start <= printRange.end.row,
+  const getColumnStartOffset = (column: number) =>
+    columns?.getBoundaryOffset(column) ?? geometry.getColumnOffset(column);
+  const getColumnEndOffset = (column: number) =>
+    columns?.getBoundaryOffset(column + 1) ??
+    geometry.getColumnOffset(column) + geometry.getColumnWidth(column);
+  const printedRows = selectPrintedAxes(
+    rowPages.axes,
+    printRange.start.row,
+    printRange.end.row,
+    (start, end) => firstVisibleRow(rows, start, end) !== null,
   );
-  const printedColumns = columnPages.axes.filter(
-    (axis) => axis.end >= printRange.start.column && axis.start <= printRange.end.column,
+  const printedColumns = selectPrintedAxes(
+    columnPages.axes,
+    printRange.start.column,
+    printRange.end.column,
+    (start, end) => getColumnEndOffset(end) > getColumnStartOffset(start),
   );
   const printedRowIndices = new Map<PageAxis, number>();
   printedRows.forEach((axis, index) => printedRowIndices.set(axis, index));
@@ -1003,42 +1028,29 @@ export function createSheetPagination(options: {
       width: contentSize.width,
       height: contentSize.height,
     };
-    const printable =
-      row.end >= printRange.start.row &&
-      row.start <= printRange.end.row &&
-      column.end >= printRange.start.column &&
-      column.start <= printRange.end.column;
-    const printedRow = printedRowIndices.get(row) ?? -1;
-    const printedColumn = printedColumnIndices.get(column) ?? -1;
-    const pageNumber = !printable
-      ? undefined
-      : setup.pageOrder === "downThenOver"
-        ? printedColumn * printedRows.length + printedRow + 1
-        : printedRow * printedColumns.length + printedColumn + 1;
-    const clippedRows = {
-      start: Math.max(row.start, printRange.start.row),
-      end: Math.min(row.end, printRange.end.row),
-    };
-    const clippedColumns = {
-      start: Math.max(column.start, printRange.start.column),
-      end: Math.min(column.end, printRange.end.column),
-    };
-    const columnStartOffset = columns
-      ? (columns.getBoundaryOffset(clippedColumns.start) ?? 0)
-      : geometry.getColumnOffset(clippedColumns.start);
-    const columnEndOffset = columns
-      ? (columns.getBoundaryOffset(clippedColumns.end + 1) ?? columnStartOffset)
-      : geometry.getColumnOffset(clippedColumns.end) + geometry.getColumnWidth(clippedColumns.end);
-    const sheetRect = printable
-      ? {
-          x: columnStartOffset,
-          y: rows.getBoundaryOffset(clippedRows.start) ?? 0,
-          width: columnEndOffset - columnStartOffset,
-          height:
-            (rows.getBoundaryOffset(clippedRows.end + 1) ?? 0) -
-            (rows.getBoundaryOffset(clippedRows.start) ?? 0),
-        }
-      : { x: column.offset, y: row.offset, width: 0, height: 0 };
+    const printedRow = printedRowIndices.get(row);
+    const printedColumn = printedColumnIndices.get(column);
+    const pageNumber =
+      printedRow === undefined || printedColumn === undefined
+        ? undefined
+        : setup.pageOrder === "downThenOver"
+          ? printedColumn * printedRows.length + printedRow + 1
+          : printedRow * printedColumns.length + printedColumn + 1;
+    let sheetRect = { x: column.offset, y: row.offset, width: 0, height: 0 };
+    if (pageNumber !== undefined) {
+      const startRow = Math.max(row.start, printRange.start.row);
+      const endRow = Math.min(row.end, printRange.end.row);
+      const startColumn = Math.max(column.start, printRange.start.column);
+      const endColumn = Math.min(column.end, printRange.end.column);
+      const x = getColumnStartOffset(startColumn);
+      const y = rows.getBoundaryOffset(startRow) ?? 0;
+      sheetRect = {
+        x,
+        y,
+        width: getColumnEndOffset(endColumn) - x,
+        height: (rows.getBoundaryOffset(endRow + 1) ?? y) - y,
+      };
+    }
     return {
       rowPage,
       columnPage,
