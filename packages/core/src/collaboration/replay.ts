@@ -11,6 +11,7 @@ import {
   getCellThreadedComments,
   getWorkbookPerson,
   MAX_SHEET_COLUMNS,
+  type CellAddress,
   type Workbook,
 } from "../workbook.js";
 import {
@@ -122,7 +123,18 @@ export function replayProjection(
 ) {
   const { byId, ordered, frontier, pendingOperationIds } = arrangeOperations(baseline, operations);
   const workbook = deserializeWorkbook(baseline.snapshot);
-  const preflight = previous && createWritePreflight(workbook, previous, ordered);
+  const preflight = previous && createWritePreflight(workbook, previous, ordered, readPrefix);
+
+  function readPrefix(
+    prefix: readonly CollaborationOperation[],
+    target: CollaborationCell,
+  ): { workbook: Workbook; address: CellAddress } {
+    const prior = replayProjection(baseline, prefix);
+    const row = prior.rowsFor(target.sheetId).indexOf(target.row);
+    if (row === undefined) unavailableRow("The validated row is no longer available.");
+    return { workbook: prior.projection.workbook, address: { row, column: target.column } };
+  }
+
   const rowsBySheet = new Map([...workbook.sheets.keys()].map((id) => [id, new RowIntervals()]));
   const rowEvents = new Map<string, RowEvent[]>();
   const aggregateOrigins = new Map<string, CollaborationOperation>();
@@ -404,7 +416,7 @@ export function replayProjection(
     const { target, id } = candidates.at(-1)!;
     const location = conflictLocation(target);
     if (location && !location.deleted) {
-      preflight?.checkVisibleWrite(id, target.sheetId, location.address);
+      preflight?.checkVisibleWrite(id, target, location.address);
       if (candidates.length > 1) {
         for (const candidate of candidates) activeConflictIds.add(candidate.id);
         conflicts.push({

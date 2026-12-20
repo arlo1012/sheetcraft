@@ -123,6 +123,55 @@ describe("collaboration admission", () => {
     expect(check([update], reference)).toEqual(check([reference], update));
   });
 
+  test.each(["0", "z"])(
+    "validates a reference at admission regardless of a concurrent writer %s or batch split",
+    (actor) => {
+      const { op, write, check } = fixture((sheet) => {
+        sheet.dataValidations = [list];
+        setCellValue(sheet, a1, "open");
+      });
+      const reference = op("m1", { kind: "write-reference", sheetId, address: a2, source: "=A1" });
+      const update = write("m2", a1, "other", reference);
+      const unrelated = write(actor, b1, "unrelated");
+      const split = check([unrelated, reference], update);
+      expect(check([unrelated], reference, update)).toEqual(split);
+      expect(check([unrelated, update], reference)).toEqual(split);
+
+      const invalidSource = write(actor, a1, "other");
+      const later = write("m2", b1, "later", reference);
+      expect(() => check([invalidSource], reference)).toThrow(/validation/);
+      expect(() => check([invalidSource], reference, later)).toThrow(/validation/);
+      const corrected = write("zz", a1, "open", reference);
+      expect(() => check([invalidSource], reference, corrected)).toThrow(/validation/);
+    },
+  );
+
+  test("validates a literal against its cell-backed list before later edits in a batch", () => {
+    const { write, check } = fixture((sheet) => {
+      sheet.dataValidations = [{ ...list, list: undefined, formula1: "$A$1" }];
+      setCellValue(sheet, a1, "open");
+    });
+    const input = write("m1", a2, "open");
+    const update = write("m2", a1, "closed", input);
+    const concurrent = write("z", b1, "other");
+    expect(check([concurrent], input, update)).toEqual(check([concurrent, input], update));
+    expect(() => check([write("z", a1, "closed")], input, update)).toThrow(/validation/);
+  });
+
+  test("tracks the validated target by row identity across a later insert", () => {
+    const { op, write, check } = fixture((sheet) => {
+      sheet.dataValidations = [list];
+      setCellValue(sheet, a1, "open");
+    });
+    const remote = write("z", b1, "other");
+    const reference = op("a", { kind: "write-reference", sheetId, address: a2, source: "=A1" });
+    const insert = op("b", { kind: "insert-rows", sheetId, index: 0, count: 1 }, reference);
+    const update = write("c", a2, "other", reference, insert);
+    expect(check([remote], reference, insert, update)).toEqual(
+      check([remote, reference], insert, update),
+    );
+  });
+
   test("does not accept a duplicate just because the incoming edit sorts first", () => {
     const { write, check } = fixture((sheet) => {
       sheet.duplicateRules = [{ id: "unique", kind: "reject", range: { start: a1, end: a2 } }];
