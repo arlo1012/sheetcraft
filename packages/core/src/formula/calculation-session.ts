@@ -276,7 +276,14 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
     return false;
   }
 
-  function invalidateCycle(target?: TargetedInvalidation): Set<string> | undefined {
+  function invalidateCycle(
+    target?: TargetedInvalidation,
+    filterSheetId?: string,
+  ): Set<string> | undefined {
+    // A filter changes no inputs or spill roots. An active view with no cached
+    // results has no evaluated formulas to invalidate, even if unread formulas
+    // exist. Keep the full fallback between edits when no view has reopened.
+    const filteringActiveView = filterSheetId !== undefined && evaluators.has(filterSheetId);
     evaluators.clear();
     prunePriorIterativeValues();
     if (workbook.calculation.mode === "manual") {
@@ -303,7 +310,7 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
     }
     if (
       !target ||
-      !cached.size ||
+      (!cached.size && !filteringActiveView) ||
       workbook.calculation.iterative ||
       requiresFullCycle ||
       hasNewDynamicFormula(target)
@@ -321,18 +328,21 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
     invalidateCycle(target?.cells?.length || target?.ranges?.length ? target : undefined);
   }
 
+  function boundedReport(dirty: Set<string> | undefined, reportLimit?: number) {
+    if (!dirty || reportLimit === undefined || dirty.size > reportLimit) return undefined;
+    return Array.from(dirty, (key) => ({
+      sheetId: key.slice(0, key.lastIndexOf("|")),
+      address: addressFromKey(key),
+    }));
+  }
+
   /** Report a bounded set of invalidated values, including inputs, when all dependencies
    * of previously evaluated formulas are known. An absent report requires a full refresh. */
   function invalidateCells(
     cells: ReadonlyArray<{ sheetId: string; address: CellAddress }>,
     reportLimit?: number,
   ) {
-    const dirty = invalidateCycle({ cells });
-    if (!dirty || reportLimit === undefined || dirty.size > reportLimit) return undefined;
-    return Array.from(dirty, (key) => ({
-      sheetId: key.slice(0, key.lastIndexOf("|")),
-      address: addressFromKey(key),
-    }));
+    return boundedReport(invalidateCycle({ cells }), reportLimit);
   }
 
   function invalidateRange(sheetId: string, range: CellRange): void {
@@ -342,7 +352,8 @@ export function createWorkbookCalculationSession(workbook: Workbook) {
   /** Filter metadata alone cannot change ordinary arithmetic. If any cached formula
    * consulted the filtered sheet's row visibility, refresh all transitive readers. */
   function invalidateFilter(sheetId: string, reportLimit?: number) {
-    if (!filterReadSheets.has(sheetId)) return invalidateCells([], reportLimit);
+    if (!filterReadSheets.has(sheetId))
+      return boundedReport(invalidateCycle({}, sheetId), reportLimit);
     invalidate();
     return undefined;
   }
