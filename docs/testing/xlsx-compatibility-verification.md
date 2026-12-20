@@ -4,7 +4,7 @@
 
 2026-12-20 UTC 在 `ad986026` 和 `2242b27f` 上分别执行[完整本地回归](README.md)。两次均覆盖 XLSX 包的 157 个测试文件，各有 2,580 项通过、2 项按条件跳过。另在 `09d6e9a7` 上复跑公开接口兼容性探针，11 项通过。原生 WPS 记录沿用上面的实测日期。
 
-跳过的是[坐标轴角度](../../packages/xlsx-io/src/tests/charts/native-axis-angle.test.ts)和[多文字系统字体绑定](../../packages/xlsx-io/src/tests/charts/native-script-fonts.test.ts)两项实文件对照。两者都要求 `textbox-mixed-wps-online-edited-20261018.xlsx` 且摘要匹配。当前环境缺少该文件，仓库内名称相似的 `textbox-mixed-wps-reference.xlsx` 摘要不同。保留这两项待验。
+跳过的是[坐标轴角度](../../packages/xlsx-io/src/tests/charts/native-axis-angle.test.ts)和[多文字系统字体绑定](../../packages/xlsx-io/src/tests/charts/native-script-fonts.test.ts)两项实文件对照。两者都要求 `textbox-mixed-wps-online-edited-20261018.xlsx` 且摘要匹配。当前环境缺少该文件，仓库内名称相似的 `textbox-mixed-wps-reference.xlsx` 摘要不同。本轮在本地工作区核对文件摘要后，又检查了全部本地 Git 引用中可见的 97 个 XLSX 文件对象，仍无匹配。保留这两项待验。
 
 ## 第三轮日期筛选与重算
 
@@ -23,7 +23,7 @@
 
 **怎么判定。** 逐项比较 `xl/worksheets/sheet*.xml` 或 `xl/tables/table*.xml` 的范围、列偏移与条件。工作表筛选对应工作簿里隐藏的局部 `_xlnm._FilterDatabase`。表筛选留在表部件中。按文件保存的 `val` 和 `maxVal` 先还原左闭右开区间。仅在用户重新应用时按本地日期刷新，周日为周首。旧客户端再保存可能只保留固定边界。应用不把缺少有效边界的条件猜成今天。
 
-**有损转换。** 同一列的日期条件和勾选列表不能合写为两种原生条件。导出报告 `filter-omitted`，保留当前交集，动态更新能力需要原始工作簿或 JSON。整日、月、年支持单组或两组任选。纯秒组还原为源列中的对应数值，保存时会检查同秒内未选中的值。遇到冲突时保留数值列表并提示，WPS 按显示文本重新应用可能有差异。混合普通值与日历组、三个以上日历组、缺少上下界的相对日期仍需单独验收。表列默认格式 `dataDxfId` 的省略仍会提示 `SalesTable[Date].columnMetadata`，已核对样本原有日期单元格，未承诺新增行继承默认格式。
+**有损转换。** 同一列的日期条件和勾选列表不能合写为两种原生条件。导出报告 `filter-omitted`，保留当前交集，动态更新能力需要原始工作簿或 JSON。整日、月、年支持单组或两组任选。纯秒组还原为源列中的对应数值，保存时会检查同秒内未选中的值。遇到冲突时保留数值列表并提示，WPS 按显示文本重新应用可能有差异。混合普通值与日历组、三个以上日历组、缺少上下界的相对日期仍需单独验收。后续在 `5114875a` 补齐了 WPS 纯数字格式的 `dataDxfId`，见[表列验证](#表列数字格式和追加行)。混合样式仍会提示。
 
 可执行用例包括[日期范围和多选](../../packages/xlsx-io/src/tests/native/worksheet-date-filters.test.ts)、[表内子范围](../../packages/xlsx-io/src/tests/native/table-filter-ownership.test.ts)、[相对日期](../../packages/core/src/tests/filter-date-period.test.ts)和[面板操作](../../apps/web/src/tests/modules/data-tools/components/filter-date-period.test.ts)。第二轮“本月”记录保留作历史对照。手动隐藏行与 `AGGREGATE` 选项 0 的独立差异仍需核验。
 
@@ -34,6 +34,24 @@
 - 数值 10 和 999 隐藏后一个时，可见系列只有 10，显示隐藏数据的图保留两点。把 999 放在 10 与 20 中间，清除前显示 10、20，清除后恢复 10、999、20。
 - 筛到零行时图表保留，WPS 没有可读取的可见系列。只剩空值行时保留一个类别。两种情况清除后都恢复三点。末项为普通文本时，WPS 的缓存值为 0。Sheetcraft 保留源文本并提示缓存规范化。
 - 仅对已核对的同表、有标题、矩形数据源的纵向柱形图接受压缩缓存。逐点核对类别及源行数值。未验证的布局或错配缓存继续报告。参见[导入样本](../../packages/xlsx-io/src/tests/charts/native-visible-column-cache.test.ts)、[图表数据](../../packages/core/src/tests/charts/chart-data.test.ts)和[打印捕获](../../apps/web/src/tests/modules/page-layout/page-print-chart-capture.test.ts)。
+
+### 订单与回款联动
+
+2026 年 12 月用 WPS 创建三张工作表。订单为普通筛选，回款是结构化表，两张表各有五条记录和一张柱形图，三列分别为客户、金额和入账日期。各自的 C 列按“本月”筛选。汇总表分别相加两张表的 `SUBTOTAL(9,B2:B6)` 和 `SUM(B2:B6)`。原始结果为 270 和 450。复测须固定当月或相应调整样本日期。
+
+1. 在 Chrome 打开副本，F2 将订单 B4 从 30 改为 35，本月订单从 90 变为 95。再将订单 C4 从 12 月 20 日改为 2027 年 1 月 2 日 09:30。本月订单变为 60，撤销恢复 95，重做回到 60。
+2. 将回款 C4 改为同一天的 14:15，本月回款变为 120。两张图的“西城”标签消失。检查汇总为 180 和 455，保存并刷新后相同。
+3. 导出后用 WPS 只读重开。重新应用条件后两张图的可见值分别为 20、40 和 40、80，汇总仍为 180 和 455。清除两表条件后两张图均恢复五个点，两个合计都为 455。原件字节不变。图表主题色等样式仍有兼容性提示。
+
+### 表列数字格式和追加行
+
+WPS 12.1.0.30321 新建 `AmountTable`，范围 A1:D4。第一份文件的 B、C、D 列依次为日期、带时分秒的日期和两位百分比。第二份只把第 4 行改成两位小数、时分和四位小数。两份的表列 `dataDxfId` 都指向 `xl/styles.xml` 中相同的三种默认数字格式，单元格的例外单独记录。
+
+- **文件。** 旧版省略三处列属性。现在保留格式代码，并在写入时按输出工作簿分配样式编号。两种自定义格式的原编号 176、177 在本次导出中对应 164、165，百分比保留内置编号 10。重复的代码可复用。无效引用、混有字体填充或边框的差异样式、无法识别的格式仍提示 `feature-omitted` 并指向具体列。已有单元格不会被列格式重写。
+- **操作。** 在 WPS 调用 `ListRows.Add()` 时，末行例外也会带到新增行。用 `Resize` 把范围扩大到 A1:D5 时，三个原本空白的格子仍是常规格式。原件与 Sheetcraft 往返副本分别验证了这两条路径。
+- **网页。** 旧版从 D4 按 Tab 后，B5:D5 都是常规格式。修复后选中 A5，表和筛选范围一起扩到 A1:D5。撤销退到 A1:D4，重做和刷新后恢复到 A1:D5。分别导出四个阶段及填值后的文件，共十份。WPS 重开后首份填值显示 `2026-12-05`、`2026-12-05 12:00:00`、`50.00%`，末行有例外的文件显示 `46361.00`、`12:00`、`0.5000`。两组数据均为数值。
+
+见[列格式读写](../../packages/xlsx-io/src/tests/native/table-column-number-format.test.ts)、[快照和命令](../../packages/core/src/tests/tables/column-number-format.test.ts)与[追加行](../../packages/core/src/tests/tables/append-data-row.test.ts)。旧客户端保存时可能省略新增的可选列格式。Microsoft Excel 与 WPS 桌面键盘操作还需分别复核。
 
 ## S02 和 S03 数据验证及扩展
 
