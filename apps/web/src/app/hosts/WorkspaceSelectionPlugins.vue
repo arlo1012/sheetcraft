@@ -68,8 +68,11 @@ function stop() {
   current.value = "";
   busy.value = false;
 }
-function beginTask() {
+function beginTask(name = "") {
+  if (busy.value) return;
   stop();
+  current.value = name;
+  busy.value = !!name;
   task = new AbortController();
   return task.signal;
 }
@@ -88,6 +91,7 @@ window.addEventListener("storage", checkLibrary);
 onScopeDispose(() => window.removeEventListener("storage", checkLibrary));
 
 function offer(json: string) {
+  if (busy.value) return;
   stop();
   try {
     candidate.value = selectionPackage(json);
@@ -101,6 +105,7 @@ async function readFile() {
   if (!input || !chosen) return;
   input.value = "";
   const signal = beginTask();
+  if (!signal) return;
   try {
     if (chosen.size > 4096) throw new Error("limit");
     const json = new TextDecoder("utf-8", { fatal: true }).decode(await chosen.arrayBuffer());
@@ -111,12 +116,10 @@ async function readFile() {
 }
 
 async function run(pkg: PluginPackage, stage = false) {
-  const signal = beginTask();
-  if (!checkLibrary()) return;
+  const signal = beginTask(pkg.manifest.name);
+  if (!signal || !checkLibrary()) return;
   const sandbox = (runner = createSelectionPluginSandbox());
   const { json, manifest } = pkg;
-  busy.value = true;
-  current.value = manifest.name;
   try {
     const owner = stage
       ? undefined
@@ -171,8 +174,11 @@ async function editLibrary(action: "install" | "remove", value: string, signal: 
     if (!signal.aborted) notice.value = "storage";
   }
 }
-function remove(id: string) {
-  return editLibrary("remove", id, beginTask());
+async function remove({ manifest }: PluginPackage) {
+  const signal = beginTask(manifest.name);
+  if (!signal) return;
+  await editLibrary("remove", manifest.id, signal);
+  if (!signal.aborted) busy.value = false;
 }
 function approve() {
   const preview = proposed.value;
@@ -204,21 +210,24 @@ function metricLabel(key: SelectionPluginMetric) {
         hidden
         type="file"
         accept=".json,application/json"
+        :disabled="busy"
         data-plugin-file
         @change="readFile"
       />
       <div class="selection-plugins__actions">
-        <Button theme="default" data-plugin-pick @click="file?.click()">{{
+        <Button theme="default" :disabled="busy" data-plugin-pick @click="file?.click()">{{
           t("extensions.plugins.pick")
         }}</Button>
         <Button
           variant="text"
+          :disabled="busy"
           data-plugin-example="statistics"
           @click="offer(selectionStatisticsExample)"
           >{{ t("extensions.plugins.example") }}</Button
         >
         <Button
           variant="text"
+          :disabled="busy"
           data-plugin-example="truncate"
           @click="offer(selectionTruncateExample)"
           >{{ t("extensions.plugins.truncate") }}</Button
@@ -281,6 +290,7 @@ function metricLabel(key: SelectionPluginMetric) {
               v-if="entry.previous"
               variant="text"
               size="small"
+              :disabled="busy"
               data-plugin-revert
               @click="offer(entry.previous.json)"
               >{{
@@ -291,8 +301,9 @@ function metricLabel(key: SelectionPluginMetric) {
               theme="danger"
               size="small"
               variant="text"
+              :disabled="busy"
               data-plugin-remove
-              @click="remove(entry.current.manifest.id)"
+              @click="remove(entry.current)"
               >{{ t("extensions.remove") }}</Button
             >
           </div>
