@@ -18,6 +18,6 @@ export function createClearFilterCriteriaCommand(
   const command = createSetSheetFilterCriteriaCommand(sheetId, filter.range, [], {
     allowMergedCells: filter.allowMergedCells,
   });
-  // A table-owned filter can cover only part of the table range.
-  return tableId === undefined ? command : { ...command, tableId };
+  // A table filter can cover a subrange, and a worksheet filter can share its range.
+  return { ...command, tableId: tableId ?? null };
 }

@@ -88,6 +88,7 @@ export function useDataToolsController(options: DataToolControllerOptions) {
         getOutlineDetailTargets(sheet, outlineController.selectedOutlineRoots.value, true).length >
         0,
       clearFilter: Boolean(filter?.columns.length || filter?.advanced),
+      reapplyFilter: Boolean(filter),
     };
   });
 

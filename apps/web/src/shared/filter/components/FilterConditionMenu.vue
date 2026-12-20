@@ -34,9 +34,14 @@ const { open, floatingStyles, dismiss, toggleMenu, onTriggerKeydown } = useMenu(
   placement: "bottom-start",
 });
 defineExpose({ rootElement: computed(() => surfaceRef.value?.rootElement ?? null) });
+defineSlots<{ extraActions?: (props: { close: () => void }) => unknown }>();
+
+function closeMenu(): void {
+  dismiss("programmatic", false);
+}
 
 function select(action: FilterConditionAction): void {
-  dismiss("programmatic", false);
+  closeMenu();
   emit("select", action);
 }
 </script>
@@ -144,6 +149,7 @@ function select(action: FilterConditionAction): void {
           }}</MenuItem>
         </template>
       </template>
+      <slot name="extraActions" :close="closeMenu" />
       <template v-if="!filterTarget">
         <MenuSeparator />
         <MenuItem data-filter-condition-action="custom" @select="select('custom')">{{

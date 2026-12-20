@@ -122,7 +122,7 @@ const { t } = useAppI18n();
           @activate="actions.clearFilter"
           ><FunnelX /></RibbonButton
         ><RibbonButton
-          :disabled="(filterCriteriaDisabled ?? disabled) || !filterActive"
+          :disabled="(filterCriteriaDisabled ?? disabled) || !capabilities.reapplyFilter"
           :label="t('dataTools.filter.reapply')"
           :text="t('dataTools.filter.reapply')"
           data-data-action="reapply-filter"

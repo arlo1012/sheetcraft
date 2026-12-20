@@ -4,13 +4,18 @@ import {
   createAdvancedFilterCommand,
   createClearSheetFilterCommand,
   createMultiKeySortSheetRangeCommand,
+  createSetSheetFilterCommand,
   createSetSheetFilterCriteriaCommand,
   getSheetFilterColumnValueCounts,
-  getSheetFilters,
+  getSheetFilterForRange,
   getSheetFilterValueKey,
 } from "@sheetcraft/core/commands";
 import { formatCellNumberValue } from "@sheetcraft/core/number-format";
-import { getCellStyle, type CellRange } from "@sheetcraft/core/workbook";
+import {
+  createFilterDatePeriodCondition,
+  getCellStyle,
+  type CellRange,
+} from "@sheetcraft/core/workbook";
 import {
   readFilterPanelSettings,
   writeFilterPanelSettings,
@@ -55,13 +60,11 @@ export function useColumnFilterController(
     writeFilterPanelSettings(settings);
   }
 
-  function filterForRange(range: CellRange) {
-    return getSheetFilters(targetContext.activeSheet.value).find(
-      (filter) =>
-        filter.range.start.row === range.start.row &&
-        filter.range.start.column === range.start.column &&
-        filter.range.end.row === range.end.row &&
-        filter.range.end.column === range.end.column,
+  function filterForPanel(panel: NonNullable<typeof filterPanel.value>) {
+    return getSheetFilterForRange(
+      targetContext.activeSheet.value,
+      panel.target.range,
+      panel.tableId ?? null,
     );
   }
 
@@ -75,7 +78,7 @@ export function useColumnFilterController(
     const panel = filterPanel.value;
     const sheet = targetContext.activeSheet.value;
     if (!panel || panel.target.sheetId !== sheet.id) return undefined;
-    const filter = filterForRange(panel.target.range) ?? {
+    const filter = filterForPanel(panel) ?? {
       range: panel.target.range,
       columns: [],
     };
@@ -83,6 +86,7 @@ export function useColumnFilterController(
     const evaluator = options.getSheetEvaluator();
     const counts = getSheetFilterColumnValueCounts(sheet, filter.range, panel.column, evaluator, {
       allowMergedCells: filterPanelSettings.value.allowMergedCells,
+      tableId: panel.tableId ?? null,
     });
     const values = counts.map(({ value: key, count, address }) => ({
       key,
@@ -107,13 +111,16 @@ export function useColumnFilterController(
     });
     const columnLabel = columnName(panel.column);
     const numeric = counts.filter((item) => item.value.kind === "number");
-    const preferredKind = numeric.some(
-      (item) => item.address && getCellStyle(sheet, item.address)?.numberFormat?.kind === "date",
-    )
-      ? ("date" as const)
-      : numeric.length > 0
-        ? ("number" as const)
-        : ("text" as const);
+    const condition = existing?.condition;
+    const preferredKind =
+      (condition?.kind === "compound" && condition.datePeriod !== undefined) ||
+      numeric.some(
+        (item) => item.address && getCellStyle(sheet, item.address)?.numberFormat?.kind === "date",
+      )
+        ? ("date" as const)
+        : numeric.length > 0
+          ? ("number" as const)
+          : ("text" as const);
     const colorColumn = getSortColorColumns(
       sheet,
       {
@@ -152,7 +159,7 @@ export function useColumnFilterController(
           ),
       ),
       settings: filterPanelSettings.value,
-      disabled: targetContext.disabled.value,
+      disabled: options.isBusy() || !canUseSheetPermission(sheet, "autoFilter"),
     };
   });
 
@@ -183,22 +190,38 @@ export function useColumnFilterController(
   }
 
   function reapplyFilter(): void {
-    const target = targetContext.capture(true, "autoFilter");
-    const filter = targetContext.activeSheet.value.filter;
-    if (!target || !filter) return;
-    targetContext.execute(target, () =>
-      filter.advanced
-        ? createAdvancedFilterCommand(target.sheetId, filter.range, {
-            mode: "inPlace",
-            ...(filter.advanced.criteria ? { criteria: filter.advanced.criteria } : {}),
-            uniqueOnly: filter.advanced.uniqueOnly,
-            overwrite: false,
-          })
-        : createSetSheetFilterCriteriaCommand(target.sheetId, filter.range, filter.columns, {
-            allowMergedCells: filter.allowMergedCells,
-          }),
+    const target = targetContext.capture(false, "autoFilter");
+    if (!target) return;
+    const { filter, tableId } = getClearFilterTarget(
+      targetContext.activeSheet.value,
+      options.getSelection().address,
     );
-    options.recalculate?.();
+    if (!filter) return;
+    const applied = targetContext.execute(target, () => {
+      if (filter.advanced && tableId === undefined) {
+        return createAdvancedFilterCommand(target.sheetId, filter.range, {
+          mode: "inPlace",
+          ...(filter.advanced.criteria ? { criteria: filter.advanced.criteria } : {}),
+          uniqueOnly: filter.advanced.uniqueOnly,
+          overwrite: false,
+        });
+      }
+      const now = new Date();
+      const { dateSystem } = options.getWorkbook();
+      const columns = filter.columns.map((column) => {
+        const condition = column.condition;
+        if (condition?.kind !== "compound" || condition.datePeriod === undefined) return column;
+        return {
+          ...column,
+          condition: createFilterDatePeriodCondition(condition.datePeriod, now, dateSystem),
+        };
+      });
+      return {
+        ...createSetSheetFilterCommand(target.sheetId, { ...filter, columns }),
+        tableId: tableId ?? null,
+      };
+    });
+    if (applied) options.recalculate?.();
   }
 
   function openColumnFilter(
@@ -287,7 +310,7 @@ export function useColumnFilterController(
   }): void {
     const panel = filterPanel.value;
     if (!panel) return;
-    const filter = filterForRange(panel.target.range) ?? { range: panel.target.range, columns: [] };
+    const filter = filterForPanel(panel) ?? { range: panel.target.range, columns: [] };
     const nextColumns = filter.columns.filter((item) => item.column !== panel.column);
     const selected = new Set(payload.includedKeys.map(getSheetFilterValueKey));
     const available = filterState.value?.values ?? [];
@@ -303,11 +326,12 @@ export function useColumnFilterController(
       });
     }
     if (
-      targetContext.execute(panel.target, () =>
-        createSetSheetFilterCriteriaCommand(panel.target.sheetId, filter.range, nextColumns, {
+      targetContext.execute(panel.target, () => ({
+        ...createSetSheetFilterCriteriaCommand(panel.target.sheetId, filter.range, nextColumns, {
           allowMergedCells: payload.allowMergedCells ?? filter.allowMergedCells,
         }),
-      )
+        tableId: panel.tableId ?? null,
+      }))
     ) {
       filterPanel.value = undefined;
     }
@@ -315,18 +339,19 @@ export function useColumnFilterController(
 
   function clearColumnFilter(): void {
     const panel = filterPanel.value;
-    const filter = panel && filterForRange(panel.target.range);
+    const filter = panel && filterForPanel(panel);
     if (
       panel &&
       filter &&
-      targetContext.execute(panel.target, () =>
-        createSetSheetFilterCriteriaCommand(
+      targetContext.execute(panel.target, () => ({
+        ...createSetSheetFilterCriteriaCommand(
           panel.target.sheetId,
           filter.range,
           filter.columns.filter((item) => item.column !== panel.column),
           { allowMergedCells: filter.allowMergedCells },
         ),
-      )
+        tableId: panel.tableId ?? null,
+      }))
     ) {
       filterPanel.value = undefined;
     }

@@ -14,6 +14,7 @@ import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import { canUseSheetPermission } from "@sheetcraft/core/protection";
 import { createBuiltinTableStyles } from "@sheetcraft/core/table-styles";
 import {
+  createFilterDatePeriodCondition,
   createSheetEvaluator,
   getActiveSheet,
   setCellContent,
@@ -77,10 +78,11 @@ function fixture(table: SheetTable, address: CellAddress, otherTable?: SheetTabl
   }
   const selection = reactive({ address, range: { start: address, end: address } });
   const flush = vi.fn(() => true);
+  let controller!: ReturnType<typeof useDataToolsController>;
   wrapper = mount(
     defineComponent({
       setup() {
-        const controller = useDataToolsController({
+        controller = useDataToolsController({
           notify: () => {},
           getWorkbook: () => session.workbook,
           getSelection: () => selection,
@@ -109,6 +111,7 @@ function fixture(table: SheetTable, address: CellAddress, otherTable?: SheetTabl
   return {
     session,
     sheet,
+    controller,
     selection,
     flush,
     clear: wrapper.get('[data-data-action="clear-filter"]'),
@@ -119,6 +122,7 @@ function fixture(table: SheetTable, address: CellAddress, otherTable?: SheetTabl
 afterEach(() => {
   wrapper?.unmount();
   wrapper = undefined;
+  vi.useRealTimers();
 });
 
 describe("Show All for structured tables", () => {
@@ -127,7 +131,7 @@ describe("Show All for structured tables", () => {
     const f = fixture(table, { row: 3, column: 1 });
     expect(createSheetFilterHiddenRowIntervals(f.sheet)).toEqual([{ start: 1, end: 2 }]);
     expect(f.clear.attributes("aria-disabled")).toBe("false");
-    expect(f.reapply.attributes("aria-disabled")).toBe("true");
+    expect(f.reapply.attributes("aria-disabled")).toBe("false");
 
     await f.clear.trigger("click");
 
@@ -202,5 +206,140 @@ describe("Show All for structured tables", () => {
     expect(f.clear.attributes("aria-disabled")).toBe("false");
     await f.clear.trigger("click");
     expect(f.sheet.tables?.[0]?.filter?.columns).toEqual([]);
+  });
+});
+
+describe("Reapply filter for the selected target", () => {
+  test("refreshes the date period within a table's filter subrange and leaves other filters alone", async () => {
+    vi.setSystemTime(new Date(2026, 11, 20));
+    const table = rankTable("Sales", 8, true);
+    const otherTable = rankTable("Costs", 0);
+    const range = { start: { row: 8, column: 1 }, end: { row: 10, column: 1 } };
+    const oldPeriod = createFilterDatePeriodCondition("thisMonth", new Date(2026, 10, 20), "1900");
+    const column = { column: 1, allowedValues: [], condition: oldPeriod };
+    table.filter = { range, columns: [column], allowMergedCells: true };
+    const f = fixture(table, { row: 12, column: 1 }, otherTable);
+    const worksheetFilter = rankFilter({
+      start: { row: 16, column: 0 },
+      end: { row: 19, column: 1 },
+    });
+    f.sheet.filter = worksheetFilter;
+    const refreshedPeriod = createFilterDatePeriodCondition("thisMonth", new Date(), "1900");
+    await nextTick();
+    expect(f.reapply.attributes("aria-disabled")).toBe("false");
+    expect(f.controller.filterActive.value).toBe(true);
+
+    await f.reapply.trigger("click");
+
+    expect(f.sheet.tables?.[0]).toEqual({
+      ...table,
+      filter: { ...table.filter, columns: [{ ...column, condition: refreshedPeriod }] },
+    });
+    expect(f.sheet.tables?.[1]).toEqual(otherTable);
+    expect(f.sheet.filter).toEqual(worksheetFilter);
+    expect(f.session.history.undoStack).toHaveLength(1);
+    expect(undoWorkbookCommand(f.session)).toBe(true);
+    expect(f.sheet.tables).toEqual([table, otherTable]);
+  });
+
+  test("refreshes the worksheet filter independently of a table with the same range", async () => {
+    vi.setSystemTime(new Date(2026, 11, 20));
+    const table = rankTable("Sales", 8);
+    const f = fixture(table, { row: 0, column: 4 });
+    f.session.workbook.dateSystem = "1904";
+    const otherColumn = { column: 0, allowedValues: [{ kind: "string", value: "East" }] } as const;
+    const condition = createFilterDatePeriodCondition("today", new Date(2026, 11, 19), "1904");
+    f.sheet.filter = {
+      range: table.range,
+      columns: [
+        { ...otherColumn, allowedValues: [...otherColumn.allowedValues] },
+        { column: 1, allowedValues: [], condition },
+      ],
+    };
+    await nextTick();
+
+    await f.reapply.trigger("click");
+
+    const refreshed = createFilterDatePeriodCondition("today", new Date(), "1904");
+    expect(f.sheet.filter?.columns).toEqual([
+      otherColumn,
+      { column: 1, allowedValues: [], condition: refreshed },
+    ]);
+    expect(f.sheet.tables).toEqual([table]);
+    expect(f.session.history.undoStack).toHaveLength(1);
+    expect(undoWorkbookCommand(f.session)).toBe(true);
+    expect(f.sheet.filter?.columns[1]?.condition).toEqual(condition);
+    expect(f.sheet.tables).toEqual([table]);
+  });
+
+  test("reads and writes the filter opened from a header even when both filters share its range", () => {
+    const table = rankTable("Sales", 8);
+    const tableCategory = {
+      column: 0,
+      allowedValues: [{ kind: "string" as const, value: "West" }],
+    };
+    table.filter!.columns.push(tableCategory);
+    const f = fixture(table, { row: 0, column: 4 });
+    for (const [offset, value] of ["East", "West", "West"].entries()) {
+      setCellContent(f.sheet, { row: 9 + offset, column: 0 }, { kind: "literal", value });
+    }
+    const worksheetCategory = {
+      column: 0,
+      allowedValues: [{ kind: "string" as const, value: "East" }],
+    };
+    const condition = createFilterDatePeriodCondition("today", new Date(2026, 11, 19), "1900");
+    f.sheet.filter = {
+      range: table.range,
+      columns: [worksheetCategory, { column: 1, allowedValues: [], condition }],
+    };
+    const header = { column: 1, range: table.range };
+    f.controller.openColumnFilter(header);
+    expect(f.controller.filterState.value).toMatchObject({
+      preferredKind: "date",
+      criteria: condition,
+      values: [{ key: { kind: "number", value: 10 } }],
+    });
+    f.controller.clearColumnFilter();
+    expect(f.sheet.filter?.columns).toEqual([worksheetCategory]);
+    expect(f.sheet.tables).toEqual([table]);
+
+    f.controller.openColumnFilter({ ...header, tableId: table.id });
+    expect(f.controller.filterState.value).toMatchObject({
+      criteria: { kind: "rank" },
+      values: [{ key: { kind: "number", value: 20 } }, { key: { kind: "number", value: 30 } }],
+    });
+    f.controller.applyColumnFilter({ includedKeys: [], criteria: condition });
+    expect(f.sheet.filter?.columns).toEqual([worksheetCategory]);
+    expect(f.sheet.tables?.[0]?.filter?.columns).toEqual([
+      tableCategory,
+      { column: 1, allowedValues: [], condition },
+    ]);
+  });
+
+  test("keeps reapplying a table behind the edit flush and AutoFilter permission", async () => {
+    const table = rankTable("Sales", 0);
+    const f = fixture(table, { row: 3, column: 1 });
+    expect(f.controller.filterActive.value).toBe(false);
+    expect(f.reapply.attributes("aria-disabled")).toBe("false");
+    f.flush.mockReturnValueOnce(false);
+    await f.reapply.trigger("click");
+    expect(f.flush).toHaveBeenCalledOnce();
+    expect(f.sheet.tables).toEqual([table]);
+
+    executeWorkbookCommand(f.session, createSetSheetProtectionCommand(f.sheet.id, true));
+    await nextTick();
+    expect(f.reapply.attributes("aria-disabled")).toBe("true");
+    await f.reapply.trigger("click");
+    expect(f.flush).toHaveBeenCalledOnce();
+
+    executeWorkbookCommand(
+      f.session,
+      createSetSheetProtectionCommand(f.sheet.id, true, { editableRanges: [], autoFilter: true }),
+    );
+    await nextTick();
+    expect(f.reapply.attributes("aria-disabled")).toBe("false");
+    await f.reapply.trigger("click");
+    expect(f.flush).toHaveBeenCalledTimes(2);
+    expect(f.sheet.tables).toEqual([table]);
   });
 });

@@ -55,6 +55,7 @@ const capabilities = {
   expand: true,
   collapse: true,
   clearFilter: true,
+  reapplyFilter: true,
 };
 describe("DataToolbar", () => {
   test("opens both simulation tools and proofreading through their concrete controls", async () => {

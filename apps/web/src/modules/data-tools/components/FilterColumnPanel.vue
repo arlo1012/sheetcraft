@@ -15,6 +15,8 @@ import {
   type FilterConditionOperator,
 } from "../../../shared/filter/filter-conditions";
 import type { FilterConditionAction } from "../../../shared/filter/filter-condition-actions";
+import MenuItem from "../../../shared/menu/MenuItem.vue";
+import MenuSeparator from "../../../shared/menu/MenuSeparator.vue";
 import {
   getMatchingFilterValues,
   DEFAULT_FILTER_SEARCH_OPTIONS,
@@ -38,6 +40,7 @@ import FilterConditionMenu from "../../../shared/filter/components/FilterConditi
 import FilterConditionDialog from "../../../shared/filter/components/FilterConditionDialog.vue";
 import ActivePanel from "../../../shared/tabs/ActivePanel.vue";
 import FilterRankDialog from "../../../shared/filter/components/FilterRankDialog.vue";
+import FilterDatePeriodDialog from "./FilterDatePeriodDialog.vue";
 
 type ColorCondition = Extract<SheetFilterCondition, { kind: "color" | "color-set" }>;
 
@@ -100,11 +103,20 @@ const selected = ref<SheetFilterValue[]>([]);
 const colorDraft = ref<ColorCondition>();
 const tab = ref<"values" | "color">("values");
 const valuesDirty = ref(false);
-const editingAction = ref<FilterConditionAction>();
+const editingAction = ref<FilterConditionAction | "date-period">();
 const activeEditor = computed(() => {
   if (!props.visible || editingAction.value === undefined) return undefined;
-  return editingAction.value === "rank" ? "rank" : "condition";
+  switch (editingAction.value) {
+    case "rank":
+    case "date-period":
+      return editingAction.value;
+    default:
+      return "condition";
+  }
 });
+const datePeriod = computed(() =>
+  props.criteria?.kind === "compound" ? props.criteria.datePeriod : undefined,
+);
 const filterDisabled = computed(
   () => props.disabled || (props.includesMergedCells && !props.settings.allowMergedCells),
 );
@@ -193,12 +205,14 @@ const recordTotals = computed(() => {
   return { selected: selectedCount, total };
 });
 function describeCondition(condition: Exclude<SheetFilterCondition, ColorCondition>): string {
-  if (condition.kind === "compound")
+  if (condition.kind === "compound") {
+    if (condition.datePeriod) return t(`dataTools.filter.datePeriods.${condition.datePeriod}`);
     return condition.conditions
       .map(describeCondition)
       .join(
         ` ${t(condition.operator === "and" ? "dataTools.filter.and" : "dataTools.filter.or")} `,
       );
+  }
   if (condition.kind === "rank")
     return t("dataTools.filter.rankSummary", {
       direction: t(condition.bottom ? "dataTools.filter.bottom" : "dataTools.filter.top"),
@@ -269,7 +283,7 @@ function apply(): void {
       allowMergedCells: props.settings.allowMergedCells,
     });
 }
-function chooseCondition(action: FilterConditionAction): void {
+function chooseCondition(action: FilterConditionAction | "date-period"): void {
   if (filterDisabled.value) return;
   if (action === "aboveAverage" || action === "belowAverage")
     applyCondition({ kind: "average", above: action === "aboveAverage" });
@@ -332,7 +346,19 @@ onBeforeUnmount(() => {
               :kind="preferredKind"
               :disabled="filterDisabled"
               @select="chooseCondition"
-            />
+            >
+              <template v-if="preferredKind === 'date'" #extraActions="{ close }">
+                <MenuSeparator />
+                <MenuItem
+                  data-filter-condition-action="date-period"
+                  @select="
+                    close();
+                    chooseCondition('date-period');
+                  "
+                  >{{ t("dataTools.filter.relativeDates") }}</MenuItem
+                >
+              </template>
+            </FilterConditionMenu>
             <span
               v-icon-action="disabled || !hasCriteria"
               :aria-label="t('dataTools.filter.clear')"
@@ -410,10 +436,19 @@ onBeforeUnmount(() => {
         :column-label="columnLabel"
         :kind="preferredKind"
         :initial="criteria"
-        :action="editingAction"
+        :action="editingAction === 'date-period' ? undefined : editingAction"
         :values="values"
         :date-system="dateSystem"
         :disabled="filterDisabled"
+        @close="closeEditor"
+        @apply="applyCondition"
+      />
+    </template>
+    <template #date-period>
+      <FilterDatePeriodDialog
+        :initial="datePeriod"
+        :disabled="filterDisabled"
+        :date-system="dateSystem"
         @close="closeEditor"
         @apply="applyCondition"
       />

@@ -22,6 +22,7 @@ export type DataToolCapabilities = {
   expand: boolean;
   collapse: boolean;
   clearFilter: boolean;
+  reapplyFilter: boolean;
 };
 export type DataToolFilterCriteria = SheetFilterColumn["condition"];
 export type FilterColorSort =
