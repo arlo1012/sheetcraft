@@ -15,7 +15,8 @@ vi.mock("../../../modules/sheet-images/picture-source-presentation", async (orig
   ...(await original<object>()),
   createPictureSourcePresentationCanvas: vi.fn(),
 }));
-const blob = new Blob(["source"], { type: "image/png" });
+const sourceBytes = new TextEncoder().encode("source");
+const blob = new Blob([sourceBytes], { type: "image/png" });
 let images: FakeImage[] = [];
 class FakeImage {
   naturalWidth = 400;
@@ -64,7 +65,8 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (input) => ({
       blob: input,
-      bytes: new Uint8Array([1]),
+      bytes: sourceBytes,
+      originalBytes: sourceBytes,
       header: { width: 400, height: 200, mimeType: "image/png" },
     }));
 });
@@ -204,7 +206,8 @@ test("aggregate decoded sources obey the shared pixel budget before allocating a
   };
   vi.mocked(readEncodedImageSource).mockResolvedValue({
     blob,
-    bytes: new Uint8Array([1]),
+    bytes: sourceBytes,
+    originalBytes: sourceBytes,
     header: { width: 8192, height: 4096, mimeType: "image/png" },
   });
   await expect(
