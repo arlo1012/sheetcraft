@@ -9,15 +9,15 @@ import {
 import {
   migratePalettePreferences,
   OFFICE_PALETTE_STORAGE_KEY,
-  readPaletteSnapshot,
+  readPaletteStorage,
   selectedPaletteScheme,
   selectPaletteScheme,
   type PaletteSnapshot,
+  type PaletteStorageState,
 } from "./palette-storage";
 
 type PaletteStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-type PaletteState = {
-  snapshot?: PaletteSnapshot;
+type PaletteState = PaletteStorageState & {
   schemes?: readonly OfficePaletteScheme[];
 };
 const noSchemes: readonly OfficePaletteScheme[] = Object.freeze([]);
@@ -34,29 +34,49 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
   const state = shallowRef<PaletteState>({});
   const candidate = shallowRef<OfficePaletteRelease>();
   const busy = ref(false);
-  const failed = ref(false);
+  const operationFailed = ref(false);
+  const storageChanged = ref(false);
   let pending: AbortController | undefined;
   let disposed = false;
-  let stored: string | null = null;
-  let invalidStorage = false;
+  let stored: string | null | undefined;
 
   try {
     stored = storage?.getItem(OFFICE_PALETTE_STORAGE_KEY) ?? null;
-    if (stored !== null) state.value = { snapshot: readPaletteSnapshot(stored) };
+    if (stored !== null) state.value = readPaletteStorage(stored);
   } catch {
-    invalidStorage = true;
-    failed.value = true;
+    operationFailed.value = true;
+  }
+
+  function refreshStorage(target: PaletteStorage) {
+    const raw = target.getItem(OFFICE_PALETTE_STORAGE_KEY);
+    if (raw === stored) return true;
+    cancel();
+    stored = raw;
+    state.value = raw === null ? {} : readPaletteStorage(raw);
+    storageChanged.value = true;
+    return false;
+  }
+
+  function onStorage(event: StorageEvent) {
+    if (!storage || event.storageArea !== storage) return;
+    if (event.key !== null && event.key !== OFFICE_PALETTE_STORAGE_KEY) return;
+    try {
+      refreshStorage(storage);
+    } catch {
+      disable();
+      operationFailed.value = true;
+    }
   }
 
   function checkStorage() {
-    if (!storage || storage.getItem(OFFICE_PALETTE_STORAGE_KEY) !== stored)
-      throw new Error("storage-unavailable");
+    if (!storage || !refreshStorage(storage)) throw new Error("storage-unavailable");
     return storage;
   }
 
   function persist(next: PaletteSnapshot, schemes: readonly OfficePaletteScheme[]) {
-    if (invalidStorage) throw new Error("invalid-storage");
     const target = checkStorage();
+    if (state.value.issue === "corrupt-storage" || state.value.issue === "incompatible-storage")
+      throw new Error("invalid-storage");
     const raw = JSON.stringify(next);
     target.setItem(OFFICE_PALETTE_STORAGE_KEY, raw);
     stored = raw;
@@ -68,24 +88,26 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
     pending = undefined;
     candidate.value = undefined;
     busy.value = false;
-    failed.value = false;
+    operationFailed.value = false;
   }
 
   function disable() {
     cancel();
-    state.value = { snapshot: state.value.snapshot };
+    state.value = { ...state.value, schemes: undefined };
   }
 
   function uninstall() {
     if (disposed) return;
     cancel();
     try {
-      checkStorage().removeItem(OFFICE_PALETTE_STORAGE_KEY);
+      const target = checkStorage();
+      if (state.value.issue === "incompatible-storage") throw new Error("incompatible-storage");
+      target.removeItem(OFFICE_PALETTE_STORAGE_KEY);
       stored = null;
-      invalidStorage = false;
+      storageChanged.value = false;
       state.value = {};
     } catch {
-      failed.value = true;
+      operationFailed.value = true;
     }
   }
 
@@ -94,11 +116,13 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
     const controller = new AbortController();
     pending = controller;
     busy.value = true;
-    failed.value = false;
+    operationFailed.value = false;
     try {
+      if (storage) checkStorage();
+      storageChanged.value = false;
       await task(controller.signal);
     } catch {
-      if (!controller.signal.aborted) failed.value = true;
+      if (!controller.signal.aborted) operationFailed.value = true;
     } finally {
       if (pending === controller) {
         pending = undefined;
@@ -112,6 +136,7 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
       candidate.value = undefined;
       const release = await checkOfficePaletteRelease(signal);
       signal.throwIfAborted();
+      if (storage) checkStorage();
       candidate.value = release;
     });
   }
@@ -147,7 +172,8 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
       if (!snapshot) throw new Error("no-release");
       const schemes = await openOfficePalette(snapshot.installed, signal);
       signal.throwIfAborted();
-      state.value = { snapshot, schemes };
+      checkStorage();
+      state.value = { ...state.value, schemes };
     });
   }
 
@@ -155,7 +181,19 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
     return run(async (signal) => {
       const current = state.value.snapshot;
       if (!current?.previous) throw new Error("no-release");
-      const schemes = await openOfficePalette(current.previous, signal);
+      let schemes: readonly OfficePaletteScheme[];
+      try {
+        schemes = await openOfficePalette(current.previous, signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        checkStorage();
+        state.value = {
+          ...state.value,
+          snapshot: { ...current, previous: undefined },
+          issue: "corrupt-previous",
+        };
+        throw error;
+      }
       signal.throwIfAborted();
       persist({ ...current, installed: current.previous, previous: undefined }, schemes);
       candidate.value = undefined;
@@ -168,14 +206,16 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
     try {
       const preferences = selectPaletteScheme(current.installed, schemes, current.preferences, id);
       persist({ ...current, preferences }, schemes);
-      failed.value = false;
+      operationFailed.value = false;
     } catch {
-      failed.value = true;
+      operationFailed.value = true;
     }
   }
 
+  globalThis.window?.addEventListener("storage", onStorage);
   onScopeDispose(() => {
     disposed = true;
+    globalThis.window?.removeEventListener("storage", onStorage);
     disable();
   });
 
@@ -191,7 +231,10 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
     }),
     candidate: computed(() => candidate.value),
     busy: computed(() => busy.value),
-    failed: computed(() => failed.value),
+    failed: computed(() => operationFailed.value || storageChanged.value || !!state.value.issue),
+    issue: computed(
+      () => state.value.issue ?? (storageChanged.value ? "storage-changed" : undefined),
+    ),
     check,
     install,
     enable,

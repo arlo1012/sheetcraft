@@ -7,7 +7,7 @@ import {
 } from "../../../modules/office-palette/palette-release";
 import {
   OFFICE_PALETTE_STORAGE_KEY,
-  readPaletteSnapshot,
+  readPaletteStorage,
   readV1PaletteIndex,
 } from "../../../modules/office-palette/palette-storage";
 import { useOfficePaletteExtension } from "../../../modules/office-palette/useOfficePaletteExtension";
@@ -93,7 +93,7 @@ test("requires confirmation, migrates a V1 index through a V2 reorder, and prese
   expect(palette.schemes.value.map(({ id }) => id)).toEqual(["signals", "boardroom", "chart"]);
   expect(palette.selectedScheme.value?.id).toBe("signals");
   palette.selectScheme("chart");
-  const saved = readPaletteSnapshot(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)!);
+  const saved = readPaletteStorage(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)!).snapshot!;
   expect(saved.preferences.v2).toEqual({ selectedId: "chart" });
   expect(readV1PaletteIndex(saved.preferences, v1.release.sha256)).toBe(1);
 
@@ -204,21 +204,130 @@ test("cancelling an install makes a late response harmless, including after a ne
   expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(saved);
 });
 
+test("a late download cannot replace changes from another tab even before its storage event", async () => {
+  const remote = site();
+  const first = mountPalette();
+  await first.check();
+  await first.install();
+
+  const second = mountPalette();
+  await second.enable();
+  remote.publish(v2);
+  await second.check();
+  let deliver!: (response: Response) => void;
+  remote.fetch.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        deliver = resolve;
+      }),
+  );
+  const upgrade = second.install();
+  first.selectScheme("signals");
+  const saved = localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY);
+  deliver(new Response(v2.source));
+  await upgrade;
+
+  expect(second.issue.value).toBe("storage-changed");
+  expect(second.candidate.value).toBeUndefined();
+  expect(second.active.value).toBe(false);
+  expect(second.installed.value?.version).toBe("1.0.0");
+  expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(saved);
+
+  await second.check();
+  expect(second.issue.value).toBeUndefined();
+  expect(second.installed.value?.version).toBe("1.0.0");
+  await second.install();
+  expect(second.installed.value?.version).toBe("2.0.0");
+  expect(second.selectedScheme.value?.id).toBe("signals");
+
+  window.dispatchEvent(
+    new StorageEvent("storage", {
+      key: OFFICE_PALETTE_STORAGE_KEY,
+      storageArea: localStorage,
+    }),
+  );
+  expect(first.issue.value).toBe("storage-changed");
+  expect(first.installed.value?.version).toBe("2.0.0");
+  expect(first.active.value).toBe(false);
+  expect(second.active.value).toBe(true);
+  remote.fetch.mockClear();
+  await first.enable();
+  expect(first.selectedScheme.value?.id).toBe("signals");
+  expect(remote.fetch).not.toHaveBeenCalled();
+});
+
+test("damaged previous releases are isolated from the usable installed package", async () => {
+  const saved = {
+    storageVersion: 1,
+    installed: v2,
+    preferences: { v2: { selectedId: "chart" } },
+  };
+  const remote = site(v2);
+  const invalidMetadata = { ...v1, release: { ...v1.release, permissions: [] } };
+  const invalidContents = { ...v1, source: v1.source + " " };
+  for (const previous of [invalidMetadata, invalidContents]) {
+    const raw = JSON.stringify({ ...saved, previous });
+    localStorage.setItem(OFFICE_PALETTE_STORAGE_KEY, raw);
+    const palette = mountPalette();
+    await palette.enable();
+    if (palette.previous.value) await palette.rollback();
+
+    expect(palette.issue.value).toBe("corrupt-previous");
+    expect(palette.installed.value?.version).toBe("2.0.0");
+    expect(palette.previous.value).toBeUndefined();
+    expect(palette.selectedScheme.value?.id).toBe("chart");
+    expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(raw);
+    palette.selectScheme("signals");
+    expect(palette.issue.value).toBeUndefined();
+    expect(palette.selectedScheme.value?.id).toBe("signals");
+    expect(
+      readPaletteStorage(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)!).snapshot?.previous,
+    ).toBeUndefined();
+  }
+  expect(remote.fetch).not.toHaveBeenCalled();
+});
+
+test("clears a damaged installation only on explicit removal, then accepts a fresh release", async () => {
+  const saved = JSON.stringify({ storageVersion: 1, installed: {}, preferences: {} });
+  localStorage.setItem(OFFICE_PALETTE_STORAGE_KEY, saved);
+  site(v2);
+  const palette = mountPalette();
+  expect(palette.issue.value).toBe("corrupt-storage");
+  expect(palette.installed.value).toBeUndefined();
+  await palette.check();
+  await palette.install();
+  expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(saved);
+  palette.uninstall();
+  expect(palette.issue.value).toBeUndefined();
+  expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBeNull();
+  await palette.check();
+  await palette.install();
+  expect(palette.installed.value?.version).toBe("2.0.0");
+});
+
 test("a future preference schema cannot be overwritten and a corrupt cached pack cannot activate", async () => {
   const remote = site();
   const initial = mountPalette();
   await initial.check();
   await initial.install();
-  const saved = readPaletteSnapshot(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)!);
-  const future = JSON.stringify({ ...saved, preferences: { v3: { selectedId: "boardroom" } } });
-  localStorage.setItem(OFFICE_PALETTE_STORAGE_KEY, future);
-  const oldReader = mountPalette();
-  expect(oldReader.failed.value).toBe(true);
   remote.publish(v2);
-  await oldReader.check();
-  await oldReader.install();
-  expect(oldReader.failed.value).toBe(true);
-  expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(future);
+  const saved = readPaletteStorage(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)!).snapshot!;
+  for (const futureSnapshot of [
+    { ...saved, storageVersion: 2 },
+    { ...saved, preferences: { v3: { selectedId: "boardroom" } } },
+    { ...saved, preferences: { v2: { selectedId: "boardroom", position: "left" } } },
+    { ...saved, previous: { ...v2, release: { ...v2.release, paletteVersion: 3 } } },
+  ]) {
+    const future = JSON.stringify(futureSnapshot);
+    localStorage.setItem(OFFICE_PALETTE_STORAGE_KEY, future);
+    const oldReader = mountPalette();
+    expect(oldReader.issue.value).toBe("incompatible-storage");
+    await oldReader.check();
+    await oldReader.install();
+    oldReader.uninstall();
+    expect(oldReader.failed.value).toBe(true);
+    expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(future);
+  }
 
   const corrupt = JSON.stringify({
     ...saved,

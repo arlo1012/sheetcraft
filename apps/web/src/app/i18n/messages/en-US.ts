@@ -1415,6 +1415,12 @@ export const enUS = {
     standardColors: "Using built-in standard colors",
     paletteConsent:
       "Version {version} from this site replaces standard swatches without reading your workbook. The browser stores the colors and your choice. Uninstalling removes the package versions and preferences.",
+    paletteStorageChanged:
+      "Office colors changed in another tab. Check for a release again or enable the saved version.",
+    paletteCorruptStorage:
+      "The saved office colors are damaged. Uninstall the local package to check for a fresh copy.",
+    paletteIncompatibleStorage: "This version of Sheetcraft cannot read the saved office colors.",
+    paletteCorruptPrevious: "The previous office colors are damaged and unavailable for rollback.",
     rollback: "Roll back to {version}",
     check: "Check for a release",
     consent:

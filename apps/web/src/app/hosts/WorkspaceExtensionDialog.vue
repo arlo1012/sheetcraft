@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onScopeDispose, ref } from "vue";
+import { computed, onScopeDispose, ref } from "vue";
 import { workspaceLayout, type useWorkspaceLayout } from "../composables/useWorkspaceLayout";
 import { Checkbox } from "tdesign-vue-next/es/checkbox";
 import { Dialog } from "tdesign-vue-next/es/dialog";
@@ -23,7 +23,19 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useAppI18n();
-const { selectedScheme, schemes, previous } = props.palette;
+const { selectedScheme, schemes, previous, issue } = props.palette;
+const paletteFeedback = computed(() => {
+  switch (issue.value) {
+    case "storage-changed":
+      return t("extensions.paletteStorageChanged");
+    case "corrupt-storage":
+      return t("extensions.paletteCorruptStorage");
+    case "incompatible-storage":
+      return t("extensions.paletteIncompatibleStorage");
+    case "corrupt-previous":
+      return t("extensions.paletteCorruptPrevious");
+  }
+});
 const profile = ref({ ...props.layout.current.value });
 function selectLayout(compact: boolean) {
   profile.value = { ...workspaceLayout(compact) };
@@ -131,6 +143,9 @@ onScopeDispose(() => {
         :extension="palette"
         :title="t('extensions.palette')"
         :builtin="t('extensions.standardColors')"
+        :feedback="paletteFeedback"
+        :can-remove="issue === 'corrupt-storage'"
+        :block-check="issue === 'corrupt-storage' || issue === 'incompatible-storage'"
         consent="extensions.paletteConsent"
       >
         <div class="extension-manager__actions" role="group" :aria-label="t('extensions.palette')">
@@ -140,7 +155,7 @@ onScopeDispose(() => {
             :data-palette-scheme="scheme.id"
             :aria-pressed="selectedScheme?.id === scheme.id"
             :theme="selectedScheme?.id === scheme.id ? 'primary' : 'default'"
-            variant="outline"
+            variant="base"
             :disabled="palette.busy.value"
             @click="palette.selectScheme(scheme.id)"
             >{{ scheme.name[locale === "zh-CN" ? "zh-CN" : "en-US"] }}</Button

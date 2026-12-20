@@ -12,6 +12,9 @@ const props = defineProps<{
   title: string;
   builtin: string;
   consent: "extensions.consent" | "extensions.paletteConsent";
+  canRemove?: boolean;
+  blockCheck?: boolean;
+  feedback?: string;
 }>();
 const { t } = useAppI18n();
 const { installed, active, busy, candidate, failed } = props.extension;
@@ -47,9 +50,14 @@ onScopeDispose(props.extension.cancel);
         >{{ t("extensions.cancel") }}</Button
       >
       <template v-if="!candidate">
-        <Button theme="default" data-release-check :loading="busy" @click="extension.check">{{
-          t("extensions.check")
-        }}</Button>
+        <Button
+          theme="default"
+          data-release-check
+          :loading="busy"
+          :disabled="blockCheck"
+          @click="extension.check"
+          >{{ t("extensions.check") }}</Button
+        >
         <template v-if="installed">
           <Button v-if="active" theme="default" data-release-disable @click="extension.disable">{{
             t("extensions.disable")
@@ -63,13 +71,18 @@ onScopeDispose(props.extension.cancel);
             >{{ t("extensions.enable") }}</Button
           >
           <slot name="actions" />
-          <Button theme="danger" variant="text" data-release-remove @click="extension.uninstall">{{
-            t("extensions.remove")
-          }}</Button>
         </template>
+        <Button
+          v-if="installed || canRemove"
+          theme="danger"
+          variant="text"
+          data-release-remove
+          @click="extension.uninstall"
+          >{{ t("extensions.remove") }}</Button
+        >
       </template>
     </div>
-    <p v-if="failed" role="alert">{{ t("extensions.failed") }}</p>
+    <p v-if="failed" role="alert">{{ feedback ?? t("extensions.failed") }}</p>
   </section>
 </template>
 <style scoped lang="scss">

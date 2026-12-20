@@ -1356,6 +1356,10 @@ export const zhCN = {
     standardColors: "使用内置标准色",
     paletteConsent:
       "版本 {version} 由本站提供，只替换调色板的标准色，无需读取工作簿。配色和选择保存在此浏览器。卸载会移除本包的版本和偏好。",
+    paletteStorageChanged: "办公配色已在另一个标签页中更改。请重新检查版本，或启用已保存的版本。",
+    paletteCorruptStorage: "本机保存的办公配色已损坏。请先卸载，再检查可用版本。",
+    paletteIncompatibleStorage: "当前版本的 Sheetcraft 无法读取本机保存的办公配色。",
+    paletteCorruptPrevious: "上一个办公配色版本已损坏，无法回退。",
     rollback: "回退至 {version}",
     check: "检查可用版本",
     consent:
