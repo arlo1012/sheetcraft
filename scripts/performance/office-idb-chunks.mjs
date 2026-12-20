@@ -1,6 +1,6 @@
-// Standalone 100,000-row experiment. It never attaches to an existing browser profile.
+// Standalone storage comparison. Each arm uses a fresh, disposable browser profile.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, freemem, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -11,32 +11,162 @@ import { launchBrowser } from "../regression/chromium.mjs";
 import { createOfficeFixture } from "./office-fixture.mjs";
 
 const args = parseArgs({
-  options: { repeats: { type: "string", default: "1" }, report: { type: "string" } },
+  options: {
+    repeats: { type: "string", default: "1" },
+    report: { type: "string" },
+    small: { type: "boolean", default: false },
+  },
 }).values;
 assert.match(args.repeats, /^[12]$/u, "Run one or two repeats only");
-assert.ok(
-  globalThis.gc && process.execArgv.includes("--max-old-space-size=1100"),
-  "Run with node --max-old-space-size=1100 --expose-gc",
-);
+if (!args.small) {
+  assert.ok(
+    globalThis.gc && process.execArgv.includes("--max-old-space-size=1100"),
+    "Run the 100,000-row comparison with node --max-old-space-size=1100 --expose-gc",
+  );
+}
 const minimumFree = 12 * 1024 ** 3;
 function checkMemory() {
-  if (freemem() < minimumFree) throw new Error("The storage probe requires 12 GiB available RAM.");
+  if (!args.small && freemem() < minimumFree)
+    throw new Error(
+      "The 100,000-row comparison requires 12 GiB available RAM. Use --small for fault checks.",
+    );
 }
 
 checkMemory();
-const { json, description } = createOfficeFixture("ledger", 100_000);
-globalThis.gc();
-const moduleSource = readFileSync(new URL("./office-idb-chunks-page.mjs", import.meta.url), "utf8");
+const { json, description } = createOfficeFixture("ledger", args.small ? 8 : 100_000);
+globalThis.gc?.();
+const pageModule = fileURLToPath(
+  new URL("./office-idb-chunks-page.mjs", import.meta.url),
+).replaceAll("\\", "/");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const tempRoot = realpathSync(tmpdir());
 const workspace = mkdtempSync(join(tempRoot, "sheetcraft-idb-chunks-"));
 const report = {
   workload: description,
+  suite: args.small ? "faults" : "performance",
   node: process.version,
   cpu: cpus()[0]?.model,
   results: [],
   status: "running",
 };
+
+async function until(check, message) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if (await check()) return;
+    await delay(50);
+  }
+  throw new Error(message);
+}
+
+async function runFaults(open, mode) {
+  const first = await open();
+  const samples = await first.evaluate("storageProbe.runSmall()");
+  const stale = await open();
+  assert.equal(await stale.evaluate("storageProbe.loadCurrent()"), samples.deleteSheet.revision);
+  const committed = await first.evaluate("storageProbe.saveEdit(15)");
+  const staleFailure = await stale.evaluate('storageProbe.expectFailure("stale")');
+  await stale.close();
+  assert.equal(await first.evaluate('storageProbe.expectFailure("cancel")'), "AbortError");
+  await first.close();
+
+  const leaving = await open();
+  assert.equal(await leaving.evaluate("storageProbe.loadCurrent()"), committed.revision);
+  await leaving.evaluate('void storageProbe.saveEdit(16, "close").catch(() => {})');
+  await until(
+    () => leaving.evaluate("storageProbe.waitingForClose === true"),
+    "The pending transaction was not staged before closing the page",
+  );
+  await leaving.close();
+
+  const reopened = await open();
+  const afterClose = await reopened.evaluate(`storageProbe.reopen(${JSON.stringify(committed)})`);
+  const archived = await reopened.evaluate(
+    `storageProbe.reopen(${JSON.stringify(samples.paste)}, ${samples.paste.revision})`,
+  );
+  const legacyRevision =
+    mode === "object"
+      ? undefined
+      : await reopened.evaluate(`storageProbe.legacyRoundTrip(${JSON.stringify(committed)})`);
+  const inventory = await reopened.evaluate("storageProbe.inventory()");
+  const historyEviction = await reopened.evaluate(
+    `storageProbe.verifyHistoryLimit(${samples.paste.revision})`,
+  );
+  return {
+    samples,
+    committed,
+    staleFailure,
+    cancelled: true,
+    afterClose,
+    archived,
+    legacyRevision,
+    inventory,
+    historyEviction,
+  };
+}
+
+async function runQuota(open, origin) {
+  const quota = 256 * 1024;
+  const page = await open(async (tab) => {
+    await tab.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: quota });
+    const applied = await tab.send("Storage.getUsageAndQuota", { origin });
+    assert.equal(applied.overrideActive, true);
+    assert.equal(applied.quota, quota);
+  });
+  const { initial, committed } = await page.evaluate("storageProbe.seedQuota()");
+  const quotaFailure = await page.evaluate('storageProbe.expectFailure("quota")');
+  await page.close();
+  const reopened = await open();
+  const afterQuota = await reopened.evaluate(`storageProbe.reopen(${JSON.stringify(committed)})`);
+  const archived = await reopened.evaluate(
+    `storageProbe.reopen(${JSON.stringify(initial)}, ${initial.revision})`,
+  );
+  const inventory = await reopened.evaluate("storageProbe.inventory()");
+  return { quota, quotaFailure, afterQuota, archived, inventory };
+}
+
+async function inIsolatedBrowser(origin, port, mode, run) {
+  const browserReport = {};
+  const browser = await launchBrowser({
+    ports: [port],
+    report: browserReport,
+    timeoutMs: 60_000,
+    preciseHeapProbe: true,
+  });
+  try {
+    async function open(beforeNavigation) {
+      const page = await browser.newPage();
+      await beforeNavigation?.(page);
+      await page.send("Page.navigate", { url: `${origin}/office-idb-chunks?mode=${mode}` });
+      await until(async () => {
+        if (browserReport.pageError) throw new Error(browserReport.pageError);
+        return page.evaluate("Boolean(window.storageProbe)").catch(() => false);
+      }, "The storage probe did not load");
+      return page;
+    }
+    return { browser: browser.version, ...(await run(open)) };
+  } finally {
+    await browser.close();
+  }
+}
+
+async function runPerformance(open) {
+  const page = await open();
+  assert.equal(await page.evaluate("typeof gc"), "function");
+  const saved = await page.evaluate("storageProbe.runLarge()");
+  await page.close();
+  const reopenStart = performance.now();
+  const reopened = await open();
+  const openPageMs = performance.now() - reopenStart;
+  const restored = await reopened.evaluate(
+    `storageProbe.reopen(${JSON.stringify(saved.checkpoint)}, undefined, true)`,
+  );
+  restored.openPageMs = openPageMs;
+  for (const { heap } of [saved.full, ...saved.updates, saved.checkpoint, restored]) {
+    assert.ok(heap.peakSampledBytes > 0, "The browser did not report its JavaScript heap.");
+    assert.ok(heap.peakSampledBytes >= Math.max(...Object.values(heap.sampled)));
+  }
+  return { ...saved, restored };
+}
 
 let server;
 try {
@@ -69,52 +199,52 @@ try {
           });
         },
         resolveId(id) {
-          if (id === "/office-idb-chunks-page.js") return "\0" + id;
-        },
-        load(id) {
-          if (id === "\0/office-idb-chunks-page.js") return moduleSource;
+          if (id === "/office-idb-chunks-page.js") return pageModule;
         },
       },
     ],
   });
   await server.listen();
   const { port } = server.httpServer.address();
+  const origin = `http://127.0.0.1:${port}`;
   for (let repeat = 1; repeat <= Number(args.repeats); repeat += 1) {
     const modes = repeat === 1 ? ["object", "string", "chunks"] : ["chunks", "string", "object"];
     for (const mode of modes) {
       checkMemory();
-      const browserReport = {};
-      const browser = await launchBrowser({
-        ports: [port],
-        report: browserReport,
-        timeoutMs: 60_000,
-        preciseHeapProbe: true,
-      });
-      try {
-        const page = await browser.newPage();
-        await page.send("Page.navigate", {
-          url: `http://127.0.0.1:${port}/office-idb-chunks?mode=${mode}`,
-        });
-        for (
-          let attempt = 0;
-          !(await page.evaluate("Boolean(window.runCapacityPhase)").catch(() => false));
-          attempt += 1
-        ) {
-          if (attempt >= 200 || browserReport.pageError)
-            throw new Error(browserReport.pageError ?? "The storage probe did not load.");
-          await delay(100);
-        }
-        assert.equal(await page.evaluate("typeof gc"), "function");
-        const saved = await page.evaluate("window.runCapacityPhase()");
-        const restored = await page.evaluate("window.restoreCapacityPhase()");
-        for (const { heap } of [saved.full, ...saved.updates, restored]) {
-          assert.ok(heap.peakSampledBytes > 0, "The browser did not report its JavaScript heap.");
-          assert.ok(heap.peakSampledBytes >= Math.max(...Object.values(heap.sampled)));
-        }
-        report.results.push({ mode, repeat, browser: browser.version, ...saved, restored });
-      } finally {
-        await browser.close();
+      if (!args.small) {
+        const timings = await inIsolatedBrowser(origin, port, mode, runPerformance);
+        report.results.push({ mode, repeat, ...timings });
+        continue;
       }
+      const faults = await inIsolatedBrowser(origin, port, mode, (open) => runFaults(open, mode));
+      // Set the quota before the first transaction of a clean profile. A running
+      // Chromium storage connection may still be using a cached disk-space grant.
+      const quota = await inIsolatedBrowser(origin, port, mode, (open) => runQuota(open, origin));
+      report.results.push({ mode, repeat, ...faults, quota });
+    }
+  }
+  for (let repeat = 1; repeat <= Number(args.repeats); repeat += 1) {
+    const samples = report.results.filter((entry) => entry.repeat === repeat);
+    // The three storage arms must retain identical canonical workbook bytes.
+    const finalDigest = ({ restored, afterClose }) => (restored ?? afterClose).snapshot.digest;
+    assert.equal(
+      new Set(samples.map(finalDigest)).size,
+      1,
+      "Storage arms recovered different workbooks",
+    );
+    if (args.small) {
+      for (const name of Object.keys(samples[0].samples)) {
+        assert.equal(
+          new Set(samples.map((entry) => entry.samples[name].snapshot.digest)).size,
+          1,
+          `Storage arms differ after ${name}`,
+        );
+      }
+      assert.equal(
+        new Set(samples.map(({ quota }) => quota.afterQuota.snapshot.digest)).size,
+        1,
+        "Storage arms recovered different workbooks after quota rejection",
+      );
     }
   }
   report.status = "passed";
