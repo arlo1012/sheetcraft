@@ -497,6 +497,7 @@ export function createWorkbookEvaluator(
   }
 
   type Dependency = { sheetId: string; address: CellAddress };
+  type DependencyMap = Map<string, Dependency>;
   type Frame = Dependency & { stage: "prepare" | "select" | "evaluate" };
   const memo = new Map<string, FormulaValue>();
   const arrayResults = new Map<string, FormulaArray>();
@@ -511,7 +512,7 @@ export function createWorkbookEvaluator(
   const dependencyReports = new Map<
     string,
     {
-      inputs: Map<string, Dependency>;
+      inputs: DependencyMap;
       ranges: FormulaDependencyRange[];
       implicit: boolean;
     }
@@ -1295,6 +1296,19 @@ export function createWorkbookEvaluator(
     };
   };
 
+  // Lazy arguments may reference more cells than a single call can accept.
+  function mergeDependencies(target: DependencyMap, source: DependencyMap) {
+    for (const [id, input] of source) target.set(id, input);
+  }
+
+  function hasUnresolved(inputs: DependencyMap) {
+    for (const [id, input] of inputs) {
+      if (!memo.has(id) && contentFor(input.sheetId, input.address)?.kind === "formula")
+        return true;
+    }
+    return false;
+  }
+
   const dependenciesFor = (
     { sheetId: fromSheetId, address }: Dependency,
     stage: "prepare" | "select",
@@ -1304,17 +1318,19 @@ export function createWorkbookEvaluator(
     const ast = getFormulaAst(source);
     if (!ast) return { dependencies: [], needsSelection: false };
     let needsSelection = false;
-    const unresolvedFormula = (dependency: Dependency): boolean =>
-      contentFor(dependency.sheetId, dependency.address)?.kind === "formula" &&
-      !memo.has(keyFor(dependency.sheetId, dependency.address));
     const collectedRanges: FormulaDependencyRange[] = [];
     let implicit = false;
     const collect = (
       expression: FormulaExpression,
       mode: "prepare" | "select" | "shape",
-      initialBoundNames: ReadonlySet<string> = new Set(),
-    ): Dependency[] => {
-      const dependencies: Dependency[] = [];
+      initialBoundNames?: ReadonlySet<string>,
+    ): DependencyMap => {
+      const dependencies: DependencyMap = new Map();
+      const add = (sheetId: string, address: CellAddress) => {
+        const id = keyFor(sheetId, address);
+        dependencies.set(id, { sheetId, address });
+        return id;
+      };
       const boundNames = new Set(initialBoundNames);
       type Exclusions = { hidden: boolean; nested: boolean };
       const addRange = (
@@ -1345,8 +1361,7 @@ export function createWorkbookEvaluator(
             (input) => {
               const content = contentFor(targetSheetId, input);
               if (content?.kind === "formula") {
-                dependencies.push({ sheetId: targetSheetId, address: input });
-                const inputKey = keyFor(targetSheetId, input);
+                const inputKey = add(targetSheetId, input);
                 if (!memo.has(inputKey)) {
                   pendingFilter = true;
                   // Accessing a spill later in this scan can resolve an input
@@ -1377,7 +1392,7 @@ export function createWorkbookEvaluator(
             // provisionally visible row can contain a filtered-out self-reference.
             if (filtered && (filtered(target.row) || pendingFilter)) continue;
           }
-          dependencies.push({ sheetId: targetSheetId, address: target });
+          add(targetSheetId, target);
         }
       };
       const staticRects = (
@@ -1508,7 +1523,7 @@ export function createWorkbookEvaluator(
             ) ?? []) {
               if (exclusions)
                 addRange(targetSheetId, current.reference, current.reference, exclusions);
-              else dependencies.push({ sheetId: targetSheetId, address: current.reference });
+              else add(targetSheetId, current.reference);
             }
             return;
           }
@@ -1516,7 +1531,7 @@ export function createWorkbookEvaluator(
           if (targetSheetId) {
             if (exclusions && current.kind === "reference")
               addRange(targetSheetId, current.reference, current.reference, exclusions);
-            else dependencies.push({ sheetId: targetSheetId, address: current.reference });
+            else add(targetSheetId, current.reference);
           }
           return;
         }
@@ -1602,7 +1617,7 @@ export function createWorkbookEvaluator(
                 }
                 if (point) {
                   if (exclusions) addRange(sheetId, point, point, exclusions);
-                  else dependencies.push({ sheetId, address: point });
+                  else add(sheetId, point);
                 }
               }
               return;
@@ -1632,7 +1647,7 @@ export function createWorkbookEvaluator(
         const name = normalizeFormulaFunctionName(current.name);
         if (name === "LET") {
           if (mode === "shape") {
-            dependencies.push(...collect(current, "select", boundNames));
+            mergeDependencies(dependencies, collect(current, "select", boundNames));
             return;
           }
           if (current.args.length >= 3 && current.args.length % 2 === 1) {
@@ -1654,7 +1669,7 @@ export function createWorkbookEvaluator(
         }
         if (name === "LAMBDA") {
           if (mode === "shape") {
-            dependencies.push(...collect(current, "select", boundNames));
+            mergeDependencies(dependencies, collect(current, "select", boundNames));
             return;
           }
           if (current.args.length >= 1) {
@@ -1681,7 +1696,7 @@ export function createWorkbookEvaluator(
             needsSelection = true;
             return;
           }
-          if (dependencies.some(unresolvedFormula)) return;
+          if (hasUnresolved(dependencies)) return;
           // The criteria can select formulas outside the written value range.
           // Discover only actual reads, so unmatched rows cannot create cycles.
           const resolver = resolverFor(
@@ -1689,9 +1704,12 @@ export function createWorkbookEvaluator(
             (sheetId, address) => {
               const value = valueFor(sheetId, address);
               if (!isFormulaError(value) || value.code !== "CYCLE") return value;
-              const input = { sheetId, address };
-              if (!unresolvedFormula(input)) return value;
-              dependencies.push(input);
+              if (
+                contentFor(sheetId, address)?.kind !== "formula" ||
+                memo.has(keyFor(sheetId, address))
+              )
+                return value;
+              add(sheetId, address);
               // Continue through all matches before scheduling the next pass.
               return null;
             },
@@ -1713,7 +1731,7 @@ export function createWorkbookEvaluator(
             needsSelection = true;
             return;
           }
-          if (dependencies.some(unresolvedFormula)) return;
+          if (hasUnresolved(dependencies)) return;
           const numbers = current.args.slice(0, firstData).map((argument) =>
             scalarize(
               evaluateFormulaRuntimeAst(
@@ -1739,7 +1757,8 @@ export function createWorkbookEvaluator(
         }
         const definition = DEFAULT_FORMULA_FUNCTION_REGISTRY.get(current.name);
         if (!definition?.selectDependencyArguments || boundNames.size > 0) {
-          if (mode === "shape") dependencies.push(...collect(current, "select", boundNames));
+          if (mode === "shape")
+            mergeDependencies(dependencies, collect(current, "select", boundNames));
           else for (const argument of current.args) visit(argument);
           return;
         }
@@ -1747,7 +1766,7 @@ export function createWorkbookEvaluator(
         if (!selector) return;
         if (mode === "prepare") {
           needsSelection = true;
-          dependencies.push(...collect(selector, "prepare", boundNames));
+          mergeDependencies(dependencies, collect(selector, "prepare", boundNames));
           return;
         }
         const context = createFunctionContext(
@@ -1770,8 +1789,8 @@ export function createWorkbookEvaluator(
             if (!pending && argument && !checked.has(index)) {
               checked.add(index);
               const inputs = collect(argument, "select", boundNames);
-              dependencies.push(...inputs);
-              pending = inputs.some(unresolvedFormula);
+              mergeDependencies(dependencies, inputs);
+              pending = hasUnresolved(inputs);
             }
             return pending
               ? { kind: "scalar", value: createFormulaError("CALC"), source: "expression" }
@@ -1785,7 +1804,7 @@ export function createWorkbookEvaluator(
           if (test.kind === "scalar" && isFormulaArray(test.value)) {
             for (let index = 1; index < current.args.length; index++) {
               if (!selected.includes(index))
-                dependencies.push(...collect(current.args[index]!, "shape", boundNames));
+                mergeDependencies(dependencies, collect(current.args[index]!, "shape", boundNames));
             }
           }
         }
@@ -1795,20 +1814,15 @@ export function createWorkbookEvaluator(
         }
       };
       visit(expression);
-      const unique = new Map<string, Dependency>();
-      for (const dependency of dependencies) {
-        const inputKey = keyFor(dependency.sheetId, dependency.address);
-        // Unselected values cannot introduce a cycle into the selected branch.
-        if (mode === "shape" && visiting.has(inputKey)) continue;
-        unique.set(inputKey, dependency);
-      }
-      return [...unique.values()];
+      // Unselected values cannot introduce a cycle into the selected branch.
+      if (mode === "shape")
+        for (const id of dependencies.keys()) if (visiting.has(id)) dependencies.delete(id);
+      return dependencies;
     };
-    const dependencies = collect(ast.expression, stage);
+    const current = collect(ast.expression, stage);
     const previous = stage === "select" ? dependencyReports.get(key) : undefined;
-    const inputs = previous?.inputs ?? new Map<string, Dependency>();
-    for (const dependency of dependencies)
-      inputs.set(keyFor(dependency.sheetId, dependency.address), dependency);
+    const inputs = previous?.inputs ?? current;
+    if (previous) mergeDependencies(inputs, current);
     dependencyReports.set(key, {
       inputs,
       ranges: collectedRanges,
@@ -1819,7 +1833,7 @@ export function createWorkbookEvaluator(
       formulaAddresses.set(key, { sheetId: fromSheetId, address });
       formulaDependencies.set(key, new Set(inputs.keys()));
     }
-    return { dependencies, needsSelection };
+    return { dependencies: [...current.values()], needsSelection };
   };
 
   const evaluateSimulationTable = (

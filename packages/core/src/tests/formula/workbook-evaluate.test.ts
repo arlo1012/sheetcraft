@@ -61,6 +61,28 @@ describe("sheet formula evaluation", () => {
     expect(evaluator.getRuntimeValue?.(at(5))).toMatchObject({ code: "CYCLE" });
   });
 
+  test("evaluates a large IF condition without spreading its dependencies as arguments", () => {
+    const workbook = createTestWorkbook();
+    const sheet = getActiveSheet(workbook);
+    const rows = 135_000;
+    for (let row = 0; row < rows; row++) {
+      setCellContent(sheet, { row, column: 0 }, { kind: "literal", value: 1 });
+    }
+    const target = { row: 0, column: 1 };
+    setCellContent(sheet, target, {
+      kind: "formula",
+      formula: { source: `=IF(SUM(A1:A${rows})=${rows},A1+A2,B1)` },
+    });
+    let count = 0;
+    const evaluator = createWorkbookEvaluator(workbook, sheet.id, {
+      onFormulaEvaluated: ({ dependencies }) => {
+        count = dependencies.length;
+      },
+    });
+    expect(evaluator.getComputedValue(target)).toBe(2);
+    expect(count).toBe(rows);
+  });
+
   test("resolves a computed branch inside a sum after its static inputs are ready", () => {
     const workbook = createTestWorkbook();
     const sheet = getActiveSheet(workbook);

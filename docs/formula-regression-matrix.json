@@ -1200,17 +1200,17 @@
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 68,
+            "line": 90,
             "formula": "=SUM(A1:B1,IF(B1=4,D1,C1))"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 118,
+            "line": 140,
             "formula": "=SUM(A1:K900001)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 316,
+            "line": 338,
             "formula": "=SUM(A1:A1)"
           },
           {
@@ -1512,10 +1512,10 @@
         "packages/core/src/tests/formula/workbook-cross-sheet.test.ts#L398",
         "packages/core/src/tests/formula/workbook-evaluate.test.ts#L40",
         "packages/core/src/tests/formula/workbook-evaluate.test.ts#L42",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L68",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L118",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L164",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L316",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L90",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L140",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L186",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L338",
         "packages/core/src/tests/formula/workbook-iteration.test.ts#L55",
         "packages/core/src/tests/formula/workbook-references.test.ts#L158",
         "packages/core/src/tests/formula/workbook-references.test.ts#L168",
@@ -6753,57 +6753,57 @@
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 68,
+            "line": 90,
             "formula": "=SUM(A1:B1,IF(B1=4,D1,C1))"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 183,
+            "line": 205,
             "formula": "=IF(FALSE,A1,42)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 205,
+            "line": 227,
             "formula": "=1+IF(FALSE,A1,42)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 212,
+            "line": 234,
             "formula": "=IF(IFERROR(42,A1),1,0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 219,
+            "line": 241,
             "formula": "=IF(TRUE,IF(FALSE,A1,42),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 227,
+            "line": 249,
             "formula": "=IF(TRUE,IFERROR(B1,A1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 245,
+            "line": 267,
             "formula": "=IFERROR(IF(TRUE,B1+B1,0),A1)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 252,
+            "line": 274,
             "formula": "=IFERROR(IF(FALSE,A1,B1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 259,
+            "line": 281,
             "formula": "=IFERROR(IF(FALSE,B1,A1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 271,
+            "line": 293,
             "formula": "=IF(B1>0,A1,42)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 286,
+            "line": 308,
             "formula": "=IF(B1>0,A1,42)"
           },
           {
@@ -6936,17 +6936,17 @@
         "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L918",
         "packages/core/src/tests/formula/workbook-cross-sheet.test.ts#L101",
         "packages/core/src/tests/formula/workbook-evaluate.test.ts#L40",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L68",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L183",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L90",
         "packages/core/src/tests/formula/workbook-evaluate.test.ts#L205",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L212",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L219",
         "packages/core/src/tests/formula/workbook-evaluate.test.ts#L227",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L245",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L252",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L259",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L271",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L286",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L234",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L241",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L249",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L267",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L274",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L281",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L293",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L308",
         "packages/core/src/tests/formula/workbook-iteration.test.ts#L66",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L53"
       ],
@@ -7135,37 +7135,37 @@
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 194,
+            "line": 216,
             "formula": "=IFERROR(42,A1)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 212,
+            "line": 234,
             "formula": "=IF(IFERROR(42,A1),1,0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 227,
+            "line": 249,
             "formula": "=IF(TRUE,IFERROR(B1,A1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 245,
+            "line": 267,
             "formula": "=IFERROR(IF(TRUE,B1+B1,0),A1)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 252,
+            "line": 274,
             "formula": "=IFERROR(IF(FALSE,A1,B1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 259,
+            "line": 281,
             "formula": "=IFERROR(IF(FALSE,B1,A1),0)"
           },
           {
             "file": "packages/core/src/tests/formula/workbook-evaluate.test.ts",
-            "line": 279,
+            "line": 301,
             "formula": "=IFERROR(B1,A1)"
           }
         ],
@@ -7249,13 +7249,13 @@
         "packages/core/src/tests/formula/runtime-functions.test.ts#L36",
         "packages/core/src/tests/formula/runtime-functions.test.ts#L37",
         "packages/core/src/tests/formula/wave3-syntax-iteration.test.ts#L667",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L194",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L212",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L227",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L245",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L252",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L259",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L279"
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L216",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L234",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L249",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L267",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L274",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L281",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L301"
       ],
       "existingScenarioCount": 37,
       "addedIndependentCase": null,
@@ -14409,8 +14409,8 @@
         "packages/core/src/tests/formula/workbook-cross-sheet.test.ts#L72",
         "packages/core/src/tests/formula/workbook-evaluate.test.ts#L41",
         "packages/core/src/tests/formula/workbook-evaluate.test.ts#L43",
-        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L129",
         "packages/core/src/tests/formula/workbook-evaluate.test.ts#L151",
+        "packages/core/src/tests/formula/workbook-evaluate.test.ts#L173",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L17",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L26",
         "packages/core/src/tests/formula/workbook-spill.test.ts#L39",
