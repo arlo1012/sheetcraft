@@ -17,7 +17,23 @@
 ### 补充的合成样本
 
 - [验证规则导出检查](../../packages/xlsx-io/src/tests/data-tools-metadata/validation-export-loss.test.ts)覆盖跨表和普通列表的相同区域及部分交叠、不同来源的同范围跨表规则、等效规则和含逗号的枚举。输出可能丢项、改变优先级或拆分枚举时，按工作表报告风险。告警能让用户取消导出，不能消除目标格式自身的差异。
-- 保持扩展命名空间不变，将 `3Triangles` 条件格式的前缀改成 `x14ac` 后可以读回。不能解析的其他前缀需报告来源。见[条件格式回归](../../packages/xlsx-io/src/tests/conditional-formatting-x14.test.ts)与[扩展回归](../../packages/xlsx-io/src/tests/native/worksheet-extensions.test.ts)。这两组补充场景尚未用 WPS 或 Excel 重新制样。
+- 保持扩展命名空间不变，将 `3Triangles` 条件格式的前缀改成 `x14ac` 后可以读回。不能解析的其他前缀需报告来源。见[条件格式回归](../../packages/xlsx-io/src/tests/conditional-formatting-x14.test.ts)与[扩展回归](../../packages/xlsx-io/src/tests/native/worksheet-extensions.test.ts)。下文另列 WPS 的重叠样本和手工列表对照。扩展前缀及含逗号的单个候选项仍为合成验证。
+
+### 第二轮 P0 · 修改提示、相对来源和区间
+
+2026-12-20 UTC，WPS 表格 12.1.0.29690 创建最小 XLSX，隔离 Chrome 159 通过文件选择框导入。在数据验证中只改输入提示，保存并刷新，再导出副本。下表通过 WPS 只读打开副本，逐项写入候选值并读取 `Validation.Value`，不保存测试改动。旧版入口为 `index-NCPww2Fa.js`，新版 `0fa39fea` 为 `index-kfKbKMab.js`。
+
+| 原始设置                                         | 旧版副本                            | 新版副本                                              |
+| ------------------------------------------------ | ----------------------------------- | ----------------------------------------------------- |
+| B2:B3 引用 `='Choice & List'!$A$1:$A$2`，只改 B2 | B2 把地址当成文字，拒绝 Alpha、Beta | 两格均接受 Alpha、Beta，拒绝 Wrong。仅 B2 提示变化    |
+| D2:D3 引用 `=$Z$1:$Z$2`，只改 D3                 | D3 拒绝 Local、Two                  | 两格均接受 Local、Two，拒绝 Three                     |
+| H2:H4 来源为 `=Z1:Z2`，只改 H3                   | H3 是文字，H4 错回 Z1:Z2            | 三格分别使用 Z1:Z2、Z2:Z3、Z3:Z4。H4 接受 Three 和 10 |
+| G2 第一个手工候选为两端带空格的 Space            | 两端空格消失                        | WPS 重开后的来源与原件一致                            |
+| J2:J3 为整数 1 至 `=$Z$4`，Z4 为 10              | 无法确认提示编辑                    | 接受 1、5，拒绝 11                                    |
+
+WPS 源文件的 `formula1` 没有前导等号。Web 曾把未经转换的内容识别为手工列表。另制跨表相对、混合和绝对引用的样本，以 WPS 每行读回的来源为依据。见[候选值](../../packages/core/src/tests/data-validation/list-values.test.ts)、[单格和整组替换](../../apps/web/src/tests/modules/data-tools/useDropdownListController/operations.test.ts)、[规则编辑](../../apps/web/src/tests/modules/data-tools/useDataToolsController/controller.test.ts)。
+
+另在样本副本中进行两项 XML 对照。只移除 J2:J3 的 `operator="between"`，WPS 仍拒绝 11，旧导入放行。`b9f039af` 修复后，真实编解码器和 WPS 重开均接受 1、5，拒绝 11。见[默认区间回归](../../packages/xlsx-io/src/tests/data-tools-metadata/validation-alerts.test.ts)。在 B2 的 x14 和 H2:H3 的普通规则前加入重叠普通列表，WPS 原副本、Sheetcraft 读入和 WPS 重开重导出副本在这些格都选中先写入的普通列表。导入提示 `Targets.dataValidations`。只验证该顺序，不推断其他应用或排列的优先级。
 
 ## A05 宏启用工作簿
 
@@ -47,6 +63,16 @@
 | =SEQUENCE(3)                 | 1、2、3                                                          |
 
 [公式回归](../../packages/xlsx-io/src/tests/native/formula-compatibility.test.ts)及[公开接口探针](../../tools/compatibility-lab/tests/synthetic-xlsx.test.ts)检查源、结果和位置告警。外部引用以合成公式文本验证，保留源并省略计算缓存。带外部关联的包仍走原有阻断。外部工作簿的实时计算与目标程序重连不在本次验证范围。
+
+### 第二轮 P0 · 模拟运算表和固定范围数组
+
+WPS 用 A1 为行输入，C2 为 `=A1*10`，D1:E1 为 3、5，在 C1:E2 建立原生模拟运算表。原件 D2:E2 为 30、50，把 C2 改为 `=A1*20` 后变为 60、100。旧版重导出已成为静态数值，导入报告没有定位这项损失。
+
+同一原件的 H1:H2 为传统固定数组 `=D1:E1*2`，WPS 显示 6、6，I1 空。旧版副本把公式按动态溢出处理，H2 空、I1 为 10。新读取器在没有单元格元数据标记、存在有效范围且能从直接的本表区域或区域与数值运算确认尺寸不符时，保留文件中已有的值。未按此规则推断任意公式形状。
+
+用 `0fa39fea` 在 Chrome 导入，报告分别定位 `WhatIf!D2.formula.dataTable` 和 `WhatIf!H1.formula.legacyArray`。保存刷新后导出仍提示两项定义丢失，取消时没有下载，重新确认后下载 `workbook-copy.xlsx`。WPS 重开 D2:E2 为 30、50，修改输入后仍为原值。H1:H2 为 6、6，I1 为空。原件摘要保持不变。带元数据的 WPS `SEQUENCE(3)` 控制样本在编解码器中仍保留公式和三个结果。
+
+[公式损失回归](../../packages/xlsx-io/src/tests/native/formula-compatibility.test.ts) · [本地来源记录](../../apps/web/src/tests/modules/workbook-xlsx/useWorkbookXlsxActions/xlsx-origin.test.ts)。产生和复验样本的临时文件位于本机 `test-results/p0-native-20261220`，未提交。桌面 Microsoft Excel 的表现待独立复核。
 
 ## F03 数据透视表、图表及图片
 

@@ -69,6 +69,17 @@ XLSX 的验证报告同样放在 `test-results/<目录>/result.json`。按上述
 
 用 `2242b27f` 重跑普通工作簿、含图工作簿和三种历史修复故障，原始报告依次为 `reopen-quota-1797729822726.json`、`reopen-quota-1797729835425.json`、`history-repair-1797730493816.json`。最初复验历史配额场景时，测试浏览器切换进程超时，尚未执行恢复。单独重跑时在恢复前确认 1 字节配额覆盖生效，三项均先核对失败后原库不变，再逐项核对恢复快照、修订号和图片字节。
 
+## 第二轮 P0 · 损坏原件与图片重试
+
+2026 年 12 月 20 日（UTC），隔离 Chrome 159，生产构建 `0fa39fea`，入口 `index-kfKbKMab.js`。操作只涉及临时浏览器配置中的合成副本。
+
+- **恢复入口。** 将修订 4 的快照替换为含标记的未知版本 999。重启后，将该站点配额覆盖为 1 字节，确认重置。页面同时说明空间不足和新建失败。解除配额后，下载的原始快照内容与故障样本相同。按 Ctrl+S 后，当前版本和历史逐项不变。仅在重新确认重置后写入修订 5，再次中断并重开，记录一致。
+- **历史恢复。** 分别模拟历史快照无效、引用的图片缺失、图片记录存在但 Blob 已损坏、可用配额不足。四次恢复修订 6 均被拒绝，数据库内容未变。前三次改选修订 4，配额场景解除限制后重试修订 6。四次重开均为修订 8，与所选历史快照一致。配额场景 A1 为 `315`。
+- **只剩标记。** 在三张图的 JSON 导入中，图片提交后中断浏览器，重开仍为修订 6。只移除一个新图片的测试字节，保留两条标记，报告显示一份缺失、一份通过预检。重试后修订 7 生效，标记清零。再次重启并导出，12 个对象、三份图片及原始字节全部一致。
+- **撤销和重做。** [工作区回归](../../apps/web/src/tests/app/SpreadsheetWorkspace/picture-history-recovery.test.ts)通过真实命令和模拟存储，检查独立图片仅在重做栈可达时的空引用报告、跨表重做、自动保存前切换文档、历史恢复及导出 JSON。旧文档的撤销栈没有带入新文档。空引用报告不足以判定图片可删除。
+
+本机报告在 `test-results/reset-p0-0fa39fea.json`、`test-results/history-p0-0fa39fea.json` 和 `test-results/multiple-images-CB76uc/result.json`。故障注入脚本与报告未提交。长期回归见[原件保护用例](../../apps/web/src/tests/modules/workbook-persistence/useWorkbookPersistence/safe-working-copy.test.ts)和[图片库用例](../../apps/web/src/tests/modules/image-assets/image-asset-store.test.ts)。
+
 ## F05 · 本地目录与模板
 
 Windows 上使用 Chrome 159.0.8154.108，在 1440 × 960 视口对独立 Vite 生产构建分别以默认、精简界面运行。每次使用新浏览器配置和回环站点，工作簿和 68 字节 PNG 由合成数据生成。
