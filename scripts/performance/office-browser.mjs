@@ -55,7 +55,7 @@ export function prepareBenchmark(workload, report, pluginState, outDir, options 
   const release =
     pluginState &&
     JSON.parse(readFileSync(join(outDir, "extensions/proofreading/release.json"), "utf8"));
-  const { json, description } = createOfficeFixture(workload);
+  const { json, description } = createOfficeFixture(workload, options.small ? 1_000 : undefined);
   const cpu = cpus();
   report.environment = {
     cpu: cpu[0]?.model,

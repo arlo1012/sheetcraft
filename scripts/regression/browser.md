@@ -38,17 +38,21 @@ node scripts/regression/browser.mjs --benchmark formula --plugin stopped
 node scripts/regression/browser.mjs --benchmark formula --long
 node scripts/regression/browser.mjs --benchmark ledger --batch
 node scripts/regression/browser.mjs --benchmark formula --batch
+node scripts/regression/browser.mjs --benchmark ledger --small
+node scripts/regression/browser.mjs --benchmark formula --small --batch
 ```
 
 剪贴板场景在临时页面中用 `ClipboardEvent` 和 `DataTransfer` 检查公式、TSV 和撤销重做。脚本禁用系统剪贴板访问。Excel 和 WPS 的跨应用粘贴另行验收。
 
 常规性能报告默认写入 `test-results/performance/<样本>/report.json`。指定 `--plugin` 会在样本前加一层校对状态，例如 `test-results/performance/active/formula/report.json`。台账和公式表各 10 万行、8 列，公式表含 20 万个公式和一条条件格式。稀疏表跨 100 万行，实际填充 1,000 行。生成数据及写入初始快照在计时前完成。报告包含设备、浏览器、构建资产、运行时仓库版本、工作区是否有未提交变更、样本摘要、冷启动与重开时间。
 
+使用 `--small` 把台账或公式表缩到 1,000 行、8 列，公式表含 2,000 个公式。该参数可搭配普通输入、`--long` 或 `--batch`，不适用于稀疏表。默认报告放在 `test-results/performance/small/` 下，沿用相同子目录规则。批量降序后第 1,000 行的 B 列应为 `Item 981`，撤销后为 `Item 1000`。对照大表时保持浏览器、校对状态和生产构建一致。
+
 预热时核对 H1 的联动计算和撤销。每轮 100 次原生按键，共 5 轮。每次都核对上一次提交值。每轮结束等待本地保存，核对 H1。最后滚动并重开验证。编辑从捕获 Enter 到第二次动画帧回调，近似上一次绘制完成的上限。保存等待包含剩余防抖和轮询时间。滚动长帧按超过 33.34 毫秒统计。堆内存每 10 次编辑及每轮结束采样，另记轮间主动回收后的值，不能代表进程真实内存峰值。
 
 需要核对长会话时加 `--long`。脚本改为 15 轮，共 1,500 次输入，逐轮记录主动回收后的堆用量、文档数、节点数与事件监听器数，默认存到 `test-results/performance/long/` 下。带 `--plugin off` 时为 `test-results/performance/long/off/<样本>/report.json`。常规五轮报告保持独立。
 
-使用 `--batch` 可在 10 万行台账或公式表上单独测批量操作。它使用隔离的 DOM 剪贴板，依次粘贴 128 行、撤销、按 A 列降序排序、撤销、开启筛选、打开值菜单、仅保留 20，最后刷新页面。检查粘贴边界、首尾记录、H1 计算结果、撤销后的原值和重开后前两条可见记录。
+使用 `--batch` 可在台账或公式表上单独测批量操作，默认 10 万行。它使用隔离的 DOM 剪贴板，依次粘贴 128 行、撤销、按 A 列降序排序、撤销、开启筛选、打开值菜单、仅保留 20，最后刷新页面。检查粘贴边界、首尾记录、H1 计算结果、撤销后的原值和重开后前两条可见记录。
 
 批量报告默认位于 `test-results/performance/batch/<样本>/report.json`。常规操作记录从事件捕获到第二次动画帧的耗时。筛选菜单等到 DOM 中出现首个候选标签或达到 30 秒上限，再计到下一帧。候选数量和目标值另行检查。保存等待从绘制计时结束后开始，可能和前一阶段的后台工作重叠。每次启动各测一次，不能作为连续输入 P95。对比构建时传入不同的 `--out-dir`，分别记录资源入口和构建提交。该模式独立运行，不与长会话或插件状态组合。
 

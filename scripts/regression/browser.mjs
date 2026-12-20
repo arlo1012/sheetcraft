@@ -12,6 +12,7 @@ const { values } = parseArgs({
     "out-dir": { type: "string" },
     "build-dir": { type: "string" },
     benchmark: { type: "string" },
+    small: { type: "boolean" },
     long: { type: "boolean" },
     batch: { type: "boolean" },
     plugin: { type: "string" },
@@ -24,6 +25,8 @@ const { values } = parseArgs({
 });
 if (values.benchmark !== undefined && !/^(ledger|formula|sparse)$/.test(values.benchmark))
   throw new Error("Expected --benchmark ledger, formula or sparse");
+if (values.small && (!values.benchmark || values.benchmark === "sparse"))
+  throw new Error("Expected --benchmark ledger or formula together with --small");
 if (values.long && !values.benchmark) throw new Error("Expected --benchmark together with --long");
 if (
   values.batch &&
@@ -48,6 +51,7 @@ const output = resolve(
   values["out-dir"] ??
     (values.benchmark
       ? "test-results/performance/" +
+        (values.small ? "small/" : "") +
         (values.batch ? "batch/" : values.long ? "long/" : "") +
         (values.plugin ? values.plugin + "/" : "") +
         values.benchmark
@@ -77,7 +81,7 @@ async function run() {
       report,
       values.plugin,
       outDir,
-      { long: values.long, batch: values.batch },
+      { small: values.small, long: values.long, batch: values.batch },
     );
   if (values.extensions)
     scenario = (await import("./browser-extensions.mjs")).prepareExtensionTest(outDir);

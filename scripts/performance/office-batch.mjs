@@ -45,7 +45,8 @@ export async function measureOfficeBatch({
   saved,
   sampleMemory,
 }) {
-  const formula = report.fixture.workload === "formula";
+  const { rows, workload } = report.fixture;
+  const formula = workload === "formula";
   const metrics = (report.metrics = {});
   const activate = (selector) => evaluate(`(${clickTool})(${JSON.stringify(selector)})`);
   async function measure(name, event, action, readySelector) {
@@ -106,10 +107,12 @@ export async function measureOfficeBatch({
   await click(1);
   checkCell(await read(), "B1", "Item 20");
   await checkNet("836");
-  await visit("B100000", "Item 99981");
+  // The final record after a stable descending sort is the last 1 in the repeating 1–20 series.
+  const lastOne = rows - ((rows - 1) % 20);
+  await visit(`B${rows}`, `Item ${lastOne}`);
   await visit("A1", "20");
   await undo("undoSort");
-  await visit("B100000", "Item 100000");
+  await visit(`B${rows}`, `Item ${rows}`);
   await visit("A1", "1");
 
   await measure("filterToggle", "click", () =>
