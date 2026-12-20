@@ -8,6 +8,7 @@ import { getFormulaAst } from "./formula/parser.js";
 import { parseA1FormulaReference } from "./formula/reference-model.js";
 import { isFormulaErrorCode } from "./formula/types.js";
 import { doMergedCellRangesIntersect, validateMergedCellRanges } from "./merged-cells.js";
+import { validateCellNumberFormatCode } from "./number-format-code.js";
 import { cloneSheetPageDecoration, normalizeSheetPageDecoration } from "./page-decoration.js";
 import {
   cloneSheetPageSetup,
@@ -712,6 +713,9 @@ function normalizeSheetTable(table: SheetTable): SheetTable {
       throw new TypeError("Table column IDs and names must be unique.");
     columnIds.add(column.id);
     columnNames.add(name.toLocaleLowerCase("en-US"));
+    const { dataNumberFormatCode } = column;
+    if (dataNumberFormatCode !== undefined && !validateCellNumberFormatCode(dataNumberFormatCode))
+      throw new TypeError("Invalid table column number format.");
     if (
       column.calculatedColumnFormula !== undefined &&
       (typeof column.calculatedColumnFormula !== "string" ||
@@ -722,6 +726,7 @@ function normalizeSheetTable(table: SheetTable): SheetTable {
     return {
       id: column.id,
       name,
+      ...(dataNumberFormatCode === undefined ? {} : { dataNumberFormatCode }),
       ...(column.calculatedColumnFormula !== undefined
         ? { calculatedColumnFormula: column.calculatedColumnFormula }
         : {}),

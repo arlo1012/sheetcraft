@@ -287,6 +287,8 @@ export type SheetMetadata = {
 export type SheetTableColumn = {
   id: string;
   name: string;
+  /** Column metadata only. Explicit cell formats, including exceptions, remain independent. */
+  dataNumberFormatCode?: string;
   /** Formula anchored at this column's first data row; cell contents retain exceptions. */
   calculatedColumnFormula?: string;
 };
