@@ -61,6 +61,7 @@ export function createStore(overrides: Partial<WorkbookStore> = {}): WorkbookSto
 
 export function mountPersistence(options: {
   store: WorkbookStore;
+  assetStore?: UseWorkbookPersistenceOptions["assetStore"];
   workbook?: Workbook;
   debounceMs?: number;
 }) {
@@ -70,6 +71,7 @@ export function mountPersistence(options: {
   const replaceCalls: Workbook[] = [];
   const controllerOptions: UseWorkbookPersistenceOptions = {
     store: options.store,
+    assetStore: options.assetStore,
     getWorkbook: () => workbook,
     getRevision: () => revision.value,
     replaceWorkbook: (nextWorkbook) => {

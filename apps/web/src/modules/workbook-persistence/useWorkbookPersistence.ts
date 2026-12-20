@@ -13,6 +13,7 @@ import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/seriali
 import { createWorkbook, type Workbook } from "@sheetcraft/core/workbook";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
+import { readEncodedImageSource } from "../image-assets/readEncodedImageSource";
 import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls";
 import type { LocalWorkbookDirectory } from "./localWorkbookDirectory";
 import type { inspectPendingWorkbookImages } from "./pendingWorkbookImageReport";
@@ -466,7 +467,14 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
         if (!isPersistedWorkbook(candidate) || disposed) return "failed";
         const workbook = readSupportedWorkbook(candidate);
         for (const assetId of collectWorkbookImageAssetIds(workbook)) {
-          if (!(await options.assetStore?.get(assetId))) return "missing-image";
+          const asset = await options.assetStore?.get(assetId);
+          if (disposed) return "failed";
+          if (!asset || asset.id !== assetId) return "missing-image";
+          try {
+            await readEncodedImageSource(asset.blob);
+          } catch {
+            return "missing-image";
+          }
           if (disposed) return "failed";
         }
         if (start !== options.getRevision()) return "conflict";

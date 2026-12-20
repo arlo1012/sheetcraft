@@ -1,12 +1,14 @@
 import { describe, expect, test, vi } from "vitest";
 import { getActiveSheet } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
+import { createMemoryImageAssetStore } from "../../../../modules/image-assets/imageAssetStore";
 import { createIndexedDbWorkbookStore } from "../../../../modules/workbook-persistence/indexedDbWorkbookStore";
 import { installDatabase } from "../indexedDbWorkbookStore/fixture";
 import {
   WorkbookStoreError,
   type WorkbookHistoryStore,
 } from "../../../../modules/workbook-persistence/workbookStore";
+import { actualPng } from "../../image-assets/image-header-fixtures";
 import { framedPicture } from "../../sheet-images/framed-picture-fixture";
 import {
   asReceipt,
@@ -142,6 +144,47 @@ describe("local version recovery", () => {
     f.edit("after");
     expect(await f.persistence.saveNow()).toBe(true);
     f.wrapper.unmount();
+  });
+
+  test("verifies historical image IDs and bytes before saving a draft or replacing it", async () => {
+    const { store, history, save } = historyStore();
+    const picture = createWorkbookWithValue("previous");
+    const image = framedPicture();
+    getActiveSheet(picture).floatingImages = [image];
+    history.read.mockResolvedValue({
+      revision: 3,
+      savedAt: 30,
+      snapshot: serializeWorkbook(picture),
+    });
+    const assetStore = createMemoryImageAssetStore();
+    const asset = {
+      id: image.assetId,
+      width: 8,
+      height: 4,
+      mimeType: "image/png",
+      blob: new Blob([actualPng], { type: "image/png" }),
+    };
+    await assetStore.put(asset);
+    vi.spyOn(assetStore, "get")
+      .mockResolvedValueOnce({ ...asset, id: "other" })
+      .mockResolvedValueOnce({ ...asset, blob: new Blob(["broken"], { type: "image/png" }) });
+    const f = mountPersistence({ store, assetStore, debounceMs: 60_000 });
+    try {
+      await f.persistence.ready;
+      f.edit("keep this edit");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(await f.persistence.history!.restore("previous")).toBe("missing-image");
+        expect(history.restore).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+        expect(f.persistence.dirty.value).toBe(true);
+        expect(f.value()).toBe("keep this edit");
+      }
+      expect(await f.persistence.history!.restore("previous")).toBe("restored");
+      expect(savedCellValue(save, 0)).toBe("keep this edit");
+      expect(f.value()).toBe("previous");
+    } finally {
+      f.wrapper.unmount();
+    }
   });
 
   test("preserves local edits made during validation and honors conflicts from another tab", async () => {
