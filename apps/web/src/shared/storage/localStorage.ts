@@ -7,6 +7,12 @@ export function getLocalStorage(): Storage | undefined {
   }
 }
 
+// Distinguish a fresh installation from an identical package removed in another
+// tab, even if both storage events are still queued. Persist it with the data.
+export function createStorageRevision(): string {
+  return crypto.getRandomValues(new Uint32Array(4)).join("-");
+}
+
 // Each participating tab must compare its expected record and write inside
 // this short callback. Never hold the lock during a download or worker startup.
 export async function withLocalStorageLock(

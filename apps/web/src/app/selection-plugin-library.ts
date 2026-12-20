@@ -1,5 +1,5 @@
 import { shallowRef } from "vue";
-import { withLocalStorageLock } from "../shared/storage/localStorage";
+import { createStorageRevision, withLocalStorageLock } from "../shared/storage/localStorage";
 import type { createWorkspaceExtensions } from "./workspace-extensions";
 import {
   parseSelectionPluginManifest,
@@ -23,7 +23,21 @@ export function selectionPackage(json: string): PluginPackage {
 function decode(raw: string | null): Installed[] {
   if (raw === null) return [];
   if (raw.length > 128 * 1024) throw new Error("too-large");
-  const stored: unknown = JSON.parse(raw);
+  const record: unknown = JSON.parse(raw);
+  // Existing libraries are bare arrays. Migrate on the next confirmed write.
+  let stored = record;
+  if (record && typeof record === "object" && !Array.isArray(record)) {
+    if (
+      !("storageVersion" in record) ||
+      record.storageVersion !== 1 ||
+      !("revision" in record) ||
+      typeof record.revision !== "string" ||
+      !record.revision ||
+      !("entries" in record)
+    )
+      throw new Error("invalid");
+    stored = record.entries;
+  }
   if (!Array.isArray(stored) || stored.length > maxItems) throw new Error("invalid");
   const ids = new Set<string>();
   return stored.map((item) => {
@@ -47,11 +61,13 @@ export function openSelectionPluginLibrary() {
   function write(next: Installed[], signal?: AbortSignal) {
     const expected = original;
     if (next.length > maxItems) throw new Error("unavailable");
-    const raw = JSON.stringify(
-      next.map(({ current, previous }) =>
+    const raw = JSON.stringify({
+      storageVersion: 1,
+      revision: createStorageRevision(),
+      entries: next.map(({ current, previous }) =>
         previous ? [current.json, previous.json] : [current.json],
       ),
-    );
+    });
     if (raw.length > 128 * 1024) throw new Error("too-large");
     return withLocalStorageLock(storageKey, signal, () => {
       if (original !== expected) throw new Error("unavailable");

@@ -1,11 +1,16 @@
 import { computed, onScopeDispose, ref, shallowRef } from "vue";
-import { getLocalStorage, withLocalStorageLock } from "../../shared/storage/localStorage";
+import {
+  createStorageRevision,
+  getLocalStorage,
+  withLocalStorageLock,
+} from "../../shared/storage/localStorage";
 import type { ProofreadingRelease, ProofreadingScanner } from "./proofreading-release";
 
 const storageKey = "sheetcraft.proofreading.installed.v1";
 type Installed = Pick<ProofreadingRelease, "version" | "sha256">;
+type InstalledRecord = Installed & { revision?: string };
 
-function parseInstalled(raw: string | null): Installed | undefined {
+function parseInstalled(raw: string | null): InstalledRecord | undefined {
   try {
     const info = JSON.parse(raw ?? "null");
     if (
@@ -14,14 +19,22 @@ function parseInstalled(raw: string | null): Installed | undefined {
       typeof info.sha256 === "string" &&
       /^[0-9a-f]{64}$/.test(info.sha256)
     )
-      return { version: info.version, sha256: info.sha256 };
+      return {
+        version: info.version,
+        sha256: info.sha256,
+        revision: typeof info.revision === "string" ? info.revision : undefined,
+      };
   } catch {
     // Without persisted consent the built-in scanner stays in charge.
   }
 }
 
 export function useProofreadingExtension() {
-  const installed = shallowRef<Installed>();
+  const installedRecord = shallowRef<InstalledRecord>();
+  const installed = computed<Installed | undefined>(() => {
+    const record = installedRecord.value;
+    return record && { version: record.version, sha256: record.sha256 };
+  });
   const candidate = shallowRef<ProofreadingRelease>();
   const scanner = shallowRef<ProofreadingScanner>();
   const busy = ref(false);
@@ -45,17 +58,22 @@ export function useProofreadingExtension() {
 
   function syncInstalled() {
     let storage = getLocalStorage();
-    let next: Installed | undefined;
+    let next: InstalledRecord | undefined;
     try {
       if (storage) next = parseInstalled(storage.getItem(storageKey));
     } catch {
       storage = undefined;
     }
-    if (installed.value?.version === next?.version && installed.value?.sha256 === next?.sha256)
+    const current = installedRecord.value;
+    if (
+      current?.version === next?.version &&
+      current?.sha256 === next?.sha256 &&
+      current?.revision === next?.revision
+    )
       return { storage, changed: false };
 
     disable();
-    installed.value = next;
+    installedRecord.value = next;
     return { storage, changed: true };
   }
 
@@ -87,7 +105,7 @@ export function useProofreadingExtension() {
       if (action === "uninstall") {
         await commitInstalled(signal, (storage) => {
           storage.removeItem(storageKey);
-          installed.value = undefined;
+          installedRecord.value = undefined;
         });
         return;
       }
@@ -103,8 +121,8 @@ export function useProofreadingExtension() {
       if (
         action === "check" ||
         (action === "enable" &&
-          (installed.value?.sha256 !== release.sha256 ||
-            installed.value.version !== release.version))
+          (installedRecord.value?.sha256 !== release.sha256 ||
+            installedRecord.value.version !== release.version))
       ) {
         candidate.value = release;
         return;
@@ -120,12 +138,16 @@ export function useProofreadingExtension() {
       }
 
       if (action === "install") {
-        const accepted = { version: release.version, sha256: release.sha256 };
         await commitInstalled(signal, (storage) => {
+          const accepted = {
+            version: release.version,
+            sha256: release.sha256,
+            revision: createStorageRevision(),
+          };
           // The dialog can close before the lock promise settles. Transfer
           // ownership of the staged worker in the same turn as consent.
           storage.setItem(storageKey, JSON.stringify(accepted));
-          installed.value = accepted;
+          installedRecord.value = accepted;
           activate();
         });
       } else {

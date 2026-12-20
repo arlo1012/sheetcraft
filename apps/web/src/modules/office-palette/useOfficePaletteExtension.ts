@@ -1,5 +1,9 @@
 import { computed, onScopeDispose, ref, shallowRef } from "vue";
-import { getLocalStorage, withLocalStorageLock } from "../../shared/storage/localStorage";
+import {
+  createStorageRevision,
+  getLocalStorage,
+  withLocalStorageLock,
+} from "../../shared/storage/localStorage";
 import {
   checkOfficePaletteRelease,
   downloadOfficePalette,
@@ -75,7 +79,7 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
       const target = checkStorage();
       if (state.value.issue === "corrupt-storage" || state.value.issue === "incompatible-storage")
         throw new Error("invalid-storage");
-      const raw = JSON.stringify(next);
+      const raw = JSON.stringify({ ...next, revision: createStorageRevision() });
       target.setItem(OFFICE_PALETTE_STORAGE_KEY, raw);
       stored = raw;
       state.value = { snapshot: next, schemes };

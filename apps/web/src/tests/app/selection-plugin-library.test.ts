@@ -39,6 +39,33 @@ test("a rejected version and stale tab cannot overwrite the current package", as
   expect(openSelectionPluginLibrary().installed.value[0]!.current).toEqual(selectionPackage(next));
 });
 
+test("rejects a stale grant and queued change after reinstalling identical declarations", async () => {
+  const other = openSelectionPluginLibrary();
+  await other.install(first);
+  const original = openSelectionPluginLibrary();
+  await other.remove(selectionPackage(first).manifest.id);
+  await other.install(first);
+
+  // A sleeping tab may receive both storage events after the user clicks Approve.
+  expect(original.assertCurrent).toThrow("unavailable");
+  await expect(original.install(next)).rejects.toThrow("unavailable");
+  expect(openSelectionPluginLibrary().installed.value).toEqual(original.installed.value);
+});
+
+test("reads legacy declarations and upgrades them only on a successful change", async () => {
+  const key = "sheetcraft.selection-plugins.v1";
+  const raw = JSON.stringify([[first]]);
+  localStorage.setItem(key, raw);
+  const original = openSelectionPluginLibrary();
+  expect(original.installed.value[0]!.current).toEqual(selectionPackage(first));
+  await original.install(first);
+  expect(localStorage.getItem(key)).toBe(raw);
+  await original.install(next);
+  expect(openSelectionPluginLibrary().installed.value[0]!.previous).toEqual(
+    selectionPackage(first),
+  );
+});
+
 test("keeps the previous library on quota errors and refuses to rewrite unknown entries", async () => {
   const lib = openSelectionPluginLibrary();
   await lib.install(first);

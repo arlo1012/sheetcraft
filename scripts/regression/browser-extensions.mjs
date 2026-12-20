@@ -22,6 +22,25 @@ async function exerciseSelectionPlugin(step) {
     find(selector).click();
   };
   const item = '[data-installed-plugin="selection-statistics"]';
+  if (step === "preview" || step === "reinstall") {
+    const truncate = '[data-installed-plugin="selection-truncate"]';
+    if (step === "reinstall") {
+      await click(truncate + " [data-plugin-remove]");
+      await until(() => !find(truncate), "uninstall before reinstall");
+    }
+    await click('[data-plugin-example="truncate"]');
+    await click("[data-plugin-install]");
+    await until(() => find(truncate), "install truncate");
+    if (step === "reinstall") return;
+    await click(truncate + " [data-plugin-run]");
+    await until(() => find("[data-plugin-diff]"), "review before reinstall");
+    return find("[data-plugin-diff]").textContent;
+  }
+  if (step === "stale-approval") {
+    await click("[data-plugin-approve]");
+    await until(() => !find("[data-plugin-diff]"), "stale approval");
+    return find("[data-plugin-status]")?.getAttribute("role");
+  }
   if (step === "install") {
     await click('[data-plugin-example="statistics"]');
     await click("[data-plugin-install]");
@@ -353,6 +372,24 @@ export function prepareExtensionTest(outDir) {
       checkCell(await read(), "A1", "3");
       await press(send, "z", 2);
       checkCell(await read(), "A1", "3.75");
+      await waitForGrid(read, "saved");
+      // Let approval run before this dialog processes any of the other tab's storage events.
+      await evaluate(
+        'window.addEventListener("storage", event => event.stopImmediatePropagation(), true)',
+      );
+      await step("open", 0, 3);
+      assert.match(await plugin("preview"), /A1.*3\.75.*→ 3/);
+      const installer = await browser.newPage();
+      await visit(installer.send, installer.evaluate, "saved");
+      await step("open", 0, 0, undefined, installer.evaluate);
+      await installer.evaluate(`(${exerciseSelectionPlugin})("reinstall")`);
+      await installer.close();
+      await send("Page.bringToFront");
+      const approval = await plugin("stale-approval");
+      await step("close", 0, 3);
+      checkCell(await read(), "A1", "3.75");
+      assert.equal(approval, "alert");
+      report.steps.push("Reject an old preview after an identical reinstall in a second tab");
     },
   };
 }

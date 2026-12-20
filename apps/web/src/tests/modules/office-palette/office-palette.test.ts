@@ -256,6 +256,40 @@ test("a late download cannot replace changes from another tab even before its st
   expect(remote.fetch).not.toHaveBeenCalled();
 });
 
+test.each(["install", "select", "uninstall"] as const)(
+  "the stale %s action preserves an identical reinstallation before its storage event",
+  async (action) => {
+    const remote = site();
+    const stale = mountPalette();
+    await stale.check();
+    await stale.install();
+    const original = localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)!;
+    remote.publish(v2);
+    await stale.check();
+    expect(stale.candidate.value?.version).toBe("2.0.0");
+
+    const replacement = mountPalette();
+    await replacement.uninstall();
+    expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBeNull();
+    remote.publish(v1);
+    await replacement.check();
+    await replacement.install();
+    const reinstalled = localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)!;
+    expect(readPaletteStorage(reinstalled)).toEqual(readPaletteStorage(original));
+    expect(stale.active.value).toBe(true);
+    remote.publish(v2);
+
+    if (action === "select") await stale.selectScheme("signals");
+    else await stale[action]();
+
+    expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(reinstalled);
+    expect(stale.issue.value).toBe("storage-changed");
+    expect(stale.active.value).toBe(false);
+    expect(stale.candidate.value).toBeUndefined();
+    expect(stale.installed.value?.version).toBe("1.0.0");
+  },
+);
+
 test.each(["install", "rollback", "select", "uninstall"] as const)(
   "a concurrent palette change wins before the %s lock is granted",
   async (action) => {
