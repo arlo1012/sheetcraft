@@ -1,4 +1,4 @@
-import { computed, nextTick, ref } from "vue";
+import { computed, getCurrentScope, nextTick, onScopeDispose, ref } from "vue";
 import type { CellAddress } from "@sheetcraft/core/workbook";
 import type { CellContent } from "@sheetcraft/core/formula";
 import type { CellSelection } from "@sheetcraft/sheet-engine/selection";
@@ -32,7 +32,7 @@ export function useCellEditing(options: {
   getAsText?: () => boolean;
   onClearClipboard: () => void;
   onCommit: (payload: CellEditCommit) => void;
-  onSelectionChange: (selection: CellSelection) => void;
+  onSelectionChange: (selection: CellSelection, restoreFocus?: boolean) => void;
 }) {
   const editorRef = ref<CellEditorHandle | null>(null);
   const editSession =
@@ -71,6 +71,12 @@ export function useCellEditing(options: {
   let wasEditingBeforeComposition = false;
   let shouldFinishAfterComposition = false;
   let pendingSelectionAfterComposition: CellSelection | undefined;
+  let disposed = false;
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      disposed = true;
+    });
+  }
 
   function context() {
     const sheetId = options.getSheetId?.();
@@ -83,8 +89,14 @@ export function useCellEditing(options: {
     };
   }
 
-  function focusEditor(selectAll = false, clientX?: number, clientY?: number): void {
-    void nextTick(() =>
+  function focusEditor(
+    selectAll = false,
+    clientX?: number,
+    clientY?: number,
+    canFocus?: () => boolean,
+  ): void {
+    void nextTick(() => {
+      if (disposed || canFocus?.() === false) return;
       editorRef.value?.focus({
         selectAll,
         clientX,
@@ -92,8 +104,8 @@ export function useCellEditing(options: {
         ...(isEditing.value && clientX === undefined
           ? { selection: editSession.state.selection }
           : {}),
-      }),
-    );
+      });
+    });
   }
 
   function deferSelectionWhileComposing(selection: CellSelection): boolean {
@@ -138,9 +150,44 @@ export function useCellEditing(options: {
         pendingSelectionAfterComposition = destination;
         return false;
       }
+      if (editSession.pendingCommit) return false;
+      const generation = editSession.state.generation;
+      const sheetId = options.getSheetId?.();
+      const address = { ...options.getActiveCell() };
+      const focused = typeof document === "undefined" ? null : document.activeElement;
+      const gridHadFocus =
+        focused &&
+        isCellEditSessionTarget(focused, editSession.id) &&
+        focused?.closest("[data-cell-edit-surface]")?.getAttribute("data-cell-edit-surface") ===
+          "grid";
       options.onClearClipboard();
       if (!editSession.finish(finishOptions)) {
-        if (restoreFocus) focusEditor();
+        const pending = editSession.pendingCommit;
+        if (pending) {
+          const isFinishedHere = () =>
+            !disposed &&
+            generation + 1 === editSession.state.generation &&
+            sheetId === options.getSheetId?.();
+          void pending.then((finished) => {
+            if (!finished || !isFinishedHere()) return;
+            const active = options.getActiveCell();
+            if (address.row !== active.row || address.column !== active.column) return;
+            clearDeferredComposition();
+            if (destination) options.onSelectionChange(destination, false);
+            if (restoreFocus) {
+              focusEditor(false, undefined, undefined, () => {
+                if (!isFinishedHere() || typeof document === "undefined") return false;
+                // A rich-text input can be replaced by the grid as the draft closes.
+                return (
+                  document.activeElement === focused ||
+                  (gridHadFocus &&
+                    !focused?.isConnected &&
+                    document.activeElement === document.body)
+                );
+              });
+            }
+          });
+        } else if (restoreFocus) focusEditor();
         return false;
       }
     }
@@ -198,6 +245,7 @@ export function useCellEditing(options: {
   }
 
   function onCompositionEnd(value: string, event: CompositionEvent): void {
+    if (!isComposing.value) return;
     const preserveExisting = wasEditingBeforeComposition;
     wasEditingBeforeComposition = false;
     editSession.endComposition(value);

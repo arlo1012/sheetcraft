@@ -274,7 +274,8 @@ function mergeRunStyleWithPatch(
 }
 
 export function useCellEditSession(options: {
-  onCommit: (payload: CellEditCommit) => void | boolean;
+  canBegin?: (context: CellEditContext) => boolean;
+  onCommit: (payload: CellEditCommit) => void | boolean | Promise<boolean>;
 }) {
   const id = `cell-edit-${++sessionSequence}`;
   const mutableState = reactive<CellEditState>({
@@ -307,6 +308,8 @@ export function useCellEditSession(options: {
   const redoDrafts: DraftSnapshot[] = [];
   let pastedDraft = false;
   let rejectedFillRevision: number | undefined;
+  let pendingCommit: Promise<boolean> | undefined;
+  let compositionRevision = 0;
   let nextInputPlain = false;
   let pendingInputPlain = false;
   let compositionPlain = false;
@@ -463,6 +466,7 @@ export function useCellEditSession(options: {
   }
 
   function reset(): void {
+    pendingCommit = undefined;
     mutableState.active = false;
     mutableState.owner = null;
     mutableState.source = "";
@@ -501,6 +505,7 @@ export function useCellEditSession(options: {
       activateSurface(beginOptions.surface);
       return true;
     }
+    if (options.canBegin?.(context) === false) return false;
 
     const draft =
       beginOptions.mode === "append" ? context.input : (beginOptions.initialValue ?? "");
@@ -740,7 +745,7 @@ export function useCellEditSession(options: {
 
   function flush(flushOptions: CellEditFinishOptions & { end?: boolean } = {}): boolean {
     if (!mutableState.active) return true;
-    if (mutableState.composing || !mutableState.owner) return false;
+    if (pendingCommit || mutableState.composing || !mutableState.owner) return false;
 
     if (flushOptions.complete) {
       if (!mutableState.asText) setDraft(completeFormulaForCommit(mutableState.draft));
@@ -758,16 +763,62 @@ export function useCellEditSession(options: {
       (flushOptions.fillSelection && mutableState.draft !== "") ||
       flushOptions.confirmPendingWarning
     ) {
-      const accepted = options.onCommit({
+      const commit: CellEditCommit = {
         ...copyTarget(mutableState.owner),
         input: mutableState.draft,
         ...(flushOptions.fillSelection ? { fillSelection: true } : {}),
         ...(mutableState.draftFontRuns?.length
           ? { inputFontRuns: cloneCellTextFontRuns(mutableState.draftFontRuns) }
           : {}),
-        ...(pastedDraft ? { inputOrigin: "paste" as const } : {}),
+        ...(pastedDraft ? { inputOrigin: "paste" } : {}),
         ...(flushOptions.confirmPendingWarning ? { confirmPendingWarning: true } : {}),
-      });
+      };
+      const { generation, revision } = mutableState;
+      const startedComposition = compositionRevision;
+      let accepted: ReturnType<typeof options.onCommit>;
+      try {
+        accepted = options.onCommit(commit);
+      } catch {
+        accepted = false;
+      }
+      if (
+        typeof accepted === "object" &&
+        accepted !== null &&
+        typeof accepted.then === "function"
+      ) {
+        const settle = (saved: boolean): boolean => {
+          if (pendingCommit !== attempt) return false;
+          pendingCommit = undefined;
+          if (
+            generation !== mutableState.generation ||
+            !mutableState.owner ||
+            !areTargetsEqual(mutableState.owner, commit)
+          )
+            return false;
+
+          const currentDraft =
+            revision === mutableState.revision && startedComposition === compositionRevision;
+          if (!saved) {
+            if (revision === mutableState.revision && flushOptions.fillSelection) {
+              rejectedFillRevision = revision;
+            }
+            return false;
+          }
+          // A newer draft still needs to compare against the value that reached storage.
+          rejectedFillRevision = undefined;
+          mutableState.source = commit.input;
+          mutableState.sourceFontRuns = cloneCellTextFontRuns(commit.inputFontRuns);
+          if (!currentDraft) return false;
+          clearDraftHistory();
+          if (flushOptions.end) reset();
+          return true;
+        };
+        const attempt: Promise<boolean> = Promise.resolve(accepted).then(settle, () =>
+          settle(false),
+        );
+        pendingCommit = attempt;
+        return false;
+      }
       if (accepted === false) {
         if (flushOptions.fillSelection) rejectedFillRevision = mutableState.revision;
         return false;
@@ -775,12 +826,16 @@ export function useCellEditSession(options: {
       rejectedFillRevision = undefined;
       mutableState.source = mutableState.draft;
       mutableState.sourceFontRuns = cloneCellTextFontRuns(mutableState.draftFontRuns);
-      undoDrafts.length = 0;
-      redoDrafts.length = 0;
-      pastedDraft = false;
+      clearDraftHistory();
     }
     if (flushOptions.end) reset();
     return true;
+  }
+
+  function clearDraftHistory(): void {
+    undoDrafts.length = 0;
+    redoDrafts.length = 0;
+    pastedDraft = false;
   }
 
   function finish(finishOptions: CellEditFinishOptions = {}): boolean {
@@ -793,6 +848,7 @@ export function useCellEditSession(options: {
 
   function startComposition(): void {
     if (!mutableState.active) return;
+    compositionRevision++;
     compositionStart = snapshot();
     compositionPlain = nextInputPlain;
     nextInputPlain = false;
@@ -1042,6 +1098,9 @@ export function useCellEditSession(options: {
   return {
     id,
     state,
+    get pendingCommit(): Promise<boolean> | undefined {
+      return pendingCommit;
+    },
     begin,
     activateSurface,
     setDraft,

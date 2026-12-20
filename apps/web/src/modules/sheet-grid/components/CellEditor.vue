@@ -456,6 +456,9 @@ function onCompositionEnd(event: CompositionEvent): void {
   // A deferred click can finish the edit synchronously inside compositionEnd.
   completedComposition =
     props.editSession?.state.active === false && event.data ? event.data : undefined;
+  if (props.editSession?.state.active === false) {
+    (event.target as HTMLTextAreaElement).value = "";
+  }
 }
 
 function onInput(event: Event): void {
@@ -470,9 +473,16 @@ function onInput(event: Event): void {
     (event.target as HTMLTextAreaElement).value = "";
     return;
   }
+  if (props.editSession?.state.active === false && event instanceof InputEvent && event.isComposing)
+    return;
   if (props.editing && event instanceof InputEvent && event.inputType === "insertFromPaste")
     props.editSession?.markPasted();
   emit("update:modelValue", readInputValue(event));
+  // A denied edit leaves the model unchanged, so Vue has no new value to render.
+  if (props.editSession?.state.active === false) {
+    (event.target as HTMLTextAreaElement).value = "";
+    return;
+  }
   void nextTick(captureSelection);
 }
 

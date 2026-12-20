@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { useCellEditSession } from "../../../shared/cell-editing/useCellEditSession";
 
 const firstTarget = { sheetId: "sheet-a", address: { row: 2, column: 3 } };
@@ -168,6 +168,111 @@ describe("useCellEditSession", () => {
     accept = true;
     expect(session.finish()).toBe(true);
     expect(session.state.active).toBe(false);
+  });
+
+  test("waits for a finish once and closes only after its commit is accepted", async () => {
+    let save!: (accepted: boolean) => void;
+    const onCommit = vi.fn(() => new Promise<boolean>((resolve) => (save = resolve)));
+    const session = useCellEditSession({ onCommit });
+    session.begin({ ...firstTarget, input: "before" }, { surface: "grid", mode: "append" });
+    session.setDraft("after");
+
+    expect(session.finish()).toBe(false);
+    const pending = session.pendingCommit;
+    expect(session.flush()).toBe(false);
+    expect(session.pendingCommit).toBe(pending);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith({ ...firstTarget, input: "after" });
+    expect(session.state.active).toBe(true);
+
+    save(true);
+    await expect(pending).resolves.toBe(true);
+    expect(session.pendingCommit).toBeUndefined();
+    expect(session.state.active).toBe(false);
+  });
+
+  test("a rejected async fill preserves its draft and requires an explicit retry", async () => {
+    const onCommit = vi.fn().mockRejectedValueOnce(new Error("storage")).mockResolvedValue(true);
+    const session = useCellEditSession({ onCommit });
+    session.begin({ ...firstTarget, input: "" }, { surface: "grid", mode: "append" });
+    session.setDraft("fill");
+
+    expect(session.finish({ fillSelection: true })).toBe(false);
+    await expect(session.pendingCommit).resolves.toBe(false);
+    expect(session.state.draft).toBe("fill");
+    expect(session.finish()).toBe(false);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+
+    expect(session.finish({ fillSelection: true })).toBe(false);
+    await expect(session.pendingCommit).resolves.toBe(true);
+    expect(session.state.active).toBe(false);
+  });
+
+  test("a synchronous commit failure keeps the draft retryable", () => {
+    const onCommit = vi.fn().mockImplementationOnce(() => {
+      throw new Error("storage");
+    });
+    const session = useCellEditSession({ onCommit });
+    session.begin({ ...firstTarget, input: "before" }, { surface: "grid", mode: "append" });
+    session.setDraft("after");
+
+    expect(session.finish()).toBe(false);
+    expect(session.state.draft).toBe("after");
+    expect(session.finish()).toBe(true);
+  });
+
+  test("an earlier save keeps the newer draft and tracks what reached storage", async () => {
+    let save!: (accepted: boolean) => void;
+    const onCommit = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => (save = resolve)));
+    const session = useCellEditSession({ onCommit });
+    session.begin({ ...firstTarget, input: "before" }, { surface: "grid", mode: "append" });
+    session.setDraft("after");
+    session.finish();
+    const pending = session.pendingCommit;
+    session.setDraft("before");
+
+    save(true);
+    await expect(pending).resolves.toBe(false);
+    expect(session.state).toMatchObject({ active: true, draft: "before", source: "after" });
+    expect(session.finish()).toBe(true);
+    expect(onCommit).toHaveBeenLastCalledWith({ ...firstTarget, input: "before" });
+  });
+
+  test("a composition invalidates an in-flight finish even when its value stays the same", async () => {
+    let save!: (accepted: boolean) => void;
+    const session = useCellEditSession({
+      onCommit: () => new Promise<boolean>((resolve) => (save = resolve)),
+    });
+    session.begin({ ...firstTarget, input: "" }, { surface: "grid", mode: "append" });
+    session.setDraft("draft");
+    session.finish();
+    const pending = session.pendingCommit;
+    session.startComposition();
+    session.endComposition("draft");
+
+    save(true);
+    await expect(pending).resolves.toBe(false);
+    expect(session.state).toMatchObject({ active: true, draft: "draft" });
+  });
+
+  test("a canceled commit cannot settle a later edit of the same cell", async () => {
+    let save!: (accepted: boolean) => void;
+    const session = useCellEditSession({
+      onCommit: () => new Promise<boolean>((resolve) => (save = resolve)),
+    });
+    const context = { ...firstTarget, input: "before" };
+    session.begin(context, { surface: "grid", mode: "append" });
+    session.setDraft("first");
+    session.finish();
+    const pending = session.pendingCommit;
+    session.cancel();
+    session.begin(context, { surface: "grid", mode: "append" });
+    session.setDraft("second");
+
+    save(true);
+    await expect(pending).resolves.toBe(false);
+    expect(session.state).toMatchObject({ active: true, draft: "second", source: "before" });
   });
 
   test("forwards warning confirmation only for that finish attempt", () => {
