@@ -171,6 +171,60 @@ describe("native formula compatibility evidence", () => {
     expect(sheet.cells.size).toBe(3);
   });
 
+  test("reports legacy arrays whose fixed dimensions disagree with statically known spill dimensions", async () => {
+    const decoded = await decodeFormulaRows(
+      '<row r="1"><c r="D1"><v>3</v></c><c r="E1"><v>5</v></c><c r="F1"><v>7</v></c>' +
+        '<c r="H1"><f t="array" ref="H1:H2">D1:E1*2</f><v>6</v></c>' +
+        '<c r="K1"><f t="array" ref="K1:L1">D1:F1*2</f><v>6</v></c><c r="L1"><v>10</v></c>' +
+        '<c r="N1"><f t="array" ref="N1">D1:E1*2</f><v>6</v></c>' +
+        '</row><row r="2"><c r="H2"><v>6</v></c></row>',
+    );
+    expect(decoded.report.issues).toContainEqual({
+      code: "feature-omitted",
+      severity: "warning",
+      count: 3,
+      locations: [
+        "Local!H1.formula.legacyArray",
+        "Local!K1.formula.legacyArray",
+        "Local!N1.formula.legacyArray",
+      ],
+    });
+    const sheet = getActiveSheet(decoded.workbook);
+    const evaluator = createWorkbookEvaluator(decoded.workbook, sheet.id);
+    expect(evaluator.getComputedValue({ row: 0, column: 7 })).toBe(6);
+    expect(evaluator.getComputedValue({ row: 1, column: 7 })).toBe(6);
+    expect(evaluator.getComputedValue({ row: 0, column: 8 })).toBeNull();
+    expect(evaluator.getComputedValue({ row: 0, column: 10 })).toBe(6);
+    expect(evaluator.getComputedValue({ row: 0, column: 11 })).toBe(10);
+    expect(evaluator.getComputedValue({ row: 0, column: 12 })).toBeNull();
+    expect(evaluator.getComputedValue({ row: 0, column: 13 })).toBe(6);
+    expect(evaluator.getComputedValue({ row: 0, column: 14 })).toBeNull();
+    const copy = strFromU8(unzipSync((await encodeXlsx(decoded.workbook)).bytes)[worksheet]!);
+    expect(copy).toContain('<c r="H1"><v>6</v></c>');
+    expect(copy).toContain('<c r="H2"><v>6</v></c>');
+    expect(copy).not.toContain('t="array"');
+  });
+
+  test("preserves array sources with matching, unproved, or dynamically marked ranges", async () => {
+    const decoded = await decodeFormulaRows(
+      '<row r="1"><c r="D1"><v>3</v></c><c r="E1"><v>5</v></c>' +
+        '<c r="H1"><f t="array" ref="H1:I1">D1:E1*2</f></c>' +
+        '<c r="K1"><f t="array" ref="K1:L1">_xlfn.SEQUENCE(2)</f></c>' +
+        '<c r="N1" cm="1"><f t="array" ref="N1:N2">D1:E1*2</f></c></row>',
+    );
+    expect(decoded.report.issues).toEqual([]);
+    const sheet = getActiveSheet(decoded.workbook);
+    for (const [column, source] of [
+      [7, "=D1:E1*2"],
+      [10, "=_xlfn.SEQUENCE(2)"],
+      [13, "=D1:E1*2"],
+    ] as const)
+      expect(getCellContent(sheet, { row: 0, column })).toEqual({
+        kind: "formula",
+        formula: { source },
+      });
+  });
+
   test("ignores strings, table references and scoped functions when reporting formula support", () => {
     for (const source of [
       '="[1]Other!A1 + UNKNOWN(A1)"',

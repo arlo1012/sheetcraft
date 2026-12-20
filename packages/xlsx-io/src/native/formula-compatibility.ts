@@ -121,3 +121,25 @@ export function formulaSupportLossLocation(cell: string, loss: FormulaSupportLos
     ? cell + ".formula.externalReference"
     : cell + ".formula.function[" + loss.name.slice(0, 120) + "]";
 }
+
+/** Compare a fixed array with a plain range, optionally combined with a numeric literal. */
+export function hasFixedArrayShapeMismatch(source: string, rows: number, columns: number): boolean {
+  let expression: FormulaExpression | undefined;
+  try {
+    expression = getFormulaAst(source.startsWith("=") ? source : `=${source}`)?.expression;
+  } catch {
+    return false;
+  }
+  if (expression?.kind === "binary" && expression.operator !== " ") {
+    const { left, right } = expression;
+    if (left.kind === "number") expression = right;
+    else if (right.kind === "number") expression = left;
+  }
+  if (expression?.kind !== "range") return false;
+  const { start, end } = expression.range;
+  if (start.sheetName || end.sheetName) return false;
+  return (
+    Math.abs(end.row - start.row) + 1 !== rows ||
+    Math.abs(end.column - start.column) + 1 !== columns
+  );
+}

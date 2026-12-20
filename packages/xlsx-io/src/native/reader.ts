@@ -1,5 +1,6 @@
 import { attr, child, flag, type XmlNode } from "../pivot-xml.js";
 import { OoxmlPackage } from "../ooxml-package.js";
+import { hasFixedArrayShapeMismatch } from "./formula-compatibility.js";
 import type {
   NativeCell,
   NativeRow,
@@ -153,7 +154,7 @@ function parseArraySpillRange(
   const last = tryCellPosition(endRef ?? "");
   if (!first || !last || first.row > last.row || first.column > last.column) return null;
   const count = (last.row - first.row + 1) * (last.column - first.column + 1);
-  if (count <= 1 || count > MAX_CELLS) return null;
+  if (count > MAX_CELLS) return null;
   return {
     rootRow,
     rootColumn,
@@ -270,17 +271,30 @@ function readWorksheet(
             cell.formula = reserveFormula(sourceText, budget);
           } else pending.push({ cell, id, ...position });
         } else if (sourceText) {
+          const formulaSource = reserveFormula(sourceText, budget);
           if (formulaType === "array") {
             const arrayRange = parseArraySpillRange(
               attr(formula, "ref"),
               position.row,
               position.column,
             );
-            if (arrayRange) arraySpills.push(arrayRange);
+            if (arrayRange) {
+              const rows = arrayRange.endRow - arrayRange.startRow + 1;
+              const columns = arrayRange.endColumn - arrayRange.startColumn + 1;
+              if (
+                source["@_cm"] === undefined &&
+                arrayRange.startRow === position.row &&
+                arrayRange.startColumn === position.column &&
+                hasFixedArrayShapeMismatch(formulaSource, rows, columns)
+              ) {
+                // Recalculating as a spill would change the fixed output cells.
+                cell.omittedFormula = "legacyArray";
+              } else if (rows > 1 || columns > 1) arraySpills.push(arrayRange);
+            }
           }
-          cell.formula = reserveFormula(sourceText, budget);
+          if (!cell.omittedFormula) cell.formula = formulaSource;
         }
-        if (sharedFormula || sourceText) {
+        if (!cell.omittedFormula && (sharedFormula || sourceText)) {
           const formulaResult =
             typeof value === "object" &&
             value !== null &&
