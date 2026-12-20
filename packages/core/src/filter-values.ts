@@ -231,12 +231,13 @@ function matchesCondition(value: SheetFilterValue, condition: SheetFilterValueCo
   const raw = value.kind === "number" ? value.value : Number.NaN;
   const second = condition.value2;
   // Calendar controls select whole days. Explicit fractional bounds still compare exact times.
-  const number =
+  const wholeDay =
     condition.kind === "date" &&
     Number.isInteger(condition.value) &&
-    (second === undefined || Number.isInteger(second))
-      ? Math.floor(raw)
-      : raw;
+    (second === undefined || Number.isInteger(second));
+  // "Not this day" is < start OR >= next day, so neither branch matches text or blanks.
+  if (wholeDay && value.kind !== "number") return false;
+  const number = wholeDay ? Math.floor(raw) : raw;
   switch (condition.operator) {
     case "equals":
       return number === condition.value;

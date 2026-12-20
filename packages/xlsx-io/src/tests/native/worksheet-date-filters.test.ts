@@ -2,6 +2,8 @@ import {
   createWorkbook,
   createWorkbookEvaluator,
   getActiveSheet,
+  setCellValue,
+  setCellContent,
   type SheetFilterColumn,
 } from "@sheetcraft/core/workbook";
 import {
@@ -134,6 +136,49 @@ test.each([
     }
   },
 );
+
+function mixedDateWorkbook(column: SheetFilterColumn) {
+  const workbook = createWorkbook({ id: "mixed-dates", sheetId: "mixed" });
+  const sheet = getActiveSheet(workbook);
+  setCellValue(sheet, { row: 0, column: 0 }, "Date");
+  setCellValue(sheet, { row: 0, column: 1 }, "Qty");
+  setCellContent(
+    sheet,
+    { row: 0, column: 2 },
+    { kind: "formula", formula: { source: "=SUBTOTAL(9,B2:B6)" } },
+  );
+  [46376, 46376.5, null, "TBD", 46377].forEach((value, i) => {
+    if (value !== null) setCellValue(sheet, { row: i + 1, column: 0 }, value);
+    setCellValue(sheet, { row: i + 1, column: 1 }, 2 ** i);
+  });
+  sheet.filter = {
+    range: { start: { row: 0, column: 0 }, end: { row: 5, column: 1 } },
+    columns: [column],
+  };
+  return workbook;
+}
+
+const subtotal = (book: ReturnType<typeof mixedDateWorkbook>) =>
+  createWorkbookEvaluator(book, getActiveSheet(book).id).getComputedValue({ row: 0, column: 2 });
+
+test("excluding a day skips blank and text rows, unlike a numeric notEqual", async () => {
+  for (const [kind, total] of [
+    ["date", 16],
+    ["number", 30],
+  ] as const) {
+    const source = mixedDateWorkbook({
+      column: 0,
+      allowedValues: [],
+      condition: { kind, operator: "notEquals", value: 46376 },
+    });
+    expect(subtotal(source)).toBe(total);
+    const output = await encodeXlsx(source);
+    const { workbook } = await decodeXlsx(output.bytes);
+    expect(subtotal(workbook)).toBe(total);
+    applyWorkbookCommand(workbook, createClearSheetFilterCommand(getActiveSheet(workbook).id));
+    expect(subtotal(workbook)).toBe(31);
+  }
+});
 
 test("reports a date pair requiring more than two native bounds", async () => {
   const workbook = createWorkbook({ id: "nested-bounds", sheetId: "nested" });
