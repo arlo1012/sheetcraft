@@ -83,6 +83,9 @@ describe("XLSX data-tool metadata", () => {
     expect(result.report.issues).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: "filter-omitted" })]),
     );
+    const sheet = [...result.workbook.sheets.values()][0]!;
+    expect(sheet.filter?.columns).toEqual([]);
+    expect(createSheetFilterHiddenRowIntervals(sheet)).toEqual([]);
   });
 
   test("roundtrips custom pairs, rank, average, and cell/font color filters", async () => {
@@ -569,7 +572,6 @@ describe("XLSX data-tool metadata", () => {
           allowedValues: [],
           condition: { kind: "color", target: "text", color: "#123abc" },
         },
-        { column: 2, allowedValues: [] },
       ],
     });
     expect(decoded.report.issues).toEqual(

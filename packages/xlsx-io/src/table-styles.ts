@@ -255,8 +255,15 @@ function customPivotStyles(
   return result;
 }
 
-function tableFilter(xml: string, dxfs: readonly string[]): SheetFilter | null {
-  return readXlsxAutoFilter(xml, dxfs).value as SheetFilter | null;
+function tableFilter(
+  xml: string,
+  dxfs: readonly string[],
+  name: string,
+  report?: CompatibilityReportBuilder,
+): SheetFilter | null {
+  const { value, unsupported } = readXlsxAutoFilter(xml, dxfs);
+  if (unsupported) report?.add("filter-omitted", "warning", name);
+  return value as SheetFilter | null;
 }
 
 function tableFilterButton(
@@ -414,7 +421,7 @@ function readTable(
     bandedRows: info["@_showRowStripes"] === undefined || truthy(attr(info, "showRowStripes")),
     bandedColumns: truthy(attr(info, "showColumnStripes")),
     filterButton: tableFilterButton(xml, columns.length, name, report),
-    filter: tableFilter(xml, dxfs),
+    filter: tableFilter(xml, dxfs, name, report),
   };
 }
 

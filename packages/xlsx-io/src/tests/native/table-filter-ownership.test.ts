@@ -1,4 +1,4 @@
-import { strFromU8, unzipSync } from "fflate/browser";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate/browser";
 import { createSheetFilterHiddenRowIntervals } from "@sheetcraft/core/commands";
 import { serializeWorkbook } from "@sheetcraft/core";
 import {
@@ -66,6 +66,26 @@ function eastFilter(): SheetFilter {
 }
 
 describe("native table filter ownership", () => {
+  test("omits unsupported table criteria without hiding rows matched by supported columns", async () => {
+    const workbook = fixture();
+    getActiveSheet(workbook).filter = eastFilter();
+    const entries = unzipSync((await encodeXlsx(workbook)).bytes);
+    const path = "xl/tables/table1.xml";
+    entries[path] = strToU8(
+      strFromU8(entries[path]!).replace(
+        "</autoFilter>",
+        '<filterColumn colId="1"><dynamicFilter type="thisMonth"/></filterColumn></autoFilter>',
+      ),
+    );
+    const result = await decodeXlsx(zipSync(entries));
+    const sheet = getActiveSheet(result.workbook);
+    expect(sheet.tables?.[0]?.filter?.columns).toEqual(eastFilter().columns);
+    expect(createSheetFilterHiddenRowIntervals(sheet)).toEqual([{ start: 1, end: 1 }]);
+    expect(result.report.issues).toContainEqual(
+      expect.objectContaining({ code: "filter-omitted", locations: ["SalesTable"] }),
+    );
+  });
+
   test("promotes a same-row contained worksheet filter without mutating source range or criteria", async () => {
     const workbook = fixture();
     const sheet = getActiveSheet(workbook);

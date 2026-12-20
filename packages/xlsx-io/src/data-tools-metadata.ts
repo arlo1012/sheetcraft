@@ -448,8 +448,12 @@ export function readXlsxAutoFilter(
     const color = /<colorFilter\b/i.test(body) ? readColorFilter(body, dxfs, palette) : undefined;
     if (color) condition = color;
     else if (/<colorFilter\b/i.test(body)) unsupported = true;
-    if (!filters && !custom && !top10 && !dynamic && !/<colorFilter\b/i.test(body))
+    // Only an explicit empty <filters> list should hide every row. Unknown criteria
+    // cannot be represented by an empty allow-list.
+    if (!condition && !allowedValues.length && (!filters || filters[2]?.trim())) {
       unsupported = true;
+      continue;
+    }
     columns.push({
       column: range.start.column + offset,
       allowedValues,
