@@ -9,7 +9,11 @@ import { writeXlsxProtection } from "./protection.js";
 import { strFromU8, strToU8 } from "fflate/browser";
 import { OoxmlPackageBuilder } from "./ooxml-package.js";
 import { addNativeCellImages, type NativeCellImage } from "./native-cell-images.js";
-import { writeDefinedNames } from "./defined-names.js";
+import {
+  collectWorksheetFilterDefinedNames,
+  writeDefinedNames,
+  type XlsxDefinedName,
+} from "./defined-names.js";
 import { writeWorkbookCalculationSettings } from "./workbook-calculation.js";
 import {
   writeXlsxDataMetadata,
@@ -44,11 +48,7 @@ type ProtectionPassword = NonNullable<Workbook["structurePassword"]>;
 export function finalizeXlsxExport(
   source: OoxmlPackageBuilder | Uint8Array,
   cellImages: readonly NativeCellImage[],
-  definedNames: readonly {
-    name: string;
-    localSheetId?: number;
-    reference: string;
-  }[] = [],
+  definedNames: readonly XlsxDefinedName[] = [],
   calculation?: WorkbookCalculationSettings,
   dataMetadata: readonly Omit<
     XlsxDataMetadata,
@@ -104,7 +104,6 @@ export function finalizeXlsxExport(
     );
   }
   addNativeCellImages(entries, cellImages);
-  writeDefinedNames(entries, definedNames);
   const tableFilterSheets = projectXlsxTableFilterOwnership(sheets, report);
   const tableFilterMetadata = dataMetadata.map((metadata, index) =>
     tableFilterSheets[index] !== sheets[index] ? { ...metadata, filter: null } : metadata,
@@ -156,6 +155,10 @@ export function finalizeXlsxExport(
     entries,
     tableFilterSheets as unknown as Parameters<typeof writeXlsxFilterColorFormats>[1],
   );
+  writeDefinedNames(entries, [
+    ...definedNames,
+    ...collectWorksheetFilterDefinedNames(sheets, tableFilterMetadata),
+  ]);
   writeXlsxHyperlinks(entries, sheets);
   writeXlsxCellNotes(entries, sheets);
   writeXlsxSparklines(entries, sheets);

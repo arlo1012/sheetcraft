@@ -3,15 +3,18 @@ import { OoxmlPackage, type ArchiveEntries } from "./ooxml-package.js";
 import type { CellRange, DefinedName, Sheet, Workbook } from "@sheetcraft/core/workbook";
 import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from "@sheetcraft/core/workbook";
 import type { CompatibilityReportBuilder } from "./report.js";
-import { columnLabel } from "./codec-shared.js";
+import { columnLabel, rangesEqual } from "./codec-shared.js";
 import { decodeXmlEntities, escapeXml } from "./xml-text.js";
 
 const NAME_PATTERN = /^[\p{L}_][\p{L}\p{N}_]*$/u;
 const MAX_DEFINED_NAME_COMMENT_LENGTH = 255;
+const FILTER_DATABASE_NAME = "_xlnm._FilterDatabase";
+const ABSOLUTE_RANGE = /!\$[A-Z]+\$[1-9]\d*(?::\$[A-Z]+\$[1-9]\d*)?$/i;
 
-type XlsxDefinedName = Readonly<{
+export type XlsxDefinedName = Readonly<{
   name: string;
   localSheetId?: number;
+  hidden?: boolean;
   comment?: string;
   reference: string;
 }>;
@@ -75,7 +78,7 @@ function parseReference(
 }
 
 function attributes(source: string): Record<string, string> {
-  const result: Record<string, string> = {};
+  const result: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const match of source.matchAll(/([\w:.-]+)\s*=\s*(["'])([\s\S]*?)\2/g))
     result[match[1] ?? ""] = decodeXmlEntities(match[3] ?? "");
   return result;
@@ -86,6 +89,7 @@ export function readDefinedNames(
   source: OoxmlPackage | Uint8Array,
   sheets: readonly Sheet[],
   report: CompatibilityReportBuilder,
+  worksheetAutoFilters: readonly unknown[],
 ): Map<string, DefinedName> {
   const workbookXml = OoxmlPackage.resolve(source).workbookText;
   if (!workbookXml) return new Map();
@@ -95,6 +99,7 @@ export function readDefinedNames(
   if (!container) return new Map();
   const definitions = new Map<string, DefinedName>();
   const keys = new Set<string>();
+  const filterDatabaseScopes = new Set<number>();
   let index = 0;
   for (const match of (container[1] ?? "").matchAll(
     /<(?:\w+:)?definedName\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?definedName\s*>)/gi,
@@ -108,9 +113,33 @@ export function readDefinedNames(
       continue;
     }
     const localSheetId = attrs.localSheetId === undefined ? undefined : Number(attrs.localSheetId);
-    const reference = parseReference(decodeXmlEntities(match[2] ?? "").trim(), sheets);
+    const body = decodeXmlEntities(match[2] ?? "").trim();
+    const reference = parseReference(body, sheets);
     const scopeSheet = localSheetId === undefined ? undefined : sheets[localSheetId];
     const reportLocation = `definedName:${name ?? index + 1}`;
+    if (name?.toLowerCase() === FILTER_DATABASE_NAME.toLowerCase()) {
+      const nativeRef = localSheetId === undefined ? undefined : worksheetAutoFilters[localSheetId];
+      const nativeRange = typeof nativeRef === "string" ? parseRange(nativeRef) : null;
+      // This reserved name is derived from a worksheet filter, never a user name or a table filter.
+      if (
+        localSheetId !== undefined &&
+        /^\d+$/.test(attrs.localSheetId ?? "") &&
+        !filterDatabaseScopes.has(localSheetId) &&
+        (attrs.hidden === "1" || attrs.hidden === "true") &&
+        Object.keys(attrs).every((key) => ["name", "localSheetId", "hidden"].includes(key)) &&
+        ABSOLUTE_RANGE.test(body) &&
+        scopeSheet?.filter &&
+        !scopeSheet.filter.advanced &&
+        reference?.sheetId === scopeSheet.id &&
+        nativeRange &&
+        rangesEqual(reference.range, nativeRange) &&
+        rangesEqual(reference.range, scopeSheet.filter.range)
+      )
+        filterDatabaseScopes.add(localSheetId);
+      else report.add("feature-omitted", "warning", reportLocation);
+      index += 1;
+      continue;
+    }
     if (
       !name ||
       !NAME_PATTERN.test(name) ||
@@ -192,6 +221,25 @@ export function collectDefinedNames(
   return result;
 }
 
+export function collectWorksheetFilterDefinedNames(
+  sheets: readonly Sheet[],
+  worksheetMetadata: readonly { filter: { range: CellRange } | null }[],
+): XlsxDefinedName[] {
+  return sheets.flatMap((sheet, localSheetId) => {
+    const filter = worksheetMetadata[localSheetId]?.filter;
+    return filter
+      ? [
+          {
+            name: FILTER_DATABASE_NAME,
+            localSheetId,
+            hidden: true,
+            reference: formatReference(sheet, filter.range),
+          },
+        ]
+      : [];
+  });
+}
+
 export function writeDefinedNames(
   entries: ArchiveEntries,
   definitions: readonly XlsxDefinedName[],
@@ -203,7 +251,7 @@ export function writeDefinedNames(
   const content = definitions
     .map(
       (definition) =>
-        `<definedName name="${escapeXml(definition.name)}"${definition.localSheetId === undefined ? "" : ` localSheetId="${definition.localSheetId}"`}${definition.comment === undefined ? "" : ` comment="${escapeXmlAttribute(definition.comment)}"`}>${escapeXml(definition.reference)}</definedName>`,
+        `<definedName name="${escapeXml(definition.name)}"${definition.localSheetId === undefined ? "" : ` localSheetId="${definition.localSheetId}"`}${definition.hidden ? ' hidden="1"' : ""}${definition.comment === undefined ? "" : ` comment="${escapeXmlAttribute(definition.comment)}"`}>${escapeXml(definition.reference)}</definedName>`,
     )
     .join("");
   const withoutExisting = xml.replace(
@@ -214,8 +262,8 @@ export function writeDefinedNames(
     throw new Error("Unexpected generated XLSX workbook.");
   entries["xl/workbook.xml"] = strToU8(
     withoutExisting.replace(
-      /<\/(?:\w+:)?workbook\s*>/i,
-      () => `<definedNames>${content}</definedNames></workbook>`,
+      /<(?:\w+:)?calcPr\b|<\/(?:\w+:)?workbook\s*>/i,
+      (next) => `<definedNames>${content}</definedNames>${next}`,
     ),
   );
 }

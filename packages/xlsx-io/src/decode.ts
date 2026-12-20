@@ -829,7 +829,12 @@ export async function decodeWithNativeXlsx(
     theme,
     activeSheetId: sheets[activeSheetIndex]!.id,
     sheets: new Map(sheets.map((sheet) => [sheet.id, sheet])),
-    definedNames: readDefinedNames(pkg, sheets, report),
+    definedNames: readDefinedNames(
+      pkg,
+      sheets,
+      report,
+      nativeData.sheets.map(({ autoFilter }) => autoFilter),
+    ),
     tableStyles: rawTables.tableStyles,
     pivotTableStyles: rawTables.pivotTableStyles,
     ...(cellStyles.length ? { cellStyles } : {}),
