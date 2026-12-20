@@ -1,3 +1,5 @@
+import { nextTick, ref } from "vue";
+import { standardPaletteKey } from "../../../../shared/color/workbook-theme-context";
 import { mount } from "@vue/test-utils";
 import { ColorPickerPanel } from "tdesign-vue-next/es/color-picker";
 import { afterEach, describe, expect, test } from "vitest";
@@ -23,6 +25,39 @@ function mountPalette(props: Record<string, unknown> = {}) {
 }
 
 describe("ColorPalette", () => {
+  test("updates only the standard row and keeps restricted palettes independent", async () => {
+    const color = "#123abc";
+    const palette = ref<{ label: string; colors: string[] } | undefined>({
+      label: "Review",
+      colors: [color],
+    });
+    const create = (props: Record<string, unknown>) => {
+      const wrapper = mount(ColorPalette, {
+        props,
+        global: {
+          provide: { [standardPaletteKey as symbol]: palette },
+          plugins: [createAppI18n("en-US")],
+        },
+      });
+      wrappers.push(wrapper);
+      return wrapper;
+    };
+    const open = create({});
+    const restricted = create({ allowedColors: ["#123456"] });
+    const baseTheme = open.get('[role="radiogroup"]').html();
+    await open.get('[aria-label="Review"] [data-color-swatch="#123abc"]').trigger("click");
+    expect(open.emitted("select")).toEqual([[color]]);
+    expect(restricted.find('[data-color-swatch="#123abc"]').exists()).toBe(false);
+    expect(restricted.find('[data-color-swatch="#123456"]').exists()).toBe(true);
+    palette.value = undefined;
+    await nextTick();
+    expect(open.find('[aria-label="Review"]').exists()).toBe(false);
+    expect(open.get('[role="radiogroup"]').html()).toBe(baseTheme);
+    expect(
+      open.findAll(".color-palette__grid--single")[0]!.findAll("[data-color-swatch]"),
+    ).toHaveLength(10);
+  });
+
   test("selects preset colors as normalized hex and resets to default", async () => {
     const wrapper = mountPalette();
     await wrapper.get('[data-color-swatch="#ffffff"]').trigger("click");

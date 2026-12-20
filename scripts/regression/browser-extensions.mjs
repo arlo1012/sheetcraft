@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createOfficePaletteRelease } from "../extensions/office-palette.mjs";
 import { checkCell, press, readGrid, waitForGrid } from "./browser-grid.mjs";
 
 async function exerciseSelectionPlugin(step) {
@@ -98,7 +99,7 @@ export function countWorkers() {
   };
 }
 
-async function interact(action) {
+async function interact(action, pack = "proofreading") {
   const deadline = performance.now() + 8000;
   async function until(predicate, label) {
     do {
@@ -108,8 +109,20 @@ async function interact(action) {
     } while (performance.now() < deadline);
     throw new Error("Extension UI timed out at " + label);
   }
-  const find = (selector) => until(() => document.querySelector(selector), selector);
+  const root =
+    action === "close"
+      ? document
+      : (document.querySelector('[data-extension-pack="' + pack + '"]') ?? document);
+  const query = (selector) => root.querySelector(selector);
+  const find = (selector) => until(() => query(selector), selector);
   const click = async (selector) => (await find(selector)).click();
+  if (action === "swatches") {
+    await click('[data-ribbon-color-control="fill"] [data-ribbon-split-menu]');
+    const grid = await find(".color-palette__grid--single");
+    return [...grid.querySelectorAll("[data-color-swatch]")].map(
+      (node) => node.dataset.colorSwatch,
+    );
+  }
   if (action === "open") {
     await click('[data-workbook-file="menu"]');
     await click('[data-workspace-tool="extensions"]');
@@ -121,6 +134,13 @@ async function interact(action) {
     await click("[data-release-close]");
     await until(() => !document.querySelector("[data-extension-manager]"), "close manager");
     return { ...window.releaseWorkers };
+  } else if (action === "rollback") {
+    await click("[data-palette-rollback]");
+    await until(() => !query("[data-palette-rollback]"), "rollback");
+  } else if (action.startsWith("choose-")) {
+    const scheme = '[data-palette-scheme="' + action.slice(7) + '"]';
+    await click(scheme);
+    await find(scheme + '[aria-pressed="true"]');
   } else if (action === "reject") {
     await click("[data-release-install]");
     await find('[role="alert"]');
@@ -131,11 +151,11 @@ async function interact(action) {
       action
     ];
     await find("[data-release-" + next + "]");
-    if (action === "remove")
-      await until(() => !document.querySelector("[data-release-remove]"), "uninstall");
+    if (action === "remove") await until(() => !query("[data-release-remove]"), "uninstall");
   }
   return {
     status: (await find("[data-release-status]")).textContent,
+    selected: query('[data-palette-scheme][aria-pressed="true"]')?.dataset.paletteScheme,
     ...window.releaseWorkers,
   };
 }
@@ -175,6 +195,12 @@ export function prepareExtensionTest(outDir) {
     sha256,
     entry: `proofreading-${version}-${sha256.slice(0, 12)}.js`,
   };
+  const v1 = createOfficePaletteRelease(1);
+  const paletteDir = join(outDir, "extensions/office-palette");
+  const current = JSON.parse(readFileSync(join(paletteDir, "release.json"), "utf8"));
+  assert.equal(current.paletteVersion, 2);
+  const paletteData = JSON.parse(readFileSync(join(paletteDir, current.entry), "utf8"));
+  let paletteState = "v1";
   let state = "original";
   return {
     scriptHash: selectionScriptHash(),
@@ -182,6 +208,18 @@ export function prepareExtensionTest(outDir) {
       name: "local-proofreading-upgrade",
       configurePreviewServer(server) {
         server.middlewares.use((request, response, fallback) => {
+          if (request.url.startsWith("/extensions/office-palette/")) {
+            if (paletteState === "published") return fallback();
+            const release = paletteState === "v1" ? v1.release : current;
+            if (request.url === "/extensions/office-palette/release.json") {
+              response.setHeader("Content-Type", "application/json");
+              response.end(JSON.stringify(release));
+            } else if (request.url === "/extensions/office-palette/" + release.entry) {
+              response.setHeader("Content-Type", "application/json");
+              response.end(v1.data);
+            } else fallback();
+            return;
+          }
           if (state === "original") return fallback();
           if (request.url === "/extensions/proofreading/release.json") {
             response.setHeader("Content-Type", "application/json");
@@ -217,6 +255,43 @@ export function prepareExtensionTest(outDir) {
       await step("open", 0, 0);
       await step("check", 0, 0);
       await step("install", 1, 1, original.version);
+      const palette = async (action, version, scheme) => {
+        const info = await evaluate(`(${interact})("${action}", "office-palette")`);
+        report.steps.push({ action: "palette-" + action, ...info });
+        assert.equal(info.running, 1);
+        assert.equal(info.started, 1);
+        if (version) assert.ok(info.status.includes(version));
+        if (scheme !== undefined) assert.equal(info.selected, scheme);
+      };
+      const swatches = async () => {
+        await step("close", 1, 1);
+        const result = await evaluate(`(${interact})("swatches")`);
+        await press(send, "Escape");
+        await step("open", 1, 1);
+        return result;
+      };
+      const builtin = await swatches();
+      const review = "review-signals";
+      await palette("check");
+      await palette("install", v1.release.version, "boardroom");
+      await palette("choose-" + review, v1.release.version, review);
+      paletteState = "corrupt";
+      await palette("check");
+      await palette("reject", v1.release.version, review);
+      paletteState = "published";
+      await palette("check");
+      await palette("install", current.version, review);
+      const expected = paletteData.schemes.find(({ id }) => id === review).colors;
+      assert.notDeepEqual(expected, builtin);
+      assert.deepEqual(await swatches(), expected);
+      await palette("choose-data-series", current.version, "data-series");
+      await palette("disable", current.version);
+      assert.deepEqual(await swatches(), builtin);
+      await palette("enable", current.version, "data-series");
+      await palette("rollback", v1.release.version, review);
+      assert.deepEqual(await swatches(), expected);
+      await palette("remove");
+      assert.deepEqual(await swatches(), builtin);
       state = "corrupt";
       await step("check", 1, 1);
       await step("reject", 1, 1, original.version);

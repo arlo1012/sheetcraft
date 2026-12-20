@@ -1351,7 +1351,12 @@ export const zhCN = {
     proof: "文字校对算法",
     builtin: "使用内置算法",
     active: "正在使用 {version}",
-    installed: "已安装 {version}，当前使用内置算法",
+    installed: "已安装 {version}，尚未启用",
+    palette: "办公配色",
+    standardColors: "使用内置标准色",
+    paletteConsent:
+      "版本 {version} 由本站提供，只替换调色板的标准色，无需读取工作簿。配色和选择保存在此浏览器。卸载会移除本包的版本和偏好。",
+    rollback: "回退至 {version}",
     check: "检查可用版本",
     consent:
       "版本 {version} 由此站点提供，可在本机读取送检文字和自定义词典。应用更改仍需手动确认。",

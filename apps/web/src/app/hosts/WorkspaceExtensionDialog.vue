@@ -7,8 +7,10 @@ import { Button } from "tdesign-vue-next/es/button";
 import { Switch } from "tdesign-vue-next/es/switch";
 import DialogFooter from "../../shared/dialog/DialogFooter.vue";
 import { useAppI18n } from "../../shared/i18n";
+import WorkspacePackageControls from "./WorkspacePackageControls.vue";
 import WorkspaceSelectionPlugins from "./WorkspaceSelectionPlugins.vue";
 import type { OpenPluginSelection } from "../selection-plugin-library";
+import type { useOfficePaletteExtension } from "../../modules/office-palette/useOfficePaletteExtension";
 import type { useProofreadingExtension } from "../../modules/text-proofreading/useProofreadingExtension";
 import type { useTextReviewExtension } from "../../modules/review-tools/useTextReviewExtension";
 
@@ -17,11 +19,11 @@ const props = defineProps<{
   openPluginSelection: OpenPluginSelection;
   review: Pick<ReturnType<typeof useTextReviewExtension>, "enabled" | "setEnabled">;
   proof: ReturnType<typeof useProofreadingExtension>;
+  palette: ReturnType<typeof useOfficePaletteExtension>;
 }>();
 const emit = defineEmits<{ close: [] }>();
-const { t } = useAppI18n();
-const { installed, active, busy, candidate, failed } = props.proof;
-onScopeDispose(props.proof.cancel);
+const { t, locale } = useAppI18n();
+const { selectedScheme, schemes, previous } = props.palette;
 const profile = ref({ ...props.layout.current.value });
 function selectLayout(compact: boolean) {
   profile.value = { ...workspaceLayout(compact) };
@@ -117,58 +119,56 @@ onScopeDispose(() => {
         </div>
         <p>{{ t("extensions.reviewHelp") }}</p>
       </section>
-      <section>
-        <strong>{{ t("extensions.proof") }}</strong>
-        <p role="status" data-release-status>
-          {{
-            installed
-              ? t(active ? "extensions.active" : "extensions.installed", {
-                  version: installed.version,
-                })
-              : t("extensions.builtin")
-          }}
-        </p>
-        <template v-if="candidate">
-          <p>{{ t("extensions.consent", { version: candidate.version }) }}</p>
-          <div class="extension-manager__actions">
-            <Button theme="primary" :loading="busy" data-release-install @click="proof.install">{{
-              t("extensions.install")
-            }}</Button>
-            <Button theme="default" data-release-cancel @click="proof.cancel">{{
-              t("extensions.cancel")
-            }}</Button>
-          </div>
-        </template>
-        <div v-else class="extension-manager__actions">
-          <Button theme="default" data-release-check :loading="busy" @click="proof.check">{{
-            t("extensions.check")
-          }}</Button>
-          <template v-if="installed">
-            <Button v-if="active" theme="default" data-release-disable @click="proof.disable">{{
-              t("extensions.disable")
-            }}</Button>
-            <Button
-              v-else
-              theme="default"
-              data-release-enable
-              :disabled="busy"
-              @click="proof.enable"
-              >{{ t("extensions.enable") }}</Button
-            >
-            <Button theme="danger" variant="text" data-release-remove @click="proof.uninstall">{{
-              t("extensions.remove")
-            }}</Button>
-          </template>
+      <WorkspacePackageControls
+        data-extension-pack="proofreading"
+        :extension="proof"
+        :title="t('extensions.proof')"
+        :builtin="t('extensions.builtin')"
+        consent="extensions.consent"
+      />
+      <WorkspacePackageControls
+        data-extension-pack="office-palette"
+        :extension="palette"
+        :title="t('extensions.palette')"
+        :builtin="t('extensions.standardColors')"
+        consent="extensions.paletteConsent"
+      >
+        <div class="extension-manager__actions" role="group" :aria-label="t('extensions.palette')">
+          <Button
+            v-for="scheme in schemes"
+            :key="scheme.id"
+            :data-palette-scheme="scheme.id"
+            :aria-pressed="selectedScheme?.id === scheme.id"
+            :theme="selectedScheme?.id === scheme.id ? 'primary' : 'default'"
+            variant="outline"
+            :disabled="palette.busy.value"
+            @click="palette.selectScheme(scheme.id)"
+            >{{ scheme.name[locale === "zh-CN" ? "zh-CN" : "en-US"] }}</Button
+          >
         </div>
-      </section>
+        <div v-if="selectedScheme" aria-hidden="true" class="extension-manager__swatches">
+          <span
+            v-for="color in selectedScheme.colors"
+            :key="color"
+            :style="{ backgroundColor: color }"
+          />
+        </div>
+        <template #actions>
+          <Button
+            v-if="previous"
+            theme="default"
+            data-palette-rollback
+            :disabled="palette.busy.value"
+            @click="palette.rollback"
+          >
+            {{ t("extensions.rollback", { version: previous.version }) }}
+          </Button>
+        </template>
+      </WorkspacePackageControls>
       <WorkspaceSelectionPlugins :open-selection="openPluginSelection" />
     </div>
     <template #footer>
-      <DialogFooter
-        :status="failed ? t('extensions.failed') : undefined"
-        theme="error"
-        status-role="alert"
-      >
+      <DialogFooter>
         <Button theme="primary" data-release-close @click="emit('close')">{{
           t("extensions.close")
         }}</Button>
@@ -183,6 +183,13 @@ onScopeDispose(() => {
   gap: 12px;
   max-height: min(620px, 65vh);
   overflow: auto;
+  &__swatches {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    height: 14px;
+    gap: 2px;
+    margin-top: 8px;
+  }
   &__parts {
     display: flex;
     flex-wrap: wrap;

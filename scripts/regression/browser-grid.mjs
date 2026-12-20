@@ -37,6 +37,7 @@ export async function press(send, key, modifiers = 0) {
   const [code, windowsVirtualKeyCode, text] = {
     Enter: ["Enter", 13, "\r"],
     Tab: ["Tab", 9],
+    Escape: ["Escape", 27],
     "=": ["Equal", 187, "="],
   }[key] ?? [
     (/\d/.test(key) ? "Digit" : "Key") + key.toUpperCase(),

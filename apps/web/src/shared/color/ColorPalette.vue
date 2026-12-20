@@ -2,9 +2,9 @@
 import { ChevronRight } from "lucide-vue-next";
 import type { ThemeColorReference } from "@sheetcraft/core/workbook-theme";
 import { ColorPickerPanel } from "tdesign-vue-next/es/color-picker";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
 import { useAppI18n } from "../i18n";
-import { useWorkbookTheme } from "./workbook-theme-context";
+import { useWorkbookTheme, standardPaletteKey } from "./workbook-theme-context";
 import { createWorkbookThemePalette } from "./workbook-theme-palette";
 import { createColorPickerSelectInputProps } from "../tdesign/colorPickerPopup";
 import {
@@ -73,7 +73,11 @@ const themeColors = computed(() =>
     ? allowedColors.value
     : (themeSwatches.value?.map((swatch) => swatch.color) ?? PRESET_COLORS),
 );
-const standardColors = computed(() => (isRestricted.value ? [] : STANDARD_COLORS));
+const standardPalette = inject(standardPaletteKey, undefined);
+const standardLabel = computed(() => standardPalette?.value?.label ?? t("colorPalette.standard"));
+const standardColors = computed(() =>
+  isRestricted.value ? [] : (standardPalette?.value?.colors ?? STANDARD_COLORS),
+);
 const paletteRecentColors = computed(() => (isRestricted.value ? [] : recentColors.value));
 const allSwatches = computed(() => [
   ...themeColors.value,
@@ -260,12 +264,12 @@ function getPanelAttach(): HTMLElement {
 
       <div v-if="standardColors.length" class="color-palette__section">
         <p v-if="!compact" class="color-palette__heading">
-          {{ t("colorPalette.standard") }}
+          {{ standardLabel }}
         </p>
         <div
           class="color-palette__grid color-palette__grid--single"
           role="radiogroup"
-          :aria-label="t('colorPalette.standard')"
+          :aria-label="standardLabel"
         >
           <button
             v-for="(color, index) in standardColors"

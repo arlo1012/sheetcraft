@@ -1410,7 +1410,12 @@ export const enUS = {
     proof: "Proofreading engine",
     builtin: "Using the built-in engine",
     active: "Using version {version}",
-    installed: "Version {version} installed, using the built-in engine",
+    installed: "Version {version} installed and inactive",
+    palette: "Office colors",
+    standardColors: "Using built-in standard colors",
+    paletteConsent:
+      "Version {version} from this site replaces standard swatches without reading your workbook. The browser stores the colors and your choice. Uninstalling removes the package versions and preferences.",
+    rollback: "Roll back to {version}",
     check: "Check for a release",
     consent:
       "Version {version} comes from this site. It can read the reviewed text and custom dictionary locally. Applying changes still requires confirmation.",

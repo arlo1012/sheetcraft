@@ -13,6 +13,7 @@ import type {
   AssistantPurpose,
   AssistantSelection,
 } from "../../modules/ai-assistant/assistant-selection";
+import type { useOfficePaletteExtension } from "../../modules/office-palette/useOfficePaletteExtension";
 import type { useProofreadingExtension } from "../../modules/text-proofreading/useProofreadingExtension";
 import type { useTextReviewExtension } from "../../modules/review-tools/useTextReviewExtension";
 import type { useLocalWorkbookDocuments } from "../../modules/workbook-persistence/useLocalWorkbookDocuments";
@@ -34,6 +35,7 @@ const props = defineProps<{
   documents: Parameters<typeof useLocalWorkbookDocuments>[0];
   review: ReturnType<typeof useTextReviewExtension>;
   proof: ReturnType<typeof useProofreadingExtension>;
+  palette: ReturnType<typeof useOfficePaletteExtension>;
 }>();
 const emit = defineEmits<{ close: []; unavailable: []; history: [] }>();
 
@@ -118,6 +120,7 @@ onErrorCaptured(() => {
     :open-plugin-selection="openPluginSelection"
     :review="review"
     :proof="proof"
+    :palette="palette"
     @close="emit('close')"
   />
   <CollaborationDialog

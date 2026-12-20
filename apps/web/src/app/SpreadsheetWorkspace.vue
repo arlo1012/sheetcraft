@@ -23,7 +23,8 @@ import { useAppI18n } from "../shared/i18n";
 import type { ImageAssetStore } from "../shared/image-assets/imageAssetStore";
 import { useImageAssetUrls } from "../shared/image-assets/useImageAssetUrls";
 import { SUPPORTED_IMAGE_FILE_ACCEPT } from "../shared/image-assets/supportedImageTypes";
-import { workbookThemeKey } from "../shared/color/workbook-theme-context";
+import { useOfficePaletteExtension } from "../modules/office-palette/useOfficePaletteExtension";
+import { workbookThemeKey, standardPaletteKey } from "../shared/color/workbook-theme-context";
 import { useCellStylesController } from "../modules/cell-styles/useCellStylesController";
 import { useDataToolsController } from "../modules/data-tools/useDataToolsController";
 import { useFormulaEditorController } from "../modules/formula-tools/useFormulaEditorController";
@@ -985,6 +986,18 @@ const inertState = useWorkspaceInertState({
   pickingProtectionRange: rangePickers.pickingProtectionRange,
 });
 provide(workbookThemeKey, inertState.workbookTheme);
+const officePalette = useOfficePaletteExtension();
+provide(
+  standardPaletteKey,
+  computed(() => {
+    const scheme = officePalette.selectedScheme.value;
+    if (scheme)
+      return {
+        label: scheme.name[locale.value === "zh-CN" ? "zh-CN" : "en-US"],
+        colors: scheme.colors,
+      };
+  }),
+);
 
 const gridBridge = useWorkspaceGridBridge({
   notify,
@@ -1765,6 +1778,7 @@ defineExpose({ extensions });
     :workbook="session.workbook"
     :review="textReview"
     :proof="wordProofreading.extension"
+    :palette="officePalette"
     @close="closeWorkspaceTool"
     @unavailable="toolUnavailable"
   />
