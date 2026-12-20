@@ -405,6 +405,35 @@ describe("strict ordered chart source and authoritative derived data", () => {
     f.chart.showHidden = true;
     expect(f.read().categories).toEqual(["red", "green", "blue"]);
   });
+  test("joins filtered ordinals across sheets using the filter's source evaluator", () => {
+    const f = fixture();
+    f.chart.source!.categories = { kind: "range", sheetId: f.other.id, range: vectorRange(0) };
+    setCellContent(
+      f.other,
+      { row: 2, column: 1 },
+      {
+        kind: "formula",
+        formula: { source: `='${f.sheet.name}'!B2` },
+      },
+    );
+    f.other.filter = {
+      range: { start: { row: 0, column: 0 }, end: { row: 3, column: 1 } },
+      columns: [{ column: 1, allowedValues: [10, 35].map((value) => ({ kind: "number", value })) }],
+    };
+    f.sheet.hiddenRows = new Set([3]);
+    expect(f.read()).toMatchObject({
+      categories: ["green"],
+      series: [{ values: [30] }, { values: [40] }],
+    });
+    f.chart.showHidden = true;
+    expect(f.read().categories).toEqual(["red", "green", "blue"]);
+    f.chart.showHidden = false;
+    f.other.filter = null;
+    expect(f.read()).toMatchObject({
+      categories: ["red", "green"],
+      series: [{ values: [10, 30] }, { values: [20, 40] }],
+    });
+  });
   test("zero-series valid; generated categories retain legacy visible numbering; missing resolver/evaluator reports broken refs", () => {
     const f = fixture();
     f.chart.source!.categories = { kind: "generated" };

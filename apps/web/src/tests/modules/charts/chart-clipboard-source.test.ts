@@ -230,6 +230,54 @@ function expectReason(action: () => unknown, reason: Reason) {
 }
 
 describe("pure Chart clipboard source provenance", () => {
+  test("copies row series with formula-driven filters and retains their hidden references", () => {
+    const f = fixture();
+    const chart = f.chartDrawing.chart;
+    chart.seriesBy = "rows";
+    chart.headerColumn = false;
+    setCellContent(
+      f.sourceSheet,
+      { row: 2, column: 4 },
+      {
+        kind: "formula",
+        formula: { source: "=IF(Other!B2=2010,1,2)" },
+      },
+    );
+    setCellValue(f.sourceSheet, { row: 3, column: 4 }, 1);
+    f.sourceSheet.filter = {
+      range: { start: { row: 0, column: 0 }, end: { row: 3, column: 4 } },
+      columns: [{ column: 4, allowedValues: [{ kind: "number", value: 1 }] }],
+    };
+    const before = f.before();
+    const copied = f.plan();
+    expect(copied.chart.source?.series).toHaveLength(3);
+    expect(copied.chart.source?.series[0]?.values).toMatchObject({
+      sheetId: f.sourceSheet.id,
+      range: { start: { row: 1, column: 0 }, end: { row: 1, column: 3 } },
+    });
+    expect(presentation(f.read(f.targetSheet, copied))).toEqual(
+      presentation(f.read(f.sourceSheet, f.chartDrawing)),
+    );
+    expect(f.read(f.targetSheet, copied).series.map(({ name }) => name)).toEqual([
+      "Series 1",
+      "Series 2",
+    ]);
+    expect(() =>
+      assertChartClipboardSourcePrepared(
+        f.chartDrawing,
+        copied,
+        f.sourceSheet,
+        f.targetSheet,
+        f.workbook,
+      ),
+    ).not.toThrow();
+    expect(f.before()).toEqual(before);
+    f.sourceSheet.filter = null;
+    expect(f.read(f.targetSheet, copied).series.map(({ values }) => values[1])).toEqual([
+      10, 20, 30,
+    ]);
+  });
+
   test.each(allTypes)(
     "same-sheet %s payloads, including live PivotCharts, stay unchanged and isolated",
     (type) => {

@@ -247,6 +247,7 @@ export function useShapeClipboard(options: ShapeClipboardOptions) {
           root,
           captured.owner.sheet,
           target.sheet,
+          captured.owner.workbook,
         ),
       );
     } catch {

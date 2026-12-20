@@ -1,7 +1,7 @@
 import { MAX_SHAPE_GROUP_NODES } from "@sheetcraft/core/shape-group";
 import { normalizeShapeDrawingForest } from "@sheetcraft/core/shape-group-planning";
 import { createChartSourceFromRange, normalizeChartSource } from "@sheetcraft/core/chart-source";
-import type { Sheet } from "@sheetcraft/core/workbook";
+import { createWorkbookEvaluator, type Sheet, type Workbook } from "@sheetcraft/core/workbook";
 import {
   assertChartSourcePromotionIdentity,
   cloneChartClipboardDrawingData,
@@ -84,6 +84,7 @@ export function assertChartClipboardSourcePrepared(
   candidate: SheetDrawing,
   sourceSheet: Sheet,
   targetSheet: Sheet,
+  workbook?: Workbook,
 ): void {
   if (expected.kind !== "chart") {
     if (JSON.stringify(expected) !== JSON.stringify(candidate))
@@ -108,7 +109,12 @@ export function assertChartClipboardSourcePrepared(
   )
     throw new TypeError("Chart source planning cannot promote this legacy source.");
   const source = normalizeChartSource(
-    createChartSourceFromRange(sourceSheet.id, expected.chart, sourceSheet),
+    createChartSourceFromRange(
+      sourceSheet.id,
+      expected.chart,
+      sourceSheet,
+      workbook && createWorkbookEvaluator(workbook, sourceSheet.id),
+    ),
   );
   assertChartSourcePromotionIdentity(expected.chart, source);
   const { rectangleSeries: _bindings, ...chart } = expected.chart;

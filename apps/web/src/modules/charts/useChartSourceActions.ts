@@ -117,6 +117,10 @@ export function useChartSourceActions(options: {
         throw new TypeError("Data selection cannot alter drawing geometry or identity.");
       const chart = normalizeSheetChart(candidate.chart);
       const initialChart = normalizeSheetChart(target.initial.chart);
+      const evaluator = options.getEvaluator();
+      const ownerEvaluator =
+        target.sheet === options.getSheet() ? evaluator : evaluator.forSheet?.(target.sheet.id);
+      if (!ownerEvaluator) throw new TypeError("Chart owner evaluator is unavailable.");
       const proof =
         proofValue === undefined ? undefined : readChartSourceVisibilityProof(proofValue);
       const selectionKeys = ["headerRow", "headerColumn", "seriesBy", "showHidden"] as const;
@@ -170,7 +174,8 @@ export function useChartSourceActions(options: {
         const seeds = seedChart.source
           ? seedChart.source.series
           : getChartSourceApplicability(seedChart) === "editable"
-            ? createChartSourceFromRange(target.sheet.id, seedChart, target.sheet).series
+            ? createChartSourceFromRange(target.sheet.id, seedChart, target.sheet, ownerEvaluator)
+                .series
             : [];
         const seedIds = new Set(seeds.map((entry) => entry.id));
         if (chart.source.series.some((entry) => reserved.has(entry.id) && !seedIds.has(entry.id)))
@@ -206,10 +211,6 @@ export function useChartSourceActions(options: {
       }
       if (JSON.stringify(preserved) !== JSON.stringify(original))
         throw new TypeError("Data selection cannot alter unrelated chart settings.");
-      const evaluator = options.getEvaluator();
-      const ownerEvaluator =
-        target.sheet === options.getSheet() ? evaluator : evaluator.forSheet?.(target.sheet.id);
-      if (!ownerEvaluator) throw new TypeError("Chart owner evaluator is unavailable.");
       const sourceData = getSheetChartSourceData(target.sheet, chart, ownerEvaluator, (id) =>
         target.workbook.sheets.get(id),
       );

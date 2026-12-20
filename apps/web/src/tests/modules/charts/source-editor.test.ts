@@ -5,6 +5,7 @@ import {
   getActiveSheet,
   insertSheet,
   createWorkbookEvaluator,
+  setCellValue,
 } from "@sheetcraft/core/workbook";
 import {
   parseChartSourceCategories,
@@ -14,6 +15,7 @@ import {
   formatChartSourceValues,
   allocateChartSourceSeriesId,
   createChartSourceCandidate,
+  getEditableChartSource,
   planChartSourceVisibility,
   readChartSourceVisibilityProof,
   readChartSourcePreview,
@@ -72,6 +74,44 @@ describe("bounded chart source input", () => {
 });
 
 describe("range source identity drafts", () => {
+  test("keeps all row references when editing a filtered chart's categories", () => {
+    const { workbook, sheet } = fixture();
+    const range = { start: { row: 0, column: 0 }, end: { row: 2, column: 1 } };
+    setCellValue(sheet, { row: 0, column: 1 }, "Sales");
+    setCellValue(sheet, { row: 1, column: 1 }, 999);
+    setCellValue(sheet, { row: 2, column: 1 }, 10);
+    sheet.filter = {
+      range,
+      columns: [{ column: 1, allowedValues: [{ kind: "number", value: 10 }] }],
+    };
+    const chart = normalizeSheetChart({
+      type: "column",
+      title: "Report",
+      range,
+      seriesBy: "rows",
+      headerRow: true,
+      headerColumn: false,
+      legend: true,
+      labels: false,
+      stacked: false,
+      showHidden: false,
+    });
+    const evaluator = createWorkbookEvaluator(workbook, sheet.id);
+    const source = getEditableChartSource(sheet.id, chart, sheet, evaluator);
+    source.categories = { kind: "generated" };
+    const edited = createChartSourceCandidate(chart, source);
+    expect(edited.source.series).toHaveLength(2);
+    expect(readChartSourcePreview(sheet, edited, evaluator, workbook).data.series).toMatchObject([
+      { name: "Series 1", values: [null, 10] },
+    ]);
+    sheet.filter = null;
+    expect(
+      readChartSourcePreview(sheet, edited, evaluator, workbook).data.series.map(
+        ({ values }) => values[1],
+      ),
+    ).toEqual([999, 10]);
+  });
+
   test("promotion removes rectangle metadata while retaining live IDs and every format", () => {
     const chart: SheetChart = {
       type: "column",

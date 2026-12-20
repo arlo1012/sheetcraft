@@ -6,6 +6,7 @@ import {
   type SheetChart,
 } from "../../sheet-charts.js";
 import { createSheetEvaluator, getActiveSheet, setCellContent } from "../../workbook.js";
+import { createBuiltinTableStyles } from "../../table-styles.js";
 import { createTestWorkbookSession } from "../helpers.js";
 
 function chart(patch: Partial<SheetChart> = {}): SheetChart {
@@ -64,6 +65,59 @@ describe("chart data", () => {
         { name: "Q2", values: [20, 40] },
       ],
     });
+  });
+
+  test("reprojects the full source as worksheet filters and hidden rows change", () => {
+    const { sheet, read } = fixture();
+    const range = { start: { row: 0, column: 0 }, end: { row: 2, column: 2 } };
+    sheet.filter = {
+      range,
+      columns: [{ column: 0, allowedValues: [{ kind: "string", value: "East" }] }],
+    };
+    expect(read({ range })).toMatchObject({
+      categories: ["East"],
+      series: [{ values: [10] }, { values: [20] }],
+    });
+    expect(read({ range, seriesBy: "rows" }).series).toMatchObject([
+      { name: "East", values: [10, 20] },
+    ]);
+    expect(read({ range, showHidden: true }).categories).toEqual(["East", "West"]);
+    sheet.hiddenRows = new Set([1]);
+    expect(read({ range }).categories).toEqual([]);
+    sheet.filter = null;
+    expect(read({ range }).categories).toEqual(["West"]);
+    sheet.hiddenRows.clear();
+    expect(read({ range }).categories).toEqual(["East", "West"]);
+    expect(range).toEqual({ start: { row: 0, column: 0 }, end: { row: 2, column: 2 } });
+  });
+
+  test("applies table-owned filters to chart data", () => {
+    const { sheet, read } = fixture();
+    const range = { start: { row: 0, column: 0 }, end: { row: 2, column: 2 } };
+    sheet.tables = [
+      {
+        id: "table",
+        name: "Sales",
+        range,
+        columns: ["Region", "Q1", "Q2"].map((name) => ({ id: name, name })),
+        style: createBuiltinTableStyles("#4f81bd")[1]!,
+        headerRow: true,
+        totalRow: false,
+        firstColumn: false,
+        lastColumn: false,
+        bandedRows: true,
+        bandedColumns: false,
+        filterButton: true,
+        filter: {
+          range,
+          columns: [{ column: 0, allowedValues: [{ kind: "string", value: "West" }] }],
+        },
+      },
+    ];
+    expect(read().categories).toEqual(["West"]);
+    expect(read({ showHidden: true }).categories).toEqual(["East", "West"]);
+    sheet.tables[0]!.filter = null;
+    expect(read().categories).toEqual(["East", "West"]);
   });
   test("switches row series and column categories", () => {
     expect(fixture().read({ seriesBy: "rows" })).toMatchObject({

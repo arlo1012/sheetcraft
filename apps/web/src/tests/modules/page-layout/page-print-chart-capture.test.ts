@@ -658,6 +658,24 @@ describe("cross-sheet Chart dependencies", () => {
     f.source.hiddenRows!.clear();
     expect(() => pass.assertCurrent()).toThrow(ChartPrintUnavailableError);
   });
+
+  test("recaptures live chart points after a source filter changes", () => {
+    const f = crossSheetFixture();
+    const initial = f.capture();
+    f.source.filter = {
+      range: { start: { row: 0, column: 0 }, end: { row: 3, column: 1 } },
+      columns: [{ column: 0, allowedValues: [{ kind: "string", value: "East" }] }],
+    };
+    expect(() => initial.assertCurrent()).toThrow(ChartPrintUnavailableError);
+    const filtered = f.capture();
+    expect(filtered.entries[0]?.data).toMatchObject({
+      categories: ["East"],
+      series: [{ id: "live-series", colorIndex: 6, values: [10] }],
+    });
+    f.source.filter = null;
+    expect(() => filtered.assertCurrent()).toThrow(ChartPrintUnavailableError);
+    expect(f.capture().entries[0]?.data).toEqual(initial.entries[0]?.data);
+  });
 });
 
 describe("Chart layout and print content extent", () => {

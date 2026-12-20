@@ -2,6 +2,7 @@ import { normalizeExcelDateSystem, type ExcelDateSystem } from "./formula/date-s
 import { calendarDateFormat, formatCellNumberValue } from "./number-format.js";
 import { readChartComboFeature } from "./chart-combo.js";
 import {
+  createChartSourceHiddenRowTest,
   normalizeChartSource,
   type ChartSeriesSource,
   type ChartSourceDiagnostic,
@@ -523,10 +524,13 @@ export function getSheetChartSourceData(
   const normalized = normalizeSheetChart(chart);
   const { range } = normalized;
   if (!range) return { categories: [], series: [], records: [] };
+  const isRowHidden = chart.showHidden
+    ? undefined
+    : createChartSourceHiddenRowTest(sheet, evaluator);
   const rows: number[] = [];
   const columns: number[] = [];
   for (let row = range.start.row + (chart.headerRow ? 1 : 0); row <= range.end.row; row++)
-    if (chart.showHidden || !sheet.hiddenRows?.has(row)) rows.push(row);
+    if (!isRowHidden?.(row)) rows.push(row);
   for (
     let column = range.start.column + (chart.headerColumn ? 1 : 0);
     column <= range.end.column;

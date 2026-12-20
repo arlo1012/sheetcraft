@@ -1,5 +1,6 @@
 import { getCellStyle, type CellAddress, type Sheet, type SheetEvaluator } from "./workbook.js";
 import {
+  createChartSourceHiddenRowTest,
   normalizeChartSource,
   type ChartSourceDiagnostic,
   type ChartSourceCategories,
@@ -45,11 +46,24 @@ export function getChartSourceData(
       ...(index === undefined ? {} : { index }),
     });
   };
-  const target = (sheetId: string): { sheet: Sheet; evaluator: SheetEvaluator } | undefined => {
-    if (sheetId === sheet.id) return { sheet, evaluator };
-    const other = resolveSheet?.(sheetId);
-    if (!other || other.id !== sheetId || !evaluator.forSheet) return undefined;
-    return { sheet: other, evaluator: evaluator.forSheet(sheetId) };
+  const targets = new Map<
+    string,
+    { sheet: Sheet; evaluator: SheetEvaluator; isRowHidden?: (row: number) => boolean }
+  >();
+  const target = (sheetId: string) => {
+    const existing = targets.get(sheetId);
+    if (existing) return existing;
+    const owner = sheetId === sheet.id ? sheet : resolveSheet?.(sheetId);
+    if (!owner || owner.id !== sheetId) return undefined;
+    const evaluation = owner === sheet ? evaluator : evaluator.forSheet?.(sheetId);
+    if (!evaluation) return undefined;
+    const resolved = {
+      sheet: owner,
+      evaluator: evaluation,
+      isRowHidden: chart.showHidden ? undefined : createChartSourceHiddenRowTest(owner, evaluation),
+    };
+    targets.set(sheetId, resolved);
+    return resolved;
   };
   const vector = (
     value: Exclude<ChartSourceValues | ChartSourceCategories, { kind: "generated" }>,
@@ -78,15 +92,14 @@ export function getChartSourceData(
     const transverseHidden =
       role === "values" &&
       !chart.showHidden &&
-      (vertical
-        ? found.sheet.hiddenColumns?.has(start.column)
-        : found.sheet.hiddenRows?.has(start.row)) === true;
+      (vertical ? found.sheet.hiddenColumns?.has(start.column) : found.isRowHidden?.(start.row)) ===
+        true;
     const hidden = new Set<number>();
     if (!chart.showHidden)
       addresses.forEach((address, index) => {
         if (
           (vertical
-            ? found.sheet.hiddenRows?.has(address.row)
+            ? found.isRowHidden?.(address.row)
             : found.sheet.hiddenColumns?.has(address.column)) === true
         )
           hidden.add(index);

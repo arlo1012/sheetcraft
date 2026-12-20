@@ -54,7 +54,12 @@ const preview = computed(() => {
   void props.revision;
   if (!candidate.value) return undefined;
   try {
-    const source = getEditableChartSource(props.sheet.id, props.chart, props.sheet);
+    const source = getEditableChartSource(
+      props.sheet.id,
+      props.chart,
+      props.sheet,
+      props.evaluator,
+    );
     const index = source.series.findIndex((entry) => entry.id === props.entry.id);
     if (index < 0) source.series.push(candidate.value);
     else source.series[index] = candidate.value;

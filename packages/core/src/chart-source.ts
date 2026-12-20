@@ -1,8 +1,15 @@
 import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from "./sheet-limits.js";
+import { createSheetRowFilter } from "./filter-values.js";
 import { readPictureDataArray } from "./picture-data-array.js";
 import { normalizeTextBoxTextReference } from "./text-box-reference.js";
 import { normalizeSheetChart, type SheetChart } from "./sheet-charts.js";
-import type { CellAddress, CellRange, Sheet } from "./workbook.js";
+import {
+  createSheetEvaluator,
+  type CellAddress,
+  type CellRange,
+  type Sheet,
+  type SheetEvaluator,
+} from "./workbook.js";
 
 export const MAX_CHART_SOURCE_CELLS = 10000;
 export const MAX_CHART_SOURCE_SERIES = 256;
@@ -211,11 +218,18 @@ export function getChartSourceApplicability(
     return "unsupported-type";
   return chart.source !== undefined || chart.range !== null ? "editable" : "broken-range";
 }
+export function createChartSourceHiddenRowTest(sheet: Sheet, evaluator?: SheetEvaluator) {
+  const data = evaluator ?? createSheetEvaluator(sheet);
+  const filtered = createSheetRowFilter(sheet, (address) => data.getComputedValue(address));
+  return (row: number) => sheet.hiddenRows?.has(row) === true || filtered(row);
+}
+
 /** Lossless promotion includes hidden vectors and the original absolute header references. */
 export function createChartSourceFromRange(
   sheetIdValue: string,
   input: SheetChart,
   sourceSheet?: Sheet,
+  evaluator?: SheetEvaluator,
 ): ChartSeriesSource {
   const chart = normalizeSheetChart(input);
   const id = sheetId(sheetIdValue);
@@ -238,14 +252,19 @@ export function createChartSourceFromRange(
   const valuesEnd = rows ? end.column : end.row;
   const count = Math.max(0, seriesEnd - seriesStart + 1);
   const indices = Array.from({ length: count }, (_, index) => index);
-  const isHidden = (index: number) =>
-    !chart.showHidden &&
-    sourceSheet !== undefined &&
-    (rows
-      ? sourceSheet.hiddenRows?.has(seriesStart + index)
-      : sourceSheet.hiddenColumns?.has(seriesStart + index)) === true;
-  const visible = indices.filter((index) => !isHidden(index));
-  const hidden = indices.filter(isHidden);
+  const isRowHidden =
+    rows && !chart.showHidden && sourceSheet
+      ? createChartSourceHiddenRowTest(sourceSheet, evaluator)
+      : undefined;
+  const visible: number[] = [];
+  const hidden: number[] = [];
+  for (const index of indices) {
+    const position = seriesStart + index;
+    const hiddenBand =
+      !chart.showHidden &&
+      (rows ? isRowHidden?.(position) : sourceSheet?.hiddenColumns?.has(position));
+    (hiddenBand ? hidden : visible).push(index);
+  }
   const palette = new Map([...visible, ...hidden].map((index, slot) => [index, slot]));
   const reservedIds = new Set([
     ...(chart.rectangleSeries?.rows ?? []).map((entry) => entry.id),

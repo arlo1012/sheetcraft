@@ -47,7 +47,12 @@ const preview = computed(() => {
   void props.revision;
   if (!candidate.value) return undefined;
   try {
-    const source = getEditableChartSource(props.sheet.id, props.chart, props.sheet);
+    const source = getEditableChartSource(
+      props.sheet.id,
+      props.chart,
+      props.sheet,
+      props.evaluator,
+    );
     source.categories = candidate.value;
     return readChartSourcePreview(
       props.sheet,

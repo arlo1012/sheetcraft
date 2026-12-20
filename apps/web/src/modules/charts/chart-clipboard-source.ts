@@ -251,7 +251,9 @@ export function planChartClipboardSourceForTarget(
       "This live legacy Chart type cannot change owner sheets losslessly.",
     );
   try {
-    const source = normalizeChartSource(createChartSourceFromRange(sourceId, chart, sourceSheet));
+    const source = normalizeChartSource(
+      createChartSourceFromRange(sourceId, chart, sourceSheet, evaluator),
+    );
     try {
       assertChartSourcePromotionIdentity(chart, source);
     } catch {

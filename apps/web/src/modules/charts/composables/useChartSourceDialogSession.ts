@@ -104,7 +104,12 @@ export function useChartSourceDialogSession(
   const blocked = computed(() => props.disabled || applicability.value !== "editable");
   const source = computed(() => {
     try {
-      return getEditableChartSource(props.sheet.id, draft.value.chart, props.sheet);
+      return getEditableChartSource(
+        props.sheet.id,
+        draft.value.chart,
+        props.sheet,
+        props.evaluator,
+      );
     } catch {
       return undefined;
     }
@@ -229,7 +234,12 @@ export function useChartSourceDialogSession(
       const base = cloneChartSourceDrawing(draft.value).chart;
       const changes = cloneVisibilityChanges();
       chart = planChartSourceVisibility(base, changes);
-      const materialized = getEditableChartSource(props.sheet.id, chart, props.sheet);
+      const materialized = getEditableChartSource(
+        props.sheet.id,
+        chart,
+        props.sheet,
+        props.evaluator,
+      );
       source.value.series.forEach((entry, index) =>
         replacements.set(entry.id, materialized.series[index]!.id),
       );
@@ -270,7 +280,12 @@ export function useChartSourceDialogSession(
     visibilityChanges.value = [];
     if (discardAddedId && promotionProof?.base.range) {
       const planned = planChartSourceVisibility(promotionProof.base, promotionProof.changes);
-      const plannedSource = getEditableChartSource(props.sheet.id, planned, props.sheet);
+      const plannedSource = getEditableChartSource(
+        props.sheet.id,
+        planned,
+        props.sheet,
+        props.evaluator,
+      );
       const seeded = createChartSourceCandidate(planned, plannedSource);
       const comparable = (value: SheetChart) => {
         const normalized = normalizeSheetChart(value);
@@ -280,7 +295,12 @@ export function useChartSourceDialogSession(
       if (comparable(draft.value.chart) === comparable(seeded)) {
         // Pure Add/hide/Remove returns to the rectangle draft. Its read seeds and
         // any filter-only allocations must not become a new source/history edit.
-        const baseSource = getEditableChartSource(props.sheet.id, promotionProof.base, props.sheet);
+        const baseSource = getEditableChartSource(
+          props.sheet.id,
+          promotionProof.base,
+          props.sheet,
+          props.evaluator,
+        );
         next.series.forEach((entry, index) =>
           replacements.set(entry.id, baseSource.series[index]!.id),
         );
@@ -384,7 +404,12 @@ export function useChartSourceDialogSession(
       let carried = visibilityChanges.value.filter((change) => "rangeBand" in change);
       if (draft.value.chart.source && promotionProof?.base.range) {
         const promoted = planChartSourceVisibility(promotionProof.base, promotionProof.changes);
-        const seeds = getEditableChartSource(props.sheet.id, promoted, props.sheet);
+        const seeds = getEditableChartSource(
+          props.sheet.id,
+          promoted,
+          props.sheet,
+          props.evaluator,
+        );
         const rows = promoted.seriesBy === "rows";
         const start =
           promoted.range!.start[rows ? "row" : "column"] +
@@ -440,6 +465,7 @@ export function useChartSourceDialogSession(
           resolved.sheetId,
           chart,
           props.workbook.sheets.get(resolved.sheetId),
+          props.evaluator.forSheet?.(resolved.sheetId),
         );
         chart = createChartSourceCandidate(chart, externalSource);
       }

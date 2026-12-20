@@ -183,10 +183,11 @@ export function getEditableChartSource(
   sheetId: string,
   chart: SheetChart,
   sourceSheet?: Sheet,
+  evaluator?: SheetEvaluator,
 ): ChartSeriesSource {
   return chart.source
     ? normalizeChartSource(chart.source)
-    : createChartSourceFromRange(sheetId, chart, sourceSheet);
+    : createChartSourceFromRange(sheetId, chart, sourceSheet, evaluator);
 }
 /** Promotion transfers bound identities into source series and drops owner-relative metadata. */
 export function createChartSourceCandidate(
