@@ -115,9 +115,7 @@ const { t } = useAppI18n();
       />
       <div class="data-toolbar__stack">
         <RibbonButton
-          :disabled="
-            (filterCriteriaDisabled ?? disabled) || !filterActive || !capabilities.clearFilter
-          "
+          :disabled="(filterCriteriaDisabled ?? disabled) || !capabilities.clearFilter"
           :label="t('dataTools.filter.showAll')"
           :text="t('dataTools.filter.showAll')"
           data-data-action="clear-filter"

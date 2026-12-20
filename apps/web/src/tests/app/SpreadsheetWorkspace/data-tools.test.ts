@@ -7,6 +7,7 @@ import {
 } from "@sheetcraft/core/commands";
 import { executeWorkbookCommand } from "@sheetcraft/core/history";
 import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
+import { createBuiltinTableStyles } from "@sheetcraft/core/table-styles";
 import {
   getCellContent,
   setCellContent,
@@ -144,6 +145,50 @@ describe("spreadsheet workspace data tools", () => {
 
     controller.clearFilter();
     expect(sheet.filter).toBeNull();
+  });
+
+  test("clears only the table under the active cell, even for a shorter imported filter", () => {
+    const controller = mountController();
+    const sheet = controller.activeSheet.value;
+    const range = { start: { row: 0, column: 0 }, end: { row: 3, column: 0 } };
+    const other = {
+      range: { start: { row: 6, column: 0 }, end: { row: 8, column: 0 } },
+      columns: [{ column: 0, allowedValues: [] }],
+    };
+    sheet.filter = other;
+    sheet.tables = [
+      {
+        id: "items",
+        name: "Items",
+        range,
+        columns: [{ id: "sku", name: "SKU" }],
+        style: createBuiltinTableStyles()[0]!,
+        headerRow: true,
+        totalRow: false,
+        firstColumn: false,
+        lastColumn: false,
+        bandedRows: true,
+        bandedColumns: false,
+        filterButton: false,
+        filter: null,
+      },
+    ];
+    select(controller, cellRangeSelection(range, range.end));
+    controller.clearFilter();
+    expect(sheet.filter).toEqual(other);
+    expect(controller.session.history.undoStack).toHaveLength(0);
+    const filter = {
+      range: { start: range.start, end: { row: 2, column: 0 } },
+      columns: [{ column: 0, allowedValues: [] }],
+    };
+    sheet.tables[0]!.filterButton = true;
+    sheet.tables[0]!.filter = filter;
+    controller.clearFilter();
+    expect(sheet.tables[0]?.filter).toEqual({ ...filter, columns: [] });
+    expect(sheet.filter).toEqual(other);
+    expect(controller.undo()).toBe(true);
+    expect(sheet.tables[0]?.filter).toEqual(filter);
+    expect(sheet.filter).toEqual(other);
   });
 
   test("sorts the selected rectangle and clears a stale clipboard outline", () => {

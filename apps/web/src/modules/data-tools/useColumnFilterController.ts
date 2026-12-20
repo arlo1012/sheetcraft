@@ -16,6 +16,7 @@ import {
   writeFilterPanelSettings,
   type FilterPanelSettings,
 } from "../../shared/filter/filter-panel-settings";
+import { createClearFilterCriteriaCommand, getClearFilterTarget } from "./clear-filter-target";
 import type {
   DataToolFilterAnchor,
   DataToolFilterCriteria,
@@ -168,13 +169,15 @@ export function useColumnFilterController(
   }
 
   function clearFilter(): void {
-    const target = targetContext.capture(true, "autoFilter");
-    const filter = targetContext.activeSheet.value.filter;
-    if (target && filter) {
+    const target = targetContext.capture(false, "autoFilter");
+    if (!target) return;
+    const { filter, tableId } = getClearFilterTarget(
+      targetContext.activeSheet.value,
+      options.getSelection().address,
+    );
+    if (filter) {
       targetContext.execute(target, () =>
-        createSetSheetFilterCriteriaCommand(target.sheetId, filter.range, [], {
-          allowMergedCells: filter.allowMergedCells,
-        }),
+        createClearFilterCriteriaCommand(target.sheetId, filter, tableId),
       );
     }
   }

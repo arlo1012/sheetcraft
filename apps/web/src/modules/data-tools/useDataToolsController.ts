@@ -1,5 +1,6 @@
 import { computed } from "vue";
 import { resolveDataRange } from "@sheetcraft/core/data-range";
+import { getClearFilterTarget } from "./clear-filter-target";
 import type { DataToolCapabilities } from "./data-tools-types";
 import { canUngroupOutlineRange, getOutlineDetailTargets } from "./outline-selection";
 import { useAdvancedFilterController } from "./useAdvancedFilterController";
@@ -66,6 +67,7 @@ export function useDataToolsController(options: DataToolControllerOptions) {
     const rows = range.end.row - range.start.row;
     const merged = sheet.mergedCells.some((item) => intersects(item, range));
     const filtered = Boolean(sheet.filter && intersects(sheet.filter.range, range));
+    const { filter } = getClearFilterTarget(sheet, selection.address);
     return {
       sort: rows > (filtered ? 1 : 0) && !merged && !(filtered && sheet.filter?.advanced),
       split:
@@ -85,7 +87,7 @@ export function useDataToolsController(options: DataToolControllerOptions) {
       collapse:
         getOutlineDetailTargets(sheet, outlineController.selectedOutlineRoots.value, true).length >
         0,
-      clearFilter: Boolean(sheet.filter?.columns.length || sheet.filter?.advanced),
+      clearFilter: Boolean(filter?.columns.length || filter?.advanced),
     };
   });
 

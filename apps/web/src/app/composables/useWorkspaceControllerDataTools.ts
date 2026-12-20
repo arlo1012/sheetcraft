@@ -30,6 +30,10 @@ import {
   isCellInRange,
   type SelectionMode,
 } from "@sheetcraft/sheet-engine/selection";
+import {
+  createClearFilterCriteriaCommand,
+  getClearFilterTarget,
+} from "../../modules/data-tools/clear-filter-target";
 import type {
   FilterValueKey,
   HomeDataToolState,
@@ -283,13 +287,12 @@ export function useWorkspaceControllerDataTools({
 
   function clearFilter(): void {
     const sheet = activeSheet.value;
-    const filter = getTableAtAddress(sheet, activeAddress.value)?.filter;
+    const { filter, tableId } = getClearFilterTarget(sheet, activeAddress.value);
+    if (!filter) return;
     executeFeature(
       () =>
-        filter
-          ? createSetSheetFilterCriteriaCommand(sheet.id, filter.range, [], {
-              allowMergedCells: filter.allowMergedCells,
-            })
+        tableId !== undefined
+          ? createClearFilterCriteriaCommand(sheet.id, filter, tableId)
           : createClearSheetFilterCommand(sheet.id),
       "data.filter",
       "workspace.filterUnavailable",
