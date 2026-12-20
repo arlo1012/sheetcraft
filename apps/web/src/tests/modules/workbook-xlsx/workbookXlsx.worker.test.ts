@@ -18,15 +18,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-test("the XLSM worker route returns metadata without invoking workbook decode or decryption", async () => {
-  const inspection = {
-    worksheets: [{ name: "Info", visibility: "hidden" as const }],
-    macroProject: "present" as const,
-    signaturePart: "unknown" as const,
-    macroSheetCount: 0,
-    canSaveMacroEnabled: false as const,
-  };
-  vi.mocked(inspectXlsm).mockResolvedValue(inspection);
+async function requestWorker(data: XlsxWorkerRequest) {
   let listener: ((event: MessageEvent<XlsxWorkerRequest>) => void) | undefined;
   const postMessage = vi.fn<(response: XlsxWorkerResponse, transfer: Transferable[]) => void>();
   vi.stubGlobal("self", {
@@ -36,21 +28,26 @@ test("the XLSM worker route returns metadata without invoking workbook decode or
     postMessage,
   });
   await import("../../../app/workers/worker-workbook");
+  if (!listener) throw new Error("Missing worker request listener.");
+  const reply = new Promise<void>((resolve) => postMessage.mockImplementationOnce(() => resolve()));
+  listener({ data } as MessageEvent<XlsxWorkerRequest>);
+  await reply;
+  expect(postMessage).toHaveBeenCalledOnce();
+  return postMessage.mock.calls[0]!;
+}
+
+test("the XLSM worker route returns metadata without invoking workbook decode or decryption", async () => {
+  const inspection = {
+    worksheets: [{ name: "Info", visibility: "hidden" as const }],
+    macroProject: "present" as const,
+    signaturePart: "unknown" as const,
+    macroSheetCount: 0,
+    canSaveMacroEnabled: false as const,
+  };
+  vi.mocked(inspectXlsm).mockResolvedValue(inspection);
   const bytes = Uint8Array.of(5, 7, 9);
-  listener?.({
-    data: { id: "inspect", type: "inspect-xlsm", bytes: bytes.buffer },
-  } as MessageEvent<XlsxWorkerRequest>);
-  await vi.waitFor(() =>
-    expect(postMessage).toHaveBeenCalledWith(
-      {
-        id: "inspect",
-        ok: true,
-        type: "inspect-xlsm",
-        inspection,
-      },
-      [],
-    ),
-  );
+  const result = await requestWorker({ id: "inspect", type: "inspect-xlsm", bytes: bytes.buffer });
+  expect(result).toEqual([{ id: "inspect", ok: true, type: "inspect-xlsm", inspection }, []]);
   expect(inspectXlsm).toHaveBeenCalledWith(bytes);
   expect(isOfficeEncryptedFile).not.toHaveBeenCalled();
   expect(decodeXlsx).not.toHaveBeenCalled();
@@ -64,20 +61,11 @@ test("the decode worker transfers original picture bytes alongside the matching 
     report: { issues: [] },
     images: [{ assetId: "source-picture", bytes: source, extension: "png" }],
   });
-  let listener: ((event: MessageEvent<XlsxWorkerRequest>) => void) | undefined;
-  const postMessage = vi.fn<(response: XlsxWorkerResponse, transfer: Transferable[]) => void>();
-  vi.stubGlobal("self", {
-    addEventListener: (_name: string, handler: typeof listener) => {
-      listener = handler;
-    },
-    postMessage,
+  const [response, transfer] = await requestWorker({
+    id: "decode-images",
+    type: "decode",
+    bytes: new ArrayBuffer(1),
   });
-  await import("../../../app/workers/worker-workbook");
-  listener?.({
-    data: { id: "decode-images", type: "decode", bytes: new ArrayBuffer(1) },
-  } as MessageEvent<XlsxWorkerRequest>);
-  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledOnce());
-  const [response, transfer] = postMessage.mock.calls[0]!;
   expect(response).toMatchObject({
     id: "decode-images",
     ok: true,
