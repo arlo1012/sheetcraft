@@ -10,6 +10,7 @@ import { cloneSheetPageSetup, DEFAULT_SHEET_PAGE_SETUP } from "../page-setup.js"
 import { cloneSheetPageDecoration } from "../page-decoration.js";
 import {
   cloneCellContent,
+  cloneCellThreadedComments,
   cloneCellHyperlink,
   cloneCellNote,
   cloneCellNamedStyleBinding,
@@ -116,6 +117,9 @@ export function cloneSparseState(state: SheetSparseState): SheetSparseState {
       ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
       ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
+      ...(cell.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
     })),
     rowHeights: state.rowHeights.map((dimension) => ({ ...dimension })),
     columnWidths: state.columnWidths.map((dimension) => ({ ...dimension })),

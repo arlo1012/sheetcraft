@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { getCellRangeThreadedComments } from "../clipboard.js";
 import {
+  createAdvancedFilterCommand,
   createApplySubtotalsCommand,
   createBatchSetCellContentsCommand,
   createClearCellRangeCommand,
@@ -18,6 +19,7 @@ import {
   createSortSheetRangeCommand,
   getWorkbookOperation,
 } from "../commands/index.js";
+import { cloneSparseState } from "../commands/helpers.js";
 import { createBuiltinTableStyles } from "../table-styles.js";
 import { executeWorkbookCommand, redoWorkbookCommand, undoWorkbookCommand } from "../history.js";
 import {
@@ -38,10 +40,12 @@ import {
 } from "../threaded-comments.js";
 import {
   createSheet,
+  createSheetSparseState,
   getActiveSheet,
   getCellContent,
   getCellThreadedComments,
   getWorkbookPerson,
+  replaceSheetSparseState,
   setCellContent,
   setCellNote,
   setCellStyle,
@@ -278,6 +282,56 @@ describe("threaded comments and workbook persons", () => {
       { id: "bad", personId: alice.id, text: "Invalid date", createdAt: "nope" },
     ];
     expect(() => deserializeWorkbook(invalidCommentSnapshot)).toThrow();
+  });
+
+  test("advanced filtering and its undo preserve threads inside and outside the filtered area", () => {
+    const session = createTestWorkbookSession();
+    const sheet = getActiveSheet(session.workbook);
+    const amount = { row: 1, column: 0 };
+    const review = { row: 2, column: 3 };
+    setCellValue(sheet, { row: 0, column: 0 }, "Amount");
+    setCellValue(sheet, amount, 20);
+    setCellValue(sheet, { row: 2, column: 0 }, 20);
+    setCellThreadedComments(sheet, amount, makeThread());
+    setCellThreadedComments(sheet, review, makeThread());
+    const before = serializeSheet(sheet);
+    const filter = createAdvancedFilterCommand(
+      sheet.id,
+      { start: { row: 0, column: 0 }, end: { row: 2, column: 0 } },
+      { mode: "inPlace", uniqueOnly: true, overwrite: false },
+    );
+    expect(executeWorkbookCommand(session, filter)).toBe(true);
+    expect(sheet.filter?.advanced?.hiddenRows).toEqual([{ start: 2, end: 2 }]);
+    expect(undoWorkbookCommand(session)).toBe(true);
+    expect(serializeSheet(sheet)).toEqual(before);
+    expect(redoWorkbookCommand(session)).toBe(true);
+    expect(serializeSheet(sheet).cells).toEqual(before.cells);
+  });
+
+  test("keeps standalone threads and replies in sparse snapshots and undo copies", () => {
+    const sheet = createSheet("Review", "review");
+    const only = { row: 8, column: 4 };
+    const mixed = { row: 0, column: 1 };
+    setCellThreadedComments(sheet, only, makeThread());
+    setCellValue(sheet, mixed, "Total");
+    setCellNote(sheet, mixed, { text: "Keep note" });
+    setCellThreadedComments(sheet, mixed, makeThread());
+    const snapshot = serializeSheet(sheet);
+    const saved = createSheetSparseState(sheet);
+    expect(saved.cells).toEqual(snapshot.cells);
+    const undo = cloneSparseState(saved);
+    saved.cells[1]!.threadedComments![0]!.mentions![0]!.mentionId = "changed";
+    expect(undo.cells).toEqual(snapshot.cells);
+    expect(getCellThreadedComments(sheet, only)).toEqual(makeThread());
+
+    setCellThreadedComments(sheet, mixed, null);
+    expect(replaceSheetSparseState(sheet, undo)).toBe(true);
+    expect(replaceSheetSparseState(sheet, undo)).toBe(false);
+    expect(serializeSheet(sheet)).toEqual(snapshot);
+    expect(sheet.cells.get("8:4")?.note).toBeUndefined();
+    undo.cells[1]!.threadedComments![1]!.parentId = "missing";
+    expect(() => replaceSheetSparseState(sheet, undo)).toThrow(/missing parentId/);
+    expect(serializeSheet(sheet)).toEqual(snapshot);
   });
 
   test("preserves, shifts, pastes, sorts, and restores threadedComments across structural commands", () => {

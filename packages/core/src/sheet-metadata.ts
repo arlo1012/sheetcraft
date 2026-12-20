@@ -43,6 +43,8 @@ import {
 } from "./table-styles.js";
 import {
   areCellContentsEqual,
+  areCellThreadedCommentsEqual,
+  cloneCellThreadedComments,
   cloneCellContent,
   cloneCellHyperlink,
   cloneCellNamedStyleBinding,
@@ -894,20 +896,19 @@ function normalizeSparseCells(
     const hyperlink = cloneCellHyperlink(cell.hyperlink);
     const note = cloneCellNote(cell.note);
     const sparkline = cloneCellSparkline(cell.sparkline);
-    // A legacy default-RGB-only style is now an empty direct style. Validate it
-    // as before, then remove the redundant sparse cell during normalization.
-    const wasDefaultOnlyStyle = !style && normalizeCellStyle(cell.style) !== undefined;
-    if (
+    const threadedComments = cloneCellThreadedComments(cell.threadedComments);
+    const empty =
       content === undefined &&
       !style &&
       !namedStyle &&
       !hyperlink &&
       !note &&
       !sparkline &&
-      !wasDefaultOnlyStyle
-    ) {
+      !threadedComments;
+    // A legacy default-RGB-only style can normalize to an empty direct style.
+    if (empty && !normalizeCellStyle(cell.style)) {
       throw new Error(
-        "Sparse state cells must contain content, style, named style, hyperlink, or note.",
+        "Sparse state cells must contain content, style, named style, hyperlink, note, sparkline, or threaded comments.",
       );
     }
     const address = { ...cell.address };
@@ -916,8 +917,7 @@ function normalizeSparseCells(
       throw new Error(`Sparse state contains duplicate cell ${key}.`);
     }
     cellKeys.add(key);
-    if (content === undefined && !style && !namedStyle && !hyperlink && !note && !sparkline)
-      continue;
+    if (empty) continue;
     cells.push({
       address,
       ...(content === undefined ? {} : { content }),
@@ -926,6 +926,7 @@ function normalizeSparseCells(
       ...(hyperlink ? { hyperlink } : {}),
       ...(note ? { note } : {}),
       ...(sparkline ? { sparkline } : {}),
+      ...(threadedComments ? { threadedComments } : {}),
     });
   }
   return cells;
@@ -1095,6 +1096,11 @@ function areSheetSparseStatesEqual(left: SheetSparseState, right: SheetSparseSta
         JSON.stringify(cell.namedStyle) === JSON.stringify(right.cells[index]?.namedStyle) &&
         JSON.stringify(cell.hyperlink) === JSON.stringify(right.cells[index]?.hyperlink) &&
         JSON.stringify(cell.note) === JSON.stringify(right.cells[index]?.note) &&
+        ((!cell.threadedComments && !right.cells[index]?.threadedComments) ||
+          areCellThreadedCommentsEqual(
+            cell.threadedComments,
+            right.cells[index]?.threadedComments,
+          )) &&
         JSON.stringify(cell.sparkline) === JSON.stringify(right.cells[index]?.sparkline),
     ) &&
     left.rowHeights.every(
@@ -1129,6 +1135,7 @@ function* copySparseCells(sheet: Sheet): Iterable<SheetSparseState["cells"][numb
       ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
       ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
+      ...(cell.threadedComments ? { threadedComments: cell.threadedComments } : {}),
     };
   }
 }
@@ -1197,6 +1204,9 @@ function populateSheetFromNormalizedState(sheet: Sheet, nextState: SheetSparseSt
       ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
       ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
+      ...(cell.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
     });
   }
   for (const dimension of nextState.rowHeights) {

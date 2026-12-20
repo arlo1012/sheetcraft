@@ -51,7 +51,6 @@ import {
   getSheetMetadata,
   getTableDataRows,
   MAX_SHEET_ROWS,
-  normalizeCellThreadedComments,
   replaceSheetSparseState,
   setCellContent,
   setCellSparkline,
@@ -695,27 +694,8 @@ function validateSheetAxisSlice(
     floatingImages: [],
   };
   validateCommandPayload("slice", command.slice, () => {
-    const validationCells = command.slice.cells.map((cell) => {
-      if (cell && typeof cell === "object" && "threadedComments" in cell) {
-        normalizeCellThreadedComments(cell.threadedComments);
-      }
-      if (
-        cell &&
-        typeof cell === "object" &&
-        cell.threadedComments?.length &&
-        cell.content === undefined &&
-        !cell.style &&
-        !cell.namedStyle &&
-        !cell.hyperlink &&
-        !cell.note &&
-        !cell.sparkline
-      ) {
-        return { address: cell.address, note: { text: "threadedComments" } };
-      }
-      return cell;
-    });
     replaceSheetSparseState(validationSheet, {
-      cells: validationCells,
+      cells: command.slice.cells,
       defaultRowHeight: sheet.defaultRowHeight,
       defaultColumnWidth: sheet.defaultColumnWidth,
       rowHeights: command.axis === "row" ? command.slice.dimensions : [],
