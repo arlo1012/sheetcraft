@@ -3,6 +3,7 @@ import {
   normalizeConditionalFormatRules,
 } from "./conditional-formatting.js";
 import { normalizeOutlineGroups } from "./data-outline.js";
+import { isValidFilterDatePeriod } from "./filter-date-period.js";
 import { getFormulaAst } from "./formula/parser.js";
 import { parseA1FormulaReference } from "./formula/reference-model.js";
 import { isFormulaErrorCode } from "./formula/types.js";
@@ -363,10 +364,13 @@ export function normalizeSheetFilterCondition(
       )
     )
       throw new TypeError("Invalid filter condition.");
+    if (condition.datePeriod !== undefined && !isValidFilterDatePeriod(condition))
+      throw new TypeError("Invalid relative date filter.");
     return {
       kind: "compound",
       operator: condition.operator,
       conditions: normalized as [SheetFilterValueCondition, SheetFilterValueCondition],
+      ...(condition.datePeriod !== undefined ? { datePeriod: condition.datePeriod } : {}),
     };
   }
   if (condition.kind === "color") {

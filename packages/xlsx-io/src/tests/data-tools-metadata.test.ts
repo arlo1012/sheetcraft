@@ -74,10 +74,20 @@ describe("XLSX data-tool metadata", () => {
     );
   });
 
-  test("reports unsupported filter criteria instead of silently reducing them", async () => {
+  test.each([
+    'type="thisMonth"',
+    'type="today" val="20"',
+    'type="thisMonth" val="" maxVal="31"',
+    'type="thisWeek" val="16" maxVal="16"',
+    'type="today" val="5.25" maxVal="6.25"',
+    'type="thisMonth" val="0x10" maxVal="47"',
+    'type="today" val="-1" maxVal="0"',
+    'type="today" val="10" maxVal="11" valIso="2026-12-01"',
+    'type="M12" val="15" maxVal="46"',
+  ])("reports unsupported or incomplete relative filters (%s)", async (attrs) => {
     const result = await decodeXlsx(
       await workbookWith(
-        '<autoFilter ref="A1:A3"><filterColumn colId="0"><dynamicFilter type="thisMonth"/></filterColumn></autoFilter>',
+        `<autoFilter ref="A1:A3"><filterColumn colId="0"><dynamicFilter ${attrs}/></filterColumn></autoFilter>`,
       ),
     );
     expect(result.report.issues).toEqual(

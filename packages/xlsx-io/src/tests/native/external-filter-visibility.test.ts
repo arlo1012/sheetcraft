@@ -4,7 +4,8 @@ import {
   createSheetFilterHiddenRowIntervals,
 } from "@sheetcraft/core/commands";
 import { createWorkbookEvaluator, getActiveSheet } from "@sheetcraft/core/workbook";
-import { strToU8, unzipSync, zipSync } from "fflate/browser";
+import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate/browser";
 import { expect, test } from "vitest";
 import { decodeXlsx, encodeXlsx } from "../../index.js";
 import { readExternalFixture } from "../external-fixtures.js";
@@ -84,6 +85,44 @@ test.each([
     expect(sheet.hiddenRows?.size ?? 0).toBe(0);
     applyWorkbookCommand(current, createClearSheetFilterCommand(sheet.id));
     expect(subtotal()).toBe(150);
+  }
+});
+
+test("preserves the saved WPS month, fractional dates and filter-owned rows through snapshots", async () => {
+  const dates = [46356.99999, 46357, 46376.625, 46387.99999, 46388];
+  const rows = dates.map((date, index) => {
+    const r = index + 2;
+    return `<row r="${r}"${r === 2 || r === 6 ? ' hidden="1"' : ""}><c r="A${r}"><v>${date}</v></c><c r="B${r}"><v>${2 ** index}</v></c></row>`;
+  });
+  const period = '<dynamicFilter type="thisMonth" val="46357" maxVal="46388"/>';
+  const { workbook, report } =
+    await readSheet(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+    <sheetPr filterMode="1"/><sheetData>
+    <row r="1"><c r="A1" t="str"><v>Date</v></c><c r="B1" t="str"><v>Amount</v></c><c r="C1"><f>SUBTOTAL(9,B2:B6)</f><v>14</v></c></row>
+    ${rows.join("")}</sheetData>
+    <autoFilter ref="A1:B6"><filterColumn colId="0">${period}</filterColumn></autoFilter>
+  </worksheet>`);
+  expect(report.issues.some(({ code }) => code === "filter-omitted")).toBe(false);
+  const saved = deserializeWorkbook(serializeWorkbook(workbook));
+  const exported = await encodeXlsx(saved);
+  expect(strFromU8(unzipSync(exported.bytes)["xl/worksheets/sheet1.xml"]!)).toContain(period);
+  for (const current of [workbook, saved, (await decodeXlsx(exported.bytes)).workbook]) {
+    const sheet = getActiveSheet(current);
+    expect(sheet.filter?.columns[0]?.condition).toMatchObject({
+      kind: "compound",
+      operator: "and",
+      datePeriod: "thisMonth",
+      conditions: [
+        { kind: "date", operator: "greaterThanOrEqual", value: 46357 },
+        { kind: "date", operator: "lessThan", value: 46388 },
+      ],
+    });
+    expect(sheet.hiddenRows?.size ?? 0).toBe(0);
+    const subtotal = () =>
+      createWorkbookEvaluator(current, sheet.id).getComputedValue({ row: 0, column: 2 });
+    expect(subtotal()).toBe(14);
+    applyWorkbookCommand(current, createClearSheetFilterCommand(sheet.id));
+    expect(subtotal()).toBe(31);
   }
 });
 

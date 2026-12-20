@@ -89,6 +89,37 @@ describe("native table filter ownership", () => {
     expect(createSheetFilterHiddenRowIntervals(sheet)).toEqual([{ start: 1, end: 1 }]);
   });
 
+  test("keeps a saved relative date filter in its owning table", async () => {
+    const workbook = fixture();
+    const sheet = getActiveSheet(workbook);
+    for (const [index, value] of [46356.8, 46357, 46387.99, 46388].entries())
+      setCellContent(sheet, { row: index + 1, column: 0 }, { kind: "literal", value });
+    const entries = unzipSync((await encodeXlsx(workbook)).bytes);
+    const part = "xl/tables/table1.xml";
+    const period = '<dynamicFilter type="thisMonth" val="46357" maxVal="46388"/>';
+    entries[part] = strToU8(
+      strFromU8(entries[part]!).replace(
+        /<autoFilter\b[^>]*(?:\/>|>[\s\S]*?<\/autoFilter>)/,
+        `<autoFilter ref="A1:E5"><filterColumn colId="0">${period}</filterColumn></autoFilter>`,
+      ),
+    );
+    const first = await decodeXlsx(zipSync(entries));
+    const output = await encodeXlsx(first.workbook);
+    expect(parts(output.bytes).table).toContain(period);
+    expect(parts(output.bytes).worksheet).not.toContain("<autoFilter");
+    for (const result of [first, await decodeXlsx(output.bytes)]) {
+      const restored = getActiveSheet(result.workbook);
+      expect(restored.filter).toBeNull();
+      expect(restored.tables?.[0]?.filter?.columns[0]?.condition).toMatchObject({
+        datePeriod: "thisMonth",
+      });
+      expect(createSheetFilterHiddenRowIntervals(restored)).toEqual([
+        { start: 1, end: 1 },
+        { start: 4, end: 4 },
+      ]);
+    }
+  });
+
   test("omits unsupported table criteria without hiding rows matched by supported columns", async () => {
     const workbook = fixture();
     getActiveSheet(workbook).filter = eastFilter();

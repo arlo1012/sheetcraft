@@ -3,6 +3,13 @@ import {
   formulaErrorCodeFromToken,
   isFormulaErrorCode,
 } from "@sheetcraft/core/formula";
+import {
+  filterDatePeriodFromBounds,
+  isFilterDatePeriod,
+  isValidFilterDatePeriod,
+  type SheetFilterCondition,
+  type SheetFilterValueCondition,
+} from "@sheetcraft/core/workbook";
 import { strFromU8, strToU8 } from "fflate/browser";
 import { OoxmlPackage } from "./ooxml-package.js";
 import { readXlsxDxfEntries, readXlsxDxfStyle, xlsxDxfXml } from "./conditional-formatting.js";
@@ -28,53 +35,8 @@ export type XlsxFilterValue =
   | { kind: "string"; value: string }
   | { kind: "error"; code: string };
 
-export type XlsxSimpleFilterCondition =
-  | {
-      kind: "text";
-      operator:
-        | "contains"
-        | "doesNotContain"
-        | "beginsWith"
-        | "doesNotBeginWith"
-        | "endsWith"
-        | "doesNotEndWith"
-        | "equals"
-        | "notEquals"
-        | "greaterThan"
-        | "greaterThanOrEqual"
-        | "lessThan"
-        | "lessThanOrEqual"
-        | "between"
-        | "notBetween";
-      value: string;
-      value2?: string;
-    }
-  | {
-      kind: "number" | "date";
-      operator:
-        | "equals"
-        | "notEquals"
-        | "greaterThan"
-        | "greaterThanOrEqual"
-        | "lessThan"
-        | "lessThanOrEqual"
-        | "between"
-        | "notBetween";
-      value: number;
-      value2?: number;
-    };
-
-export type XlsxFilterCondition =
-  | XlsxSimpleFilterCondition
-  | {
-      kind: "compound";
-      operator: "and" | "or";
-      conditions: [XlsxSimpleFilterCondition, XlsxSimpleFilterCondition];
-    }
-  | { kind: "color"; target: "fill" | "text"; color: string | null }
-  | { kind: "color-set"; target: "fill" | "text"; colors: Array<string | null> }
-  | { kind: "rank"; bottom: boolean; percent: boolean; count: number }
-  | { kind: "average"; above: boolean };
+export type XlsxSimpleFilterCondition = SheetFilterValueCondition;
+export type XlsxFilterCondition = SheetFilterCondition;
 
 export type XlsxFilter = {
   range: XlsxRange;
@@ -431,10 +393,24 @@ export function readXlsxAutoFilter(
     }
     const dynamic = /<dynamicFilter\b([^>]*)\/?\s*>/i.exec(body);
     if (dynamic) {
-      const type = attribute(dynamic[1] ?? "", "type");
+      const attrs = dynamic[1] ?? "";
+      const type = attribute(attrs, "type");
       if (type === "aboveAverage" || type === "belowAverage")
         condition = { kind: "average", above: type === "aboveAverage" };
-      else unsupported = true;
+      else if (isFilterDatePeriod(type)) {
+        const start = attribute(attrs, "val") ?? "";
+        const end = attribute(attrs, "maxVal") ?? "";
+        const period = filterDatePeriodFromBounds(type, Number(start), Number(end));
+        if (
+          attribute(attrs, "valIso") === undefined &&
+          attribute(attrs, "maxValIso") === undefined &&
+          /^\d+(?:\.0+)?$/.test(start) &&
+          /^\d+(?:\.0+)?$/.test(end) &&
+          isValidFilterDatePeriod(period)
+        )
+          condition = period;
+        else unsupported = true;
+      } else unsupported = true;
     }
     const color = /<colorFilter\b/i.test(body) ? readColorFilter(body, dxfs, palette) : undefined;
     if (color) condition = color;
@@ -618,9 +594,17 @@ export function writeXlsxAutoFilter(
       let custom = "";
       if (column.condition) {
         if (column.condition.kind === "compound") {
-          const criteria = column.condition.conditions.map(customCriterion);
-          if (criteria.every((criterion): criterion is string[] => criterion !== null))
-            custom = `<customFilters${column.condition.operator === "and" ? ' and="1"' : ""}>${criteria.map((criterion) => `<customFilter operator="${criterion[0]!}" val="${encodeXml(criterion[1]!)}"/>`).join("")}</customFilters>`;
+          if (
+            column.condition.datePeriod !== undefined &&
+            isValidFilterDatePeriod(column.condition)
+          ) {
+            const [start, end] = column.condition.conditions;
+            custom = `<dynamicFilter type="${column.condition.datePeriod}" val="${start.value}" maxVal="${end.value}"/>`;
+          } else {
+            const criteria = column.condition.conditions.map(customCriterion);
+            if (criteria.every((criterion): criterion is string[] => criterion !== null))
+              custom = `<customFilters${column.condition.operator === "and" ? ' and="1"' : ""}>${criteria.map((criterion) => `<customFilter operator="${criterion[0]!}" val="${encodeXml(criterion[1]!)}"/>`).join("")}</customFilters>`;
+          }
         } else if (column.condition.kind === "date" && column.condition.operator === "equals") {
           filters = dateGroupXml(column.condition.value) ?? filters;
         } else if (

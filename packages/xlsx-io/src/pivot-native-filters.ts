@@ -9,6 +9,11 @@ import type {
   PivotValueCondition,
   SheetPivotTable,
 } from "@sheetcraft/core/pivot-tables";
+import {
+  getFilterDatePeriodBounds,
+  isFilterDatePeriod,
+  type FilterDatePeriod,
+} from "@sheetcraft/core/workbook";
 import { readPivotCacheValue } from "./pivot-cache-values.js";
 import { nativePivotDateTime } from "./pivot-native-groups.js";
 import type { CompatibilityReportBuilder } from "./report.js";
@@ -82,24 +87,6 @@ const MONTH_LABELS = [
   "Nov",
   "Dec",
 ];
-const DYNAMIC_DATE_TYPES = new Set([
-  "today",
-  "yesterday",
-  "tomorrow",
-  "thisWeek",
-  "lastWeek",
-  "nextWeek",
-  "thisMonth",
-  "lastMonth",
-  "nextMonth",
-  "thisQuarter",
-  "lastQuarter",
-  "nextQuarter",
-  "thisYear",
-  "lastYear",
-  "nextYear",
-  "yearToDate",
-]);
 
 function customXml(
   condition:
@@ -234,7 +221,7 @@ function dateSerial(year: number, month: number, day: number, dateSystem: ExcelD
 }
 
 function dynamicDateCondition(
-  type: string,
+  type: FilterDatePeriod,
   dynamicNode: XmlNode,
   dateSystem: ExcelDateSystem,
 ): PivotLabelCondition {
@@ -258,114 +245,10 @@ function dynamicDateCondition(
         : maxRaw;
     return { kind: "date", operator: "between", value: start, value2: Math.max(start, end) };
   }
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth() + 1;
-  const d = now.getDate();
-  const dow = now.getDay();
-  const todaySerial = dateSerial(y, m, d, dateSystem);
-  const q = Math.floor((m - 1) / 3);
-  switch (type) {
-    case "today":
-      return { kind: "date", operator: "equals", value: todaySerial };
-    case "yesterday":
-      return { kind: "date", operator: "equals", value: todaySerial - 1 };
-    case "tomorrow":
-      return { kind: "date", operator: "equals", value: todaySerial + 1 };
-    case "thisWeek":
-      return {
-        kind: "date",
-        operator: "between",
-        value: todaySerial - dow,
-        value2: todaySerial - dow + 6,
-      };
-    case "lastWeek":
-      return {
-        kind: "date",
-        operator: "between",
-        value: todaySerial - dow - 7,
-        value2: todaySerial - dow - 1,
-      };
-    case "nextWeek":
-      return {
-        kind: "date",
-        operator: "between",
-        value: todaySerial - dow + 7,
-        value2: todaySerial - dow + 13,
-      };
-    case "thisMonth":
-      return {
-        kind: "date",
-        operator: "between",
-        value: dateSerial(y, m, 1, dateSystem),
-        value2: dateSerial(y, m + 1, 1, dateSystem) - 1,
-      };
-    case "lastMonth":
-      return {
-        kind: "date",
-        operator: "between",
-        value: dateSerial(y, m - 1, 1, dateSystem),
-        value2: dateSerial(y, m, 1, dateSystem) - 1,
-      };
-    case "nextMonth":
-      return {
-        kind: "date",
-        operator: "between",
-        value: dateSerial(y, m + 1, 1, dateSystem),
-        value2: dateSerial(y, m + 2, 1, dateSystem) - 1,
-      };
-    case "thisQuarter":
-      return {
-        kind: "date",
-        operator: "between",
-        value: dateSerial(y, q * 3 + 1, 1, dateSystem),
-        value2: dateSerial(y, q * 3 + 4, 1, dateSystem) - 1,
-      };
-    case "lastQuarter":
-      return {
-        kind: "date",
-        operator: "between",
-        value: dateSerial(y, (q - 1) * 3 + 1, 1, dateSystem),
-        value2: dateSerial(y, q * 3 + 1, 1, dateSystem) - 1,
-      };
-    case "nextQuarter":
-      return {
-        kind: "date",
-        operator: "between",
-        value: dateSerial(y, (q + 1) * 3 + 1, 1, dateSystem),
-        value2: dateSerial(y, (q + 2) * 3 + 1, 1, dateSystem) - 1,
-      };
-    case "thisYear":
-      return {
-        kind: "date",
-        operator: "between",
-        value: dateSerial(y, 1, 1, dateSystem),
-        value2: dateSerial(y + 1, 1, 1, dateSystem) - 1,
-      };
-    case "lastYear":
-      return {
-        kind: "date",
-        operator: "between",
-        value: dateSerial(y - 1, 1, 1, dateSystem),
-        value2: dateSerial(y, 1, 1, dateSystem) - 1,
-      };
-    case "nextYear":
-      return {
-        kind: "date",
-        operator: "between",
-        value: dateSerial(y + 1, 1, 1, dateSystem),
-        value2: dateSerial(y + 2, 1, 1, dateSystem) - 1,
-      };
-    case "yearToDate":
-      return {
-        kind: "date",
-        operator: "between",
-        value: dateSerial(y, 1, 1, dateSystem),
-        value2: todaySerial,
-      };
-    default:
-      throw new Error("Unsupported dynamic pivot date filter.");
-  }
+  const { start, end } = getFilterDatePeriodBounds(type, new Date(), dateSystem);
+  return type === "today" || type === "yesterday" || type === "tomorrow"
+    ? { kind: "date", operator: "equals", value: start }
+    : { kind: "date", operator: "between", value: start, value2: end - 1 };
 }
 
 export function readNativePivotFilters(
@@ -500,7 +383,7 @@ export function readNativePivotFilters(
           ...(value2 !== undefined ? { value2 } : {}),
         } as PivotLabelCondition;
       }
-    } else if (DYNAMIC_DATE_TYPES.has(type)) {
+    } else if (isFilterDatePeriod(type)) {
       rule.labelCondition = dynamicDateCondition(
         type,
         child(filterColumn, "dynamicFilter"),

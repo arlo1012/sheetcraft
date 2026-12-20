@@ -82,6 +82,16 @@ export {
   type WorkbookCalculationSettings,
 } from "./calculation.js";
 import { normalizeExcelDateSystem, type ExcelDateSystem } from "./formula/date-system.js";
+import type { FilterDatePeriod } from "./filter-date-period.js";
+export {
+  createFilterDatePeriodCondition,
+  filterDatePeriodFromBounds,
+  FILTER_DATE_PERIODS,
+  getFilterDatePeriodBounds,
+  isFilterDatePeriod,
+  isValidFilterDatePeriod,
+  type FilterDatePeriod,
+} from "./filter-date-period.js";
 import type { TableStyleDefinition } from "./table-styles.js";
 import type { PivotTableStyleDefinition } from "./pivot-table-styles.js";
 import {
@@ -236,6 +246,8 @@ export type SheetFilterCondition =
       kind: "compound";
       operator: "and" | "or";
       conditions: [SheetFilterValueCondition, SheetFilterValueCondition];
+      /** Optional relative period for explicit reapplication of the saved date bounds. */
+      datePeriod?: FilterDatePeriod;
     }
   | { kind: "color"; target: "fill" | "text"; color: string | null }
   | { kind: "color-set"; target: "fill" | "text"; colors: Array<string | null> }
