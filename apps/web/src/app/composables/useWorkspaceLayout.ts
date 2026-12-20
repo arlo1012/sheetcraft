@@ -7,6 +7,7 @@ export type WorkspaceLayout = Readonly<{
   formula: boolean;
   watch: boolean;
   status: boolean;
+  sheetTabs: boolean;
 }>;
 
 export function workspaceLayout(compact: boolean): WorkspaceLayout {
@@ -16,6 +17,7 @@ export function workspaceLayout(compact: boolean): WorkspaceLayout {
     formula: compact,
     watch: compact,
     status: compact,
+    sheetTabs: compact,
   });
 }
 

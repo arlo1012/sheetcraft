@@ -28,6 +28,7 @@ async function control(action) {
       compact: !!find("[data-compact-toolbar]"),
       formula: !!find("[data-compact-formula]"),
       status: !!find("[data-compact-status]"),
+      tabs: !!find(".workbook-sheet-tabs--compact"),
       recovery: !!find("[data-workspace-restore]"),
       inert: find(".spreadsheet-workspace").inert,
       selection: find("[data-cell-editor]")?.dataset.cellEditor,
@@ -54,6 +55,14 @@ async function control(action) {
       await until(
         () => !find("[data-extension-manager]") && find("[data-compact-formula]"),
         "formula only",
+      );
+      break;
+    case "tabs":
+      await click('[data-layout-part="sheetTabs"]');
+      await click("[data-layout-apply]");
+      await until(
+        () => !find("[data-extension-manager]") && find(".workbook-sheet-tabs--compact"),
+        "compact tabs",
       );
       break;
     case "offline":
@@ -306,10 +315,15 @@ export function prepareLayoutTest() {
       assert.equal(first.compact, false);
       assert.equal(first.status, false);
       assert.equal(first.selection, "A2");
+      assert.equal(first.tabs, false);
+      await step("open");
+      const tabs = await step("tabs");
+      assert.deepEqual(tabs, { ...first, tabs: true });
+      report.steps.push("Changed worksheet tabs independently of status and formula controls");
       await step("open");
       await offline(true);
       const failed = await step("offline");
-      assert.deepEqual(failed, first);
+      assert.deepEqual(failed, tabs);
       await offline(false);
       const reload = async () => {
         await send("Page.reload");
@@ -400,7 +414,7 @@ export function prepareLayoutTest() {
       const returned = await step("categories");
       assert.equal(returned.stable, true);
       assert.equal(returned.selection, compact.selection);
-      assert.ok(returned.compact && returned.status && returned.recovery);
+      assert.ok(returned.compact && returned.status && returned.tabs && returned.recovery);
       report.steps.push(
         "Opened insert, data, review and view tools and returned to compact controls",
       );
@@ -430,6 +444,7 @@ export function prepareLayoutTest() {
       const normal = await step("restore");
       assert.equal(normal.compact, false);
       assert.equal(normal.status, false);
+      assert.equal(normal.tabs, false);
       checkCell(await reload(), "A1", "7");
       report.steps.push("Verified compact save and reload in default layout");
       await step("open");

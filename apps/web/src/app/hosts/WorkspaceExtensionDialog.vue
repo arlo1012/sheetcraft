@@ -85,6 +85,12 @@ onScopeDispose(() => {
             >{{ t("extensions.watch") }}</Checkbox
           >
           <Checkbox
+            v-model="profile.sheetTabs"
+            :disabled="layout.busy.value"
+            data-layout-part="sheetTabs"
+            >{{ t("extensions.sheetTabs") }}</Checkbox
+          >
+          <Checkbox
             v-model="profile.status"
             :disabled="layout.busy.value"
             data-layout-part="status"

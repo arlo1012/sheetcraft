@@ -1383,6 +1383,7 @@ export const enUS = {
     menu: "File menu",
     formula: "Formula bar",
     watch: "Watch window",
+    sheetTabs: "Worksheet tabs",
     status: "Status bar",
     moreTools: "More tools",
     lessTools: "Fewer tools",
@@ -1613,6 +1614,8 @@ export const enUS = {
     argNumDigits: "number of digits",
   },
   sheetTabs: {
+    previousSheet: "Previous worksheet",
+    nextSheet: "Next worksheet",
     list: "Workbook sheets",
     allSheets: "All sheets",
     search: "Search sheets",

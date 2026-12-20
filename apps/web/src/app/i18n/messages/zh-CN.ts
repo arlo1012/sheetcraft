@@ -1326,6 +1326,7 @@ export const zhCN = {
     menu: "文件菜单",
     formula: "公式栏",
     watch: "监视窗口",
+    sheetTabs: "工作表标签",
     status: "状态栏",
     moreTools: "更多工具",
     lessTools: "收起工具",
@@ -1552,6 +1553,8 @@ export const zhCN = {
     argNumDigits: "位数",
   },
   sheetTabs: {
+    previousSheet: "上一张工作表",
+    nextSheet: "下一张工作表",
     list: "工作表列表",
     allSheets: "全部工作表",
     search: "搜索工作表",

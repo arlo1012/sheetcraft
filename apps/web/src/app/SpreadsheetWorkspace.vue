@@ -1681,6 +1681,7 @@ defineExpose({ extensions });
     </template>
     <WorkbookStatusBar
       :sheet-actions="ribbonActions.sheetTabActions"
+      :compact-sheet-tabs="compact.sheetTabs"
       :view-actions="ribbonActions.workbookViewActions"
       :sheet-tabs-disabled="rangePickers.sheetTabsDisabled.value"
       :view-mode="pageLayout.activeViewMode.value"
