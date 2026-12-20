@@ -41,7 +41,7 @@ import {
   type WorkbookSession,
 } from "@sheetcraft/core/history";
 import { formatCellContentForInput, parseCellContent } from "@sheetcraft/core/input";
-import { isTextCellNumberFormat } from "@sheetcraft/core/number-format";
+import { calendarDateFormat, isTextCellNumberFormat } from "@sheetcraft/core/number-format";
 import type { CellEditCommit } from "../../shared/cell-editing/useCellEditSession";
 import { applyInputFontRuns } from "../../shared/cell-editing/input-font-runs";
 import { createAutoSumFormula } from "@sheetcraft/core/formula";
@@ -202,7 +202,10 @@ export function useSpreadsheetWorkspaceController(
   const activeAddressLabel = computed(() => formatCellAddress(activeAddress.value));
   const activeCellInput = computed(() => {
     void workbookVersion.value;
-    return formatCellContentForInput(getCellContent(activeSheet.value, activeAddress.value));
+    const format = getCellStyle(activeSheet.value, activeAddress.value)?.numberFormat;
+    return formatCellContentForInput(getCellContent(activeSheet.value, activeAddress.value), {
+      calendarDateSystem: calendarDateFormat(format) ? session.workbook.dateSystem : undefined,
+    });
   });
   const activeSheetEvaluator = computed(() => {
     void workbookVersion.value;
@@ -345,12 +348,29 @@ export function useSpreadsheetWorkspaceController(
     const sheet = session.workbook.sheets.get(sheetId);
     if (!sheet || !canEditCell(sheet, payload.address)) return false;
     try {
+      const format = getCellStyle(sheet, payload.address)?.numberFormat;
+      const calendarDateSystem = calendarDateFormat(format)
+        ? session.workbook.dateSystem
+        : undefined;
+      const existing = calendarDateSystem ? getCellContent(sheet, payload.address) : undefined;
+      // The editor hides fractional noise beyond milliseconds. A no-op keeps the original serial.
+      const preservesDateValue =
+        existing?.kind === "literal" &&
+        typeof existing.value === "number" &&
+        payload.inputOrigin !== "paste" &&
+        !payload.inputFontRuns?.length &&
+        payload.input === formatCellContentForInput(existing, { calendarDateSystem });
       const content = applyInputFontRuns(
         payload.input,
         payload.inputFontRuns,
-        parseCellContent(payload.input, {
-          asText: isTextCellNumberFormat(getCellStyle(sheet, payload.address)?.numberFormat),
-        }),
+        preservesDateValue
+          ? existing
+          : parseCellContent(payload.input, {
+              asText:
+                isTextCellNumberFormat(format) ||
+                Boolean(calendarDateSystem && payload.inputFontRuns?.length),
+              calendarDateSystem: payload.inputOrigin === "paste" ? undefined : calendarDateSystem,
+            }),
       );
       const view = activeSheetViewState.value;
       if (

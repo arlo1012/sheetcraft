@@ -33,6 +33,20 @@ describe("literal input font projection", () => {
     });
   });
 
+  test("retains the typography of date-shaped text in a calendar cell", () => {
+    const content: CellContent = {
+      kind: "literal",
+      value: "2026-12-20",
+      fontRuns: [{ start: 0, end: 4, bold: true }],
+    };
+    const calendar = { calendarDateSystem: "1900" } as const;
+    const input = formatCellContentForInput(content, calendar);
+    expect(input).toBe("'2026-12-20");
+    const runs = getInputFontRuns(input, content);
+    expect(runs).toEqual([{ start: 1, end: 5, bold: true }]);
+    expect(applyInputFontRuns(input, runs, parseCellContent(input, calendar))).toEqual(content);
+  });
+
   test("never attaches runs to computed/numeric/boolean/image content", () => {
     for (const input of ["123", "TRUE", "=A1", "#REF!"]) {
       const content = parseCellContent(input);

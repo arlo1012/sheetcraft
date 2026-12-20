@@ -83,6 +83,91 @@ afterEach(() => {
 });
 
 describe("workspace formula authoring", () => {
+  test("edits calendar values on both surfaces and preserves existing date-shaped text", async () => {
+    const workbook = createWorkbook({ idFactory: createSequentialIdFactory() });
+    const sheet = getActiveSheet(workbook);
+    const first = { row: 0, column: 0 };
+    const second = { row: 0, column: 1 };
+    const validated = { row: 0, column: 2 };
+    const wpsMinute = { row: 0, column: 3 };
+    const wpsSecond = { row: 0, column: 4 };
+    const existingSerial = 46_376.99999999999;
+    const existingText = "2026-12-20";
+    setCellStyle(sheet, first, { numberFormat: { kind: "date", code: "yyyy-mm-dd" } });
+    const customDate = {
+      numberFormat: { kind: "custom", code: "yyyy-mm-dd hh:mm:ss" },
+    } as const;
+    setCellStyle(sheet, second, customDate);
+    setCellStyle(sheet, validated, customDate);
+    setCellStyle(sheet, wpsMinute, customDate);
+    setCellStyle(sheet, wpsSecond, customDate);
+    setCellValue(sheet, first, existingSerial);
+    setCellValue(sheet, second, existingText);
+    setCellValue(sheet, wpsMinute, 46_376.6277777778);
+    setCellValue(sheet, wpsSecond, 46_376.6278356481);
+    sheet.dataValidations = [
+      {
+        id: "date",
+        range: { start: validated, end: validated },
+        type: "date",
+        operator: "between",
+        formula1: "46376",
+        formula2: "46377",
+        allowBlank: false,
+      },
+    ];
+    const wrapper = await mountWorkspace(createMemoryStore(serializeWorkbook(workbook)).store);
+    const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+    const formula = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
+    const display = () => wrapper.getComponent(SheetSurface).props("display");
+    const revision = display().revision;
+    const existingInput = formula.element.value;
+    expect(existingInput).toBe("2026-12-20 23:59:59.999");
+    await editor.trigger("keydown", { key: "F2" });
+    expect(editor.element.value).toBe(existingInput);
+    await editor.trigger("keydown", { key: "Enter" });
+    expect(display().revision).toBe(revision);
+    expect(display().getComputedValue(first)).toBe(existingSerial);
+
+    await triggerCanvasCell(wrapper, wpsMinute, "mousedown", { button: 0 });
+    await editor.trigger("keydown", { key: "F2" });
+    expect(editor.element.value).toBe("2026-12-20 15:04");
+    await editor.trigger("keydown", { key: "Enter" });
+    expect(display().getComputedValue(wpsMinute)).toBe(46_376.6277777778);
+
+    await triggerCanvasCell(wrapper, wpsSecond, "mousedown", { button: 0 });
+    formula.element.focus();
+    expect(formula.element.value).toBe("2026-12-20 15:04:05");
+    await formula.trigger("keydown", { key: "Enter" });
+    expect(display().getComputedValue(wpsSecond)).toBe(46_376.6278356481);
+    expect(display().revision).toBe(revision);
+
+    await triggerCanvasCell(wrapper, second, "mousedown", { button: 0 });
+    expect(formula.element.value).toBe(`'${existingText}`);
+    await editor.trigger("keydown", { key: "F2" });
+    expect(editor.element.value).toBe(`'${existingText}`);
+    await editor.trigger("keydown", { key: "Enter" });
+    expect(display().getComputedValue(second)).toBe(existingText);
+
+    await triggerCanvasCell(wrapper, validated, "mousedown", { button: 0 });
+    formula.element.focus();
+    await formula.setValue("2026/12/20 15:04");
+    await formula.trigger("keydown", { key: "Enter" });
+    expect(display().getComputedValue(validated)).toBe(46_376 + 54_240 / 86_400);
+    expect(display().getComputedValue(first)).toBe(existingSerial);
+    expect(display().getComputedValue(second)).toBe(existingText);
+    await editor.trigger("keydown", { key: "z", ctrlKey: true });
+    expect(display().getComputedValue(validated)).toBeNull();
+
+    await triggerCanvasCell(wrapper, first, "mousedown", { button: 0 });
+    await editor.trigger("keydown", { key: "F2" });
+    await editor.setValue("2024-02-29");
+    await editor.trigger("keydown", { key: "Enter" });
+    expect(display().getComputedValue(first)).toBe(45_351);
+    await editor.trigger("keydown", { key: "z", ctrlKey: true });
+    expect(display().getComputedValue(first)).toBe(existingSerial);
+  });
+
   test.each([100, 125, 150])(
     "hits a mixed-script rich-text caret in a frozen cell at zoom %i and preserves the formula bar and undo",
     async (zoom) => {

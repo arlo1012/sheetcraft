@@ -7,6 +7,8 @@ import {
   type FormulaValue,
 } from "./formula/types.js";
 import type { CellValue } from "./workbook.js";
+import type { ExcelDateSystem } from "./formula/date-system.js";
+import { formatCalendarDateInput, parseCalendarDateInput } from "./date-input.js";
 
 const NUMBER_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 
@@ -54,7 +56,7 @@ export function parseCellInput(input: string): CellValue {
 
 export function parseCellContent(
   input: string,
-  options?: { asText?: boolean },
+  options?: { asText?: boolean; calendarDateSystem?: ExcelDateSystem },
 ): CellContent | null {
   if (input === "") return null;
   if (options?.asText) {
@@ -64,7 +66,9 @@ export function parseCellContent(
   if (input.startsWith("=")) return { kind: "formula", formula: { source: input } };
   const errorCode = formulaErrorCodeFromToken(input);
   if (errorCode) return { kind: "error", error: createFormulaError(errorCode) };
-  const value = parseCellInput(input);
+  const date =
+    options?.calendarDateSystem && parseCalendarDateInput(input, options.calendarDateSystem);
+  const value = date ?? parseCellInput(input);
   return value === null ? null : { kind: "literal", value };
 }
 
@@ -93,7 +97,10 @@ export function formatCellValueForInput(value: CellValue): string {
   return formatCellValueForDisplay(value);
 }
 
-export function formatCellContentForInput(content: CellContent | null | undefined): string {
+export function formatCellContentForInput(
+  content: CellContent | null | undefined,
+  options?: { calendarDateSystem?: ExcelDateSystem },
+): string {
   if (!content) return "";
   if (content.kind === "formula") return content.formula.source;
   if (content.kind === "error") return FORMULA_ERROR_TOKENS[content.error.code];
@@ -102,9 +109,15 @@ export function formatCellContentForInput(content: CellContent | null | undefine
     typeof content.value === "string" &&
     (content.value.startsWith("=") ||
       content.value.startsWith("'") ||
-      formulaErrorCodeFromToken(content.value) !== null)
+      formulaErrorCodeFromToken(content.value) !== null ||
+      (options?.calendarDateSystem &&
+        parseCalendarDateInput(content.value, options.calendarDateSystem) !== undefined))
   ) {
     return `'${content.value}`;
+  }
+  if (typeof content.value === "number" && options?.calendarDateSystem) {
+    const date = formatCalendarDateInput(content.value, options.calendarDateSystem);
+    if (date !== undefined) return date;
   }
   return formatCellValueForInput(content.value);
 }
