@@ -123,6 +123,31 @@ function compareCountValues(left: SheetFilterValue, right: SheetFilterValue): nu
   return compareFilterValues(left, right);
 }
 
+// Preserve insertion order for menu labels. Equal values can have different formats.
+function occupiedFilterRows(sheet: Sheet, range: CellRange, columns: ReadonlySet<number>) {
+  const rows = new Set<number>();
+  const suffix = columns.size === 1 ? `:${columns.values().next().value}` : undefined;
+  for (const key of sheet.cells.keys()) {
+    if (suffix && !key.endsWith(suffix)) continue;
+    const { row, column } = parseCellKey(key);
+    if (row > range.start.row && row <= range.end.row && columns.has(column)) rows.add(row);
+  }
+  return rows;
+}
+
+function createRowMatcher(
+  sheet: Sheet,
+  filter: SheetFilter,
+  evaluator: SheetEvaluator,
+  columns = filter.columns,
+) {
+  const matchers = columns.map((column) =>
+    createSheetFilterColumnMatcher(sheet, filter, column, evaluator.getComputedValue),
+  );
+  return (row: number, mergedRows?: ReadonlyMap<number, readonly CellRange[]>) =>
+    matchers.every((matches) => matches(row, mergedRows));
+}
+
 /** Counts values visible to a column's filter menu, applying every other active criterion. */
 export function getSheetFilterColumnValueCounts(
   sheet: Sheet,
@@ -142,26 +167,9 @@ export function getSheetFilterColumnValueCounts(
       filter.range.start.column === range.start.column &&
       filter.range.end.column === range.end.column,
   );
-  const sameFilterRange =
-    active?.range.start.row === range.start.row &&
-    active.range.end.row === range.end.row &&
-    active.range.start.column === range.start.column &&
-    active.range.end.column === range.end.column;
   const allowMergedCells = options?.allowMergedCells ?? active?.allowMergedCells ?? false;
-  const otherColumns = sameFilterRange
-    ? active.columns.filter((entry) => entry.column !== column)
-    : [];
+  const otherColumns = active?.columns.filter((entry) => entry.column !== column) ?? [];
   const relevant = new Set([column, ...otherColumns.map((entry) => entry.column)]);
-  const rows = new Set<number>();
-  for (const key of sheet.cells.keys()) {
-    const address = parseCellKey(key);
-    if (
-      address.row > range.start.row &&
-      address.row <= range.end.row &&
-      relevant.has(address.column)
-    )
-      rows.add(address.row);
-  }
   const entries = new Map<
     string,
     { value: SheetFilterValue; count: number; address?: CellAddress }
@@ -173,16 +181,12 @@ export function getSheetFilterColumnValueCounts(
     if (current) current.count += count;
     else entries.set(key, { value, count, ...(address ? { address } : {}) });
   };
-  const matchesOtherByColumn = otherColumns.map((entry) =>
-    createSheetFilterColumnMatcher(
-      sheet,
-      active ?? { range, columns: otherColumns, allowMergedCells },
-      entry,
-      evaluator.getComputedValue,
-    ),
+  const matchesOther = createRowMatcher(
+    sheet,
+    active ?? { range, columns: otherColumns, allowMergedCells },
+    evaluator,
+    otherColumns,
   );
-  const matchesOther = (row: number, mergedRows?: ReadonlyMap<number, readonly CellRange[]>) =>
-    matchesOtherByColumn.every((matches) => matches(row, mergedRows));
   if (allowMergedCells && hasSheetFilterMergedCells(sheet, range, relevant)) {
     const mergedRows = createSheetFilterMergedRows(sheet, range, relevant);
     const blocks = getSheetFilterMergedRowBlocks(sheet, range, relevant);
@@ -211,6 +215,7 @@ export function getSheetFilterColumnValueCounts(
     }
     return [...entries.values()].sort((left, right) => compareCountValues(left.value, right.value));
   }
+  const rows = occupiedFilterRows(sheet, range, relevant);
   for (const row of rows)
     if (matchesOther(row)) {
       const address = { row, column };
@@ -273,19 +278,15 @@ export function getSheetFilterColumnDistinctValues(
     return [...values.values()].sort(compareFilterValues);
   }
   const values = new Map<string, SheetFilterValue>();
-  const occupiedRows = new Set<number>();
+  const suffix = `:${column}`;
+  let occupiedRows = 0;
   let hasBlank = false;
   let formulaEvaluator = evaluator;
   for (const [key, cell] of sheet.cells) {
+    if (!key.endsWith(suffix)) continue;
     const address = parseCellKey(key);
-    if (
-      address.column !== column ||
-      address.row <= range.start.row ||
-      address.row > range.end.row
-    ) {
-      continue;
-    }
-    if (cell.content) occupiedRows.add(address.row);
+    if (address.row <= range.start.row || address.row > range.end.row) continue;
+    if (cell.content) occupiedRows++;
     const content = cell.content;
     const value = getSheetFilterValue(
       content?.kind === "formula"
@@ -301,7 +302,7 @@ export function getSheetFilterColumnDistinctValues(
     if (value.kind === "blank") hasBlank = true;
     else values.set(getSheetFilterValueKey(value), value);
   }
-  if (occupiedRows.size < range.end.row - range.start.row) hasBlank = true;
+  if (occupiedRows < range.end.row - range.start.row) hasBlank = true;
   if (hasBlank) values.set("blank", { kind: "blank" });
   return [...values.values()].sort(compareFilterValues);
 }
@@ -313,19 +314,6 @@ function addHiddenInterval(intervals: HiddenRowInterval[], start: number, end: n
   else intervals.push({ start, end });
 }
 
-function doesRowMatchFilter(
-  sheet: Sheet,
-  filter: SheetFilter,
-  row: number,
-  evaluator: SheetEvaluator,
-  mergedRows?: ReadonlyMap<number, readonly CellRange[]>,
-  matchers = filter.columns.map((column) =>
-    createSheetFilterColumnMatcher(sheet, filter, column, evaluator.getComputedValue),
-  ),
-): boolean {
-  return matchers.every((matches) => matches(row, mergedRows));
-}
-
 /**
  * Derives hidden row intervals without materializing the filter's rectangular
  * data range. Rows without sparse cells use a single shared blank-row result.
@@ -335,15 +323,14 @@ export function createSheetFilterHiddenRowIntervals(
   evaluator: SheetEvaluator = createSheetEvaluator(sheet),
 ): HiddenRowInterval[] {
   const filters = getSheetFilters(sheet);
-  if (!filters.length) return [];
-  const hidden = new Set<number>();
-  for (const filter of filters) {
-    for (const interval of createFilterHiddenRowIntervals(sheet, filter, evaluator))
-      for (let row = interval.start; row <= interval.end; row += 1) hidden.add(row);
-  }
-  const rows = [...hidden].sort((left, right) => left - right);
+  if (filters.length === 1 && !filters[0]!.advanced)
+    return createFilterHiddenRowIntervals(sheet, filters[0]!, evaluator);
+  const hidden = filters.flatMap((filter) =>
+    createFilterHiddenRowIntervals(sheet, filter, evaluator),
+  );
   const intervals: HiddenRowInterval[] = [];
-  for (const row of rows) addHiddenInterval(intervals, row, row);
+  for (const { start, end } of hidden.sort((a, b) => a.start - b.start))
+    addHiddenInterval(intervals, start, end);
   return intervals;
 }
 
@@ -356,67 +343,47 @@ function createFilterHiddenRowIntervals(
   if (filter.columns.length === 0) return [];
   const dataStart = filter.range.start.row + 1;
   const dataEnd = filter.range.end.row;
+  if (dataStart > dataEnd) return [];
   if (filter.columns.some((column) => column.allowedValues.length === 0 && !column.condition)) {
     return [{ start: dataStart, end: dataEnd }];
   }
-  if (
-    filter.allowMergedCells &&
-    hasSheetFilterMergedCells(
-      sheet,
-      filter.range,
-      filter.columns.map((column) => column.column),
-    )
-  ) {
-    const mergedRows = createSheetFilterMergedRows(
-      sheet,
-      filter.range,
-      filter.columns.map((column) => column.column),
-    );
-    const blocks = getSheetFilterMergedRowBlocks(
-      sheet,
-      filter.range,
-      filter.columns.map((column) => column.column),
-    );
-    const matchers = filter.columns.map((column) =>
-      createSheetFilterColumnMatcher(sheet, filter, column, evaluator.getComputedValue),
-    );
-    const hidden: HiddenRowInterval[] = [];
+  const columns = new Set(filter.columns.map((column) => column.column));
+  const matchesRow = createRowMatcher(sheet, filter, evaluator);
+  const hidden: HiddenRowInterval[] = [];
+  if (filter.allowMergedCells && hasSheetFilterMergedCells(sheet, filter.range, columns)) {
+    const mergedRows = createSheetFilterMergedRows(sheet, filter.range, columns);
+    const blocks = getSheetFilterMergedRowBlocks(sheet, filter.range, columns);
     let blockIndex = 0;
     for (let row = dataStart; row <= dataEnd; row += 1) {
       const block = blocks[blockIndex];
       if (block && row === block.start) {
         let matches = true;
         for (let blockRow = block.start; blockRow <= block.end; blockRow += 1)
-          matches =
-            doesRowMatchFilter(sheet, filter, blockRow, evaluator, mergedRows, matchers) && matches;
+          matches = matchesRow(blockRow, mergedRows) && matches;
         if (!matches) addHiddenInterval(hidden, block.start, block.end);
         row = block.end;
         blockIndex += 1;
-      } else if (!doesRowMatchFilter(sheet, filter, row, evaluator, mergedRows, matchers))
-        addHiddenInterval(hidden, row, row);
+      } else if (!matchesRow(row, mergedRows)) addHiddenInterval(hidden, row, row);
     }
     return hidden;
   }
-  const columnSet = new Set(filter.columns.map((column) => column.column));
-  const candidateRows = new Set<number>();
-  for (const key of sheet.cells.keys()) {
-    const address = parseCellKey(key);
-    if (address.row >= dataStart && address.row <= dataEnd && columnSet.has(address.column)) {
-      candidateRows.add(address.row);
-    }
-  }
-  const matchers = filter.columns.map((column) =>
-    createSheetFilterColumnMatcher(sheet, filter, column, evaluator.getComputedValue),
-  );
   const blankRowMatches = filter.columns.every((column) =>
     doesSheetFilterColumnMatch(column, { kind: "blank" }),
   );
-  const hidden: HiddenRowInterval[] = [];
+  // On a populated sheet probe only the relevant columns. Rows with no stored
+  // cell must keep the same blank semantics as the sparse scan, including color filters.
+  if ((dataEnd - dataStart + 1) * columns.size <= sheet.cells.size) {
+    for (let row = dataStart; row <= dataEnd; row++) {
+      const occupied = filter.columns.some(({ column }) => sheet.cells.has(`${row}:${column}`));
+      if (!(occupied ? matchesRow(row) : blankRowMatches)) addHiddenInterval(hidden, row, row);
+    }
+    return hidden;
+  }
+  const rows = occupiedFilterRows(sheet, filter.range, columns);
   let cursor = dataStart;
-  for (const row of [...candidateRows].sort((left, right) => left - right)) {
+  for (const row of [...rows].sort((left, right) => left - right)) {
     if (!blankRowMatches) addHiddenInterval(hidden, cursor, row - 1);
-    if (!doesRowMatchFilter(sheet, filter, row, evaluator, undefined, matchers))
-      addHiddenInterval(hidden, row, row);
+    if (!matchesRow(row)) addHiddenInterval(hidden, row, row);
     cursor = row + 1;
   }
   if (!blankRowMatches) addHiddenInterval(hidden, cursor, dataEnd);

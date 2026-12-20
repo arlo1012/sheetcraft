@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   createClearSheetFilterCommand,
   createSetSheetFilterCriteriaCommand,
@@ -19,6 +19,59 @@ import { deserializeWorkbook, serializeWorkbook } from "../../serialization.js";
 import { createTestWorkbookSession } from "../helpers.js";
 
 describe("sheet filter commands", () => {
+  test("filters dense ranges by requested cells without scanning unrelated columns", () => {
+    const sheet = getActiveSheet(createTestWorkbookSession().workbook);
+    const range = { start: { row: 0, column: 0 }, end: { row: 100, column: 5 } };
+    for (let row = 100; row > 0; row--) {
+      setCellContent(sheet, { row, column: 5 }, { kind: "literal", value: row });
+      if (row % 2) setCellContent(sheet, { row, column: 0 }, { kind: "literal", value: row });
+    }
+    sheet.filter = {
+      range,
+      columns: [{ column: 0, allowedValues: [{ kind: "number", value: 99 }, { kind: "blank" }] }],
+    };
+    const keys = vi.spyOn(sheet.cells, "keys");
+    const hidden = createSheetFilterHiddenRowIntervals(sheet);
+    expect(hidden).toEqual(
+      Array.from({ length: 49 }, (_, i) => ({ start: 2 * i + 1, end: 2 * i + 1 })),
+    );
+    expect(keys).not.toHaveBeenCalled();
+    // The sparse path must select the same rows when most addresses are empty.
+    sheet.filter.range.end.row = MAX_SHEET_ROWS - 1;
+    expect(createSheetFilterHiddenRowIntervals(sheet)).toEqual(hidden);
+  });
+
+  test("indexes a long allowed list once and distinguishes typed values", () => {
+    const sheet = getActiveSheet(createTestWorkbookSession().workbook);
+    const range = { start: { row: 0, column: 0 }, end: { row: 50, column: 1 } };
+    let reads = 0;
+    const allowedValues = Array.from({ length: 100 }, (_, i) => ({
+      kind: "number" as const,
+      get value() {
+        reads++;
+        return i;
+      },
+    }));
+    sheet.filter = { range, columns: [{ column: 0, allowedValues }] };
+    for (let row = 1; row <= 50; row++) {
+      setCellContent(sheet, { row, column: 0 }, { kind: "literal", value: row === 3 ? "99" : 99 });
+    }
+    expect(createSheetFilterHiddenRowIntervals(sheet)).toEqual([{ start: 3, end: 3 }]);
+    expect(reads).toBeLessThanOrEqual(allowedValues.length * 2);
+  });
+
+  test("preserves the first stored address when equal values are inserted out of order", () => {
+    const sheet = getActiveSheet(createTestWorkbookSession().workbook);
+    const range = { start: { row: 2, column: 1 }, end: { row: 5, column: 2 } };
+    for (const row of [5, 4, 2, 6]) {
+      setCellContent(sheet, { row, column: 1 }, { kind: "literal", value: 10 });
+      setCellContent(sheet, { row, column: 11 }, { kind: "literal", value: 0 });
+    }
+    expect(getSheetFilterColumnValueCounts(sheet, range, 1)).toEqual([
+      { value: { kind: "number", value: 10 }, count: 2, address: { row: 5, column: 1 } },
+      { value: { kind: "blank" }, count: 1 },
+    ]);
+  });
   test("counts computed duplicates and sparse blanks without scanning a million empty rows", () => {
     const session = createTestWorkbookSession();
     const sheet = getActiveSheet(session.workbook);

@@ -123,10 +123,7 @@ export function getSheetFilterCellValue(
   allowMergedCells = false,
   mergedRows?: ReadonlyMap<number, readonly CellRange[]>,
 ): SheetFilterValue {
-  const merged = allowMergedCells
-    ? (mergedRangeAtRow(mergedRows, address) ??
-      (sheet.mergedCells.length ? mergedRangeAt(sheet, address) : undefined))
-    : undefined;
+  const merged = getSheetFilterMergedRange(sheet, address, allowMergedCells, mergedRows);
   return getSheetFilterValue(getValue(merged?.start ?? address));
 }
 
@@ -302,16 +299,22 @@ export function createSheetFilterColumnMatcher(
   filter: SheetFilter,
   column: SheetFilterColumn,
   getValue: (address: CellAddress) => FormulaValue,
+  usage: "scan" | "single" = "scan",
 ): (row: number, mergedRows?: ReadonlyMap<number, readonly CellRange[]>) => boolean {
   const condition = column.condition;
+  const keys =
+    usage === "scan" && column.allowedValues.length
+      ? new Set(column.allowedValues.map(getSheetFilterValueKey))
+      : undefined;
   const needsNumbers = condition?.kind === "rank" || condition?.kind === "average";
   const values = needsNumbers
     ? numericValuesForFilterColumn(sheet, filter, column.column, getValue)
     : [];
-  const sorted = needsNumbers ? [...values].sort((left, right) => left - right) : [];
-  const average = values.length
-    ? values.reduce((sum, value) => sum + value, 0) / values.length
-    : Number.NaN;
+  const sorted = condition?.kind === "rank" ? values.sort((left, right) => left - right) : [];
+  const average =
+    condition?.kind === "average" && values.length
+      ? values.reduce((sum, value) => sum + value, 0) / values.length
+      : Number.NaN;
   const resolveColor =
     condition?.kind === "color" || condition?.kind === "color-set"
       ? createCellColorResolver(sheet, { getComputedValue: getValue })
@@ -325,16 +328,11 @@ export function createSheetFilterColumnMatcher(
   return (row, mergedRows) => {
     const address = { row, column: column.column };
     const merged = getSheetFilterMergedRange(sheet, address, filter.allowMergedCells, mergedRows);
-    const value = getSheetFilterCellValue(
-      sheet,
-      address,
-      getValue,
-      filter.allowMergedCells,
-      mergedRows,
-    );
-    const valuesMatch =
-      (condition !== undefined && column.allowedValues.length === 0) ||
-      column.allowedValues.some((allowed) => areSheetFilterValuesEqual(allowed, value));
+    const value = getSheetFilterValue(getValue(merged?.start ?? address));
+    const valuesMatch = keys
+      ? keys.has(getSheetFilterValueKey(value))
+      : (condition !== undefined && column.allowedValues.length === 0) ||
+        column.allowedValues.some((allowed) => areSheetFilterValuesEqual(allowed, value));
     if (!valuesMatch || !condition) return valuesMatch;
     if (condition.kind === "color" || condition.kind === "color-set") {
       const color = resolveColor!(merged?.start ?? address, condition.target);
@@ -374,7 +372,7 @@ export function isSheetRowFiltered(
         (interval) => row >= interval.start && row <= interval.end,
       );
     const matchers = filter.columns.map((column) =>
-      createSheetFilterColumnMatcher(sheet, filter, column, getValue),
+      createSheetFilterColumnMatcher(sheet, filter, column, getValue, "single"),
     );
     const doesRowMatch = (candidateRow: number) =>
       matchers.every((matches) => matches(candidateRow));
