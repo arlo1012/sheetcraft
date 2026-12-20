@@ -2,7 +2,16 @@ import { effectScope } from "vue";
 import { createCollaborationOperation, replayCollaboration } from "@sheetcraft/core/collaboration";
 import { expect, test, vi } from "vitest";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
-import { createWorkbook, getActiveSheet, setCellContent } from "@sheetcraft/core/workbook";
+import {
+  createWorkbook,
+  getActiveSheet,
+  getCellThreadedComments,
+  getCellValue,
+  setCellContent,
+  setCellThreadedComments,
+  upsertWorkbookPerson,
+  type Workbook,
+} from "@sheetcraft/core/workbook";
 import { createIndexedDbCollaborationJournal } from "../../../modules/workbook-persistence/collaborationJournal";
 import {
   createCollaborationTransport,
@@ -17,6 +26,7 @@ import { createJournalDatabase } from "./collaboration-journal-fixture";
 
 const credentials = { baseUrl: "http://127.0.0.1:7358", documentId: "doc", token: "session-token" };
 const key = { documentId: credentials.documentId, replicaId: "device" };
+const remoteAuthor = { actorId: "bob", replicaId: "remote" };
 const edit = {
   kind: "write-cell",
   sheetId: "sheet",
@@ -27,8 +37,10 @@ const edit = {
 function fixture(
   role: "owner" | "writer" | "reader" = "writer",
   confirmUpgrade?: () => Promise<boolean>,
+  prepareWorkbook?: (workbook: Workbook) => void,
 ) {
   const workbook = createWorkbook({ id: credentials.documentId, sheetId: "sheet" });
+  prepareWorkbook?.(workbook);
   const baseline = { id: "baseline", snapshot: serializeWorkbook(workbook) };
   const checkpoint = { baseline, revision: 1, checkpointCursor: 0, actorId: "alice", role };
   const transport = {
@@ -100,6 +112,214 @@ test("keeps the rendered workbook stable on a presence-only poll", async () => {
   }
 });
 
+test("preserves a draft and a concurrent write to the same cell as separate candidates", async () => {
+  const f = fixture();
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+    const basis = structuredClone(f.session.state.value!);
+    const remote = createCollaborationOperation(f.baseline, [], remoteAuthor, "remote-write", {
+      ...edit,
+      value: "remote update",
+    });
+    await f.journal.save(key, {
+      expectedRevision: basis.revision,
+      baseline: basis.baseline,
+      operations: [remote],
+    });
+    await f.session.synchronize();
+
+    expect(await f.session.apply(edit, basis)).toBe(true);
+    expect(f.session.state.value?.operations[1]?.dependencies).toEqual([]);
+    expect(f.session.projection.value?.conflicts).toMatchObject([
+      {
+        kind: "concurrent-writes",
+        location: { address: edit.address, deleted: false },
+        candidates: [
+          { id: "operation-1", value: { kind: "literal", value: edit.value } },
+          { id: remote.id, value: { kind: "literal", value: "remote update" } },
+        ],
+      },
+    ]);
+    expect(await f.session.apply({ kind: "undo-write", sourceOperationId: "operation-1" })).toBe(
+      true,
+    );
+    const sheet = getActiveSheet(f.session.projection.value!.workbook);
+    expect(getCellValue(sheet, edit.address)).toBe("remote update");
+    expect(f.session.projection.value?.conflicts).toEqual([]);
+  } finally {
+    f.close();
+  }
+});
+
+test("retries a draft after a concurrent row insertion using the original operation and row", async () => {
+  const f = fixture();
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+    expect(
+      await f.session.apply({ kind: "insert-rows", sheetId: "sheet", index: 1, count: 1 }),
+    ).toBe(true);
+    const basis = f.session.state.value!;
+    const remote = createCollaborationOperation(
+      f.baseline,
+      basis.operations,
+      remoteAuthor,
+      "remote-insert",
+      { kind: "insert-rows", sheetId: "sheet", index: 0, count: 1 },
+    );
+    const newer = await f.journal.save(key, {
+      expectedRevision: basis.revision,
+      baseline: basis.baseline,
+      operations: [remote],
+    });
+    const save = vi.spyOn(f.journal, "save");
+
+    expect(await f.session.apply({ ...edit, address: { row: 1, column: 0 } }, basis)).toBe(true);
+    expect(save.mock.calls.map(([, input]) => input.expectedRevision)).toEqual([
+      basis.revision,
+      newer.revision,
+    ]);
+    const first = save.mock.calls[0]?.[1].operations[0];
+    expect(save.mock.calls[1]?.[1].operations[0]).toBe(first);
+    expect(first).toMatchObject({
+      dependencies: ["operation-1"],
+      intent: { target: { row: { operationId: "operation-1", offset: 0 } } },
+    });
+    const sheet = getActiveSheet(f.session.projection.value!.workbook);
+    expect(getCellValue(sheet, { row: 1, column: 0 })).toBeNull();
+    expect(getCellValue(sheet, { row: 2, column: 0 })).toBe(edit.value);
+  } finally {
+    f.close();
+  }
+});
+
+test("rejects draft bases from another document or with unrelated journal data", async () => {
+  const f = fixture();
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    expect(await f.session.apply(edit)).toBe(true);
+    expect(await f.session.apply({ ...edit, value: "newer" })).toBe(true);
+    const record = f.session.state.value!;
+    const [first, second] = record.operations;
+    const altered = { ...first!, actorId: "unrelated" };
+    const { baseline } = record;
+    const save = vi.spyOn(f.journal, "save");
+    for (const basis of [
+      {
+        baseline: { ...baseline, snapshot: { ...baseline.snapshot, id: "another-doc" } },
+        operations: [],
+      },
+      { baseline: { ...baseline, snapshot: { ...baseline.snapshot, sheets: [] } }, operations: [] },
+      { baseline, operations: [altered] },
+      { baseline, operations: [second!] },
+    ]) {
+      expect(await f.session.apply(edit, basis)).toBe(false);
+      expect(f.session.issue.value).toBe("invalid-edit");
+    }
+    expect(save).not.toHaveBeenCalled();
+  } finally {
+    f.close();
+  }
+});
+
+test("replies to the thread selected before a concurrent row insertion", async () => {
+  const address = { row: 1, column: 0 };
+  const f = fixture("writer", undefined, (workbook) => {
+    upsertWorkbookPerson(workbook, { id: "author", displayName: "Author" });
+    setCellThreadedComments(getActiveSheet(workbook), address, [
+      { id: "thread", personId: "author", text: "Review", createdAt: "2026-01-01T00:00:00Z" },
+    ]);
+  });
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+    const basis = f.session.state.value!;
+    const remote = createCollaborationOperation(f.baseline, [], remoteAuthor, "remote-insert", {
+      kind: "insert-rows",
+      sheetId: "sheet",
+      index: 0,
+      count: 1,
+    });
+    await f.journal.save(key, {
+      expectedRevision: basis.revision,
+      baseline: basis.baseline,
+      operations: [remote],
+    });
+    await f.session.synchronize();
+    expect(
+      await f.session.apply(
+        {
+          kind: "threaded-comment-reply",
+          sheetId: "sheet",
+          address,
+          parentId: "thread",
+          displayName: "Alice",
+          text: "Reviewed",
+          createdAt: "2026-01-02T00:00:00Z",
+        },
+        basis,
+      ),
+    ).toBe(true);
+    const sheet = getActiveSheet(f.session.projection.value!.workbook);
+    expect(getCellThreadedComments(sheet, address)).toBeUndefined();
+    expect(getCellThreadedComments(sheet, { row: 2, column: 0 })).toMatchObject([
+      { id: "thread" },
+      { parentId: "thread", text: "Reviewed" },
+    ]);
+  } finally {
+    f.close();
+  }
+});
+
+test.each(["before apply", "during confirmation"])(
+  "rejects the old draft when a checkpoint replaces its basis %s",
+  async (when) => {
+    let approve!: (accepted: boolean) => void;
+    const confirmation = vi.fn(() => new Promise<boolean>((resolve) => (approve = resolve)));
+    const f = fixture("writer", confirmation);
+    try {
+      f.transport.getSession.mockResolvedValue({
+        actorId: "alice",
+        tenantId: "team",
+        protocolVersion: 2,
+      });
+      expect(await f.session.connect(credentials)).toBe(true);
+      await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+      const basis = f.session.state.value!;
+      const commit = () =>
+        f.session.apply(
+          {
+            kind: "write-reference",
+            sheetId: "sheet",
+            address: { row: 0, column: 2 },
+            source: "=MAX(A1:A3)",
+          },
+          basis,
+        );
+      const pending = when === "during confirmation" ? commit() : undefined;
+      f.synchronize.mockRejectedValueOnce(new CollaborationTransportError("checkpoint-required"));
+      f.transport.getSnapshot.mockResolvedValueOnce({
+        baseline: { ...f.baseline, id: "replacement" },
+        revision: 2,
+        checkpointCursor: 0,
+        actorId: "alice",
+        role: "writer",
+        previousCheckpoint: { baselineId: f.baseline.id, confirmedOperationIds: [] },
+      });
+      await f.session.synchronize();
+      expect(f.session.state.value?.baseline.id).toBe("replacement");
+      if (pending) approve(true);
+      expect(await (pending ?? commit())).toBe(false);
+      expect(confirmation).toHaveBeenCalledTimes(pending ? 1 : 0);
+      expect(f.session.issue.value).toBe("checkpoint");
+      expect((await f.journal.load(key))?.operations).toEqual([]);
+    } finally {
+      f.close();
+    }
+  },
+);
+
 test("requires an upgraded service and explicit confirmation before the first range formula", async () => {
   const change = {
     kind: "write-reference",
@@ -160,18 +380,51 @@ test("protects an outstanding upgrade prompt if access is revoked", async () => 
     });
     expect(await f.session.connect(credentials)).toBe(true);
     await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
-    const pending = f.session.apply({
-      kind: "write-reference",
-      sheetId: "sheet",
-      address: { row: 0, column: 2 },
-      source: "=MAX(A1:A3)",
-    });
+    const pending = f.session.apply(
+      {
+        kind: "write-reference",
+        sheetId: "sheet",
+        address: { row: 0, column: 2 },
+        source: "=MAX(A1:A3)",
+      },
+      f.session.state.value,
+    );
     expect(approve).toHaveBeenCalledTimes(1);
     f.synchronize.mockRejectedValueOnce(new CollaborationTransportError("forbidden", 403));
     await f.session.synchronize();
     resolve(true);
     expect(await pending).toBe(false);
     expect(f.session.issue.value).toBe("permission");
+    expect((await f.journal.load(key))?.operations).toEqual([]);
+  } finally {
+    f.close();
+  }
+});
+
+test("ignores confirmation from a disconnected session after reopening the same document", async () => {
+  let approve!: (accepted: boolean) => void;
+  const f = fixture("writer", () => new Promise<boolean>((resolve) => (approve = resolve)));
+  try {
+    f.transport.getSession.mockResolvedValue({
+      actorId: "alice",
+      tenantId: "team",
+      protocolVersion: 2,
+    });
+    expect(await f.session.connect(credentials)).toBe(true);
+    const pending = f.session.apply(
+      {
+        kind: "write-reference",
+        sheetId: "sheet",
+        address: { row: 0, column: 2 },
+        source: "=MAX(A1:A3)",
+      },
+      f.session.state.value,
+    );
+    expect(f.session.localSaving.value).toBe(true);
+    expect(await f.session.connect(credentials)).toBe(true);
+    approve(true);
+    expect(await pending).toBe(false);
+    expect(f.session.localSaving.value).toBe(false);
     expect((await f.journal.load(key))?.operations).toEqual([]);
   } finally {
     f.close();

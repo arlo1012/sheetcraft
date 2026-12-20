@@ -40,6 +40,7 @@ type Active = {
   paused: boolean;
 };
 type RecoveredReplica = LocalReplicaIdentity & { key: CollaborationJournalKey };
+export type CollaborationEditBasis = Pick<CollaborationJournalState, "baseline" | "operations">;
 export type ConflictHistoryView =
   | Readonly<{ status: "hidden" | "loading" | "unsupported" | "failed" | "offline" | "denied" }>
   | Readonly<{ status: "available"; result: CollaborationConflictHistory }>;
@@ -79,6 +80,45 @@ function issueOf(error: unknown): CollaborationSessionIssue {
     return "storage";
   }
   return "invalid-edit";
+}
+
+function equalData(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index += 1) {
+      if (!equalData(left[index], right[index])) return false;
+    }
+    return true;
+  }
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  // Accept copies carried through JSON, where optional fields are omitted.
+  const keys = Object.keys(a).filter((key) => a[key] !== undefined);
+  return (
+    keys.length === Object.keys(b).filter((key) => b[key] !== undefined).length &&
+    keys.every((key) => Object.hasOwn(b, key) && equalData(a[key], b[key]))
+  );
+}
+
+function validateEditBasis(basis: CollaborationEditBasis, current: CollaborationEditBasis): void {
+  if (basis === current) return;
+  if (basis.baseline.snapshot.id !== current.baseline.snapshot.id)
+    throw new Error("The edit basis belongs to another document.");
+  if (basis.baseline.id !== current.baseline.id)
+    throw new CollaborationTransportError("checkpoint-required");
+  if (
+    !equalData(basis.baseline, current.baseline) ||
+    !Array.isArray(basis.operations) ||
+    basis.operations.length > current.operations.length
+  )
+    throw new Error("The edit basis is not a revision of this journal.");
+  // Each journal revision retains the previous operation list as a prefix.
+  for (let index = 0; index < basis.operations.length; index += 1) {
+    if (!equalData(basis.operations[index], current.operations[index]))
+      throw new Error("The edit basis is not a revision of this journal.");
+  }
 }
 
 export function useCollaborationSession(
@@ -476,19 +516,21 @@ export function useCollaborationSession(
     }
   }
 
-  async function apply(edit: CollaborationEdit): Promise<boolean> {
+  async function apply(edit: CollaborationEdit, basis?: CollaborationEditBasis): Promise<boolean> {
     const context = active.value;
-    let record = state.value;
-    if (!context || !record || !canEdit.value || localSaving.value) return false;
+    const initial = state.value;
+    if (!context || !initial || !canEdit.value || localSaving.value) return false;
     localSaving.value = true;
     try {
+      if (basis) validateEditBasis(basis, initial);
       const operation = createCollaborationOperation(
-        record.baseline,
-        record.operations,
+        initial.baseline,
+        basis ? initial.operations.slice(0, basis.operations.length) : initial.operations,
         { actorId: context.actorId, replicaId: context.key.replicaId },
         newId(),
         edit,
       );
+      let record = initial;
       if (operation.protocolVersion > context.protocolVersion) {
         issue.value = "old-service";
         return false;
@@ -500,12 +542,13 @@ export function useCollaborationSession(
       ) {
         if (!(await dependencies.confirmUpgrade?.()) || active.value !== context || !canEdit.value)
           return false;
-        if (record.baseline.id !== state.value?.baseline.id)
-          throw new CollaborationTransportError("checkpoint-required");
+        if (!state.value) return false;
+        record = state.value;
       }
-      // Check the proposal before offering it to storage, where a caller error is an invalid record.
-      replayCollaboration(record.baseline, [...record.operations, operation]);
       for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (record !== initial) validateEditBasis(initial, record);
+        // Preflight again after a revision conflict without changing the edit's original intent.
+        replayCollaboration(record.baseline, [...record.operations, operation]);
         try {
           const result = await journal.save(context.key, {
             expectedRevision: record.revision,
@@ -523,8 +566,7 @@ export function useCollaborationSession(
             throw error;
           const latest = await journal.load(context.key);
           if (active.value !== context || !canEdit.value) return false;
-          if (!latest || latest.baseline.id !== record.baseline.id)
-            throw new CollaborationTransportError("checkpoint-required");
+          if (!latest) throw new CollaborationTransportError("checkpoint-required");
           record = latest;
         }
       }
