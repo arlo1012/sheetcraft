@@ -161,7 +161,8 @@ function buildDisplay(
     prevCache &&
     options.delta &&
     !options.delta.full &&
-    options.delta.changedCells.length > 0 &&
+    // Filters can change the used range without changing any formula or cell.
+    (options.delta.changedCells.length > 0 || options.delta.changedFormulaCells?.length === 0) &&
     options.delta.changedWidthColumns.length === 0 &&
     options.delta.changedHeightRows.length === 0
       ? options.delta
@@ -176,6 +177,7 @@ function buildDisplay(
   if (isReuse && previous && prevCache) {
     baseContentExtent = { ...prevCache.baseContentExtent };
     nonCellExtent = prevCache.nonCellExtent;
+    heightCells = prevCache.autoRowHeightBaseCells;
     formulaKeys = prevCache.formulaKeys;
   } else if (incrementalDelta && prevCache) {
     const updatedExtent = updateSheetContentExtent({
@@ -188,10 +190,8 @@ function buildDisplay(
     baseContentExtent = updatedExtent.extent;
     nonCellExtent = updatedExtent.nonCellExtent;
     formulaKeys = prevCache.formulaKeys;
-    heightCells =
-      supportsSparseHeightCells && prevCache.autoRowHeightBaseCells
-        ? new Map(prevCache.autoRowHeightBaseCells)
-        : undefined;
+    heightCells = supportsSparseHeightCells ? prevCache.autoRowHeightBaseCells : undefined;
+    if (heightCells && incrementalDelta.changedCells.length) heightCells = new Map(heightCells);
     const seenKeys = new Set<string>();
     for (const address of incrementalDelta.changedCells) {
       const key = addressKey(address);
@@ -320,21 +320,13 @@ function buildDisplay(
     return effectiveStyle;
   }
 
-  const resolvedBaseCells = isReuse
-    ? (prevCache?.autoRowHeightBaseCells ??
-      (previous?.autoRowHeightCells instanceof Map ? previous.autoRowHeightCells : undefined))
-    : heightCells;
   const snapshot: SheetDisplaySnapshot = {
     sheet: options.sheet,
     evaluator: options.evaluator,
     revision: options.revision,
     theme,
     contentExtent,
-    autoRowHeightCells: spills.size
-      ? options.sheet.cells
-      : isReuse && previous
-        ? previous.autoRowHeightCells
-        : (heightCells ?? options.sheet.cells),
+    autoRowHeightCells: spills.size ? options.sheet.cells : (heightCells ?? options.sheet.cells),
     getComputedValue: (address) =>
       computedValues.get(addressKey(address)) ?? options.evaluator.getComputedValue(address),
     getSpill: (address) => spills.get(addressKey(address)),
@@ -345,7 +337,7 @@ function buildDisplay(
     baseContentExtent,
     nonCellExtent,
     formulaKeys,
-    autoRowHeightBaseCells: resolvedBaseCells,
+    autoRowHeightBaseCells: heightCells,
   });
   return snapshot;
 }
@@ -452,7 +444,8 @@ export function useSheetDisplaySnapshot(
       structure !== undefined &&
       previous.revision >= structure &&
       previous.revision < revision &&
-      (previous.autoRowHeightCells !== sheet.cells || delta?.changedFormulaCells !== undefined);
+      (snapshotCache.get(previous)?.autoRowHeightBaseCells !== undefined ||
+        delta?.changedFormulaCells !== undefined);
     return buildDisplay(
       {
         sheet,

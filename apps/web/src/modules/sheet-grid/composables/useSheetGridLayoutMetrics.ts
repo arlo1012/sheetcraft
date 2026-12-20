@@ -470,7 +470,9 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
           !sheetDelta.full &&
           (!sheetDelta.nonCellChanged ||
             (sheetDelta.changedHeightRows.length === 0 &&
-              (sheetDelta.changedWidthColumns.length > 0 || sheetDelta.changedCells.length > 0)))
+              (sheetDelta.changedWidthColumns.length > 0 ||
+                sheetDelta.changedCells.length > 0 ||
+                sheetDelta.changedFormulaCells?.length === 0)))
         ) {
           // A missing report can hide cross-sheet changes, including coalesced updates that
           // exceeded the reporting limit. Only an explicit [] means no formulas changed.

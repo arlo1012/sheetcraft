@@ -1,4 +1,7 @@
-import { createResizeSheetDimensionCommand } from "@sheetcraft/core/commands";
+import {
+  createResizeSheetDimensionCommand,
+  createSetSheetFilterCommand,
+} from "@sheetcraft/core/commands";
 import { defineComponent, h, markRaw, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import { describe, expect, test, vi } from "vitest";
@@ -114,6 +117,43 @@ describe("SheetGrid automatic row height", () => {
       controller.undo();
       await nextTick();
       expect(height()).toBe(DEFAULT_ROW_HEIGHT);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  test("retains tall cells without remeasuring remote rows for filter-only updates", async () => {
+    const { controller, wrapper, height } = mountCalculatedGrid((c) => {
+      const sheet = c.activeSheet.value;
+      for (let row = 0; row < 600; row++) {
+        setCellValue(sheet, { row, column: 0 }, row === 0 ? "one\ntwo" : row);
+        setCellContent(
+          sheet,
+          { row, column: 1 },
+          { kind: "formula", formula: { source: `=A${row + 1}` } },
+        );
+      }
+    });
+    try {
+      const before = height();
+      expect(before).toBeGreaterThan(DEFAULT_ROW_HEIGHT);
+      const sheet = controller.activeSheet.value;
+      const filter = {
+        range: { start: { row: 0, column: 0 }, end: { row: 599, column: 1 } },
+        columns: [],
+      };
+      for (const apply of [
+        () => controller.executeCommand(createSetSheetFilterCommand(sheet.id, filter)),
+        () => controller.undo(),
+        () => controller.redo(),
+      ]) {
+        expect(apply()).toBe(true);
+        const read = vi.spyOn(controller.activeSheetEvaluator.value, "getComputedValue");
+        await nextTick();
+        expect(height()).toBe(before);
+        expect(read.mock.calls.some(([cell]) => cell.row === 599)).toBe(false);
+        read.mockRestore();
+      }
     } finally {
       wrapper.unmount();
     }

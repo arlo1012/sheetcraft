@@ -87,7 +87,51 @@ describe("Sheet display snapshot", () => {
     revision.value++;
     expect(display.value.contentExtent.rowCount).toBe(1);
     expect(display.value.getSpill({ row: 3, column: 1 })).toBeUndefined();
+    expect(display.value.autoRowHeightCells).toBe(first.autoRowHeightCells);
   });
+  test("keeps sparse formula inputs while a filter grows and shrinks the extent", () => {
+    const sheet = createSheet("Filter", "sheet");
+    for (let row = 0; row < 20; row++) setCellValue(sheet, { row, column: 0 }, row + 1);
+    const start = { row: 0, column: 0 };
+    setCellContent(sheet, { row: 0, column: 1 }, { kind: "formula", formula: { source: "=A1*2" } });
+    const revision = ref(1);
+    const evaluator = createSheetEvaluator(sheet);
+    const display = useSheetDisplaySnapshot({
+      getSheet: () => sheet,
+      getEvaluator: () => evaluator,
+      getRevision: () => revision.value,
+      getStructureRevision: () => revision.value,
+      getMutationDelta: (_, fromRevision, toRevision) => ({
+        fromRevision,
+        toRevision,
+        full: false,
+        nonCellChanged: true,
+        changedCells: [],
+        changedFormulaCells: toRevision < 4 ? [] : undefined,
+        changedWidthColumns: [],
+        changedHeightRows: [],
+      }),
+    });
+    const first = display.value;
+    const scan = vi.spyOn(sheet.cells, Symbol.iterator);
+    const read = vi.spyOn(evaluator, "getComputedValue");
+    sheet.filter = { range: { start, end: { row: 24, column: 4 } }, columns: [] };
+    revision.value++;
+    expect(display.value.contentExtent).toEqual({ rowCount: 25, columnCount: 5 });
+    expect(scan).not.toHaveBeenCalled();
+    expect(display.value.autoRowHeightCells).toBe(first.autoRowHeightCells);
+    sheet.filter = null;
+    revision.value++;
+    expect(display.value.contentExtent).toEqual(first.contentExtent);
+    expect(display.value.autoRowHeightCells).toBe(first.autoRowHeightCells);
+    expect(read).not.toHaveBeenCalled();
+
+    // Without a complete calculation report the result must be read again.
+    revision.value++;
+    expect(display.value.contentExtent).toEqual(first.contentExtent);
+    expect(read).toHaveBeenCalledWith({ row: 0, column: 1 });
+  });
+
   test("matches full row heights while skipping plain numbers after edits", () => {
     const workbook = createWorkbook({ id: "test", sheetId: "snapshot" });
     const sheet = getActiveSheet(workbook);
