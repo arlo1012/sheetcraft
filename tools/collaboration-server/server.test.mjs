@@ -12,7 +12,12 @@ import {
   replayCollaboration,
 } from "../../packages/core/dist/collaboration/index.js";
 import { serializeWorkbook } from "../../packages/core/dist/serialization.js";
-import { createWorkbook, getActiveSheet, setCellValue } from "../../packages/core/dist/workbook.js";
+import {
+  createWorkbook,
+  getActiveSheet,
+  setCellContent,
+  setCellValue,
+} from "../../packages/core/dist/workbook.js";
 import { createCollaborationServer } from "./server.mjs";
 import { createFileStorage } from "./storage.mjs";
 
@@ -329,6 +334,62 @@ test("enforces tenant-specific documents and permission changes without writing 
     [],
   );
   assert.equal(stateValue((await call(url, snapshots, other)).body), "private-second");
+});
+
+test("preflights writes, restores and newly ready dependencies atomically before confirmation", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "sheetcraft-preflight-"));
+  const { url } = await service(t, root, configuration());
+  const owner = "test-a-owner";
+  const writer = "test-a-writer";
+  const workbook = createWorkbook({ id: documentId, sheetId });
+  const sheet = getActiveSheet(workbook);
+  const cell = (row) => ({ row, column: 0 });
+  sheet.mergedCells = [{ start: cell(0), end: cell(1) }];
+  sheet.dataValidations = [
+    {
+      id: "status",
+      type: "list",
+      range: { start: cell(2), end: cell(2) },
+      list: ["open"],
+      allowBlank: false,
+    },
+  ];
+  sheet.duplicateRules = [
+    { id: "unique", kind: "reject", range: { start: cell(3), end: cell(4) } },
+  ];
+  setCellValue(sheet, cell(3), "same");
+  setCellContent(sheet, cell(5), { kind: "formula", formula: { source: "=SEQUENCE(2)" } });
+  const base = { id: "preflight", snapshot: serializeWorkbook(workbook) };
+  assert.equal((await call(url, snapshots, owner, "PUT", create(base))).status, 200);
+  const submit = (...batch) =>
+    call(url, operations, writer, "POST", { baselineId: base.id, operations: batch });
+  const log = async () => (await call(url, `${operations}?baselineId=${base.id}`, writer)).body;
+  const first = edit(base, bob, "first");
+  const restore = createCollaborationOperation(base, [first], bob, "restore", {
+    kind: "restore-write",
+    sheetId,
+    address: cell(2),
+    sourceOperationId: first.id,
+  });
+  for (const invalid of [
+    edit(base, bob, "tail", [], 1),
+    edit(base, bob, "invalid", [], 2),
+    edit(base, bob, "same", [], 4),
+    edit(base, bob, "spill", [], 6),
+    restore,
+  ]) {
+    const response = await submit(first, invalid);
+    assert.equal(response.status, 422);
+    assert.equal(response.body.code, "invalid-operations");
+    assert.deepEqual((await log()).operations, []);
+  }
+  const accepted = await submit(restore);
+  assert.equal(accepted.status, 200);
+  assert.equal((await submit(first)).status, 422);
+  assert.deepEqual(await submit(restore), accepted);
+  const independent = edit(base, bob, "open", [], 2);
+  assert.equal((await submit(independent)).status, 200);
+  assert.deepEqual((await log()).operations, [restore, independent]);
 });
 
 test("rejects unsupported versions, inconsistent checkpoints and causal cycles while preserving the log", async (t) => {

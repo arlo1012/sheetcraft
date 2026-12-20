@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   COLLABORATION_PROTOCOL_VERSION,
   isCollaborationProtocolVersion,
+  preflightCollaborationOperations,
   replayCollaboration,
 } from "../../packages/core/dist/collaboration/index.js";
 import {
@@ -103,9 +104,11 @@ async function bodyOf(request, limit) {
   }
 }
 
-function project(baseline, operations) {
+function project(baseline, operations, additions) {
   try {
-    return replayCollaboration(baseline, operations);
+    return additions?.length
+      ? preflightCollaborationOperations(baseline, operations, additions)
+      : replayCollaboration(baseline, operations);
   } catch {
     reject(422, "invalid-operations");
   }
@@ -248,7 +251,11 @@ function submit(
     }
     confirmed.add(operation.id);
   }
-  project(current.baseline, [...known.values()]);
+  project(
+    current.baseline,
+    current.entries.map(({ operation }) => operation),
+    additions,
+  );
   const entries = additions.map((operation, index) => ({
     cursor: current.cursor + index + 1,
     operation,

@@ -36,6 +36,7 @@ import {
   type CollaborationRowIdentity,
 } from "./row-intervals.js";
 import { changeRows, projectAggregate, type RowEvent } from "./aggregate.js";
+import { createWritePreflight } from "./preflight.js";
 
 export type CollaborationProjection = Readonly<{
   workbook: Workbook;
@@ -117,9 +118,11 @@ function renderContent(
 export function replayProjection(
   baseline: CollaborationBaseline,
   operations: readonly CollaborationOperation[],
+  previous?: readonly CollaborationOperation[],
 ) {
   const { byId, ordered, frontier, pendingOperationIds } = arrangeOperations(baseline, operations);
   const workbook = deserializeWorkbook(baseline.snapshot);
+  const preflight = previous && createWritePreflight(workbook, previous, ordered);
   const rowsBySheet = new Map([...workbook.sheets.keys()].map((id) => [id, new RowIntervals()]));
   const rowEvents = new Map<string, RowEvent[]>();
   const aggregateOrigins = new Map<string, CollaborationOperation>();
@@ -229,6 +232,7 @@ export function replayProjection(
         const events = rowEvents.get(intent.sheetId) ?? [];
         events.push({ ...edit, changes });
         rowEvents.set(intent.sheetId, events);
+        preflight?.spillFreeSheets.clear();
         for (const change of changes) {
           const command =
             change.operation === "insert"
@@ -309,10 +313,9 @@ export function replayProjection(
         const rowIndex = rowsFor(sheetId).indexOf(row);
         if (rowIndex !== undefined) {
           const content = renderContent(workbook, rowsFor, aggregateSource, candidate);
-          applyWorkbookCommand(workbook, {
-            type: "setCellContents",
-            changes: [{ sheetId, address: { row: rowIndex, column }, content }],
-          });
+          const change = { sheetId, address: { row: rowIndex, column }, content };
+          preflight?.beforeWrite(operation.id, change);
+          applyWorkbookCommand(workbook, { type: "setCellContents", changes: [change] });
         }
         break;
       }
@@ -388,6 +391,7 @@ export function replayProjection(
     const { target, id } = candidates.at(-1)!;
     const location = conflictLocation(target);
     if (location && !location.deleted) {
+      preflight?.checkVisibleWrite(id, target.sheetId, location.address);
       if (candidates.length > 1) {
         for (const candidate of candidates) activeConflictIds.add(candidate.id);
         conflicts.push({

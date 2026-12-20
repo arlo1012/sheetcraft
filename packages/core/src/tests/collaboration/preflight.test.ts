@@ -1,0 +1,162 @@
+import { describe, expect, test } from "vitest";
+import {
+  createCollaborationOperation,
+  preflightCollaborationOperations,
+  replayCollaboration,
+  type CollaborationEdit,
+  type CollaborationOperation,
+} from "../../collaboration/index.js";
+import { serializeWorkbook } from "../../serialization.js";
+import {
+  createWorkbook,
+  getActiveSheet,
+  getCellValue,
+  setCellContent,
+  setCellValue,
+  type CellAddress,
+  type Sheet,
+} from "../../workbook.js";
+
+const sheetId = "data";
+const a1 = { row: 0, column: 0 };
+const a2 = { row: 1, column: 0 };
+const a3 = { row: 2, column: 0 };
+const b1 = { row: 0, column: 1 };
+const list = {
+  id: "status",
+  range: { start: a2, end: a2 },
+  type: "list" as const,
+  list: ["open", "closed"],
+  allowBlank: false,
+};
+
+function fixture(setup: (sheet: Sheet) => void) {
+  const workbook = createWorkbook({ id: "doc", sheetId });
+  setup(getActiveSheet(workbook));
+  const base = { id: "base", snapshot: serializeWorkbook(workbook) };
+  function op(id: string, edit: CollaborationEdit, ...seen: CollaborationOperation[]) {
+    return createCollaborationOperation(base, seen, { actorId: id[0]!, replicaId: "r" }, id, edit);
+  }
+  function write(
+    id: string,
+    address: CellAddress,
+    value: string | null,
+    ...seen: CollaborationOperation[]
+  ) {
+    return op(id, { kind: "write-cell", sheetId, address, value }, ...seen);
+  }
+  function check(previous: CollaborationOperation[], ...additions: CollaborationOperation[]) {
+    return preflightCollaborationOperations(base, previous, additions);
+  }
+  return { base, op, write, check };
+}
+
+describe("collaboration admission", () => {
+  test("rejects merge tails without changing old projections, retries or valid conflicts", () => {
+    const { base, write, check } = fixture((sheet) => {
+      sheet.mergedCells = [{ start: a1, end: b1 }];
+    });
+    const tail = write("a", b1, "legacy");
+    expect(() => check([], tail)).toThrow(/anchor/);
+    const old = replayCollaboration(base, [tail]);
+    expect(getCellValue(getActiveSheet(old.workbook), a1)).toBe("legacy");
+    expect(check([tail], tail)).toEqual(old);
+    const left = write("b", a1, "left", tail);
+    const right = write("c", a1, "right", tail);
+    expect(check([tail, right], left).conflicts).toHaveLength(1);
+    expect(check([tail, left], right)).toEqual(check([tail, right], left));
+  });
+
+  test("checks empty spill children, permits the root and recomputes after edits", () => {
+    const { write, check } = fixture((sheet) => {
+      setCellContent(sheet, a1, { kind: "formula", formula: { source: "=SEQUENCE(2)" } });
+    });
+    expect(() => check([], write("a", a2, "block"))).toThrow(/spill/);
+    const root = write("b", a1, null);
+    const replacement = write("c", a2, "free", root);
+    expect(getCellValue(getActiveSheet(check([], replacement, root).workbook), a2)).toBe("free");
+  });
+
+  test.each(["a", "z"])(
+    "checks shifted input and restoration with a concurrent row insert by %s",
+    (actor) => {
+      const { op, write, check } = fixture((sheet) => {
+        sheet.dataValidations = [list];
+      });
+      const insert = op(actor, { kind: "insert-rows", sheetId, index: 0, count: 1 });
+      expect(() => check([insert], write("m1", a2, "invalid"))).toThrow(/validation/);
+      const good = write("m2", a2, "open");
+      expect(getCellValue(getActiveSheet(check([insert], good).workbook), a3)).toBe("open");
+      const other = write("m3", a1, "other");
+      const restore = op(
+        "n",
+        { kind: "restore-write", sheetId, address: a2, sourceOperationId: other.id },
+        other,
+      );
+      expect(() => check([insert, other], restore)).toThrow(/validation/);
+    },
+  );
+
+  test("validates reference results, blanks and restoration of a legacy value", () => {
+    const { op, write, check } = fixture((sheet) => {
+      sheet.dataValidations = [list];
+      setCellValue(sheet, a1, "invalid");
+    });
+    const ref = op("a1", { kind: "write-reference", sheetId, address: a2, source: "=A1" });
+    const legacy = write("b1", a2, "other");
+    const restore = op("b2", { kind: "restore-original", sourceOperationId: legacy.id }, legacy);
+    expect(() => check([], ref)).toThrow(/validation/);
+    expect(() => check([], write("a2", a2, null))).toThrow(/validation/);
+    expect(() => check([legacy], restore)).toThrow(/validation/);
+    const undo = op("b3", { kind: "undo-write", sourceOperationId: legacy.id }, legacy);
+    expect(check([legacy], undo).pendingOperationIds).toEqual([]);
+  });
+
+  test("a later causal edit to a reference source does not retroactively reject a valid batch", () => {
+    const { op, write, check } = fixture((sheet) => {
+      sheet.dataValidations = [list];
+      setCellValue(sheet, a1, "open");
+    });
+    const reference = op("a", { kind: "write-reference", sheetId, address: a2, source: "=A1" });
+    const update = write("b", a1, "other", reference);
+    expect(check([], reference, update)).toEqual(check([reference], update));
+    expect(check([update], reference)).toEqual(check([reference], update));
+  });
+
+  test("does not accept a duplicate just because the incoming edit sorts first", () => {
+    const { write, check } = fixture((sheet) => {
+      sheet.duplicateRules = [{ id: "unique", kind: "reject", range: { start: a1, end: a2 } }];
+    });
+    const left = write("a", a1, "same");
+    const right = write("z", a2, "same");
+    expect(() => check([right], left)).toThrow(/duplicate/);
+    expect(() => check([left], right)).toThrow(/duplicate/);
+    expect(check([left], write("z2", a1, "different")).conflicts).toHaveLength(1);
+  });
+
+  test("checks transitive pending writes only once their dependencies arrive", () => {
+    const { write, check } = fixture((sheet) => {
+      sheet.dataValidations = [list];
+    });
+    const first = write("a", a1, "first");
+    const second = write("b", a1, "second", first);
+    const third = write("c", a2, "invalid", first, second);
+    expect(check([third], second).pendingOperationIds).toEqual(["b", "c"]);
+    expect(() => check([second, third], first)).toThrow(/validation/);
+    expect(check([second, third], write("d", b1, "independent")).pendingOperationIds).toEqual([
+      "b",
+      "c",
+    ]);
+  });
+
+  test("keeps Core protection checks on edits and structural operations", () => {
+    const { op, write, check } = fixture((sheet) => {
+      sheet.properties.protected = true;
+      sheet.protection = { editableRanges: [{ name: "entry", range: { start: a1, end: a1 } }] };
+    });
+    expect(() => check([], write("a", a2, "locked"))).toThrow(/protected/);
+    const insert = op("b", { kind: "insert-rows", sheetId, index: 0, count: 1 });
+    expect(() => check([], insert)).toThrow(/protected/);
+    expect(getCellValue(getActiveSheet(check([], write("c", a1, "ok")).workbook), a1)).toBe("ok");
+  });
+});

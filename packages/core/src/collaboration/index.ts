@@ -44,6 +44,15 @@ export function replayCollaboration(
   return replayProjection(baseline, operations).projection;
 }
 
+/** Check newly applicable edits before accepting a batch. Reading a saved log stays lossless. */
+export function preflightCollaborationOperations(
+  baseline: CollaborationBaseline,
+  previous: readonly CollaborationOperation[],
+  additions: readonly CollaborationOperation[],
+): CollaborationProjection {
+  return replayProjection(baseline, [...previous, ...additions], previous).projection;
+}
+
 /** Convert an edit in the caller's current projection to a stable, JSON-compatible operation. */
 export function createCollaborationOperation(
   baseline: CollaborationBaseline,
