@@ -183,5 +183,14 @@ export async function launchBrowser({
     }
     return { send: page, evaluate, close: closePage };
   }
-  return { version: report.browser, newPage, targets, close };
+  async function processIds() {
+    const { processInfo } = await send("SystemInfo.getProcessInfo");
+    const ids = [...new Set(processInfo.map(({ id }) => id))];
+    assert.ok(
+      ids.includes(child.pid) && ids.every((id) => Number.isSafeInteger(id) && id > 0),
+      "Unexpected Chromium process list",
+    );
+    return ids;
+  }
+  return { version: report.browser, newPage, targets, processIds, close };
 }

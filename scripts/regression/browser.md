@@ -59,6 +59,10 @@ node scripts/regression/browser.mjs --benchmark ledger --batch --cpu-slowdown 2
 
 批量报告默认位于 `test-results/performance/batch/<样本>/report.json`。常规操作记录从事件捕获到第二次动画帧的耗时。筛选菜单等到 DOM 中出现首个候选标签或达到 30 秒上限，再计到下一帧。候选数量和目标值另行检查。保存等待从绘制计时结束后开始，可能和前一阶段的后台工作重叠。每次启动各测一次，不能作为连续输入 P95。对比构建时传入不同的 `--out-dir`，分别记录资源入口和构建提交。该模式独立运行，不与长会话或插件状态组合。
 
+Windows 上另开一轮测进程内存，使用 `node scripts/regression/browser.mjs --benchmark formula --batch --process-memory`。需要可执行本地脚本的 PowerShell 7（`pwsh.exe`）。也可用 `ledger` 或附加 `--small`。默认报告在 `test-results/performance/memory/<样本>/report.json`，和常规耗时分开。使用 `--out-dir` 时请为每次运行指定新目录。
+
+`processMemory` 只采集本次隔离浏览器返回的进程 ID 对应的内存计数，不在报告里保留 ID。目标间隔为 200 毫秒。浏览器切换渲染进程时，实际读取数可能比请求数少。原始样本保留时间、阶段、耗时和进程数，峰值只纳入完整样本。完整样本不足两次时本轮失败。私有提交量 `peakPrivateBytes` 与工作集之和 `peakWorkingSetBytes` 各取本轮采样最大值。工作集可能重复计算共享页，不能等同于独占物理内存。重开并验证 B20 和 B40 后才强制回收一次，`beforeGcBytes` 和 `afterGcBytes` 为该页面的 JS 堆。采样会影响时序，不能用这组报告替代常规速度对照。
+
 脚本通过表示场景和结果校验成功。对比相同样本摘要、相同机器上各轮 p95、长帧比例、保存时间和堆内存趋势。若 `retainedHeapGrewEveryRound` 为真，先检查历史栈和资源释放。四核、8 GB、集显机器上的目标仍须单独测试。
 
 加上 `--plugin` 时使用含独立校对包的生产构建，分别测未启用、安装后启用、安装后停用。每种状态都用新配置启动。报告在 `test-results/performance/<状态>/<场景>/`，记录版本、摘要、从打开菜单到激活完成的时间、启停计数。重载后自动回到内置算法。本场景测编辑期间驻留成本，不运行整表校对。

@@ -6,8 +6,27 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkCell, exerciseGrid, press, waitForGrid } from "./browser-grid.mjs";
+import { processMemoryPeaks } from "../performance/office-memory.mjs";
 
 const idle = { cell: "J2", editing: false, draft: "", input: "" };
+
+test("browser memory peaks exclude partial process lists and require repeated samples", () => {
+  const complete = { requested: 3, measured: 3, privateBytes: 300, workingSetBytes: 410 };
+  const partial = { requested: 3, measured: 2, privateBytes: 900, workingSetBytes: 980 };
+  assert.throws(() => processMemoryPeaks([partial, complete]), /Insufficient complete/);
+  assert.deepEqual(
+    processMemoryPeaks([
+      complete,
+      partial,
+      { ...complete, privateBytes: 320, workingSetBytes: 380 },
+    ]),
+    {
+      completeSamples: 2,
+      peakPrivateBytes: 320,
+      peakWorkingSetBytes: 410,
+    },
+  );
+});
 
 test("the runner rejects unsafe fixture names and ambiguous browser scenarios", () => {
   const script = fileURLToPath(new URL("./browser.mjs", import.meta.url));
@@ -23,6 +42,8 @@ test("the runner rejects unsafe fixture names and ambiguous browser scenarios", 
     ["--benchmark", "sparse", "--small"],
     ["--long"],
     ["--batch"],
+    ["--process-memory"],
+    ["--benchmark", "ledger", "--process-memory"],
     ["--benchmark", "sparse", "--batch"],
     ["--benchmark", "formula", "--batch", "--long"],
     ["--benchmark", "ledger", "--batch", "--plugin", "active"],

@@ -16,6 +16,7 @@ const { values } = parseArgs({
     small: { type: "boolean" },
     long: { type: "boolean" },
     batch: { type: "boolean" },
+    "process-memory": { type: "boolean" },
     plugin: { type: "string" },
     clipboard: { type: "boolean" },
     extensions: { type: "boolean" },
@@ -37,6 +38,11 @@ if (
   (!values.benchmark || values.benchmark === "sparse" || values.long || values.plugin !== undefined)
 )
   throw new Error("Expected --benchmark ledger or formula for --batch, without --plugin or --long");
+const processMemory = values["process-memory"];
+if (processMemory && !values.batch)
+  throw new Error("Expected --benchmark and --batch for --process-memory");
+if (processMemory && process.platform !== "win32")
+  throw new Error("Process memory sampling requires Windows and PowerShell 7");
 const selected = [
   "benchmark",
   "clipboard",
@@ -57,7 +63,7 @@ const output = resolve(
       ? "test-results/performance/" +
         (slowdown ? "cpu-" + slowdown + "x/" : "") +
         (values.small ? "small/" : "") +
-        (values.batch ? "batch/" : values.long ? "long/" : "") +
+        (processMemory ? "memory/" : values.batch ? "batch/" : values.long ? "long/" : "") +
         (values.plugin ? values.plugin + "/" : "") +
         values.benchmark
       : "test-results/regression/" + (selected[0] ?? "browser")),
@@ -130,7 +136,10 @@ async function run() {
       ? (await import("./browser-clipboard.mjs")).exerciseClipboard
       : (scenario?.run ?? exerciseGrid);
     const url = `http://${host}:${port}/`;
-    await run(page, url, report);
+    if (processMemory) {
+      const { measureProcessMemory } = await import("../performance/office-memory.mjs");
+      await measureProcessMemory(browser, page, report, () => run(page, url, report));
+    } else await run(page, url, report);
     if (!selected.length) {
       await exerciseConcurrentRecovery(browser, url, report, (send) => {
         page = send;
