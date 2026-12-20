@@ -8,6 +8,18 @@ import type { DataValidationDraft, DataValidationInitial } from "./data-tools-ty
 function isReference(value: string): boolean {
   return value.trim().startsWith("=");
 }
+export function displayValidationFormula(value?: string): string {
+  return value && !isReference(value) ? `=${value}` : (value ?? "");
+}
+export function validationListItems(source: string, initial?: string[]): string[] | undefined {
+  // The text field alone cannot identify literal commas, spaces or a leading "=".
+  if (initial && source === initial.join(", ")) return initial;
+  if (isReference(source)) return undefined;
+  return source
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
 function formatDate(serial: number, dateSystem: ExcelDateSystem): string {
   const parts = excelSerialToDateParts(serial, dateSystem);
   return `${String(parts.year).padStart(4, "0")}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
@@ -21,9 +33,10 @@ function display(
   type: DataValidationDraft["type"],
   dateSystem: ExcelDateSystem,
 ): string {
-  if (!value || isReference(value) || (type !== "date" && type !== "time")) return value ?? "";
+  if (!value || isReference(value)) return value ?? "";
   const serial = Number(value);
-  if (!Number.isFinite(serial)) return value;
+  if (!Number.isFinite(serial)) return displayValidationFormula(value);
+  if (type !== "date" && type !== "time") return value;
   try {
     return type === "date" ? formatDate(serial, dateSystem) : formatTime(serial, dateSystem);
   } catch {
@@ -124,7 +137,7 @@ export function createValidationDraft(
     maximum: display(initial.formula2, type, dateSystem),
     source:
       initial.list?.join(", ") ??
-      (initial.type === "list" || initial.type === "custom" ? (initial.formula1 ?? "") : ""),
+      (type === "list" || type === "custom" ? displayValidationFormula(initial.formula1) : ""),
     ignoreBlank: initial.allowBlank,
     showDropdown: initial.showDropdown !== false,
     inputTitle: initial.promptTitle ?? "",

@@ -4,7 +4,7 @@ import {
   createSetSheetDataValidationsCommand,
   subtractSheetDataValidation,
 } from "@sheetcraft/core/commands";
-import { translateFormulaForCopy } from "@sheetcraft/core/formula";
+import { rebaseDataValidation } from "@sheetcraft/core/data-validation";
 import type { SheetDataValidation } from "@sheetcraft/core/workbook";
 import type { DataValidationDraft, DataValidationInitial } from "./data-tools-types";
 import type {
@@ -12,7 +12,7 @@ import type {
   DataToolTarget,
   DataToolTargetContext,
 } from "./useDataToolTarget";
-import { isValidationDraftComplete } from "./validation-draft";
+import { isValidationDraftComplete, validationListItems } from "./validation-draft";
 
 /** Manages Data Validation rule inspection, draft initialization, and rule updates. */
 export function useValidationController(
@@ -34,22 +34,7 @@ export function useValidationController(
         rule.range.start.column <= target.range.start.column &&
         rule.range.end.column >= target.range.end.column,
     );
-    const delta = existing && {
-      row: target.range.start.row - existing.range.start.row,
-      column: target.range.start.column - existing.range.start.column,
-    };
-    validationInitial.value =
-      existing && delta
-        ? {
-            ...existing,
-            ...(existing.formula1 === undefined
-              ? {}
-              : { formula1: translateFormulaForCopy(existing.formula1, delta) }),
-            ...(existing.formula2 === undefined
-              ? {}
-              : { formula2: translateFormulaForCopy(existing.formula2, delta) }),
-          }
-        : undefined;
+    validationInitial.value = existing ? rebaseDataValidation(existing, target.range) : undefined;
     validationVisible.value = true;
   }
 
@@ -75,11 +60,8 @@ export function useValidationController(
     }
     const type = draft.type === "text-length" ? "textLength" : draft.type;
     const list =
-      type === "list" && !draft.source.trim().startsWith("=")
-        ? draft.source
-            .split(",")
-            .map((item) => item.trim())
-            .filter(Boolean)
+      type === "list"
+        ? validationListItems(draft.source, validationInitial.value?.list)
         : undefined;
     const rule: SheetDataValidation = {
       id: targetContext.createId("validation"),

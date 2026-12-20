@@ -1,4 +1,5 @@
 import { ref, watch } from "vue";
+import { rebaseDataValidation } from "@sheetcraft/core/data-validation";
 import { normalizeCellRange } from "@sheetcraft/core/coordinates";
 import {
   createSetSheetDataValidationsCommand,
@@ -14,6 +15,7 @@ import {
 import { useAppI18n } from "../../shared/i18n";
 import { resolveRangeReference } from "../../shared/range-reference/formatRangeReference";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
+import { displayValidationFormula } from "./validation-draft";
 import type { DropdownListDraft, DropdownListInitial } from "./dropdown-list-types";
 
 type Options = {
@@ -109,7 +111,9 @@ export function useDropdownListController(options: Options) {
       ...empty(),
       mode: listRule && !listRule.list ? "range" : "manual",
       items: listRule?.list ? [...listRule.list] : [],
-      source: listRule?.formula1 ?? "",
+      source: listRule
+        ? displayValidationFormula(rebaseDataValidation(listRule, range).formula1)
+        : "",
       canApplyToMatching: Boolean(listRule),
     };
     dropdownListError.value = "";
@@ -160,6 +164,11 @@ export function useDropdownListController(options: Options) {
     }
     const rules = sheet.dataValidations ?? [];
     const applyToMatching = draft.applyToMatching && target.matchingIds.size > 0;
+    // A source displayed at the selected cell is already offset from the full rule.
+    const formula1 =
+      applyToMatching && target.original?.formula1 && source === dropdownListInitial.value.source
+        ? target.original.formula1
+        : displayValidationFormula(source);
     const matching = applyToMatching
       ? rules.filter((rule) => target!.matchingIds.has(rule.id))
       : [];
@@ -191,9 +200,7 @@ export function useDropdownListController(options: Options) {
             errorTitle: base?.errorTitle,
             error: base?.error,
             errorStyle: base?.errorStyle ?? "stop",
-            ...(draft.mode === "manual"
-              ? { list: [...draft.items] }
-              : { formula1: source.startsWith("=") ? source : `=${source}` }),
+            ...(draft.mode === "manual" ? { list: [...draft.items] } : { formula1 }),
           };
         });
     try {

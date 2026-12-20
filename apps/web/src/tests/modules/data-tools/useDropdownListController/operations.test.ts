@@ -127,6 +127,29 @@ describe("dropdown list controller", () => {
     expect(f.sheet.dataValidations![1]?.formula1).toBe("=Choices");
   });
 
+  test("uses the selected row for one imported dropdown and the original anchors for matching lists", () => {
+    const original: SheetDataValidation = {
+      id: "first",
+      range: range(1, 7, 3, 7),
+      type: "list",
+      formula1: "Z1:Z2",
+      allowBlank: true,
+    };
+    const other = { ...original, id: "second", range: range(1, 8, 3, 8) };
+    const f = fixture([original, other]);
+    f.selection.value = { range: range(2, 7) };
+    f.controller.openDropdownList();
+    const draft = f.controller.dropdownListInitial.value;
+    expect(draft.source).toBe("=Z2:Z3");
+    f.controller.applyDropdownList({ ...draft, applyToMatching: true });
+    expect(f.sheet.dataValidations?.map((rule) => rule.formula1)).toEqual(["Z1:Z2", "Z1:Z2"]);
+    f.controller.openDropdownList();
+    f.controller.applyDropdownList({ ...draft, applyToMatching: false });
+    expect(f.sheet.dataValidations?.find((rule) => rule.range.start.row === 2)?.formula1).toBe(
+      "=Z2:Z3",
+    );
+  });
+
   test("replaces only the edited subrange and preserves the remaining list coverage", () => {
     const f = fixture([list("original", range(0, 0, 4, 0), ["old"])]);
     f.selection.value = { range: range(2, 0) };

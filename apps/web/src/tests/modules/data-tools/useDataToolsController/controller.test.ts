@@ -27,6 +27,10 @@ import {
 } from "@sheetcraft/core/workbook";
 import { createAppI18n } from "../../../../shared/i18n";
 import { useDataToolsController } from "../../../../modules/data-tools/useDataToolsController";
+import {
+  createValidationDraft,
+  serializeValidationDraft,
+} from "../../../../modules/data-tools/validation-draft";
 import { readFilterPanelSettings } from "../../../../shared/filter/filter-panel-settings";
 
 function fixture(
@@ -874,7 +878,85 @@ describe("useDataToolsController", () => {
     expect(rules.find((rule) => rule.range.start.row === 2)?.formula1).toBe("=A1<10");
   });
 
-  test("opens the dedicated dropdown dialog with the existing list source", () => {
+  test.each([
+    { formula1: "'Choice & List'!$A$1:$A$2", expected: "='Choice & List'!$A$1:$A$2" },
+    { formula1: "Z1:Z2", expected: "=Z2:Z3" },
+    { formula1: "Choices", expected: "=Choices" },
+    { formula1: "OFFSET($Z$1,0,0,2,1)", expected: "=OFFSET($Z$1,0,0,2,1)" },
+  ])(
+    "keeps imported list formula $formula1 when only the input message changes",
+    ({ formula1, expected }) => {
+      const f = fixture();
+      f.sheet.dataValidations = [
+        {
+          id: "source",
+          type: "list",
+          allowBlank: true,
+          formula1,
+          range: { start: { row: 0, column: 1 }, end: { row: 2, column: 1 } },
+        },
+      ];
+      f.controller.openValidation();
+      const draft = createValidationDraft(f.controller.validationInitial.value, "1900", () => {
+        throw new Error("missing rule");
+      });
+      expect(draft.source).toBe(expected);
+      f.controller.applyValidation({ ...draft, inputMessage: "Updated" });
+      const edited = f.sheet.dataValidations.find((rule) => rule.range.start.row === 1);
+      expect(edited).toMatchObject({ formula1: expected, prompt: "Updated" });
+      expect(edited?.list).toBeUndefined();
+      undoWorkbookCommand(f.session);
+      expect(f.sheet.dataValidations).toHaveLength(1);
+      expect(f.sheet.dataValidations[0]?.formula1).toBe(formula1);
+    },
+  );
+
+  test("retains exact inline choices on a message edit and still accepts new choices", () => {
+    const f = fixture();
+    const list = ["=literal", " Space ", "East, West", "", '"Two"'];
+    f.sheet.dataValidations = [
+      { id: "source", type: "list", allowBlank: true, list, range: f.selection.range },
+    ];
+    f.controller.openValidation();
+    const draft = createValidationDraft(f.controller.validationInitial.value, "1900", () => {
+      throw new Error("missing rule");
+    });
+    f.controller.applyValidation({ ...draft, inputTitle: "Only the title" });
+    expect(f.sheet.dataValidations[0]?.list).toEqual(list);
+    f.controller.openValidation();
+    f.controller.applyValidation({ ...draft, source: "Yes, No" });
+    expect(f.sheet.dataValidations[0]?.list).toEqual(["Yes", "No"]);
+  });
+  test("keeps the reference bound on an imported interval", () => {
+    const f = fixture();
+    f.sheet.dataValidations = [
+      {
+        id: "qty",
+        type: "whole",
+        operator: "between",
+        allowBlank: true,
+        range: f.selection.range,
+        formula1: "1",
+        formula2: "$Z$4",
+      },
+    ];
+    f.controller.openValidation();
+    const draft = createValidationDraft(f.controller.validationInitial.value, "1900", () => {
+      throw new Error("missing rule");
+    });
+    expect(draft.minimum).toBe("1");
+    expect(draft.maximum).toBe("=$Z$4");
+    f.controller.applyValidation(
+      serializeValidationDraft({ ...draft, inputMessage: "Limit" }, "1900"),
+    );
+    expect(f.sheet.dataValidations[0]).toMatchObject({
+      prompt: "Limit",
+      formula1: "1",
+      formula2: "=$Z$4",
+    });
+  });
+
+  test("opens the dedicated dropdown dialog with the cell-relative list source", () => {
     const f = fixture({
       address: { row: 2, column: 1 },
       range: { start: { row: 2, column: 1 }, end: { row: 2, column: 1 } },
@@ -900,7 +982,7 @@ describe("useDataToolsController", () => {
     expect(f.controller.validationVisible.value).toBe(false);
     expect(f.controller.dropdownListInitial.value).toMatchObject({
       mode: "range",
-      source: "=D1:D2",
+      source: "=D3:D4",
       canApplyToMatching: true,
     });
   });
