@@ -35,6 +35,7 @@ const issueLabels: Readonly<Record<string, MessageKey>> = {
   "drawing-or-media": "xlsx.report.issues.drawingOrMedia",
   "external-content": "xlsx.report.issues.externalContent",
   "chart-cache-normalized": "xlsx.report.issues.chartCacheNormalized",
+  "formula-definition-omitted": "xlsx.report.issues.formulaDefinitionOmitted",
   "formula-cache-discarded": "xlsx.report.issues.formulaCacheDiscarded",
   "formula-not-calculated": "xlsx.report.issues.formulaNotCalculated",
   "filter-omitted": "xlsx.report.issues.filterOmitted",

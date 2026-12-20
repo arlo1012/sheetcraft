@@ -861,6 +861,8 @@ export const zhCN = {
         dateNormalized: "日期值将被规范化",
         cellValueOmitted: "单元格值无法保留",
         featureOmitted: "部分工作簿功能无法保留",
+        formulaDefinitionOmitted:
+          "部分模拟运算表或固定数组公式仅保留文件中已有的结果。缺少结果的单元格为空，更改输入后不会重算。",
         worksheetExtensionOmitted: "部分工作表扩展及其关联无法保留",
       },
     },

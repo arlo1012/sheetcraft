@@ -483,7 +483,11 @@ export async function decodeWithNativeXlsx(
         const upperAddress = cell.address.toUpperCase();
         const issueLocation = `${sourceSheet.name}!${upperAddress}`;
         if (cell.omittedFormula)
-          addWarning(report, "feature-omitted", `${issueLocation}.formula.${cell.omittedFormula}`);
+          addWarning(
+            report,
+            "formula-definition-omitted",
+            `${issueLocation}.formula.${cell.omittedFormula}`,
+          );
         let content: CellContent | undefined;
         if (cell.valueMetadataIndex !== undefined) {
           const entry = nativeCharts.cellImages.byValueMetadataIndex.get(cell.valueMetadataIndex);

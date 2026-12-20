@@ -133,7 +133,7 @@ export function useWorkbookFileActions(options: {
     if (busy.value || persistence.loading.value || confirmation.value || !flushEdits()) return;
     try {
       const workbook = options.getWorkbook();
-      const sourceWarnings = persistence.getLocalMetadata(workbook)?.xlsxWorksheetExtensionLoss;
+      const sourceWarnings = persistence.getLocalMetadata(workbook);
       if (options.assetStore) await downloadWorkbookBundle(workbook, options.assetStore);
       else downloadWorkbookJson(workbook);
       feedback.value = {

@@ -897,6 +897,8 @@ export const enUS = {
         dateNormalized: "Date values will be normalized",
         cellValueOmitted: "Cell values cannot be retained",
         featureOmitted: "Workbook features cannot be retained",
+        formulaDefinitionOmitted:
+          "Some data tables or fixed arrays keep only their saved values. Cells without a saved value stay blank. Changing inputs will not recalculate these results.",
         worksheetExtensionOmitted: "Worksheet extensions and their associations cannot be retained",
       },
     },

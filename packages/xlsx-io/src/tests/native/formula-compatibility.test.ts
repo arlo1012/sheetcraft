@@ -133,7 +133,7 @@ describe("native formula compatibility evidence", () => {
         '<v>30</v></c><c r="E2"><v>50</v></c></row>',
     );
     expect(decoded.report.issues).toContainEqual({
-      code: "feature-omitted",
+      code: "formula-definition-omitted",
       severity: "warning",
       count: 1,
       locations: ["Local!D2.formula.dataTable"],
@@ -156,7 +156,7 @@ describe("native formula compatibility evidence", () => {
         '<c r="B1"><v>0</v></c><c r="C1"><f>2+3</f></c></row>',
     );
     expect(decoded.report.issues).toContainEqual({
-      code: "feature-omitted",
+      code: "formula-definition-omitted",
       severity: "warning",
       count: 1,
       locations: ["Local!A1.formula.dataTable"],
@@ -180,7 +180,7 @@ describe("native formula compatibility evidence", () => {
         '</row><row r="2"><c r="H2"><v>6</v></c></row>',
     );
     expect(decoded.report.issues).toContainEqual({
-      code: "feature-omitted",
+      code: "formula-definition-omitted",
       severity: "warning",
       count: 3,
       locations: [

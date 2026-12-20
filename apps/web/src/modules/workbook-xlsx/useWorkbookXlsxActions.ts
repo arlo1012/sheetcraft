@@ -17,6 +17,7 @@ import type { useWorkbookPersistence } from "../workbook-persistence/useWorkbook
 import {
   isWorkbookStoreConflict,
   readWorkbookLocalMetadata,
+  xlsxSourceWarnings,
   type WorkbookLocalMetadata,
 } from "../workbook-persistence/workbookStore";
 import { prepareXlsxImages, assertXlsxPictureGeometrySupport } from "./prepareXlsxImages";
@@ -367,15 +368,20 @@ export function useWorkbookXlsxActions(options: {
       }
       const workbook = deserializeWorkbook(response.snapshot);
       const images = await prepareImportedXlsxImages(workbook, response.images, controller.signal);
-      const extensionLoss = response.report.issues.find(
-        (issue) => issue.severity === "warning" && issue.code === "worksheet-extension-omitted",
+      const sourceWarnings = Object.fromEntries(
+        xlsxSourceWarnings.map(([key, code]) => [
+          key,
+          response.report.issues.find(
+            (issue) => issue.severity === "warning" && issue.code === code,
+          ),
+        ]),
       );
       const pending = {
         workbook,
         images,
         workbookAtStart,
         revisionAtStart,
-        localMetadata: readWorkbookLocalMetadata({ xlsxWorksheetExtensionLoss: extensionLoss }),
+        localMetadata: readWorkbookLocalMetadata(sourceWarnings),
       } satisfies PendingImport;
       assertCurrentImport(pending);
       pendingImport.value = pending;
@@ -433,10 +439,13 @@ export function useWorkbookXlsxActions(options: {
     if (!prepare()) return;
     const workbook = options.getWorkbook();
     const snapshot: WorkbookSnapshot = serializeWorkbook(workbook);
-    const extensionLoss =
-      options.persistence.getLocalMetadata(workbook)?.xlsxWorksheetExtensionLoss;
+    const origin = options.persistence.getLocalMetadata(workbook);
+    const sourceWarnings = xlsxSourceWarnings.flatMap(([key, code]) => {
+      const loss = origin?.[key];
+      return loss ? [{ ...loss, code, severity: "warning" as const }] : [];
+    });
     const requestId = `xlsx-export-${++requestNumber}`;
-    const filename = `workbook${password ? "-encrypted" : ""}${extensionLoss ? "-copy" : ""}.xlsx`;
+    const filename = `workbook${password ? "-encrypted" : ""}${sourceWarnings.length ? "-copy" : ""}.xlsx`;
     startOperation();
     const controller = new AbortController();
     abortController = controller;
@@ -481,13 +490,8 @@ export function useWorkbookXlsxActions(options: {
       );
       clearTimeout(timeout);
       if (disposed || response.type !== "encode") return;
-      report.value = extensionLoss
-        ? {
-            issues: [
-              ...response.report.issues,
-              { code: "worksheet-extension-omitted", severity: "warning", ...extensionLoss },
-            ],
-          }
+      report.value = sourceWarnings.length
+        ? { issues: [...response.report.issues, ...sourceWarnings] }
         : response.report;
       if (hasBlockingIssue(response.report)) {
         if (

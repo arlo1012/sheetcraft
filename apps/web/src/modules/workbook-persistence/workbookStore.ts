@@ -1,22 +1,27 @@
 import type { WorkbookSnapshot } from "@sheetcraft/core/serialization";
 
-/** Advisory local provenance. It never grants permission or proves native fidelity. */
-export type WorkbookLocalMetadata = Readonly<{
-  xlsxWorksheetExtensionLoss: Readonly<{ count: number; locations: readonly string[] }>;
-}>;
+/** Only these source warnings can survive a local save. They confer no trust. */
+export const xlsxSourceWarnings = [
+  ["xlsxWorksheetExtensionLoss", "worksheet-extension-omitted"],
+  ["xlsxFormulaDefinitionLoss", "formula-definition-omitted"],
+] as const;
+type LossKey = (typeof xlsxSourceWarnings)[number][0];
+type SourceLoss = Readonly<{ count: number; locations: readonly string[] }>;
+export type WorkbookLocalMetadata = Readonly<Partial<Record<LossKey, SourceLoss>>>;
 
 const MAX_LOSS_LOCATIONS = 10;
 const MAX_LOSS_LOCATION_LENGTH = 768;
 
 export function readWorkbookLocalMetadata(value: unknown): WorkbookLocalMetadata | undefined {
-  if (!value || typeof value !== "object" || !Object.hasOwn(value, "xlsxWorksheetExtensionLoss"))
-    return undefined;
-  const loss = (value as { xlsxWorksheetExtensionLoss?: unknown }).xlsxWorksheetExtensionLoss;
-  if (!loss || typeof loss !== "object" || !Object.hasOwn(loss, "count")) return undefined;
-  const { count, locations } = loss as { count?: unknown; locations?: unknown };
-  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 1) return undefined;
-  return {
-    xlsxWorksheetExtensionLoss: {
+  if (!value || typeof value !== "object") return undefined;
+  const result: Partial<Record<LossKey, SourceLoss>> = {};
+  for (const [key] of xlsxSourceWarnings) {
+    if (!Object.hasOwn(value, key)) continue;
+    const loss = (value as Record<LossKey, unknown>)[key];
+    if (!loss || typeof loss !== "object" || !Object.hasOwn(loss, "count")) continue;
+    const { count, locations } = loss as { count?: unknown; locations?: unknown };
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 1) continue;
+    result[key] = {
       count,
       locations: Array.isArray(locations)
         ? locations
@@ -25,8 +30,9 @@ export function readWorkbookLocalMetadata(value: unknown): WorkbookLocalMetadata
               typeof location === "string" ? [location.slice(0, MAX_LOSS_LOCATION_LENGTH)] : [],
             )
         : [],
-    },
-  };
+    };
+  }
+  return Object.keys(result).length ? result : undefined;
 }
 
 export type PersistedWorkbook = {

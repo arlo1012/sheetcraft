@@ -49,9 +49,18 @@ const worksheetLoss = {
   count: 2,
   locations: ["Data.extLst[urn:vendor:layout]"],
 };
-const xlsxOrigin = { xlsxWorksheetExtensionLoss: { count: 2, locations: worksheetLoss.locations } };
+const formulaLoss = {
+  code: "formula-definition-omitted",
+  severity: "warning" as const,
+  count: 2,
+  locations: ["WhatIf!H1.formula.legacyArray", "WhatIf!D2.formula.dataTable"],
+};
+const xlsxOrigin = {
+  xlsxWorksheetExtensionLoss: { count: 2, locations: worksheetLoss.locations },
+  xlsxFormulaDefinitionLoss: { count: 2, locations: formulaLoss.locations },
+};
 
-function workerWithWorksheetLoss() {
+function workerWithSourceLoss(issues = [worksheetLoss, formulaLoss]) {
   const snapshot = serializeWorkbook(createWorkbook({ id: "source", sheetId: "data" }));
   const worker = createWorkerFactory((request, port) =>
     response(
@@ -62,7 +71,7 @@ function workerWithWorksheetLoss() {
             ok: true,
             type: "decode",
             snapshot,
-            report: { issues: [worksheetLoss] },
+            report: { issues },
           }
         : {
             id: request.id,
@@ -76,11 +85,32 @@ function workerWithWorksheetLoss() {
   return { snapshot, worker };
 }
 
-describe("local XLSX worksheet-extension origin", () => {
+describe("local XLSX source warnings", () => {
+  test("keeps a formula loss visible after reload even without worksheet extensions", async () => {
+    installDatabase();
+    const { worker } = workerWithSourceLoss([formulaLoss]);
+    const opened = await mountPersistentActions(worker);
+    try {
+      await opened.actions.importXlsx(file());
+      await opened.actions.confirm();
+      await opened.persistence.reload();
+      expect(opened.persistence.getLocalMetadata(opened.getWorkbook())).toEqual({
+        xlsxFormulaDefinitionLoss: xlsxOrigin.xlsxFormulaDefinitionLoss,
+      });
+      await opened.actions.exportXlsx();
+      expect(opened.download).not.toHaveBeenCalled();
+      expect(opened.actions.report.value).toEqual({ issues: [formulaLoss] });
+      opened.actions.cancel();
+      expect(opened.download).not.toHaveBeenCalled();
+    } finally {
+      opened.scope.stop();
+      vi.unstubAllGlobals();
+    }
+  });
   test("survives auto-save and refresh, follows restored versions and never follows another document with the same ID", async () => {
     const database = installDatabase();
     const now = vi.spyOn(Date, "now").mockReturnValue(10);
-    const { snapshot, worker } = workerWithWorksheetLoss();
+    const { snapshot, worker } = workerWithSourceLoss();
     const opened = await mountPersistentActions(worker);
     let fresh: Awaited<ReturnType<typeof mountPersistentActions>> | undefined;
     try {
@@ -104,7 +134,7 @@ describe("local XLSX worksheet-extension origin", () => {
       fresh = await mountPersistentActions(worker);
       await fresh.actions.exportXlsx();
       expect(fresh.actions.confirmation.value).toBe("export");
-      expect(fresh.actions.report.value).toEqual({ issues: [worksheetLoss] });
+      expect(fresh.actions.report.value).toEqual({ issues: [worksheetLoss, formulaLoss] });
       expect(fresh.download).not.toHaveBeenCalled();
       await fresh.actions.confirm();
       expect(fresh.download).toHaveBeenLastCalledWith(new Uint8Array([1, 2]), "workbook-copy.xlsx");
@@ -125,7 +155,7 @@ describe("local XLSX worksheet-extension origin", () => {
       expect(serializeWorkbook(fresh.getWorkbook())).toEqual(saved?.snapshot);
       expect((await fresh.store.load())?.localMetadata).toEqual(xlsxOrigin);
       await fresh.actions.exportXlsx();
-      expect(fresh.actions.report.value).toEqual({ issues: [worksheetLoss] });
+      expect(fresh.actions.report.value).toEqual({ issues: [worksheetLoss, formulaLoss] });
       expect(fresh.actions.confirmation.value).toBe("export");
       fresh.actions.cancel();
       await expect(fresh.persistence.resetDocument()).resolves.toBe(true);
@@ -139,7 +169,7 @@ describe("local XLSX worksheet-extension origin", () => {
   });
 
   test("keeps an older origin when a replacement transaction fails and bounds metadata at read", async () => {
-    const { worker } = workerWithWorksheetLoss();
+    const { worker } = workerWithSourceLoss();
     const database = installDatabase();
     const opened = await mountPersistentActions(worker);
     try {

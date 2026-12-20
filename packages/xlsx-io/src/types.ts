@@ -16,6 +16,7 @@ export type XlsxCompatibilityCode =
   | "external-content"
   | "chart-cache-normalized"
   | "formula-cache-discarded"
+  | "formula-definition-omitted"
   | "formula-not-calculated"
   | "filter-omitted"
   | "filter-table-normalized"
