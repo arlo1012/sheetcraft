@@ -528,6 +528,27 @@ describe("sheet filter commands", () => {
     ]);
   });
 
+  test.each(["removed", ""])(
+    "refuses to redirect a missing table %j to the sheet filter",
+    (tableId) => {
+      const { workbook } = createTestWorkbookSession();
+      const sheet = getActiveSheet(workbook);
+      const range = { start: { row: 0, column: 0 }, end: { row: 2, column: 0 } };
+      const original = { range, columns: [{ column: 0, allowedValues: [] }] };
+      sheet.filter = structuredClone(original);
+      for (const filter of [null, { range, columns: [] }]) {
+        const result = tryApplyWorkbookCommand(workbook, {
+          type: "setSheetFilter",
+          sheetId: sheet.id,
+          tableId,
+          filter,
+        });
+        expect(result).toMatchObject({ ok: false, error: { code: "invalid_command_payload" } });
+        expect(sheet.filter).toEqual(original);
+      }
+    },
+  );
+
   test("rejects malformed filter payloads atomically without treating them as clears", () => {
     const session = createTestWorkbookSession();
     const sheet = getActiveSheet(session.workbook);

@@ -443,15 +443,18 @@ export function applySetSheetFilterCommand(
   const filter = validateCommandPayload("filter", command.filter, () =>
     normalizeSheetFilterForSheet(cloned, sheet.mergedCells),
   );
-  const tableIndex = command.tableId
-    ? (sheet.tables ?? []).findIndex((table) => table.id === command.tableId)
-    : (sheet.tables ?? []).findIndex(
-        (table) =>
-          table.range.start.row === filter?.range.start.row &&
-          table.range.end.row - (table.totalRow ? 1 : 0) === filter?.range.end.row &&
-          table.range.start.column === filter?.range.start.column &&
-          table.range.end.column === filter?.range.end.column,
-      );
+  const tableIndex =
+    command.tableId !== undefined
+      ? (sheet.tables ?? []).findIndex((table) => table.id === command.tableId)
+      : (sheet.tables ?? []).findIndex(
+          (table) =>
+            table.range.start.row === filter?.range.start.row &&
+            table.range.end.row - (table.totalRow ? 1 : 0) === filter?.range.end.row &&
+            table.range.start.column === filter?.range.start.column &&
+            table.range.end.column === filter?.range.end.column,
+        );
+  if (command.tableId !== undefined && tableIndex < 0)
+    throw invalidCommandPayload("tableId", command.tableId, "Table does not exist.");
   if (tableIndex >= 0) {
     const table = sheet.tables![tableIndex]!;
     if (
