@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { createBatchSetCellContentsCommand } from "../../../commands/values.js";
 import { assertFillDataValidation } from "../../../commands/fill-validation.js";
 import { DataFillError } from "../../../commands/fill-common.js";
@@ -29,6 +29,42 @@ describe("fill data validation", () => {
       expect.objectContaining({ reason: "validation" }),
     );
     expect(getCellContent(sheet, address(0, 0))).toBeNull();
+  });
+
+  test("checks literal lists and fixed numeric bounds without copying sheet cells", () => {
+    const { workbook } = createTestWorkbookSession();
+    const sheet = getActiveSheet(workbook);
+    const sheetId = sheet.id;
+    sheet.dataValidations = [
+      {
+        id: "status",
+        range: { start: address(0, 0), end: address(0, 0) },
+        type: "list",
+        list: ["open"],
+        allowBlank: false,
+      },
+      {
+        id: "score",
+        range: { start: address(0, 1), end: address(0, 1) },
+        type: "whole",
+        operator: "between",
+        formula1: "1",
+        formula2: "10",
+        allowBlank: false,
+      },
+    ];
+    const reads = vi.spyOn(sheet.cells, Symbol.iterator);
+    const validate = (score: number) =>
+      assertFillDataValidation(
+        workbook,
+        createBatchSetCellContentsCommand([
+          { sheetId, address: address(0, 0), content: literal("open") },
+          { sheetId, address: address(0, 1), content: literal(score) },
+        ]),
+      );
+    expect(() => validate(5)).not.toThrow();
+    expect(() => validate(11)).toThrow(/validation/);
+    expect(reads).not.toHaveBeenCalled();
   });
 
   test("accepts a numeric value inside a stopping numeric validation", () => {

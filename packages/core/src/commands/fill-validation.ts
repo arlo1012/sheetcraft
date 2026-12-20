@@ -9,6 +9,7 @@ import {
   createWorkbookEvaluator,
   type CellValue,
   type Sheet,
+  type SheetDataValidation,
   type Workbook,
 } from "../workbook.js";
 import { isFormulaError, type CellContent } from "../formula/types.js";
@@ -43,6 +44,19 @@ function createValidationShadow(workbook: Workbook, command: SetCellContentsComm
   return { ...workbook, sheets };
 }
 
+/** Literal lists and numeric limits can be checked without reading other cells. */
+export function validationReadsCells(
+  rule: SheetDataValidation,
+  content: CellContent | null,
+): boolean {
+  if (content?.kind === "formula" || rule.type === "custom") return true;
+  if (rule.type === "list") return !rule.list && Boolean(rule.formula1);
+  return (
+    (rule.formula1 !== undefined && !Number.isFinite(Number(rule.formula1))) ||
+    (rule.formula2 !== undefined && !Number.isFinite(Number(rule.formula2)))
+  );
+}
+
 function simpleValue(content: CellContent | null): CellValue | undefined {
   if (content === null) return null;
   return content.kind === "literal" ? content.value : undefined;
@@ -65,10 +79,10 @@ export function assertFillDataValidation(
     );
   });
   if (!hasEnabledRule) return;
-  const shadow = createValidationShadow(workbook, command);
+  let shadow: Workbook | undefined;
   const evaluators = new Map<string, ReturnType<typeof createWorkbookEvaluator>>();
   for (const change of command.changes) {
-    const sheet = shadow.sheets.get(change.sheetId);
+    const sheet = workbook.sheets.get(change.sheetId);
     if (!sheet) throw new DataFillError("validation", "The fill target sheet no longer exists.");
     const content = change.content;
     for (const rule of getCellDataValidations(sheet, change.address)) {
@@ -85,25 +99,25 @@ export function assertFillDataValidation(
       const value = simpleValue(content);
       if (content?.kind === "error" || content?.kind === "image")
         throw new DataFillError("validation", "The fill result violates data validation.");
+      const view = validationReadsCells(rule, content)
+        ? (shadow ??= createValidationShadow(workbook, command))
+        : workbook;
       if (content?.kind === "formula") {
         const evaluator =
-          evaluators.get(change.sheetId) ?? createWorkbookEvaluator(shadow, change.sheetId);
+          evaluators.get(change.sheetId) ?? createWorkbookEvaluator(view, change.sheetId);
         evaluators.set(change.sheetId, evaluator);
         if (isFormulaError(evaluator.getComputedValue(change.address)))
           throw new DataFillError("validation", "The fill result violates data validation.");
       }
+      const context = {
+        workbook: view,
+        sheet: view.sheets.get(change.sheetId)!,
+        address: change.address,
+      };
       const result =
         rule.type === "custom" || value === undefined
-          ? validateCellContentDataValidation(rule, content, {
-              workbook: shadow,
-              sheet,
-              address: change.address,
-            })
-          : validateCellDataValidation(rule, value, {
-              workbook: shadow,
-              sheet,
-              address: change.address,
-            });
+          ? validateCellContentDataValidation(rule, content, context)
+          : validateCellDataValidation(rule, value, context);
       if (!result.valid)
         throw new DataFillError("validation", "The fill result violates data validation.");
     }
