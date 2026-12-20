@@ -175,6 +175,20 @@ test("deduplicates repeated confirmation, repeated imports, and bundled aliases"
   expect(await f.assetStore.get(f.shared.id)).toBe(f.shared);
 });
 
+test("does not reuse an unreadable local record even when its bytes match the import", async () => {
+  const f = await setupImport();
+  const damaged = { ...f.shared, width: 0 };
+  await f.assetStore.put(damaged);
+  await f.actions.importJson(f.file);
+  await f.actions.confirm();
+  expect(f.actions.feedback.value).toEqual({ key: "persistence.importNotSaved", error: true });
+  expect(f.stage).not.toHaveBeenCalled();
+  expect(f.replace).not.toHaveBeenCalled();
+  expect(f.workbookId()).toBe("original");
+  expect(await f.assetStore.get(f.shared.id)).toBe(damaged);
+  expect(await f.assetStore.get(f.newId)).toBeUndefined();
+});
+
 test("image storage quota failure keeps the active document and history", async () => {
   const f = await setupImport();
   f.stage.mockRejectedValueOnce(new DOMException("Image quota", "QuotaExceededError"));

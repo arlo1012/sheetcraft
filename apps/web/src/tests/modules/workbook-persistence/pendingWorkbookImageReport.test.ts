@@ -109,13 +109,23 @@ test("distinguishes invalid image bytes from missing and unreadable storage reco
   const missingId = `image-${"e".repeat(64)}`;
   const failedReadId = `image-${"f".repeat(64)}`;
   const unreadableBlobId = `image-${"0".repeat(64)}`;
-  const pendingIds = [sharedId, corruptId, mismatchedId, missingId, failedReadId, unreadableBlobId];
+  const invalidSizeId = `image-${"1".repeat(64)}`;
+  const pendingIds = [
+    sharedId,
+    corruptId,
+    mismatchedId,
+    missingId,
+    failedReadId,
+    unreadableBlobId,
+    invalidSizeId,
+  ];
   const assets = await stageAssets(...pendingIds);
   const valid = (await assets.get(sharedId))!;
   const corrupt = { ...valid, id: corruptId, blob: new Blob([privateText]) };
   const unreadableBlob = new Blob([actualPng], { type: "image/png" });
   vi.spyOn(unreadableBlob, "arrayBuffer").mockRejectedValue(new DOMException(privateText));
   await assets.put(corrupt);
+  await assets.put({ ...valid, id: invalidSizeId, width: 0 });
   await assets.put({ ...valid, id: unreadableBlobId, blob: unreadableBlob });
   const get = assets.get.bind(assets);
   vi.spyOn(assets, "get").mockImplementation((id) => {
@@ -137,6 +147,7 @@ test("distinguishes invalid image bytes from missing and unreadable storage reco
     { id: missingId, bytes: "missing", references: [] },
     { id: failedReadId, bytes: "unavailable", references: [] },
     { id: unreadableBlobId, bytes: "unavailable", references: [] },
+    { id: invalidSizeId, bytes: "invalid", references: [] },
   ]);
   expect(JSON.stringify(report)).not.toContain(privateText);
   expect(await get(corruptId)).toEqual(corrupt);

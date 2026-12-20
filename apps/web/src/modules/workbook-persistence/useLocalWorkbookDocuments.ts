@@ -3,7 +3,7 @@ import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/seriali
 import { createWorkbook, type Workbook } from "@sheetcraft/core/workbook";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
-import { readEncodedImageSource } from "../image-assets/readEncodedImageSource";
+import { readStoredImageSource } from "../image-assets/readEncodedImageSource";
 import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls";
 import { assertWorkbookShapeSupport } from "../sheet-drawings/shape-document-support";
 import { assertWorkbookPictureSupport } from "../sheet-images/picture-document-support";
@@ -115,9 +115,8 @@ export function useLocalWorkbookDocuments(options: {
       if (verified.has(id)) continue;
       const asset = await options.assetStore?.get(id);
       if (!asset) throw new DirectoryActionError("missing-image");
-      if (asset.id !== id) throw new DirectoryActionError("invalid-image");
       try {
-        await readEncodedImageSource(asset.blob);
+        await readStoredImageSource(id, asset);
       } catch {
         throw new DirectoryActionError("invalid-image");
       }

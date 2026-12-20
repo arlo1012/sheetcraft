@@ -1,4 +1,5 @@
 import type { ImageAsset, ImageAssetStore } from "./imageAssetStore";
+import { assertStoredImageAsset, ImageAssetError } from "./imageAssetValidation";
 
 export class ImageAssetBatchError extends Error {
   constructor(
@@ -36,7 +37,8 @@ async function commitImageAssetBatch(
       for (const asset of assets) {
         const existing = unique.get(asset.id) ?? (await store.get(asset.id));
         signal?.throwIfAborted();
-        if (existing) {
+        if (existing !== undefined) {
+          assertStoredImageAsset(asset.id, existing);
           if (!(await sameBytes(existing.blob, asset.blob)))
             throw new ImageAssetBatchError("invalid");
         } else pending.push(asset);
@@ -50,6 +52,7 @@ async function commitImageAssetBatch(
   } catch (cause) {
     signal?.throwIfAborted();
     if (cause instanceof ImageAssetBatchError) throw cause;
+    if (cause instanceof ImageAssetError) throw new ImageAssetBatchError("invalid", { cause });
     throw new ImageAssetBatchError("storage", { cause });
   }
 }

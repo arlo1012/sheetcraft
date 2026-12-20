@@ -10,6 +10,7 @@ import { createIndexedDbLocalWorkbookDirectory } from "../../../../modules/workb
 import { useLocalWorkbookDocuments } from "../../../../modules/workbook-persistence/useLocalWorkbookDocuments";
 import type { useWorkbookPersistence } from "../../../../modules/workbook-persistence/useWorkbookPersistence";
 import { WorkbookStoreError } from "../../../../modules/workbook-persistence/workbookStore";
+import { actualPng } from "../../image-assets/image-header-fixtures";
 import { installLocalDirectoryDatabase } from "./fixture";
 
 const localMetadata = { xlsxWorksheetExtensionLoss: { count: 1, locations: ["Data extLst"] } };
@@ -102,7 +103,10 @@ test("opens a template as an independent working workbook with the same assets a
   }
 });
 
-test("keeps the current workbook when the candidate contains unreadable image bytes", async () => {
+test.each([
+  { damage: "unreadable bytes", height: 1, blob: new Blob(["damaged bytes"]) },
+  { damage: "invalid dimensions", height: 0, blob: new Blob([actualPng]) },
+])("keeps the current workbook when a candidate picture has $damage", async ({ height, blob }) => {
   const f = fixture();
   const scope = effectScope();
   const files = scope.run(() => useLocalWorkbookDocuments(f.options))!;
@@ -116,9 +120,9 @@ test("keeps the current workbook when the candidate contains unreadable image by
     await f.assetStore.put({
       id: "unreadable",
       width: 1,
-      height: 1,
+      height,
       mimeType: "image/png",
-      blob: new Blob(["damaged bytes"]),
+      blob,
     });
     const template = await f.directory.create("Damaged template", "template", {
       snapshot: serializeWorkbook(candidate),

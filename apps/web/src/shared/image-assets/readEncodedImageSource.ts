@@ -1,6 +1,7 @@
 import { inspectEncodedImageHeader } from "./inspectEncodedImageHeader";
 import { inspectSvgImageSource } from "./inspectSvgImageSource";
-import { ImageAssetError, MAX_IMAGE_BYTES } from "./imageAssetValidation";
+import type { ImageAsset } from "./imageAssetStore";
+import { assertStoredImageAsset, ImageAssetError, MAX_IMAGE_BYTES } from "./imageAssetValidation";
 
 function isXmlSource(bytes: Uint8Array): boolean {
   // Detection uses content, never a filename or an untrusted MIME declaration.
@@ -11,6 +12,11 @@ function isXmlSource(bytes: Uint8Array): boolean {
     (bytes[0] === 0xff && bytes[1] === 0xfe) ||
     (bytes[0] === 0xfe && bytes[1] === 0xff)
   );
+}
+
+export function readStoredImageSource(id: string, asset: ImageAsset) {
+  assertStoredImageAsset(id, asset);
+  return readEncodedImageSource(asset.blob);
 }
 
 /** Validate the actual source before exposing it to any pixel decoder. */

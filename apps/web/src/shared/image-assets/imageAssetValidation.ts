@@ -1,3 +1,5 @@
+import type { ImageAsset } from "./imageAssetStore";
+
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 /** Product limits, not a guarantee of browser or aggregate animation memory use. */
 export const MAX_IMAGE_PIXELS = 32 * 1024 * 1024;
@@ -27,4 +29,10 @@ export function assertImagePixelBudget(width: number, height: number): ImageDime
   )
     throw new ImageAssetError("pixel-limit");
   return { width, height };
+}
+
+/** Stored dimensions must be safe to use, but may differ from the encoded orientation. */
+export function assertStoredImageAsset(id: string, asset: ImageAsset): void {
+  if (asset?.id !== id || !(asset.blob instanceof Blob)) throw new ImageAssetError("invalid-image");
+  assertImagePixelBudget(asset.width, asset.height);
 }

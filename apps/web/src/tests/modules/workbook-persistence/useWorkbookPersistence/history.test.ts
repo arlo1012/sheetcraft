@@ -146,7 +146,7 @@ describe("local version recovery", () => {
     f.wrapper.unmount();
   });
 
-  test("verifies historical image IDs and bytes before saving a draft or replacing it", async () => {
+  test("verifies stored picture records and bytes before saving a draft or replacing it", async () => {
     const { store, history, save } = historyStore();
     const picture = createWorkbookWithValue("previous");
     const image = framedPicture();
@@ -165,14 +165,18 @@ describe("local version recovery", () => {
       blob: new Blob([actualPng], { type: "image/png" }),
     };
     await assetStore.put(asset);
-    vi.spyOn(assetStore, "get")
-      .mockResolvedValueOnce({ ...asset, id: "other" })
-      .mockResolvedValueOnce({ ...asset, blob: new Blob(["broken"], { type: "image/png" }) });
+    const get = vi.spyOn(assetStore, "get");
     const f = mountPersistence({ store, assetStore, debounceMs: 60_000 });
     try {
       await f.persistence.ready;
       f.edit("keep this edit");
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (const damaged of [
+        { ...asset, id: "other" },
+        { ...asset, width: 0 },
+        { ...asset, width: 8192, height: 8192 },
+        { ...asset, blob: new Blob(["broken"], { type: "image/png" }) },
+      ]) {
+        get.mockResolvedValueOnce(damaged);
         expect(await f.persistence.history!.restore("previous")).toBe("missing-image");
         expect(history.restore).not.toHaveBeenCalled();
         expect(save).not.toHaveBeenCalled();

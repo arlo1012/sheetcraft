@@ -457,6 +457,21 @@ describe("useImageAssetUrls", () => {
     await reading;
     expect(create).not.toHaveBeenCalled();
   });
+  test("rejects a stored picture for a different ID before creating a display URL", async () => {
+    const create = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL: create, revokeObjectURL: vi.fn() });
+    const fixture = mount(ref(imageWorkbook("expected")), {
+      get: async () => asset("other"),
+      put: vi.fn(),
+    });
+    try {
+      await fixture.value.refresh();
+      expect(fixture.value.missing.value).toEqual(new Set(["expected"]));
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      fixture.unmount();
+    }
+  });
   test("marks rejected asset lookups as missing", async () => {
     const workbook = ref(imageWorkbook("broken"));
     vi.stubGlobal("URL", { createObjectURL: vi.fn(), revokeObjectURL: vi.fn() });

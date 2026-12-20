@@ -5,8 +5,7 @@ import { getDetailedPictureStyleAssetIds } from "@sheetcraft/core/picture-detail
 import { getShapeStyleAssetIds } from "@sheetcraft/core/shape-style";
 import { getShapeTextAssetIds } from "@sheetcraft/core/shape-text";
 import { collectShapeGroupAssetIds, isShapeGroupDrawing } from "@sheetcraft/core/shape-group";
-import { readEncodedImageSource } from "./readEncodedImageSource";
-import { assertImagePixelBudget } from "./imageAssetValidation";
+import { readStoredImageSource } from "./readEncodedImageSource";
 import type { ImageAsset, ImageAssetStore } from "./imageAssetStore";
 
 export function collectWorkbookImageAssetIds(workbook: Workbook): Set<string> {
@@ -69,8 +68,7 @@ export function useImageAssetUrls(
     const pending = (async () => {
       const asset = await store.get(id);
       if (!asset) return;
-      assertImagePixelBudget(asset.width, asset.height);
-      const source = await readEncodedImageSource(asset.blob);
+      const source = await readStoredImageSource(id, asset);
       return {
         ...asset,
         width: source.header.width,

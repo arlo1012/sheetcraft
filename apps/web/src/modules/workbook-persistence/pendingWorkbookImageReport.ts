@@ -1,7 +1,7 @@
 import { deserializeWorkbook } from "@sheetcraft/core/serialization";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { ImageAsset, ImageAssetStore } from "../image-assets/imageAssetStore";
-import { readEncodedImageSource } from "../image-assets/readEncodedImageSource";
+import { readStoredImageSource } from "../image-assets/readEncodedImageSource";
 import { ImageAssetError } from "../image-assets/imageAssetValidation";
 import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls";
 import type { LocalWorkbookDirectory } from "./localWorkbookDirectory";
@@ -151,13 +151,8 @@ export async function inspectPendingWorkbookImages(options: {
       marker.bytes = "missing";
       continue;
     }
-    if (asset?.id !== marker.id || !(asset.blob instanceof Blob)) {
-      marker.bytes = "invalid";
-      continue;
-    }
     try {
-      // Use the same bounded encoded-source check as local document opening.
-      await readEncodedImageSource(asset.blob);
+      await readStoredImageSource(marker.id, asset);
       marker.bytes = "present";
     } catch (cause) {
       if (cause instanceof ImageAssetError) marker.bytes = "invalid";
