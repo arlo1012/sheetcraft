@@ -1,4 +1,5 @@
 import { createWorkbook, getActiveSheet } from "@sheetcraft/core/workbook";
+import { validateCellDataValidation } from "@sheetcraft/core/data-validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate/browser";
 import { describe, expect, test } from "vitest";
 import { decodeXlsx, encodeXlsx } from "../../index.js";
@@ -29,6 +30,17 @@ async function importAlerts(attributes: string) {
 }
 
 describe("XLSX validation alert flags", () => {
+  test("enforces a two-bound interval when the file omits the default operator", async () => {
+    const rule = await importAlerts('showErrorMessage="1"');
+    const context = { address: range.start };
+    expect(validateCellDataValidation(rule, 11, context)).toEqual({
+      valid: false,
+      reason: "operator",
+    });
+    for (const value of [1, 5, 10])
+      expect(validateCellDataValidation(rule, value, context)).toEqual({ valid: true });
+    expect((await importAlerts('operator="notBetween"')).operator).toBe("notBetween");
+  });
   test.each([
     ["1", true],
     ["true", true],

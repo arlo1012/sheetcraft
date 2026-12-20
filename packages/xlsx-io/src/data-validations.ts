@@ -143,6 +143,10 @@ function readRule(element: Element, extended: boolean): ReadResult {
     : literalText;
   const formula1 = readChild("formula1", element.namespace, readFormula);
   const formula2 = readChild("formula2", element.namespace, readFormula);
+  // An omitted operator still enforces an interval in a two-bound native rule.
+  const comparison =
+    operator ??
+    (type !== "list" && type !== "custom" && formula1 && formula2 ? "between" : undefined);
   const list = type === "list" && formula1 !== undefined ? readInlineList(formula1) : undefined;
   if (
     extended &&
@@ -178,7 +182,7 @@ function readRule(element: Element, extended: boolean): ReadResult {
     result.values.push({
       range: normalizedRange(reference.target.range),
       type,
-      ...(operator ? { operator } : {}),
+      ...(comparison ? { operator: comparison } : {}),
       ...(list ? { list } : formula1 !== undefined ? { formula1 } : {}),
       ...(formula2 !== undefined ? { formula2 } : {}),
       allowBlank: asBoolean(allowBlank),
