@@ -81,7 +81,7 @@ test("requires confirmation, migrates a V1 index through a V2 reorder, and prese
   expect(palette.active.value).toBe(false);
   expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBeNull();
   await palette.install();
-  palette.selectScheme("signals");
+  await palette.selectScheme("signals");
   expect(palette.selectedScheme.value?.id).toBe("signals");
 
   remote.publish(v2);
@@ -92,7 +92,7 @@ test("requires confirmation, migrates a V1 index through a V2 reorder, and prese
   expect(palette.previous.value?.version).toBe("1.0.0");
   expect(palette.schemes.value.map(({ id }) => id)).toEqual(["signals", "boardroom", "chart"]);
   expect(palette.selectedScheme.value?.id).toBe("signals");
-  palette.selectScheme("chart");
+  await palette.selectScheme("chart");
   const saved = readPaletteStorage(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)!).snapshot!;
   expect(saved.preferences.v2).toEqual({ selectedId: "chart" });
   expect(readV1PaletteIndex(saved.preferences, v1.release.sha256)).toBe(1);
@@ -114,7 +114,7 @@ test("requires confirmation, migrates a V1 index through a V2 reorder, and prese
   await reopened.check();
   await reopened.install();
   expect(reopened.selectedScheme.value?.id).toBe("chart");
-  reopened.uninstall();
+  await reopened.uninstall();
   expect(reopened.installed.value).toBeUndefined();
   expect(reopened.active.value).toBe(false);
   expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBeNull();
@@ -130,7 +130,7 @@ test("retains the installed palette and its preferences across bad releases and 
   const palette = mountPalette(storage);
   await palette.check();
   await palette.install();
-  palette.selectScheme("signals");
+  await palette.selectScheme("signals");
   const saved = localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY);
   const malformed = await published(2, [
     signals,
@@ -163,12 +163,12 @@ test("retains the installed palette and its preferences across bad releases and 
   expect(palette.installed.value?.version).toBe("1.0.0");
   expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(saved);
   await palette.install();
-  palette.selectScheme("chart");
+  await palette.selectScheme("chart");
   const upgraded = localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY);
   storage.setItem.mockImplementation(() => {
     throw new DOMException("full", "QuotaExceededError");
   });
-  palette.selectScheme("boardroom");
+  await palette.selectScheme("boardroom");
   await palette.rollback();
   expect(palette.failed.value).toBe(true);
   expect(palette.installed.value?.version).toBe("2.0.0");
@@ -222,7 +222,7 @@ test("a late download cannot replace changes from another tab even before its st
       }),
   );
   const upgrade = second.install();
-  first.selectScheme("signals");
+  await first.selectScheme("signals");
   const saved = localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY);
   deliver(new Response(v2.source));
   await upgrade;
@@ -256,6 +256,37 @@ test("a late download cannot replace changes from another tab even before its st
   expect(remote.fetch).not.toHaveBeenCalled();
 });
 
+test.each(["install", "rollback", "select", "uninstall"] as const)(
+  "a concurrent palette change wins before the %s lock is granted",
+  async (action) => {
+    const remote = site();
+    const palette = mountPalette();
+    await palette.check();
+    await palette.install();
+    const original = localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)!;
+    remote.publish(v2);
+    await palette.check();
+    if (action !== "install") await palette.install();
+    const competing = action === "install" ? null : original;
+    const request = vi.fn(async (key: string, _options: LockOptions, commit: () => void) => {
+      if (competing === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, competing);
+      commit();
+    });
+    vi.stubGlobal("navigator", { locks: { request } });
+
+    if (action === "select") await palette.selectScheme("chart");
+    else await palette[action]();
+
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]![0]).toBe(OFFICE_PALETTE_STORAGE_KEY);
+    expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(competing);
+    expect(palette.issue.value).toBe("storage-changed");
+    expect(palette.active.value).toBe(false);
+    expect(palette.installed.value?.version).toBe(competing ? "1.0.0" : undefined);
+  },
+);
+
 test("damaged previous releases are isolated from the usable installed package", async () => {
   const saved = {
     storageVersion: 1,
@@ -277,7 +308,7 @@ test("damaged previous releases are isolated from the usable installed package",
     expect(palette.previous.value).toBeUndefined();
     expect(palette.selectedScheme.value?.id).toBe("chart");
     expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(raw);
-    palette.selectScheme("signals");
+    await palette.selectScheme("signals");
     expect(palette.issue.value).toBeUndefined();
     expect(palette.selectedScheme.value?.id).toBe("signals");
     expect(
@@ -297,7 +328,7 @@ test("clears a damaged installation only on explicit removal, then accepts a fre
   await palette.check();
   await palette.install();
   expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(saved);
-  palette.uninstall();
+  await palette.uninstall();
   expect(palette.issue.value).toBeUndefined();
   expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBeNull();
   await palette.check();
@@ -324,7 +355,7 @@ test("a future preference schema cannot be overwritten and a corrupt cached pack
     expect(oldReader.issue.value).toBe("incompatible-storage");
     await oldReader.check();
     await oldReader.install();
-    oldReader.uninstall();
+    await oldReader.uninstall();
     expect(oldReader.failed.value).toBe(true);
     expect(localStorage.getItem(OFFICE_PALETTE_STORAGE_KEY)).toBe(future);
   }

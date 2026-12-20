@@ -102,7 +102,7 @@ test("failed storage and cancelled upgrades keep the original scanner and dispos
   expect(original.stop).not.toHaveBeenCalled();
   expect(extension.installed.value).toEqual(release);
   localStorage.setItem("sheetcraft.word-proofreading.v1", "keep");
-  extension.uninstall();
+  await extension.uninstall();
   expect(localStorage.getItem("sheetcraft.word-proofreading.v1")).toBe("keep");
   expect(original.stop).toHaveBeenCalledOnce();
   expect(mountExtension().extension.installed.value).toBeUndefined();
@@ -235,12 +235,77 @@ test("a stale install or removal leaves the newer persisted release in place", a
   localStorage.setItem(storageKey, saved);
 
   await installer.install();
-  remover.uninstall();
+  await remover.uninstall();
   expect(start).not.toHaveBeenCalled();
   expect(installer.candidate.value).toBeUndefined();
   expect(installer.installed.value).toEqual(update);
   expect(remover.installed.value).toEqual(update);
   expect(localStorage.getItem(storageKey)).toBe(saved);
+});
+
+test.each(["install", "uninstall"] as const)(
+  "rechecks consent when a competing page commits before the %s lock is granted",
+  async (action) => {
+    localStorage.setItem(storageKey, JSON.stringify(release));
+    const { extension } = mountExtension();
+    const staged = scanner();
+    check.mockResolvedValueOnce(update);
+    start.mockResolvedValueOnce(staged);
+    if (action === "install") await extension.check();
+    const request = vi.fn(async (key: string, _options: LockOptions, commit: () => void) => {
+      if (action === "install") localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(update));
+      commit();
+    });
+    vi.stubGlobal("navigator", { locks: { request } });
+
+    await extension[action]();
+
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]![0]).toBe(storageKey);
+    expect(localStorage.getItem(storageKey)).toBe(
+      action === "install" ? null : JSON.stringify(update),
+    );
+    expect(extension.installed.value).toEqual(action === "install" ? undefined : update);
+    expect(extension.active.value).toBe(false);
+    expect(staged.stop).toHaveBeenCalledTimes(action === "install" ? 1 : 0);
+  },
+);
+
+test("cancelling a queued install retires its staged worker without writing consent", async () => {
+  const { extension } = mountExtension();
+  const staged = scanner();
+  const grant = deferred<void>();
+  const request = vi.fn(async (_key: string, _options: LockOptions, commit: () => void) => {
+    await grant.promise;
+    commit();
+  });
+  vi.stubGlobal("navigator", { locks: { request } });
+  check.mockResolvedValueOnce(release);
+  start.mockResolvedValueOnce(staged);
+  await extension.check();
+  const pending = extension.install();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(localStorage.getItem(storageKey)).toBeNull();
+  extension.cancel();
+  expect(request.mock.calls[0]![1].signal?.aborted).toBe(true);
+  grant.resolve();
+  await pending;
+  expect(staged.stop).toHaveBeenCalledOnce();
+  expect(extension.active.value).toBe(false);
+  expect(extension.failed.value).toBe(false);
+  expect(localStorage.getItem(storageKey)).toBeNull();
+});
+
+test("a denied lock never retries an unguarded write", async () => {
+  localStorage.setItem(storageKey, JSON.stringify(release));
+  const { extension } = mountExtension();
+  const request = vi.fn().mockRejectedValue(new DOMException("denied", "SecurityError"));
+  vi.stubGlobal("navigator", { locks: { request } });
+  await extension.uninstall();
+  expect(extension.failed.value).toBe(true);
+  expect(extension.installed.value).toEqual(release);
+  expect(localStorage.getItem(storageKey)).toBe(JSON.stringify(release));
 });
 
 test("can check without storage but never starts a worker it cannot install", async () => {

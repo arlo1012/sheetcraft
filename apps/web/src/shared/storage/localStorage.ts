@@ -6,3 +6,20 @@ export function getLocalStorage(): Storage | undefined {
     return undefined;
   }
 }
+
+// Each participating tab must compare its expected record and write inside
+// this short callback. Never hold the lock during a download or worker startup.
+export async function withLocalStorageLock(
+  key: string,
+  signal: AbortSignal | undefined,
+  commit: () => void,
+) {
+  const locks = globalThis.navigator?.locks;
+  const apply = () => {
+    signal?.throwIfAborted();
+    commit();
+  };
+  // An older browser can still recheck the record. A rejected lock is a failure.
+  if (!locks) return apply();
+  await locks.request(key, signal ? { signal } : {}, apply);
+}

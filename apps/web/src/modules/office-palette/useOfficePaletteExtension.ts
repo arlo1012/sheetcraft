@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef } from "vue";
-import { getLocalStorage } from "../../shared/storage/localStorage";
+import { getLocalStorage, withLocalStorageLock } from "../../shared/storage/localStorage";
 import {
   checkOfficePaletteRelease,
   downloadOfficePalette,
@@ -66,14 +66,20 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
     return storage;
   }
 
-  function persist(next: PaletteSnapshot, schemes: readonly OfficePaletteScheme[]) {
-    const target = checkStorage();
-    if (state.value.issue === "corrupt-storage" || state.value.issue === "incompatible-storage")
-      throw new Error("invalid-storage");
-    const raw = JSON.stringify(next);
-    target.setItem(OFFICE_PALETTE_STORAGE_KEY, raw);
-    stored = raw;
-    state.value = { snapshot: next, schemes };
+  function persist(
+    signal: AbortSignal,
+    next: PaletteSnapshot,
+    schemes: readonly OfficePaletteScheme[],
+  ) {
+    return withLocalStorageLock(OFFICE_PALETTE_STORAGE_KEY, signal, () => {
+      const target = checkStorage();
+      if (state.value.issue === "corrupt-storage" || state.value.issue === "incompatible-storage")
+        throw new Error("invalid-storage");
+      const raw = JSON.stringify(next);
+      target.setItem(OFFICE_PALETTE_STORAGE_KEY, raw);
+      stored = raw;
+      state.value = { snapshot: next, schemes };
+    });
   }
 
   function cancel() {
@@ -92,16 +98,15 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
   function uninstall() {
     if (disposed) return;
     cancel();
-    try {
-      const target = checkStorage();
-      if (state.value.issue === "incompatible-storage") throw new Error("incompatible-storage");
-      target.removeItem(OFFICE_PALETTE_STORAGE_KEY);
-      stored = null;
-      storageChanged.value = false;
-      state.value = {};
-    } catch {
-      operationFailed.value = true;
-    }
+    return run((signal) =>
+      withLocalStorageLock(OFFICE_PALETTE_STORAGE_KEY, signal, () => {
+        const target = checkStorage();
+        if (state.value.issue === "incompatible-storage") throw new Error("incompatible-storage");
+        target.removeItem(OFFICE_PALETTE_STORAGE_KEY);
+        stored = null;
+        state.value = {};
+      }),
+    );
   }
 
   async function run(task: (signal: AbortSignal) => Promise<void>) {
@@ -146,7 +151,8 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
         installed?.version === release.version && installed.sha256 === release.sha256;
       const preferences = await migratePalettePreferences(current, palette, schemes, signal);
       signal.throwIfAborted();
-      persist(
+      await persist(
+        signal,
         {
           storageVersion: 1,
           installed: palette,
@@ -155,7 +161,7 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
         },
         schemes,
       );
-      candidate.value = undefined;
+      if (!signal.aborted) candidate.value = undefined;
     });
   }
 
@@ -188,21 +194,22 @@ export function useOfficePaletteExtension(storage: PaletteStorage | undefined = 
         throw error;
       }
       signal.throwIfAborted();
-      persist({ ...current, installed: current.previous, previous: undefined }, schemes);
-      candidate.value = undefined;
+      await persist(
+        signal,
+        { ...current, installed: current.previous, previous: undefined },
+        schemes,
+      );
+      if (!signal.aborted) candidate.value = undefined;
     });
   }
 
   function selectScheme(id: string) {
     const { snapshot: current, schemes } = state.value;
-    if (disposed || busy.value || !current || !schemes) return;
-    try {
+    if (!current || !schemes) return;
+    return run((signal) => {
       const preferences = selectPaletteScheme(current.installed, schemes, current.preferences, id);
-      persist({ ...current, preferences }, schemes);
-      operationFailed.value = false;
-    } catch {
-      operationFailed.value = true;
-    }
+      return persist(signal, { ...current, preferences }, schemes);
+    });
   }
 
   globalThis.window?.addEventListener("storage", onStorage);

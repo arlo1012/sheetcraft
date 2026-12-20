@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef } from "vue";
-import { getLocalStorage } from "../../shared/storage/localStorage";
+import { getLocalStorage, withLocalStorageLock } from "../../shared/storage/localStorage";
 import type { ProofreadingRelease, ProofreadingScanner } from "./proofreading-release";
 
 const storageKey = "sheetcraft.proofreading.installed.v1";
@@ -65,34 +65,36 @@ export function useProofreadingExtension() {
     syncInstalled();
   }
 
-  function uninstall() {
-    if (disposed) return;
-    const { storage, changed } = syncInstalled();
-    if (changed) return;
-    disable();
-    try {
+  function writeInstalled(signal: AbortSignal, release?: Installed) {
+    return withLocalStorageLock(storageKey, signal, () => {
+      const { storage, changed } = syncInstalled();
+      if (changed) return;
       if (!storage) throw new Error("storage-unavailable");
-      storage.removeItem(storageKey);
-      installed.value = undefined;
-    } catch {
-      failed.value = true;
-    }
+      if (release) storage.setItem(storageKey, JSON.stringify(release));
+      else storage.removeItem(storageKey);
+      installed.value = release;
+    });
   }
 
-  async function request(action: "check" | "install" | "enable") {
-    if (disposed || syncInstalled().changed || busy.value) return;
+  async function request(action: "check" | "install" | "enable" | "uninstall") {
+    if (disposed) return;
+    if (action === "uninstall") disable();
+    if (syncInstalled().changed || busy.value) return;
     const controller = (pending = new AbortController());
+    const { signal } = controller;
     busy.value = true;
     failed.value = false;
     let staged: ProofreadingScanner | undefined;
     try {
+      if (action === "uninstall") {
+        await writeInstalled(signal);
+        return;
+      }
       const releases = await import("./proofreading-release");
-      controller.signal.throwIfAborted();
+      signal.throwIfAborted();
       const release =
-        action === "install"
-          ? candidate.value
-          : await releases.checkProofreadingRelease(controller.signal);
-      controller.signal.throwIfAborted();
+        action === "install" ? candidate.value : await releases.checkProofreadingRelease(signal);
+      signal.throwIfAborted();
       const stored = syncInstalled();
       if (stored.changed) return;
       if (!release) throw new Error("no-release");
@@ -107,23 +109,20 @@ export function useProofreadingExtension() {
         return;
       }
       if (!stored.storage) throw new Error("storage-unavailable");
-      staged = await releases.startProofreadingRelease(release, controller.signal);
-      controller.signal.throwIfAborted();
-      const { storage, changed } = syncInstalled();
-      if (changed) return;
-      if (!storage) throw new Error("storage-unavailable");
+      staged = await releases.startProofreadingRelease(release, signal);
       if (action === "install") {
-        const info = { version: release.version, sha256: release.sha256 };
-        storage.setItem(storageKey, JSON.stringify(info));
-        installed.value = info;
+        const { version, sha256 } = release;
+        await writeInstalled(signal, { version, sha256 });
       }
+      signal.throwIfAborted();
+      if (syncInstalled().changed) return;
       const previous = scanner.value;
       scanner.value = staged;
       staged = undefined;
       candidate.value = undefined;
       previous?.stop();
     } catch {
-      if (!controller.signal.aborted) failed.value = true;
+      if (!signal.aborted) failed.value = true;
     } finally {
       staged?.stop();
       if (controller === pending) {
@@ -163,7 +162,7 @@ export function useProofreadingExtension() {
     install: () => request("install"),
     enable: () => request("enable"),
     disable,
-    uninstall,
+    uninstall: () => request("uninstall"),
     cancel,
   };
 }
