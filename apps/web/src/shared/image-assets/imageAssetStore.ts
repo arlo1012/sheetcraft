@@ -1,3 +1,5 @@
+import { createIndexedDbConnection } from "../storage/indexedDbConnection";
+
 export type ImageAsset = {
   id: string;
   mimeType: string;
@@ -84,24 +86,8 @@ function openDatabase(): Promise<IDBDatabase> {
 }
 
 export function createIndexedDbImageAssetStore(): ImageAssetStore {
-  let database: Promise<IDBDatabase> | undefined;
-  const getDatabase = () => {
-    if (database) return database;
-    const opening = openDatabase()
-      .then((db) => {
-        db.onversionchange = () => {
-          db.close();
-          if (database === opening) database = undefined;
-        };
-        return db;
-      })
-      .catch((error) => {
-        if (database === opening) database = undefined;
-        throw error;
-      });
-    database = opening;
-    return opening;
-  };
+  const getDatabase = createIndexedDbConnection(openDatabase);
+
   async function transact<T>(
     mode: IDBTransactionMode,
     operation: (store: IDBObjectStore) => T | Promise<T>,

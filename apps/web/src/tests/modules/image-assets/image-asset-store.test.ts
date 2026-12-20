@@ -241,6 +241,31 @@ describe("recoverable picture asset storage", () => {
       await rejected;
     },
   );
+  test("reopens after an unexpected close without replaying the failed write", async () => {
+    const f = fixture();
+    const first = f.store.put(asset);
+    const failed = expect(first).rejects.toThrow();
+    await f.opened();
+    const closed = f.db.onclose;
+    f.transactions[0]!.onabort?.(new Event("abort"));
+    closed?.call(f.db, new Event("close"));
+    await failed;
+    expect(f.open).toHaveBeenCalledOnce();
+
+    const read = f.store.get(asset.id);
+    expect(f.open).toHaveBeenCalledTimes(2);
+    await f.opened();
+    // A late event from the old connection must not invalidate the new one.
+    closed?.call(f.db, new Event("close"));
+    const next = f.store.get(asset.id);
+    await Promise.resolve();
+    expect(f.open).toHaveBeenCalledTimes(2);
+    expect(f.transactions).toHaveLength(3);
+    f.finishRead(f.transactions[1]);
+    f.finishRead(f.transactions[2]);
+    await expect(Promise.all([read, next])).resolves.toEqual([asset, asset]);
+  });
+
   test("version changes close the old connection and allow a clean reopen", async () => {
     const f = fixture();
     const first = f.store.get(asset.id);

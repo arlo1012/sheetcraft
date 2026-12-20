@@ -1,4 +1,5 @@
 import type { WorkbookSnapshot } from "@sheetcraft/core/serialization";
+import { createIndexedDbConnection } from "../../shared/storage/indexedDbConnection";
 import {
   readWorkbookLocalMetadata,
   WorkbookStoreError,
@@ -194,26 +195,7 @@ function openDatabase(): Promise<IDBDatabase> {
 }
 
 export function createIndexedDbWorkbookStore(): WorkbookStore {
-  let databasePromise: Promise<IDBDatabase> | undefined;
-
-  function getDatabase(): Promise<IDBDatabase> {
-    if (!databasePromise) {
-      const invalidate = () => {
-        if (databasePromise === opening) databasePromise = undefined;
-      };
-      const opening = openDatabase().then((database) => {
-        database.onclose = invalidate;
-        database.onversionchange = () => {
-          database.close();
-          invalidate();
-        };
-        return database;
-      });
-      databasePromise = opening;
-      void opening.catch(invalidate);
-    }
-    return databasePromise;
-  }
+  const getDatabase = createIndexedDbConnection(openDatabase);
 
   // Keep all reads and writes of a change in one transaction. Only await IndexedDB
   // requests in the callback, and never acknowledge a write before commit.
