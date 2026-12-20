@@ -1,7 +1,7 @@
 import { isCellInRange } from "../coordinates.js";
 import { DEFAULT_WORKBOOK_CALCULATION_SETTINGS } from "../calculation.js";
 import { isSimulationTableRoot, parseSimulationTableFormula } from "../data-table-formula.js";
-import { isSheetRowFiltered } from "../filter-values.js";
+import { createSheetRowFilter } from "../filter-values.js";
 import { doMergedCellRangesIntersect } from "../merged-cells.js";
 import { isSheetAddressInBounds, MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from "../sheet-limits.js";
 import { resolveTableReferenceBounds } from "../table-references.js";
@@ -923,15 +923,19 @@ export function createWorkbookEvaluator(
       row: Math.max(start.row, end.row),
       column: Math.max(start.column, end.column),
     });
-    return addressesForRange(targetSheetId, start, end).map((address) => {
+    const addresses = addressesForRange(targetSheetId, start, end);
+    const filtered = createSheetRowFilter(
+      targetSheet,
+      (target) => read(targetSheetId, target),
+      addresses.length > 1 ? "scan" : "single",
+    );
+    return addresses.map((address) => {
       const content = contentFor(targetSheetId, address);
       return {
         address,
         value: read(targetSheetId, address),
         hidden: targetSheet.hiddenRows?.has(address.row) ?? false,
-        filtered: isSheetRowFiltered(targetSheet, address.row, (target) =>
-          read(targetSheetId, target),
-        ),
+        filtered: filtered(address.row),
         nestedSubtotal:
           content?.kind === "formula" &&
           /^\s*=\s*(?:_xlfn\.)?(?:SUBTOTAL|AGGREGATE)\s*\(/i.test(content.formula.source),
@@ -1327,9 +1331,39 @@ export function createWorkbookEvaluator(
         const sheet = workbook.sheets.get(targetSheetId)!;
         if (exclusions) options?.filterReadSheets?.add(targetSheetId);
         // Filter thresholds, merged blocks and table filters can consult other rows.
-        if (exclusions && (sheet.filter || sheet.tables?.some((table) => table.filter)))
+        let pendingFilter = false;
+        let filtered: ((row: number) => boolean) | undefined;
+        if (exclusions && (sheet.filter || sheet.tables?.some((table) => table.filter))) {
           implicit = true;
-        for (const target of getSparseRangeAddresses(indexFor(targetSheetId), start, end)) {
+          // A range can contain only projections. They still need filter inputs.
+          discoverSpillAt(targetSheetId, {
+            row: Math.max(start.row, end.row),
+            column: Math.max(start.column, end.column),
+          });
+          filtered = createSheetRowFilter(
+            sheet,
+            (input) => {
+              const content = contentFor(targetSheetId, input);
+              if (content?.kind === "formula") {
+                dependencies.push({ sheetId: targetSheetId, address: input });
+                const inputKey = keyFor(targetSheetId, input);
+                if (!memo.has(inputKey)) {
+                  pendingFilter = true;
+                  // Accessing a spill later in this scan can resolve an input
+                  // before scheduling. The provisional cutoff still needs a retry.
+                  if (!visiting.has(inputKey)) needsSelection = true;
+                  return null;
+                }
+              }
+              return cellValue(targetSheetId, input, content);
+            },
+            start.row === end.row ? "single" : "scan",
+          );
+        }
+        const targets = filtered
+          ? addressesForRange(targetSheetId, start, end)
+          : getSparseRangeAddresses(indexFor(targetSheetId), start, end);
+        for (const target of targets) {
           if (exclusions) {
             const targetContent = contentFor(targetSheetId, target);
             if (exclusions.hidden && (sheet.hiddenRows?.has(target.row) ?? false)) continue;
@@ -1339,25 +1373,9 @@ export function createWorkbookEvaluator(
               /^\s*=\s*(?:_xlfn\.)?(?:SUBTOTAL|AGGREGATE)\s*\(/i.test(targetContent.formula.source)
             )
               continue;
-            const filter = sheet.filter;
-            if (
-              filter &&
-              target.row > filter.range.start.row &&
-              target.row <= filter.range.end.row
-            ) {
-              const filterDependencies = filter.columns.map((column) => ({
-                sheetId: targetSheetId,
-                address: { row: target.row, column: column.column },
-              }));
-              dependencies.push(...filterDependencies);
-              if (filterDependencies.some(unresolvedFormula)) continue;
-              if (
-                isSheetRowFiltered(sheet, target.row, (filterAddress) =>
-                  valueFor(targetSheetId, filterAddress),
-                )
-              )
-                continue;
-            }
+            // Discover every threshold input before scheduling amounts. A
+            // provisionally visible row can contain a filtered-out self-reference.
+            if (filtered && (filtered(target.row) || pendingFilter)) continue;
           }
           dependencies.push({ sheetId: targetSheetId, address: target });
         }

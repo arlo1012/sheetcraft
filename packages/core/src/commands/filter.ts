@@ -1,5 +1,6 @@
 import { createFormulaError } from "../formula/types.js";
 import {
+  getSheetFilters,
   getSheetFilterValue,
   getSheetFilterValueKey,
   getSheetFilterCellValue,
@@ -11,6 +12,7 @@ import {
   doesSheetFilterColumnMatch,
 } from "../filter-values.js";
 export {
+  getSheetFilters,
   getSheetFilterValue,
   getSheetFilterValueKey,
   getSheetFilterCellValue,
@@ -43,14 +45,6 @@ import {
 } from "./helpers.js";
 
 export type HiddenRowInterval = { start: number; end: number };
-
-/** Includes the worksheet filter and every table-owned filter. */
-export function getSheetFilters(sheet: Sheet): SheetFilter[] {
-  return [
-    ...(sheet.filter ? [sheet.filter] : []),
-    ...(sheet.tables ?? []).flatMap((table) => (table.filter ? [table.filter] : [])),
-  ];
-}
 
 function cloneFilter(filter: SheetFilter): SheetFilter {
   return {

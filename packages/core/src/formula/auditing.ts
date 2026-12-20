@@ -1,5 +1,5 @@
 import { isCellInRange, normalizeCellRange } from "../coordinates.js";
-import { isSheetRowFiltered } from "../filter-values.js";
+import { createSheetRowFilter } from "../filter-values.js";
 import { isSheetAddressInBounds, MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from "../sheet-limits.js";
 import { resolveTableReferenceBounds } from "../table-references.js";
 import {
@@ -266,15 +266,18 @@ export function createWorkbookFormulaResolver(
     if (!targetSheet) return [];
     const addresses = resolveRangeAddresses(targetSheetId, bounds);
     if (!addresses) return [];
+    const filtered = createSheetRowFilter(
+      targetSheet,
+      (target) => readCell(targetSheetId, target),
+      addresses.length > 1 ? "scan" : "single",
+    );
     return addresses.map((addr) => {
       const content = targetSheet.cells.get(`${addr.row}:${addr.column}`)?.content;
       return {
         address: addr,
         value: readCell(targetSheetId, addr),
         hidden: targetSheet.hiddenRows?.has(addr.row) ?? false,
-        filtered: isSheetRowFiltered(targetSheet, addr.row, (filterAddr) =>
-          readCell(targetSheetId, filterAddr),
-        ),
+        filtered: filtered(addr.row),
         nestedSubtotal:
           content?.kind === "formula" &&
           /^\s*=\s*(?:_xlfn\.)?(?:SUBTOTAL|AGGREGATE)\s*\(/i.test(content.formula.source),

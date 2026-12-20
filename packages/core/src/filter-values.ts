@@ -274,13 +274,16 @@ export function doesSheetFilterColumnMatch(
   return valuesMatch && (!column.condition || matchesBasicCondition(value, column.condition));
 }
 
-function numericValuesForFilterColumn(
+function numericFilterThreshold(
   sheet: Sheet,
   filter: SheetFilter,
   column: number,
+  condition: Extract<SheetFilterCondition, { kind: "rank" | "average" }>,
   getValue: (address: CellAddress) => FormulaValue,
-): number[] {
-  const values: number[] = [];
+): number {
+  let sum = 0;
+  let count = 0;
+  const ranked: number[] = [];
   for (let row = filter.range.start.row + 1; row <= filter.range.end.row; row += 1) {
     const value = getSheetFilterCellValue(
       sheet,
@@ -288,9 +291,19 @@ function numericValuesForFilterColumn(
       getValue,
       filter.allowMergedCells,
     );
-    if (value.kind === "number" && Number.isFinite(value.value)) values.push(value.value);
+    if (value.kind !== "number" || !Number.isFinite(value.value)) continue;
+    if (condition.kind === "rank") ranked.push(value.value);
+    else sum += value.value;
+    count++;
   }
-  return values;
+  if (!count) return Number.NaN;
+  if (condition.kind === "average") return sum / count;
+  ranked.sort((left, right) => left - right);
+  const limit = Math.min(
+    count,
+    condition.percent ? Math.max(1, Math.ceil((count * condition.count) / 100)) : condition.count,
+  );
+  return condition.bottom ? ranked[limit - 1]! : ranked[count - limit]!;
 }
 
 /** Creates a row-aware matcher for conditions whose result depends on displayed style or column data. */
@@ -306,14 +319,9 @@ export function createSheetFilterColumnMatcher(
     usage === "scan" && column.allowedValues.length
       ? new Set(column.allowedValues.map(getSheetFilterValueKey))
       : undefined;
-  const needsNumbers = condition?.kind === "rank" || condition?.kind === "average";
-  const values = needsNumbers
-    ? numericValuesForFilterColumn(sheet, filter, column.column, getValue)
-    : [];
-  const sorted = condition?.kind === "rank" ? values.sort((left, right) => left - right) : [];
-  const average =
-    condition?.kind === "average" && values.length
-      ? values.reduce((sum, value) => sum + value, 0) / values.length
+  const threshold =
+    condition?.kind === "rank" || condition?.kind === "average"
+      ? numericFilterThreshold(sheet, filter, column.column, condition, getValue)
       : Number.NaN;
   const resolveColor =
     condition?.kind === "color" || condition?.kind === "color-set"
@@ -338,54 +346,64 @@ export function createSheetFilterColumnMatcher(
       const color = resolveColor!(merged?.start ?? address, condition.target);
       return color !== undefined && selectedColors!.has(color);
     }
-    if (condition.kind === "rank") {
-      if (value.kind !== "number" || !Number.isFinite(value.value) || !sorted.length) return false;
-      const count = Math.min(
-        sorted.length,
-        condition.percent
-          ? Math.max(1, Math.ceil((sorted.length * condition.count) / 100))
-          : condition.count,
-      );
-      const cutoff = condition.bottom ? sorted[count - 1]! : sorted[sorted.length - count]!;
-      return condition.bottom ? value.value <= cutoff : value.value >= cutoff;
+    if (condition.kind === "rank" || condition.kind === "average") {
+      if (value.kind !== "number" || !Number.isFinite(value.value)) return false;
+      if (condition.kind === "rank")
+        return condition.bottom ? value.value <= threshold : value.value >= threshold;
+      return condition.above ? value.value > threshold : value.value < threshold;
     }
-    if (condition.kind === "average")
-      return (
-        value.kind === "number" &&
-        Number.isFinite(value.value) &&
-        (condition.above ? value.value > average : value.value < average)
-      );
     return matchesBasicCondition(value, condition);
   };
 }
 
-/** Tests one data row using canonical stored criteria, independently of a rendering layer. */
-export function isSheetRowFiltered(
+/** Includes the worksheet filter and every table-owned filter. */
+export function getSheetFilters(sheet: Sheet): SheetFilter[] {
+  return [
+    ...(sheet.filter ? [sheet.filter] : []),
+    ...(sheet.tables ?? []).flatMap((table) => (table.filter ? [table.filter] : [])),
+  ];
+}
+
+/** Share thresholds and allowed-value sets only within one range traversal.
+ * Build them lazily so unrelated filters do not read formulas outside the range. */
+export function createSheetRowFilter(
   sheet: Sheet,
-  row: number,
   getValue: (address: CellAddress) => FormulaValue,
-): boolean {
-  return [sheet.filter, ...(sheet.tables ?? []).map((table) => table.filter)].some((filter) => {
-    if (!filter || row <= filter.range.start.row || row > filter.range.end.row) return false;
-    if (filter.advanced)
-      return filter.advanced.hiddenRows.some(
-        (interval) => row >= interval.start && row <= interval.end,
+  usage: "scan" | "single" = "scan",
+): (row: number) => boolean {
+  const filters = getSheetFilters(sheet).map((filter) => {
+    let matchers: ReturnType<typeof createSheetFilterColumnMatcher>[] | undefined;
+    let blocks: ReturnType<typeof getSheetFilterMergedRowBlocks> | undefined;
+    let previousBlock: { start: number; end: number; hidden: boolean } | undefined;
+    const matches = (row: number) => {
+      matchers ??= filter.columns.map((column) =>
+        createSheetFilterColumnMatcher(sheet, filter, column, getValue, usage),
       );
-    const matchers = filter.columns.map((column) =>
-      createSheetFilterColumnMatcher(sheet, filter, column, getValue, "single"),
-    );
-    const doesRowMatch = (candidateRow: number) =>
-      matchers.every((matches) => matches(candidateRow));
-    if (!doesRowMatch(row)) return true;
-    if (!filter.allowMergedCells) return false;
-    const block = getSheetFilterMergedRowBlocks(
-      sheet,
-      filter.range,
-      filter.columns.map((column) => column.column),
-    ).find((candidate) => row >= candidate.start && row <= candidate.end);
-    if (!block) return false;
-    for (let blockRow = block.start; blockRow <= block.end; blockRow += 1)
-      if (!doesRowMatch(blockRow)) return true;
-    return false;
+      return matchers.every((match) => match(row));
+    };
+    return (row: number) => {
+      if (row <= filter.range.start.row || row > filter.range.end.row) return false;
+      if (filter.advanced)
+        return filter.advanced.hiddenRows.some(
+          (interval) => row >= interval.start && row <= interval.end,
+        );
+      if (!filter.allowMergedCells || !sheet.mergedCells.length) return !matches(row);
+      if (previousBlock && row >= previousBlock.start && row <= previousBlock.end)
+        return previousBlock.hidden;
+      blocks ??= getSheetFilterMergedRowBlocks(
+        sheet,
+        filter.range,
+        filter.columns.map((column) => column.column),
+      );
+      const block = blocks.find((candidate) => row >= candidate.start && row <= candidate.end);
+      if (!block) return !matches(row);
+      // Visit all inputs together, including pending formulas in later rows.
+      let hidden = false;
+      for (let blockRow = block.start; blockRow <= block.end; blockRow++)
+        hidden = !matches(blockRow) || hidden;
+      previousBlock = { ...block, hidden };
+      return hidden;
+    };
   });
+  return (row) => filters.some((filtered) => filtered(row));
 }
