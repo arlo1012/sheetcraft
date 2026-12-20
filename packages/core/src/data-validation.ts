@@ -151,35 +151,55 @@ function compare(
   }
 }
 
+function copyValidationWorkbook(workbook: Workbook, sheet: Sheet) {
+  const shadowSheet: Sheet = { ...sheet, cells: new Map(sheet.cells) };
+  const shadowWorkbook: Workbook = { ...workbook, sheets: new Map(workbook.sheets) };
+  shadowWorkbook.sheets.set(shadowSheet.id, shadowSheet);
+  return { workbook: shadowWorkbook, sheet: shadowSheet };
+}
+
+function evaluateValidationFormula(
+  source: string,
+  rule: SheetDataValidation,
+  address: CellAddress,
+  shadow: ReturnType<typeof copyValidationWorkbook>,
+) {
+  const probe = { row: MAX_SHEET_ROWS - 1, column: MAX_SHEET_COLUMNS - 1 };
+  const key = createCellKey(probe);
+  const cells = shadow.sheet.cells;
+  const original = cells.get(key);
+  cells.set(key, {
+    content: {
+      kind: "formula",
+      formula: { source: formulaAt(source, rule.range.start, address) },
+    },
+  });
+  try {
+    return createWorkbookEvaluator(shadow.workbook, shadow.sheet.id).getComputedValue(probe);
+  } finally {
+    if (original) cells.set(key, original);
+    else cells.delete(key);
+  }
+}
+
 function evaluateDataValidationBound(
   formula: string,
   rule: SheetDataValidation,
   context: DataValidationEvaluationContext,
-  workbook = context.workbook,
+  getShadow?: () => ReturnType<typeof copyValidationWorkbook>,
 ): number | undefined {
   formula = formula.trim();
   if (!formula) return undefined;
   const literal = Number(formula);
   if (Number.isFinite(literal)) return literal;
-  if (!workbook || !context.sheet) {
-    const resolved = context.resolveReference?.(formula, context.address);
+  const { workbook, sheet, address } = context;
+  if (!workbook || !sheet) {
+    const resolved = context.resolveReference?.(formula, address);
     return typeof resolved === "number" && Number.isFinite(resolved) ? resolved : undefined;
   }
-  const probe = { row: MAX_SHEET_ROWS - 1, column: MAX_SHEET_COLUMNS - 1 };
-  const sheet = workbook.sheets.get(context.sheet.id) ?? context.sheet;
-  const shadowSheet: Sheet = { ...sheet, cells: new Map(sheet.cells) };
-  shadowSheet.cells.set(createCellKey(probe), {
-    content: {
-      kind: "formula",
-      formula: { source: formulaAt(formula, rule.range.start, context.address) },
-    },
-  });
-  const shadowWorkbook: Workbook = {
-    ...workbook,
-    sheets: new Map(workbook.sheets),
-  };
-  shadowWorkbook.sheets.set(shadowSheet.id, shadowSheet);
-  const result = createWorkbookEvaluator(shadowWorkbook, shadowSheet.id).getComputedValue(probe);
+  const shadow =
+    getShadow?.() ?? copyValidationWorkbook(workbook, workbook.sheets.get(sheet.id) ?? sheet);
+  const result = evaluateValidationFormula(formula, rule, address, shadow);
   return typeof result === "number" && Number.isFinite(result) ? result : undefined;
 }
 
@@ -221,7 +241,7 @@ export function validateCellDataValidation(
     ? { valid: true }
     : { valid: false, reason: "operator" };
 }
-/** Validates a pending literal edit without mutating the workbook. Formula results must be supplied by the caller. */
+/** Validates a pending edit without mutating the workbook. */
 export function validateCellContentDataValidation(
   rule: SheetDataValidation,
   content: CellContent | null,
@@ -229,57 +249,39 @@ export function validateCellContentDataValidation(
 ): DataValidationResult {
   if ((content === null || (content.kind === "literal" && content.value === "")) && rule.allowBlank)
     return { valid: true };
-  if (!context.workbook || !context.sheet)
+  const { workbook, sheet, address } = context;
+  if (!workbook || !sheet)
     return content?.kind === "literal"
       ? validateCellDataValidation(rule, content.value, context)
       : { valid: false, reason: "type" };
-  const target = context.address;
-  const shadowSheet: Sheet = {
-    ...context.sheet,
-    cells: new Map(context.sheet.cells),
+  if (content?.kind !== "formula" && content?.kind !== "literal")
+    return rule.allowBlank ? { valid: true } : { valid: false, reason: "blank" };
+
+  let shadow: ReturnType<typeof copyValidationWorkbook> | undefined;
+  const getShadow = () => {
+    if (!shadow) {
+      shadow = copyValidationWorkbook(workbook, sheet);
+      const key = createCellKey(address);
+      shadow.sheet.cells.set(key, { ...shadow.sheet.cells.get(key), content });
+    }
+    return shadow;
   };
-  const candidate = content === null ? undefined : content;
-  const current = shadowSheet.cells.get(createCellKey(target)) ?? {};
-  if (candidate)
-    shadowSheet.cells.set(createCellKey(target), {
-      ...current,
-      content: candidate,
-    });
-  else {
-    const { content: _content, ...withoutContent } = current;
-    shadowSheet.cells.set(createCellKey(target), withoutContent);
-  }
-  const shadowWorkbook: Workbook = {
-    ...context.workbook,
-    sheets: new Map(context.workbook.sheets),
-  };
-  shadowWorkbook.sheets.set(shadowSheet.id, shadowSheet);
-  const evaluator = createWorkbookEvaluator(shadowWorkbook, shadowSheet.id);
   const value =
-    candidate?.kind === "formula"
-      ? evaluator.getComputedValue(target)
-      : candidate?.kind === "literal"
-        ? candidate.value
-        : null;
+    content.kind === "formula"
+      ? createWorkbookEvaluator(getShadow().workbook, sheet.id).getComputedValue(address)
+      : content.value;
   if (value === null || value === "")
     return rule.allowBlank ? { valid: true } : { valid: false, reason: "blank" };
   if (rule.type === "custom" && rule.formula1) {
-    const probe = { row: MAX_SHEET_ROWS - 1, column: MAX_SHEET_COLUMNS - 1 };
-    shadowSheet.cells.set(createCellKey(probe), {
-      content: {
-        kind: "formula",
-        formula: { source: formulaAt(rule.formula1, rule.range.start, target) },
-      },
-    });
-    const result = createWorkbookEvaluator(shadowWorkbook, shadowSheet.id).getComputedValue(probe);
+    const result = evaluateValidationFormula(rule.formula1, rule, address, getShadow());
     return result === true ? { valid: true } : { valid: false, reason: "custom" };
   }
   if (rule.operator && rule.formula1) {
-    const first = evaluateDataValidationBound(rule.formula1, rule, context, shadowWorkbook);
+    const first = evaluateDataValidationBound(rule.formula1, rule, context, getShadow);
     const second =
       rule.formula2 === undefined
         ? undefined
-        : evaluateDataValidationBound(rule.formula2, rule, context, shadowWorkbook);
+        : evaluateDataValidationBound(rule.formula2, rule, context, getShadow);
     const numeric =
       rule.type === "textLength"
         ? String(value).length
