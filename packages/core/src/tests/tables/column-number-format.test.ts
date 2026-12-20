@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { executeWorkbookCommand, redoWorkbookCommand, undoWorkbookCommand } from "../../history.js";
 import { serializeWorkbook, deserializeWorkbook } from "../../serialization.js";
+import { createCreateTableCommand } from "../../tables.js";
 import { getActiveSheet, getCellStyle } from "../../workbook.js";
 import { calculatedColumnFixture } from "./calculated-column-fixture.js";
 
@@ -21,6 +22,19 @@ test("the table's data format survives snapshots and calculated-column edits wit
   expect(serializeWorkbook(workbook)).toEqual(before);
   redoWorkbookCommand(session);
   expect(serializeWorkbook(workbook)).toEqual(after);
+});
+
+test("a malformed column format is rejected before a table command can change the document", () => {
+  const { workbook, sheet, session } = calculatedColumnFixture();
+  const table = sheet.tables![0]!;
+  sheet.tables = [];
+  table.columns[1]!.dataNumberFormatCode = "0\n0";
+  const before = serializeWorkbook(workbook);
+  expect(() =>
+    executeWorkbookCommand(session, createCreateTableCommand(sheet.id, table)),
+  ).toThrow();
+  expect(serializeWorkbook(workbook)).toEqual(before);
+  expect(session.history.undoStack).toHaveLength(0);
 });
 
 test("unusable table number formats cannot silently disappear on snapshot restore", () => {

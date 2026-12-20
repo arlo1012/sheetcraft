@@ -1,4 +1,5 @@
 import { normalizeCellTextCaption } from "./text-font-runs.js";
+import { validateCellNumberFormatCode } from "./number-format-code.js";
 import type { TableStyleDefinition } from "./table-styles.js";
 import type { PivotTableStyleDefinition } from "./pivot-table-styles.js";
 import { resolveTableReferenceBounds } from "./table-references.js";
@@ -152,6 +153,11 @@ function normalizeTable(workbook: Workbook, sheetId: string, source: SheetTable)
     if (!column.id || !column.name.trim() || names.has(column.name.toLowerCase()))
       throw invalidCommandPayload("name", column.name, "Table columns require unique names.");
     names.add(column.name.toLowerCase());
+    if (
+      column.dataNumberFormatCode !== undefined &&
+      !validateCellNumberFormatCode(column.dataNumberFormatCode)
+    )
+      throw invalidCommandPayload("dataNumberFormatCode", column.dataNumberFormatCode);
     if (
       column.calculatedColumnFormula !== undefined &&
       (typeof column.calculatedColumnFormula !== "string" ||
