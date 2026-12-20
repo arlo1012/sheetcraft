@@ -543,10 +543,10 @@ export function useCollaborationSession(
         if (!(await dependencies.confirmUpgrade?.()) || active.value !== context || !canEdit.value)
           return false;
         if (!state.value) return false;
+        validateEditBasis(initial, state.value);
         record = state.value;
       }
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        if (record !== initial) validateEditBasis(initial, record);
         // Preflight again after a revision conflict without changing the edit's original intent.
         replayCollaboration(record.baseline, [...record.operations, operation]);
         try {
@@ -567,6 +567,7 @@ export function useCollaborationSession(
           const latest = await journal.load(context.key);
           if (active.value !== context || !canEdit.value) return false;
           if (!latest) throw new CollaborationTransportError("checkpoint-required");
+          validateEditBasis(initial, latest);
           record = latest;
         }
       }

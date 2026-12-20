@@ -320,6 +320,38 @@ test.each(["before apply", "during confirmation"])(
   },
 );
 
+test("reports a replaced checkpoint even on the final save attempt", async () => {
+  const f = fixture();
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+    const basis = f.session.state.value!;
+    const save = f.journal.save;
+    let revision = 1;
+    const attempts = vi.spyOn(f.journal, "save").mockImplementation(async (journalKey, input) => {
+      revision += 1;
+      const replace = revision === 4;
+      await f.journal.acceptServerCheckpoint(journalKey, {
+        expectedRevision: input.expectedRevision,
+        baseline: replace ? { ...f.baseline, id: "replacement" } : f.baseline,
+        position: { revision, cursor: 0 },
+        previous: replace ? { baselineId: f.baseline.id, confirmedOperationIds: [] } : undefined,
+      });
+      return save(journalKey, input);
+    });
+
+    expect(await f.session.apply(edit, basis)).toBe(false);
+    expect(attempts).toHaveBeenCalledTimes(3);
+    expect(f.session.issue.value).toBe("checkpoint");
+    expect(await f.journal.load(key)).toMatchObject({
+      baseline: { id: "replacement" },
+      operations: [],
+    });
+  } finally {
+    f.close();
+  }
+});
+
 test("requires an upgraded service and explicit confirmation before the first range formula", async () => {
   const change = {
     kind: "write-reference",
