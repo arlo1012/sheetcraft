@@ -50,6 +50,10 @@ node scripts/extensions/release-palette.mjs --palette-version 2 --version 2.0.0 
 
 两类包各验证两种顺序。新版校对升级成功后，发起页有一个运行中的 Worker，另一页为零。卸载先完成时两页均为零。延迟写入只用于本次隔离实测，常规回归不引入停顿。选区声明库用[单元测试](../../apps/web/src/tests/app/selection-plugin-library.test.ts)补验竞争和取消，浏览器另验正常安装、升级、预览、回退及卸载。
 
+**确认与退出的顺序。** `f82c4f61` 重测上面四组竞争，结果与 `5f4af20b` 一致。另在隔离页人为延迟锁释放后的完成通知，然后关闭扩展管理。旧版 `3fdba31d` 已写入校对 1.1.0，仍可能运行 1.0.0 的 Worker。`c2dd9f7b` 把[已启用算法的切换](../../apps/web/src/tests/modules/text-proofreading/extension-lifecycle.test.ts)和安装记录更新放在同一个同步回调里。重测时旧 Worker 已停止，关闭前后都只有一个新版 Worker 存活。
+
+对选区声明库，让另一页持有实际的库锁，再排队卸载两个插件中的一个。`61ed467d` 修复了点另一个卸载按钮会静默取消前一个操作的问题。`f82c4f61` 中等待时其他修改按钮不可用，点停止或关闭再释放锁，两个插件都保留。正常放行仅删除选中的插件。以上时序通过测试控制，不代表日常操作的复现频率。
+
 ## 验证
 
 完整生产构建上运行 `node scripts/regression/browser.mjs --extensions`。预览服务器先提供第一版和损坏的升级，再切到构建中的格式 2 包。核对在运行的校对 Worker 数量、实际功能区色块、选择迁移、停用恢复和回退。详见[浏览器指南](../regression/browser.md)、[校对测试](../../apps/web/src/tests/modules/text-proofreading/)和[配色测试](../../apps/web/src/tests/modules/office-palette/)。
