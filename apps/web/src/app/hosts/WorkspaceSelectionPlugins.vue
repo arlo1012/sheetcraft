@@ -48,7 +48,7 @@ const proposed = shallowRef<ReturnType<NumberGrant["review"]>>();
 const current = ref("");
 let grant: NumberGrant | undefined;
 let runner: ReturnType<typeof createSelectionPluginSandbox> | undefined;
-let version = 0;
+let task: AbortController | undefined;
 
 function releaseGrant() {
   const owner = grant;
@@ -56,7 +56,8 @@ function releaseGrant() {
   owner?.dispose();
 }
 function stop() {
-  version++;
+  task?.abort();
+  task = undefined;
   releaseGrant();
   runner?.dispose();
   runner = undefined;
@@ -66,6 +67,11 @@ function stop() {
   notice.value = undefined;
   current.value = "";
   busy.value = false;
+}
+function beginTask() {
+  stop();
+  task = new AbortController();
+  return task.signal;
 }
 onScopeDispose(stop);
 function checkLibrary() {
@@ -94,21 +100,19 @@ async function readFile() {
   const chosen = input?.files?.[0];
   if (!input || !chosen) return;
   input.value = "";
-  stop();
-  const original = version;
+  const signal = beginTask();
   try {
     if (chosen.size > 4096) throw new Error("limit");
     const json = new TextDecoder("utf-8", { fatal: true }).decode(await chosen.arrayBuffer());
-    if (original === version) offer(json);
+    if (!signal.aborted) offer(json);
   } catch {
-    if (original === version) notice.value = "invalid";
+    if (!signal.aborted) notice.value = "invalid";
   }
 }
 
 async function run(pkg: PluginPackage, stage = false) {
-  stop();
+  const signal = beginTask();
   if (!checkLibrary()) return;
-  const request = version;
   const sandbox = (runner = createSelectionPluginSandbox());
   const { json, manifest } = pkg;
   busy.value = true;
@@ -132,33 +136,26 @@ async function run(pkg: PluginPackage, stage = false) {
         library!.assertCurrent();
         return owner.tools.readNumbers().cells.map((c) => c.value);
       });
-      if (request !== version) return;
+      if (signal.aborted) return;
       if (owner) {
         owner.tools.readNumbers();
         stats.value = result;
       }
     } else {
       const intent = await sandbox.requestPreview(json);
-      if (request !== version || intent.kind !== "truncate" || !checkLibrary()) return;
+      if (signal.aborted || intent.kind !== "truncate" || !checkLibrary()) return;
       if (owner) {
         const snapshot = owner.tools.readNumbers();
         proposed.value = owner.tools.previewTruncate(snapshot.revision);
         if (!proposed.value) notice.value = "unchanged";
       }
     }
-    if (stage) {
-      try {
-        library!.install(json);
-        notice.value = "installed";
-      } catch {
-        notice.value = "storage";
-      }
-    }
+    if (stage) await editLibrary("install", json, signal);
   } catch {
-    if (request === version) notice.value = "failed";
+    if (!signal.aborted) notice.value = "failed";
   } finally {
     sandbox.dispose();
-    if (request === version) {
+    if (!signal.aborted) {
       if (!proposed.value) releaseGrant();
       runner = undefined;
       busy.value = false;
@@ -166,14 +163,16 @@ async function run(pkg: PluginPackage, stage = false) {
   }
 }
 
-function remove(id: string) {
-  stop();
+async function editLibrary(action: "install" | "remove", value: string, signal: AbortSignal) {
   try {
-    library!.remove(id);
-    notice.value = "removed";
+    await library![action](value, signal);
+    if (!signal.aborted) notice.value = action === "install" ? "installed" : "removed";
   } catch {
-    notice.value = "storage";
+    if (!signal.aborted) notice.value = "storage";
   }
+}
+function remove(id: string) {
+  return editLibrary("remove", id, beginTask());
 }
 function approve() {
   const preview = proposed.value;

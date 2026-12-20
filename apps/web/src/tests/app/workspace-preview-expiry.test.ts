@@ -37,10 +37,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function selectionPlugins() {
+async function selectionPlugins() {
   vi.useFakeTimers();
   const { extensions, sheet, state } = workspace();
-  openSelectionPluginLibrary().install(selectionTruncateExample);
+  await openSelectionPluginLibrary().install(selectionTruncateExample);
   const ui = mount(WorkspaceSelectionPlugins, {
     props: { openSelection: extensions.openNumberSelection },
     global: { plugins: [createAppI18n("en-US")] },
@@ -81,7 +81,7 @@ function automation() {
 test.each(["expiry", "selection change"])(
   "the plug-in removes its preview immediately on %s and allows a fresh preview",
   async (reason) => {
-    const { ui, sheet, state } = selectionPlugins();
+    const { ui, sheet, state } = await selectionPlugins();
     await ui.get("[data-plugin-run]").trigger("click");
     await flushPromises();
     expect(ui.get("[data-plugin-diff]").text()).toContain("3.75 → 3");

@@ -1,4 +1,5 @@
 import { shallowRef } from "vue";
+import { withLocalStorageLock } from "../shared/storage/localStorage";
 import type { createWorkspaceExtensions } from "./workspace-extensions";
 import {
   parseSelectionPluginManifest,
@@ -43,8 +44,8 @@ export function openSelectionPluginLibrary() {
   function assertCurrent() {
     if (localStorage.getItem(storageKey) !== original) throw new Error("unavailable");
   }
-  function write(next: Installed[]) {
-    assertCurrent();
+  function write(next: Installed[], signal?: AbortSignal) {
+    const expected = original;
     if (next.length > maxItems) throw new Error("unavailable");
     const raw = JSON.stringify(
       next.map(({ current, previous }) =>
@@ -52,21 +53,28 @@ export function openSelectionPluginLibrary() {
       ),
     );
     if (raw.length > 128 * 1024) throw new Error("too-large");
-    localStorage.setItem(storageKey, raw);
-    original = raw;
-    installed.value = next;
+    return withLocalStorageLock(storageKey, signal, () => {
+      if (original !== expected) throw new Error("unavailable");
+      assertCurrent();
+      localStorage.setItem(storageKey, raw);
+      original = raw;
+      installed.value = next;
+    });
   }
-  function install(json: string) {
+  async function install(json: string, signal?: AbortSignal) {
     const current = selectionPackage(json);
     const remaining = [...installed.value];
     const index = remaining.findIndex((entry) => entry.current.manifest.id === current.manifest.id);
     const existing = remaining[index];
     if (existing?.current.json === current.json) return assertCurrent();
     if (index >= 0) remaining.splice(index, 1);
-    write([{ current, previous: existing?.current }, ...remaining]);
+    await write([{ current, previous: existing?.current }, ...remaining], signal);
   }
-  function remove(id: string) {
-    write(installed.value.filter((entry) => entry.current.manifest.id !== id));
+  function remove(id: string, signal?: AbortSignal) {
+    return write(
+      installed.value.filter((entry) => entry.current.manifest.id !== id),
+      signal,
+    );
   }
   return { installed, install, remove, assertCurrent };
 }
