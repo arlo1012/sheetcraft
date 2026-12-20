@@ -351,7 +351,7 @@ export class MergedCellRangeResolver {
   }
 
   getRangeAtAddress(address: CellAddress): MergedCellRange | undefined {
-    if (!isSheetAddressInBounds(address)) return undefined;
+    if (!isSheetAddressInBounds(address) || this.rangesByRowSegment.size === 0) return undefined;
     let start = 0;
     let end = MAX_SHEET_ROWS - 1;
     while (start <= end) {

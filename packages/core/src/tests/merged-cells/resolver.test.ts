@@ -2,6 +2,17 @@ import { describe, expect, test } from "vitest";
 import { MergedCellRangeResolver } from "../../merged-cells.js";
 
 describe("MergedCellRangeResolver", () => {
+  test("returns no range or anchor for a sheet without merges", () => {
+    const resolver = new MergedCellRangeResolver([]);
+    for (const address of [
+      { row: 99_999, column: 7 },
+      { row: -1, column: 0 },
+    ]) {
+      expect(resolver.getRangeAtAddress(address)).toBeUndefined();
+      expect(resolver.getAnchor(address)).toBeUndefined();
+    }
+  });
+
   test("returns canonical cloned ranges and anchors without scanning unrelated row intervals", () => {
     const ranges = Array.from({ length: 2_000 }, (_, index) => ({
       start: { row: index * 3, column: index % 8 },
