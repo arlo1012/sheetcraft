@@ -25,6 +25,8 @@ Windows、Node.js 24.24.0、i5-13600KF、20 逻辑处理器、31.8 GiB 内存。
 
 ## 浏览器端到端
 
+下表保留早期入口的测量。最新生产构建及前后对照见[输入与包体](office-interaction.md)和[批量操作](office-batch.md)。
+
 Chrome 159.0.8154.108，1440 × 960，设备像素比 1，隔离配置，生产资源入口为 `index-fZsBWg17.js`。已有办公浏览器场景每档执行五轮，每轮 100 次按键提交。输入以按键到第二次动画帧为上界，保存等待包含防抖、快照和 IndexedDB。就绪和重开时间受轮询间隔影响。表中堆为浏览器 JavaScript 堆采样，与 Core 子进程的 RSS 分开计量。
 
 | 样本             | 首次就绪 / 重开（ms） | 五轮输入 P95 范围（ms） | 每轮末次保存等待（ms） | 采样峰值堆（MiB） |
@@ -41,7 +43,7 @@ Chrome 159.0.8154.108，1440 × 960，设备像素比 1，隔离配置，生产�
 
 本轮覆盖 100 万物理行的 8,000 个稀疏单元格，以及 10 万密集行的 800,000 个单元格。这些数字是已实测范围。Core 脚本限制密集样本最多 100,000 行，默认稀疏测试到 1,000,000 行，自定义稀疏样本允许到 1,048,576 行。每档 V8 老生代上限为 1,536 MiB，子进程时限为 90 秒，按档串行，失败后停止。RSS 还包含堆外和运行时内存。
 
-[XLSX ZIP 预检](../../packages/xlsx-io/src/zip-preflight.ts) 允许最多 100 MiB 的归档、10,000 个条目、64 MiB 的单条目解压大小和 256 MiB 的总解压大小。[XLSX 编解码](../../packages/xlsx-io/src/codec-shared.ts) 另以工作簿范围计数，最多 1,000,000 个稀疏单元格。两类限制属于文件通道。现有 ZIP 和稀疏计数测试中选跑两项通过。办公交互测量使用 JSON 和 IndexedDB，未以业务工作簿压测 ZIP 限额。
+[Web 文件入口](../../apps/web/src/modules/workbook-xlsx/useWorkbookXlsxActions.ts)在读取前拒绝超过 25 MiB 的 XLSX，[超限用例](../../apps/web/src/tests/modules/workbook-xlsx/useWorkbookXlsxActions.test.ts)检查超过 1 字节时不会申请文件缓冲区。[XLSX ZIP 预检](../../packages/xlsx-io/src/zip-preflight.ts) 允许最多 100 MiB 的归档、10,000 个条目、64 MiB 的单条目解压大小和 256 MiB 的总解压大小。[XLSX 编解码](../../packages/xlsx-io/src/codec-shared.ts) 另以工作簿范围计数，最多 1,000,000 个稀疏单元格。这些限制分别适用于文件入口、归档和单元格。现有 ZIP 和稀疏计数测试中选跑两项通过。办公交互测量使用 JSON 和 IndexedDB，未以业务工作簿压测 ZIP 限额。
 
 ```sh
 bun run build:core

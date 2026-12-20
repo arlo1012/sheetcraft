@@ -2,7 +2,7 @@
 
 记录日期为 2026-12-19 UTC。原生样本使用 Windows 上的 WPS Spreadsheets 12.1.0.29690，COM 返回版本 12.0。本机的 Excel.Application 和 Ket.Application 均启动 WPS 的 et.exe。桌面 Microsoft Excel 尚未实测。样本均使用合成数据，在独立隐藏实例中创建，打开样本副本时禁用自动化宏。
 
-XLSX 包回归更新到 `cdd4b8d4`，157 个测试文件中 2,580 项通过，2 项按条件跳过。公开兼容性探针 11 项通过。
+2026-12-20 UTC 在 `ad986026` 上执行[完整本地回归](README.md)，XLSX 包 157 个测试文件中 2,580 项通过，2 项按条件跳过。另有公开兼容性探针 11 项通过。原生 WPS 记录沿用上面的实测日期。
 
 跳过的是[坐标轴角度](../../packages/xlsx-io/src/tests/charts/native-axis-angle.test.ts)和[多文字系统字体绑定](../../packages/xlsx-io/src/tests/charts/native-script-fonts.test.ts)两项实文件对照。两者都要求 `textbox-mixed-wps-online-edited-20261018.xlsx` 且摘要匹配。当前环境缺少该文件，仓库内名称相似的 `textbox-mixed-wps-reference.xlsx` 摘要不同。保留这两项待验。
 
@@ -49,6 +49,8 @@ XLSX 包回归更新到 `cdd4b8d4`，157 个测试文件中 2,580 项通过，2 
 [公式回归](../../packages/xlsx-io/src/tests/native/formula-compatibility.test.ts)及[公开接口探针](../../tools/compatibility-lab/tests/synthetic-xlsx.test.ts)检查源、结果和位置告警。外部引用以合成公式文本验证，保留源并省略计算缓存。带外部关联的包仍走原有阻断。外部工作簿的实时计算与目标程序重连不在本次验证范围。
 
 ## F03 数据透视表、图表及图片
+
+[WPS 图片样本](../../packages/xlsx-io/src/tests/images/fixtures/b2-wps-desktop-untouched.xlsx)另做[多页导入与重启验证](local-documents.md)。XLSX 及其含图片 JSON 在版本冲突后都留下一条可检查的图片记录，重试重开后 12 个对象仍引用同一份原始图片。该验证核对存储引用、字节和冲突提示，未比较两款桌面应用中的绘制结果。
 
 - 在 WPS 创建 Region、Period、Amount、Cost 四列和四条记录。以 Region 分行、Period 分列，加入 Amount、Cost 与计算字段 Net = Amount-Cost。在 North/Jan 将 Amount 从 10 改为 15，刷新后 Amount/Net 由 10/7 变为 15/12。Sheetcraft 导出副本在 WPS 重开后能执行相同刷新。[计算字段及切片器回归](../../packages/xlsx-io/src/tests/pivot-tables/calculated-pivots.test.ts)
 - WPS 可为上述透视表创建切片器。含原生切片器的样本触发绘图部件预检阻断。Sheetcraft 的合成切片器可以筛选透视表，导出保留验证过的已应用选择与计算字段，切片器控件省略并列出所属工作表和对象 ID。
