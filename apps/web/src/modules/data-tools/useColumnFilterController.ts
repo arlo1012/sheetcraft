@@ -10,7 +10,7 @@ import {
   getSheetFilterForRange,
   getSheetFilterValueKey,
 } from "@sheetcraft/core/commands";
-import { formatCellNumberValue } from "@sheetcraft/core/number-format";
+import { calendarDateFormat, formatCellNumberValue } from "@sheetcraft/core/number-format";
 import {
   createFilterDatePeriodCondition,
   getCellStyle,
@@ -88,39 +88,37 @@ export function useColumnFilterController(
       allowMergedCells: filterPanelSettings.value.allowMergedCells,
       tableId: panel.tableId ?? null,
     });
-    const values = counts.map(({ value: key, count, address }) => ({
-      key,
-      count,
-      label:
-        key.kind === "blank"
-          ? targetContext.t("dataTools.filter.blank")
-          : key.kind === "error"
-            ? `#${key.code}!`
-            : formatCellNumberValue(
-                key.value,
-                address ? getCellStyle(sheet, address)?.numberFormat : undefined,
-                {
-                  locale: targetContext.locale.value,
-                  dateSystem: options.getWorkbook().dateSystem,
-                },
-              ).text,
-    }));
+    const condition = existing?.condition;
+    let hasDate =
+      condition?.kind === "date" ||
+      (condition?.kind === "compound" &&
+        condition.conditions.every((item) => item.kind === "date"));
+    let hasNumber = false;
+    const formatOptions = {
+      locale: targetContext.locale.value,
+      dateSystem: options.getWorkbook().dateSystem,
+    };
+    const values = counts.map(({ value: key, count, address }) => {
+      if (key.kind === "blank")
+        return { key, count, label: targetContext.t("dataTools.filter.blank") };
+      if (key.kind === "error") return { key, count, label: `#${key.code}!` };
+      const format = address ? getCellStyle(sheet, address)?.numberFormat : undefined;
+      if (key.kind === "number") {
+        hasNumber = true;
+        hasDate ||= Boolean(calendarDateFormat(format));
+      }
+      return { key, count, label: formatCellNumberValue(key.value, format, formatOptions).text };
+    });
     const header = evaluator.getComputedValue({
       row: filter.range.start.row,
       column: panel.column,
     });
     const columnLabel = columnName(panel.column);
-    const numeric = counts.filter((item) => item.value.kind === "number");
-    const condition = existing?.condition;
-    const preferredKind =
-      (condition?.kind === "compound" && condition.datePeriod !== undefined) ||
-      numeric.some(
-        (item) => item.address && getCellStyle(sheet, item.address)?.numberFormat?.kind === "date",
-      )
-        ? ("date" as const)
-        : numeric.length > 0
-          ? ("number" as const)
-          : ("text" as const);
+    const preferredKind = hasDate
+      ? ("date" as const)
+      : hasNumber
+        ? ("number" as const)
+        : ("text" as const);
     const colorColumn = getSortColorColumns(
       sheet,
       {

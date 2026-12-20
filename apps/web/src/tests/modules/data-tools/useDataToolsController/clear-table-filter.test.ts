@@ -18,6 +18,7 @@ import {
   createSheetEvaluator,
   getActiveSheet,
   setCellContent,
+  setCellStyle,
   type CellAddress,
   type SheetFilter,
   type SheetTable,
@@ -210,6 +211,18 @@ describe("Show All for structured tables", () => {
 });
 
 describe("Reapply filter for the selected target", () => {
+  test.each([
+    ["yyyy-mm-dd hh:mm:ss", "date"],
+    ["[h]:mm:ss", "number"],
+    ["0.00", "number"],
+  ])("chooses the menu for custom format %s from a date-bearing value", (code, preferredKind) => {
+    const table = rankTable("Calendar", 0);
+    const f = fixture(table, { row: 1, column: 1 });
+    setCellStyle(f.sheet, { row: 1, column: 1 }, { numberFormat: { kind: "custom", code } });
+    f.controller.openColumnFilter({ column: 1, range: table.range, tableId: table.id });
+    expect(f.controller.filterState.value?.preferredKind).toBe(preferredKind);
+  });
+
   test("refreshes the date period within a table's filter subrange and leaves other filters alone", async () => {
     vi.setSystemTime(new Date(2026, 11, 20));
     const table = rankTable("Sales", 8, true);
