@@ -5,7 +5,7 @@ import type {
   SetSheetDataValidationsCommand,
 } from "./contracts.js";
 import { getSheetOrThrow, normalizeRange, validateCommandPayload } from "./helpers.js";
-import { translateFormulaForCopy } from "../formula/references.js";
+import { rebaseDataValidation } from "../data-validation.js";
 export function createSetSheetDataValidationsCommand(
   sheetId: string,
   rules: SheetDataValidation[],
@@ -86,19 +86,7 @@ export function subtractSheetDataValidation(
       suffix = index;
     while (ids.has(id)) id = `${rule.id}:clear:${++suffix}`;
     ids.add(id);
-    const delta = {
-      row: range.start.row - a.start.row,
-      column: range.start.column - a.start.column,
-    };
-    const translate = (formula: string | undefined) =>
-      formula === undefined ? undefined : translateFormulaForCopy(formula, delta);
-    return {
-      ...rule,
-      id,
-      range,
-      ...(rule.formula1 === undefined ? {} : { formula1: translate(rule.formula1)! }),
-      ...(rule.formula2 === undefined ? {} : { formula2: translate(rule.formula2)! }),
-    };
+    return { ...rebaseDataValidation(rule, range), id };
   });
 }
 export function applyClearSheetDataValidationsCommand(

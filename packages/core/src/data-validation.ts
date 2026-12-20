@@ -44,6 +44,40 @@ export function getCellDataValidation(
 export function getCellDataValidations(sheet: Sheet, address: CellAddress): SheetDataValidation[] {
   return (sheet.dataValidations ?? []).filter((rule) => inRange(address, rule.range));
 }
+
+/** XLSX omits the leading "=". Preserve the stored spelling when moving a rule. */
+export function mapDataValidationFormulas(
+  rule: SheetDataValidation,
+  range: CellRange,
+  rewrite: (formula: string) => string,
+): SheetDataValidation {
+  const result = { ...rule, range };
+  const map = (value: string) =>
+    value.startsWith("=") ? rewrite(value) : rewrite(`=${value}`).slice(1);
+  if (rule.formula1 !== undefined) result.formula1 = map(rule.formula1);
+  if (rule.formula2 !== undefined) result.formula2 = map(rule.formula2);
+  return result;
+}
+
+function formulaAt(source: string, origin: CellAddress, address: CellAddress): string {
+  const row = address.row - origin.row;
+  const column = address.column - origin.column;
+  if (!source.startsWith("=")) source = `=${source}`;
+  return row || column
+    ? translateFormulaForCopy(source, { row, column }, { includeSheetQualifiedReferences: true })
+    : source;
+}
+
+/** A validation's relative references are anchored at its first cell. */
+export function rebaseDataValidation(
+  rule: SheetDataValidation,
+  range: CellRange,
+): SheetDataValidation {
+  return mapDataValidationFormulas(rule, range, (source) =>
+    formulaAt(source, rule.range.start, range.start),
+  );
+}
+
 export function resolveDataValidationListValues(
   rule: SheetDataValidation,
   context: DataValidationEvaluationContext,
@@ -51,18 +85,17 @@ export function resolveDataValidationListValues(
   if (rule.list) return [...rule.list];
   if (!rule.formula1) return [];
   if (context.workbook && context.sheet) {
-    const reference = parseFormulaReference(rule.formula1.replace(/^=/, ""), {
+    const source = formulaAt(rule.formula1, rule.range.start, context.address).slice(1);
+    const reference = parseFormulaReference(source, {
       currentSheetId: context.sheet.id,
       resolveSheetId: (name) =>
         [...context.workbook!.sheets.values()].find(
           (sheet) => sheet.name.toLowerCase() === name.toLowerCase(),
         )?.id ?? null,
     });
-    const named = getDefinedName(
-      context.workbook,
-      rule.formula1.replace(/^=/, ""),
-      context.sheet.id,
-    )?.reference;
+    const named = reference
+      ? undefined
+      : getDefinedName(context.workbook, source, context.sheet.id)?.reference;
     const target =
       reference?.target ??
       (named
@@ -132,19 +165,13 @@ function evaluateDataValidationBound(
     const resolved = context.resolveReference?.(formula, context.address);
     return typeof resolved === "number" && Number.isFinite(resolved) ? resolved : undefined;
   }
-  const source = formula.startsWith("=") ? formula : `=${formula}`;
   const probe = { row: MAX_SHEET_ROWS - 1, column: MAX_SHEET_COLUMNS - 1 };
   const sheet = workbook.sheets.get(context.sheet.id) ?? context.sheet;
   const shadowSheet: Sheet = { ...sheet, cells: new Map(sheet.cells) };
   shadowSheet.cells.set(createCellKey(probe), {
     content: {
       kind: "formula",
-      formula: {
-        source: translateFormulaForCopy(source, {
-          row: context.address.row - rule.range.start.row,
-          column: context.address.column - rule.range.start.column,
-        }),
-      },
+      formula: { source: formulaAt(formula, rule.range.start, context.address) },
     },
   });
   const shadowWorkbook: Workbook = {
@@ -238,16 +265,10 @@ export function validateCellContentDataValidation(
     return rule.allowBlank ? { valid: true } : { valid: false, reason: "blank" };
   if (rule.type === "custom" && rule.formula1) {
     const probe = { row: MAX_SHEET_ROWS - 1, column: MAX_SHEET_COLUMNS - 1 };
-    const source = rule.formula1.startsWith("=") ? rule.formula1 : `=${rule.formula1}`;
     shadowSheet.cells.set(createCellKey(probe), {
       content: {
         kind: "formula",
-        formula: {
-          source: translateFormulaForCopy(source, {
-            row: target.row - rule.range.start.row,
-            column: target.column - rule.range.start.column,
-          }),
-        },
+        formula: { source: formulaAt(rule.formula1, rule.range.start, target) },
       },
     });
     const result = createWorkbookEvaluator(shadowWorkbook, shadowSheet.id).getComputedValue(probe);

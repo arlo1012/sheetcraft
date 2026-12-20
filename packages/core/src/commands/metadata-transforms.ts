@@ -4,6 +4,7 @@ import {
   mapConditionalFormatFormulas,
   type SheetConditionalFormatRule,
 } from "../conditional-formatting.js";
+import { mapDataValidationFormulas } from "../data-validation.js";
 import { WorkbookDomainError, toWorkbookErrorDetail } from "../errors.js";
 import {
   collectFormulaReferences,
@@ -709,19 +710,8 @@ export function transformSheetMetadataForAxis(
     }
     return columns;
   };
-  const transformValidationFormula = (source: string | undefined) =>
-    source === undefined
-      ? undefined
-      : (() => {
-          const explicit = source.startsWith("=");
-          const next = transformFormulaForAxis(explicit ? source : `=${source}`, {
-            axis,
-            operation,
-            index,
-            count,
-          });
-          return explicit ? next : next.slice(1);
-        })();
+  const transformValidationFormula = (source: string) =>
+    transformFormulaForAxis(source, { axis, operation, index, count });
   const freezeValue = axis === "row" ? metadata.freezePanes.rows : metadata.freezePanes.columns;
   const nextFreezeValue =
     operation === "insert"
@@ -764,20 +754,7 @@ export function transformSheetMetadataForAxis(
     mergedCells,
     dataValidations: (metadata.dataValidations ?? []).flatMap((rule) => {
       const range = transformRangeForAxis(rule.range, axis, index, count, maximum, operation);
-      return range
-        ? [
-            {
-              ...rule,
-              range,
-              ...(rule.formula1 === undefined
-                ? {}
-                : { formula1: transformValidationFormula(rule.formula1) }),
-              ...(rule.formula2 === undefined
-                ? {}
-                : { formula2: transformValidationFormula(rule.formula2) }),
-            },
-          ]
-        : [];
+      return range ? [mapDataValidationFormulas(rule, range, transformValidationFormula)] : [];
     }),
     outlineGroups: (metadata.outlineGroups ?? []).flatMap((group) => {
       if (group.axis !== axis) return [{ ...group }];
@@ -937,19 +914,8 @@ export function transformSheetMetadataForAxisMove(
   toIndex: number,
   sheetName: string,
 ): SheetMetadata {
-  const transformValidationFormula = (source: string | undefined) =>
-    source === undefined
-      ? undefined
-      : (() => {
-          const explicit = source.startsWith("=");
-          const next = transformFormulaForAxisMove(explicit ? source : `=${source}`, {
-            axis,
-            index,
-            count,
-            toIndex,
-          });
-          return explicit ? next : next.slice(1);
-        })();
+  const transformValidationFormula = (source: string) =>
+    transformFormulaForAxisMove(source, { axis, index, count, toIndex });
   const mergedCells = metadata.mergedCells.map((range) => {
     const transformed = transformRangeForAxisMove(range, axis, index, count, toIndex);
     if (!transformed) {
@@ -1007,16 +973,7 @@ export function transformSheetMetadataForAxisMove(
           axis,
           "Moving this row or column band would split a data validation range.",
         );
-      return {
-        ...rule,
-        range,
-        ...(rule.formula1 === undefined
-          ? {}
-          : { formula1: transformValidationFormula(rule.formula1) }),
-        ...(rule.formula2 === undefined
-          ? {}
-          : { formula2: transformValidationFormula(rule.formula2) }),
-      };
+      return mapDataValidationFormulas(rule, range, transformValidationFormula);
     }),
     outlineGroups: (metadata.outlineGroups ?? []).map((group) => {
       if (group.axis !== axis) return { ...group };
@@ -1231,14 +1188,8 @@ export function transformSheetMetadataForBatchRowInsert(
       sheetName,
       mapAddress,
     );
-  const transformValidationFormula = (source: string | undefined) =>
-    source === undefined
-      ? undefined
-      : (() => {
-          const explicit = source.startsWith("=");
-          const next = transformFormulaForRowMapper(explicit ? source : `=${source}`, mapRow);
-          return explicit ? next : next.slice(1);
-        })();
+  const transformValidationFormula = (source: string) =>
+    transformFormulaForRowMapper(source, mapRow);
   const freezeShift = sortedPreShiftRows.filter((row) => row <= metadata.freezePanes.rows).length;
   const pageSetup = cloneSheetPageSetup(metadata.pageSetup ?? DEFAULT_SHEET_PAGE_SETUP);
   const nextPrintArea = pageSetup.printArea ? mapRange(pageSetup.printArea) : null;
@@ -1323,20 +1274,7 @@ export function transformSheetMetadataForBatchRowInsert(
     }),
     dataValidations: (metadata.dataValidations ?? []).flatMap((rule) => {
       const range = mapRange(rule.range);
-      return range
-        ? [
-            {
-              ...rule,
-              range,
-              ...(rule.formula1 === undefined
-                ? {}
-                : { formula1: transformValidationFormula(rule.formula1) }),
-              ...(rule.formula2 === undefined
-                ? {}
-                : { formula2: transformValidationFormula(rule.formula2) }),
-            },
-          ]
-        : [];
+      return range ? [mapDataValidationFormulas(rule, range, transformValidationFormula)] : [];
     }),
     outlineGroups: (metadata.outlineGroups ?? []).flatMap((group) => {
       if (group.axis !== "row") return [{ ...group }];

@@ -306,6 +306,29 @@ describe("data validation and outline commands", () => {
       ),
     ).toEqual({ valid: true });
   });
+  test("keeps the source of an imported list relative after clearing the middle row", () => {
+    const session = createTestWorkbookSession();
+    const sheet = getActiveSheet(session.workbook);
+    const rule = {
+      id: "imported",
+      type: "list" as const,
+      allowBlank: true,
+      range: { start: { row: 1, column: 7 }, end: { row: 3, column: 7 } },
+      formula1: "'Choice & List'!$A1:$A2",
+    };
+    executeWorkbookCommand(session, createSetSheetDataValidationsCommand(sheet.id, [rule]));
+    const middle = { row: 2, column: 7 };
+    executeWorkbookCommand(
+      session,
+      createClearSheetDataValidationsCommand(sheet.id, { start: middle, end: middle }),
+    );
+    expect(sheet.dataValidations?.map((entry) => entry.formula1)).toEqual([
+      rule.formula1,
+      "'Choice & List'!$A3:$A4",
+    ]);
+    undoWorkbookCommand(session);
+    expect(sheet.dataValidations).toEqual([rule]);
+  });
   test("rebases relative custom formulas after a partial validation clear and persists fragments", () => {
     const session = createTestWorkbookSession();
     const sheet = getActiveSheet(session.workbook);
