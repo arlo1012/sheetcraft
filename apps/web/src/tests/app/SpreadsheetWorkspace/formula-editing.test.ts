@@ -612,30 +612,45 @@ describe("workspace formula authoring", () => {
     expect(memory.store.save).toHaveBeenCalledOnce();
   });
 
-  test("commits a formula-bar composition once before applying a deferred grid click", async () => {
-    const memory = createMemoryStore();
-    const wrapper = await mountWorkspace(memory.store);
-    const formula = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
-    formula.element.focus();
-    await formula.trigger("compositionstart");
-    await formula.setValue("zhong");
+  test.each(["insertFromComposition", "insertCompositionText"])(
+    "ignores a trailing %s after a deferred grid click",
+    async (inputType) => {
+      const workbook = createWorkbook({ idFactory: createSequentialIdFactory() });
+      setCellValue(getActiveSheet(workbook), { row: 1, column: 1 }, "keep");
+      const memory = createMemoryStore(serializeWorkbook(workbook));
+      const wrapper = await mountWorkspace(memory.store);
+      const formula = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
+      formula.element.focus();
+      await formula.trigger("compositionstart");
+      await formula.setValue("zhong");
 
-    await triggerCanvasCell(wrapper, { row: 1, column: 1 }, "mousedown", { button: 0 });
-    expect(wrapper.get("textarea.cell-editor").attributes("data-cell-editor")).toBe("A1");
-    await formula.setValue("中文");
-    await formula.trigger("compositionend", { data: "中文" });
-    await flushPromises();
+      await triggerCanvasCell(wrapper, { row: 1, column: 1 }, "mousedown", { button: 0 });
+      expect(wrapper.get("textarea.cell-editor").attributes("data-cell-editor")).toBe("A1");
+      await formula.setValue("中文");
+      await formula.trigger("compositionend", { data: "中文" });
+      await flushPromises();
 
-    const editor = wrapper.get("textarea.cell-editor");
-    expect(editor.attributes("data-cell-editor")).toBe("B2");
-    expect(document.activeElement).toBe(editor.element);
-    expect(formula.element.value).toBe("");
+      const editor = wrapper.get("textarea.cell-editor");
+      expect(editor.attributes("data-cell-editor")).toBe("B2");
+      expect(document.activeElement).toBe(editor.element);
+      expect(formula.element.value).toBe("keep");
+      formula.element.value = "中文";
+      formula.element.dispatchEvent(
+        new InputEvent("input", { inputType, data: "中文", bubbles: true }),
+      );
+      await formula.trigger("blur");
+      await flushPromises();
+      expect(formula.element.value).toBe("keep");
+      expect(
+        wrapper.getComponent(SheetSurface).props("display").getComputedValue({ row: 1, column: 1 }),
+      ).toBe("keep");
 
-    await triggerCanvasCell(wrapper, { row: 0, column: 0 }, "mousedown", { button: 0 });
-    expect(formula.element.value).toBe("中文");
-    await editor.trigger("keydown", { key: "z", ctrlKey: true });
-    expect(formula.element.value).toBe("");
-    await editor.trigger("keydown", { key: "y", ctrlKey: true });
-    expect(formula.element.value).toBe("中文");
-  });
+      await triggerCanvasCell(wrapper, { row: 0, column: 0 }, "mousedown", { button: 0 });
+      expect(formula.element.value).toBe("中文");
+      await editor.trigger("keydown", { key: "z", ctrlKey: true });
+      expect(formula.element.value).toBe("");
+      await editor.trigger("keydown", { key: "y", ctrlKey: true });
+      expect(formula.element.value).toBe("中文");
+    },
+  );
 });

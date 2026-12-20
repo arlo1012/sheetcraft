@@ -241,6 +241,20 @@ function onFormulaFocus(): void {
     editSession.activateSurface("formula-bar");
 }
 
+function ignoreLateCompositionInput(event: Event): void {
+  if (
+    formulaOwnsSession.value ||
+    !(event instanceof InputEvent) ||
+    !(event.target instanceof HTMLTextAreaElement) ||
+    (event.inputType !== "insertFromComposition" && event.inputType !== "insertCompositionText")
+  )
+    return;
+  // A deferred grid click can finish the draft before the browser's last input event.
+  // Prevent the native textarea wrapper from adopting that discarded value.
+  event.stopPropagation();
+  event.target.value = showSpillGhost.value ? (props.spillFormula ?? "") : formulaDraft.value;
+}
+
 function onFormulaInput(event: Event): void {
   if (props.readOnly || props.previewing) {
     if (formulaInput.value)
@@ -693,6 +707,7 @@ defineExpose({
             "
             :readonly="readOnly || previewing"
             :placeholder="t('formulaBar.placeholder')"
+            @input.capture="ignoreLateCompositionInput"
             @input="onFormulaInput"
             @beforeinput.capture="onFormulaBeforeInput"
             @paste.capture="editSession.markPasted()"
