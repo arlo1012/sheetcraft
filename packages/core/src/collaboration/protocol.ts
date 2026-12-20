@@ -2,9 +2,14 @@ import type { FormulaSheetReference } from "../formula/reference-model.js";
 import type { CellContent } from "../formula/types.js";
 import type { WorkbookSnapshot } from "../serialization.js";
 import type { CellAddress } from "../workbook.js";
+import { getFormulaAst } from "../formula/parser.js";
 import type { CollaborationRowIdentity, CollaborationRowSpan } from "./row-intervals.js";
 
-export const COLLABORATION_PROTOCOL_VERSION = 1;
+export const COLLABORATION_PROTOCOL_VERSION = 2;
+
+export function isCollaborationProtocolVersion(value: unknown): value is 1 | 2 {
+  return value === 1 || value === COLLABORATION_PROTOCOL_VERSION;
+}
 
 export type CollaborationBaseline = Readonly<{ id: string; snapshot: WorkbookSnapshot }>;
 export type CollaborationAuthor = Readonly<{ actorId: string; replicaId: string }>;
@@ -19,6 +24,7 @@ export type CollaborationCell = Readonly<{
 export type CollaborationValue =
   | Readonly<{ kind: "literal"; value: string | number | boolean }>
   | Readonly<{ kind: "blank" }>
+  | Readonly<{ kind: "aggregate"; source: string }>
   | Readonly<{
       kind: "reference";
       reference: FormulaSheetReference;
@@ -56,7 +62,7 @@ const supportedIntents: Record<CollaborationIntent["kind"], true> = {
 
 export type CollaborationOperation = CollaborationOrigin &
   Readonly<{
-    protocolVersion: typeof COLLABORATION_PROTOCOL_VERSION;
+    protocolVersion: 1 | typeof COLLABORATION_PROTOCOL_VERSION;
     documentId: string;
     baselineId: string;
     dependencies: readonly string[];
@@ -130,6 +136,28 @@ export function invalidOperation(message: string): never {
   throw new CollaborationProtocolError("invalid-operation", message);
 }
 
+export function assertAggregate(source: string): void {
+  // Even a pair of maximum-size absolute references fits well within this limit.
+  const expression =
+    typeof source === "string" && source.length <= 128
+      ? getFormulaAst(source)?.expression
+      : undefined;
+  if (
+    expression?.kind !== "function" ||
+    !["SUM", "AVERAGE", "MIN", "MAX"].includes(expression.name.toUpperCase()) ||
+    expression.args.length !== 1 ||
+    expression.args[0]?.kind !== "range" ||
+    expression.args[0].range.start.sheetName ||
+    expression.args[0].range.end.sheetName
+  ) {
+    invalidOperation("Expected a single A1 reference or a supported local range aggregate.");
+  }
+}
+
+export function versionForIntent(intent: CollaborationIntent): 1 | 2 {
+  return intent.kind === "write-cell" && intent.value?.kind === "aggregate" ? 2 : 1;
+}
+
 export function assertIdentifier(value: unknown, name: string): asserts value is string {
   if (
     typeof value !== "string" ||
@@ -188,7 +216,7 @@ export function arrangeOperations(
     if (
       !operation ||
       typeof operation !== "object" ||
-      operation.protocolVersion !== COLLABORATION_PROTOCOL_VERSION
+      !isCollaborationProtocolVersion(operation.protocolVersion)
     ) {
       invalidOperation("Unsupported collaboration protocol version.");
     }
@@ -212,6 +240,10 @@ export function arrangeOperations(
     // predecessor must not enter the log as an accepted but permanently unapplied edit.
     if (!Object.hasOwn(supportedIntents, operation.intent.kind))
       invalidOperation("Unsupported collaboration intent.");
+    if (operation.protocolVersion !== versionForIntent(operation.intent))
+      invalidOperation("Collaboration intent does not match its protocol version.");
+    if (operation.intent.kind === "write-cell" && operation.intent.value?.kind === "aggregate")
+      assertAggregate(operation.intent.value.source);
     const dependencies = new Set<string>();
     for (const dependency of operation.dependencies) {
       assertIdentifier(dependency, "Dependency ID");

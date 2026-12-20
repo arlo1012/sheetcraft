@@ -112,6 +112,90 @@ const snapshots = `documents/${documentId}/snapshot`;
 const operations = `documents/${documentId}/operations`;
 const create = (base) => ({ baseline: base, expectedRevision: null, confirmedOperationIds: [] });
 
+test("range operations require V2 and keep the document upgraded through undo, archival and backup", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "sheetcraft-aggregate-"));
+  const config = configuration();
+  const original = await service(t, root, config);
+  const { url } = original;
+  const owner = "test-a-owner";
+  const writer = "test-a-writer";
+  const base = baseline(20);
+  const history = `documents/${documentId}/conflict-history`;
+  const v2 = (path) => `${path}?protocolVersion=2`;
+  const unsupported = { status: 409, body: { code: "unsupported-version" } };
+  assert.equal((await call(url, v2("session"), owner)).body.protocolVersion, 2);
+  assert.deepEqual(await call(url, "session?protocolVersion=3", owner), unsupported);
+  assert.deepEqual(
+    await call(url, "session?protocolVersion=1&protocolVersion=2", owner),
+    unsupported,
+  );
+  assert.equal((await call(url, v2(snapshots), owner, "PUT", create(base))).status, 200);
+  const legacy = edit(base, bob, "alternative", [], 3);
+  const aggregate = createCollaborationOperation(base, [], alice, "sum", {
+    kind: "write-reference",
+    sheetId,
+    address: { row: 3, column: 0 },
+    source: "=SUM(A1:A3)",
+  });
+  const body = (operation) => ({ baselineId: base.id, operations: [operation] });
+  assert.equal((await call(url, operations, writer, "POST", body(legacy))).status, 200);
+  assert.deepEqual(await call(url, operations, owner, "POST", body(aggregate)), unsupported);
+  assert.equal(
+    (await call(url, v2(operations), owner, "POST", body({ ...aggregate, protocolVersion: 1 })))
+      .status,
+    422,
+  );
+  const read = () => createFileStorage(root).read("first", documentId);
+  assert.equal((await read()).version, 1);
+  assert.equal((await call(url, snapshots, owner)).body.revision, 2);
+
+  const submit = await call(url, v2(operations), owner, "POST", body(aggregate));
+  assert.equal(submit.status, 200);
+  assert.deepEqual(await call(url, v2(operations), owner, "POST", body(aggregate)), submit);
+  const upgraded = await read();
+  assert.equal(upgraded.version, 3);
+  assert.equal((await call(url, v2(snapshots), owner)).body.minimumProtocolVersion, 2);
+  assert.deepEqual(await call(url, snapshots, owner), unsupported);
+  assert.deepEqual(await call(url, snapshots, owner, "PUT", create(base)), unsupported);
+  assert.deepEqual(await call(url, `${operations}?baselineId=${base.id}`, writer), unsupported);
+  assert.deepEqual(await call(url, operations, writer, "POST", body(legacy)), unsupported);
+  assert.deepEqual(await call(url, history, owner), unsupported);
+  assert.deepEqual(
+    await call(url, `documents/${documentId}/presence`, owner, "PUT", {}),
+    unsupported,
+  );
+  assert.deepEqual(await read(), upgraded);
+
+  const undo = createCollaborationOperation(base, [legacy, aggregate], bob, "undo", {
+    kind: "undo-write",
+    sourceOperationId: legacy.id,
+  });
+  assert.equal((await call(url, v2(operations), writer, "POST", body(undo))).status, 200);
+  const log = (await call(url, `${v2(operations)}&baselineId=${base.id}`, owner)).body.operations;
+  assert.deepEqual(log, [legacy, aggregate, undo]);
+  const projection = replayCollaboration(base, log);
+  const checkpoint = {
+    baseline: { id: "next", snapshot: serializeWorkbook(projection.workbook) },
+    expectedRevision: 4,
+    confirmedOperationIds: log.map(({ id }) => id),
+  };
+  const compact = await call(url, v2(snapshots), owner, "PUT", checkpoint);
+  assert.equal(compact.status, 200);
+  assert.equal(compact.body.minimumProtocolVersion, 2);
+  assert.equal((await read()).version, 3);
+  await original.close();
+  const backup = await mkdtemp(join(tmpdir(), "sheetcraft-aggregate-backup-"));
+  await cp(root, backup, { recursive: true });
+  const restart = await service(t, backup, config);
+  assert.deepEqual(await call(restart.url, snapshots, owner), unsupported);
+  assert.deepEqual(await call(restart.url, v2(snapshots), owner), compact);
+  const archive = (await call(restart.url, v2(history), writer)).body.records;
+  assert.deepEqual(archive[0].candidates.find(({ id }) => id === aggregate.id).value, {
+    kind: "formula",
+    source: "=SUM(A1:A3)",
+  });
+});
+
 test("two collaborators submit out of order, retry a lost response and recover after a service restart", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "sheetcraft-sync-test-"));
   const config = configuration();

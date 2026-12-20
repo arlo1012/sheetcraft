@@ -2,7 +2,8 @@ import { parseFormulaReference } from "../formula/reference-model.js";
 import type { CellAddress } from "../workbook.js";
 import {
   assertIdentifier,
-  COLLABORATION_PROTOCOL_VERSION,
+  assertAggregate,
+  versionForIntent,
   CollaborationProtocolError,
   invalidOperation,
   type CollaborationAuthor,
@@ -17,6 +18,7 @@ import { assertRowRange } from "./row-intervals.js";
 
 export {
   COLLABORATION_PROTOCOL_VERSION,
+  isCollaborationProtocolVersion,
   CollaborationProtocolError,
   type CollaborationAuthor,
   type CollaborationBaseline,
@@ -102,8 +104,15 @@ export function createCollaborationOperation(
               )?.id,
           })
         : null;
-      if (!reference || reference.source.endReference)
-        invalidOperation("New formulas must contain a single A1 reference.");
+      if (!reference || reference.source.endReference) {
+        assertAggregate(edit.source);
+        intent = {
+          kind: "write-cell",
+          target: atCell(edit.sheetId, edit.address),
+          value: { kind: "aggregate", source: edit.source },
+        };
+        break;
+      }
       intent = {
         kind: "write-cell",
         target: atCell(edit.sheetId, edit.address),
@@ -134,6 +143,8 @@ export function createCollaborationOperation(
           );
         intent = { kind: "restore-write", sourceOperationId: source.id, target: source.target };
       } else if (edit.kind === "restore-write") {
+        if (source.value.kind === "aggregate" && edit.sheetId !== source.target.sheetId)
+          invalidOperation("A local aggregate must be restored on its original sheet.");
         intent = {
           kind: "restore-write",
           sourceOperationId: source.id,
@@ -158,7 +169,7 @@ export function createCollaborationOperation(
       return invalidOperation("Unsupported collaboration edit.");
   }
   return {
-    protocolVersion: COLLABORATION_PROTOCOL_VERSION,
+    protocolVersion: versionForIntent(intent),
     id,
     actorId: author.actorId,
     replicaId: author.replicaId,

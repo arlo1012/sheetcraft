@@ -1,4 +1,5 @@
 export const ARCHIVED_STORAGE_VERSION = 2;
+export const AGGREGATE_STORAGE_VERSION = 3;
 const HISTORY_VERSION = 1;
 export const HISTORY_LIMITS = Object.freeze({
   groups: 1024,
@@ -41,7 +42,8 @@ function validPosition(value) {
 
 export function readConflictHistory(state) {
   const history = state.conflictHistory;
-  if (state.version !== ARCHIVED_STORAGE_VERSION) {
+  if (state.version === AGGREGATE_STORAGE_VERSION && history === undefined) return undefined;
+  if (state.version !== ARCHIVED_STORAGE_VERSION && state.version !== AGGREGATE_STORAGE_VERSION) {
     if (history !== undefined) throw new ConflictHistoryError("invalid-conflict-history");
     return undefined;
   }
@@ -141,7 +143,8 @@ export function extendConflictHistory(state, projection, limits) {
 
 export function assertArchivedDocumentSize(state) {
   if (
-    state.version === ARCHIVED_STORAGE_VERSION &&
+    (state.version === ARCHIVED_STORAGE_VERSION ||
+      (state.version === AGGREGATE_STORAGE_VERSION && state.conflictHistory !== undefined)) &&
     Buffer.byteLength(JSON.stringify(state), "utf8") > MAX_ARCHIVED_DOCUMENT_BYTES
   )
     throw new ConflictHistoryError("archived-document-limit");

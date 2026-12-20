@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import {
   COLLABORATION_PROTOCOL_VERSION,
+  isCollaborationProtocolVersion,
   replayCollaboration,
 } from "../../packages/core/dist/collaboration/index.js";
 import {
@@ -16,6 +17,7 @@ import { AUTOMATION_REPLICA_ID } from "./automation-plan.mjs";
 import { createAutomationRunner } from "./automation.mjs";
 import {
   ARCHIVED_STORAGE_VERSION,
+  AGGREGATE_STORAGE_VERSION,
   HISTORY_LIMITS,
   ConflictHistoryError,
   assertArchivedDocumentSize,
@@ -25,6 +27,7 @@ import {
 import { createFileStorage } from "./storage.mjs";
 
 const VERSION = 1;
+const STORAGE_VERSIONS = [VERSION, ARCHIVED_STORAGE_VERSION, AGGREGATE_STORAGE_VERSION];
 const MAX_BATCH = 256;
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 
@@ -119,11 +122,18 @@ function asBaseline(baseline, documentId) {
   return { id: baseline.id, snapshot: wireSnapshot(project(baseline, []).workbook) };
 }
 
-function hasKnownState(state) {
+function hasKnownState(state, protocolVersion = COLLABORATION_PROTOCOL_VERSION) {
   if (!state) reject(404, "document-missing");
-  if (state.version !== VERSION && state.version !== ARCHIVED_STORAGE_VERSION)
+  if (
+    !STORAGE_VERSIONS.includes(state.version) ||
+    (state.version === AGGREGATE_STORAGE_VERSION && protocolVersion < 2)
+  )
     reject(409, "unsupported-version");
-  if (state.version === ARCHIVED_STORAGE_VERSION && state.conflictHistory?.version !== 1)
+  if (
+    (state.version === ARCHIVED_STORAGE_VERSION ||
+      (state.version === AGGREGATE_STORAGE_VERSION && state.conflictHistory !== undefined)) &&
+    state.conflictHistory?.version !== 1
+  )
     reject(409, "unsupported-version");
   if (state.version === VERSION && state.conflictHistory !== undefined)
     reject(409, "invalid-conflict-history");
@@ -137,6 +147,7 @@ function snapshotOf(state, actorId, role) {
     revision: state.revision,
     actorId,
     role,
+    ...(state.version === AGGREGATE_STORAGE_VERSION && { minimumProtocolVersion: 2 }),
     ...(state.previousCheckpoint ? { previousCheckpoint: state.previousCheckpoint } : {}),
   };
 }
@@ -181,7 +192,10 @@ function checkpoint(current, body, documentId, actorId, historyLimits) {
   const history = extendConflictHistory(current, projection, historyLimits);
   const state = {
     ...current,
-    ...(history && { version: ARCHIVED_STORAGE_VERSION, conflictHistory: history }),
+    ...(history && {
+      version: Math.max(current.version, ARCHIVED_STORAGE_VERSION),
+      conflictHistory: history,
+    }),
     baseline,
     revision: current.revision + 1,
     checkpointCursor: current.cursor,
@@ -195,7 +209,13 @@ function checkpoint(current, body, documentId, actorId, historyLimits) {
   return { state, response: snapshotOf(state, actorId, "owner") };
 }
 
-function submit(current, body, documentId, actorId, { background = false } = {}) {
+function submit(
+  current,
+  body,
+  documentId,
+  actorId,
+  { background = false, protocolVersion = COLLABORATION_PROTOCOL_VERSION } = {},
+) {
   hasKnownState(current);
   if (body.baselineId !== current.baseline.id) reject(409, "checkpoint-required");
   if (
@@ -210,7 +230,10 @@ function submit(current, body, documentId, actorId, { background = false } = {})
   for (const operation of body.operations) {
     if (!operation || typeof operation !== "object" || Array.isArray(operation))
       reject(400, "invalid-operations");
-    if (operation.protocolVersion !== COLLABORATION_PROTOCOL_VERSION)
+    if (
+      !isCollaborationProtocolVersion(operation.protocolVersion) ||
+      operation.protocolVersion > protocolVersion
+    )
       reject(409, "unsupported-version");
     if (operation.actorId !== actorId) reject(403, "actor-mismatch");
     if (!background && operation.replicaId === AUTOMATION_REPLICA_ID)
@@ -233,12 +256,15 @@ function submit(current, body, documentId, actorId, { background = false } = {})
   const state = additions.length
     ? {
         ...current,
+        ...(additions.some((operation) => operation.protocolVersion === 2) && {
+          version: AGGREGATE_STORAGE_VERSION,
+        }),
         revision: current.revision + 1,
         cursor: current.cursor + additions.length,
         entries: [...current.entries, ...entries],
       }
     : current;
-  if (additions.length && current.version === ARCHIVED_STORAGE_VERSION) {
+  if (additions.length && current.conflictHistory !== undefined) {
     readConflictHistory(current);
     assertArchivedDocumentSize(state);
   }
@@ -368,8 +394,21 @@ export function createCollaborationServer({
       if (!ID.test(principal.tenantId) || !ID.test(principal.actorId))
         reject(500, "invalid-config");
       const url = new URL(request.url, "http://localhost");
+      const requested = url.searchParams.getAll("protocolVersion");
+      if (requested.length > 1 || (requested.length && !["1", "2"].includes(requested[0])))
+        reject(409, "unsupported-version");
+      const protocolVersion = Number(requested[0] ?? 1);
       if (request.method === "GET" && url.pathname === "/v1/session") {
-        send(response, 200, { actorId: principal.actorId, tenantId: principal.tenantId }, origin);
+        send(
+          response,
+          200,
+          {
+            actorId: principal.actorId,
+            tenantId: principal.tenantId,
+            ...(protocolVersion === 2 && { protocolVersion: COLLABORATION_PROTOCOL_VERSION }),
+          },
+          origin,
+        );
         return;
       }
       const match =
@@ -387,10 +426,12 @@ export function createCollaborationServer({
       if (!ID.test(documentId)) reject(400, "invalid-document");
       const role = access(config, principal, documentId, request.method, resource);
       const { tenantId, actorId } = principal;
+      const readDocument = async () =>
+        hasKnownState(await storage.read(tenantId, documentId), protocolVersion);
       let result;
       if (resource === "conflict-history") {
         if (request.method !== "GET") reject(405, "method-not-allowed");
-        const current = hasKnownState(await storage.read(tenantId, documentId));
+        const current = await readDocument();
         const latestConfig = await readConfig();
         if (origin && !latestConfig.allowedOrigins?.includes(origin)) origin = undefined;
         const verified = auth(request, latestConfig.identities ?? []);
@@ -408,26 +449,21 @@ export function createCollaborationServer({
       } else if (resource === "presence") {
         if (request.method !== "PUT") reject(405, "method-not-allowed");
         const body = await bodyOf(request, 4096);
-        result = updatePresence(
-          config,
-          principal,
-          documentId,
-          await storage.read(tenantId, documentId),
-          body,
-        );
+        result = updatePresence(config, principal, documentId, await readDocument(), body);
       } else if (request.method === "GET") {
-        const current = await storage.read(tenantId, documentId);
+        const current = await readDocument();
         result =
-          resource === "snapshot"
-            ? snapshotOf(hasKnownState(current), actorId, role)
-            : pull(current, url, role);
+          resource === "snapshot" ? snapshotOf(current, actorId, role) : pull(current, url, role);
       } else {
         const body = await bodyOf(request, maxBodyBytes);
-        result = await storage.update(tenantId, documentId, (current) =>
-          resource === "snapshot"
+        result = await storage.update(tenantId, documentId, (current) => {
+          // Check inside the serialized update: another writer can upgrade a
+          // document while an older client is still uploading its request.
+          if (current) hasKnownState(current, protocolVersion);
+          return resource === "snapshot"
             ? checkpoint(current, body, documentId, actorId, limits)
-            : submit(current, body, documentId, actorId),
-        );
+            : submit(current, body, documentId, actorId, { protocolVersion });
+        });
       }
       send(response, 200, result, origin);
     } catch (error) {
@@ -453,7 +489,7 @@ export function createCollaborationServer({
     readConfig,
     storage,
     now,
-    stateVersions: [VERSION, ARCHIVED_STORAGE_VERSION],
+    stateVersions: STORAGE_VERSIONS,
     roleFor,
     submit: (current, body, documentId, actorId) =>
       submit(current, body, documentId, actorId, { background: true }),

@@ -27,7 +27,6 @@ import {
   type CollaborationConflictLocation,
   type CollaborationOperation,
   type CollaborationResolvedConflict,
-  type CollaborationValue,
   type CollaborationWriteCandidate,
 } from "./protocol.js";
 import {
@@ -36,6 +35,7 @@ import {
   RowIntervals,
   type CollaborationRowIdentity,
 } from "./row-intervals.js";
+import { changeRows, projectAggregate, type RowEvent } from "./aggregate.js";
 
 export type CollaborationProjection = Readonly<{
   workbook: Workbook;
@@ -79,14 +79,19 @@ function unavailableRow(message: string): never {
 function renderContent(
   workbook: Workbook,
   rowsFor: (sheetId: string) => RowIntervals,
-  target: CollaborationCell,
-  value: CollaborationValue,
+  aggregateSource: (id: string, sheetId: string, source: string) => string,
+  { id, target, value }: CollaborationWriteCandidate,
 ): CellContent | null {
   switch (value.kind) {
     case "blank":
       return null;
     case "literal":
       return { kind: "literal", value: value.value };
+    case "aggregate":
+      return {
+        kind: "formula",
+        formula: { source: aggregateSource(id, target.sheetId, value.source) },
+      };
     case "reference": {
       const { reference } = value;
       const { sheetId, range } = reference.target;
@@ -116,6 +121,8 @@ export function replayProjection(
   const { byId, ordered, frontier, pendingOperationIds } = arrangeOperations(baseline, operations);
   const workbook = deserializeWorkbook(baseline.snapshot);
   const rowsBySheet = new Map([...workbook.sheets.keys()].map((id) => [id, new RowIntervals()]));
+  const rowEvents = new Map<string, RowEvent[]>();
+  const aggregateOrigins = new Map<string, CollaborationOperation>();
   const candidatesByCell = new Map<string, CollaborationWriteCandidate[]>();
   const writeById = new Map<string, CollaborationWriteCandidate>();
   const undone = new Set<string>();
@@ -128,6 +135,10 @@ export function replayProjection(
 
   function rowsFor(sheetId: string): RowIntervals {
     return rowsBySheet.get(sheetId) ?? invalidOperation(`Unknown collaboration sheet ${sheetId}.`);
+  }
+
+  function aggregateSource(id: string, sheetId: string, source: string): string {
+    return projectAggregate(source, aggregateOrigins.get(id)!, rowEvents.get(sheetId) ?? [], byId);
   }
 
   function validateTarget(target: CollaborationCell, operation: CollaborationOperation): void {
@@ -196,40 +207,38 @@ export function replayProjection(
   for (const operation of ordered) {
     const { intent } = operation;
     switch (intent.kind) {
-      case "insert-rows": {
-        validateIdentity(intent.before, intent.sheetId, operation, byId);
-        const rows = rowsFor(intent.sheetId);
-        const index = rows.insertBefore(
-          intent.before,
-          intent.count,
-          operation.id,
+      case "insert-rows":
+      case "delete-rows": {
+        if (intent.kind === "insert-rows") {
+          validateIdentity(intent.before, intent.sheetId, operation, byId);
+        } else {
+          if (!Array.isArray(intent.spans) || !intent.spans.length)
+            invalidOperation("A deletion must identify rows.");
+          for (const span of intent.spans) {
+            validateIdentity(span, intent.sheetId, operation, byId);
+            assertRowRange(span.offset, span.count);
+          }
+          deletions.push({ operation, intent });
+        }
+        const edit = { id: operation.id, intent };
+        const changes = changeRows(
+          rowsFor(intent.sheetId),
+          edit,
           (deletionId) => !dependsOn(operation, deletionId, byId),
         );
-        if (index === undefined) unavailableRow("The insertion anchor is no longer available.");
-        applyWorkbookCommand(
-          workbook,
-          createInsertSheetAxisCommand(intent.sheetId, "row", index, intent.count),
-        );
-        break;
-      }
-      case "delete-rows": {
-        if (!Array.isArray(intent.spans) || !intent.spans.length)
-          invalidOperation("A deletion must identify rows.");
-        for (const span of intent.spans) {
-          validateIdentity(span, intent.sheetId, operation, byId);
-          assertRowRange(span.offset, span.count);
-        }
-        const rows = rowsFor(intent.sheetId);
-        let tailOffset = 0;
-        for (const { index, count } of rows.projectRanges(intent.spans).reverse()) {
+        const events = rowEvents.get(intent.sheetId) ?? [];
+        events.push({ ...edit, changes });
+        rowEvents.set(intent.sheetId, events);
+        for (const change of changes) {
+          const command =
+            change.operation === "insert"
+              ? createInsertSheetAxisCommand
+              : createDeleteSheetAxisCommand;
           applyWorkbookCommand(
             workbook,
-            createDeleteSheetAxisCommand(intent.sheetId, "row", index, count),
+            command(intent.sheetId, "row", change.index, change.count),
           );
-          rows.delete(index, count, operation.id, tailOffset);
-          tailOffset += count;
         }
-        deletions.push({ operation, intent });
         break;
       }
       case "write-cell":
@@ -240,6 +249,11 @@ export function replayProjection(
           const source = writeById.get(intent.sourceOperationId);
           if (!source || !dependsOn(operation, source.id, byId)) {
             invalidOperation("Restoration must causally follow a known cell write.");
+          }
+          if (source.value.kind === "aggregate") {
+            if (source.target.sheetId !== intent.target.sheetId)
+              invalidOperation("A local aggregate must be restored on its original sheet.");
+            aggregateOrigins.set(operation.id, aggregateOrigins.get(source.id)!);
           }
           candidate = {
             ...originOf(operation),
@@ -264,6 +278,8 @@ export function replayProjection(
             ) {
               invalidOperation("Unsupported collaboration literal type.");
             }
+          } else if (intent.value.kind === "aggregate") {
+            aggregateOrigins.set(operation.id, operation);
           } else if (intent.value.kind !== "blank") {
             invalidOperation("Unsupported collaboration cell content.");
           }
@@ -292,7 +308,7 @@ export function replayProjection(
         advance(candidatesByCell, !historicalFrontiers);
         const rowIndex = rowsFor(sheetId).indexOf(row);
         if (rowIndex !== undefined) {
-          const content = renderContent(workbook, rowsFor, intent.target, candidate.value);
+          const content = renderContent(workbook, rowsFor, aggregateSource, candidate);
           applyWorkbookCommand(workbook, {
             type: "setCellContents",
             changes: [{ sheetId, address: { row: rowIndex, column }, content }],
@@ -351,7 +367,7 @@ export function replayProjection(
   ): CollaborationConflictCandidate {
     return {
       ...candidate,
-      content: renderContent(workbook, rowsFor, candidate.target, candidate.value),
+      content: renderContent(workbook, rowsFor, aggregateSource, candidate),
     };
   }
 

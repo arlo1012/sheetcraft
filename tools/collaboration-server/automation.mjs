@@ -17,11 +17,7 @@ import {
   readPlainNumberCells,
 } from "./automation-plan.mjs";
 import { runInNumberScriptWorker } from "./number-script-worker.mjs";
-import {
-  ARCHIVED_STORAGE_VERSION,
-  assertArchivedDocumentSize,
-  readConflictHistory,
-} from "./conflict-history.mjs";
+import { assertArchivedDocumentSize, readConflictHistory } from "./conflict-history.mjs";
 
 const MAX_RESULTS = 4096;
 const MAX_OPERATIONS = 256;
@@ -83,7 +79,7 @@ function checkRevision(state, plan, stateVersions) {
     (state.automation !== undefined && state.automation?.version !== AUTOMATION_VERSION)
   )
     return { status: "unsupported-version" };
-  if (state.version === ARCHIVED_STORAGE_VERSION) readConflictHistory(state);
+  readConflictHistory(state);
   const results = state.automation ? state.automation.results : {};
   if (!results || typeof results !== "object" || Array.isArray(results))
     return { status: "unavailable" };
