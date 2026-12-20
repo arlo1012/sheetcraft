@@ -1,6 +1,7 @@
 // Continue the main grid run in its temporary profile. A1 is blank and the
 // previously restored document has a saved history entry.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { checkCell, press, readGrid, waitForGrid } from "./browser-grid.mjs";
 
@@ -28,11 +29,38 @@ async function storedCopy(damage) {
   }
 }
 
-function selectBackup(snapshot) {
-  const input = document.querySelector('[data-workbook-file="input"]');
+async function imageState() {
+  const open = indexedDB.open("sheetcraft-image-assets");
+  const db = await new Promise((resolve, reject) => {
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+  try {
+    const tx = db.transaction("assets");
+    const store = tx.objectStore("assets");
+    const keys = store.getAllKeys();
+    const values = store.getAll();
+    return await new Promise((resolve, reject) => {
+      tx.onabort = () => reject(tx.error);
+      tx.oncomplete = () =>
+        resolve({
+          keys: keys.result,
+          sizes: values.result.flatMap((value) => (value.blob ? [value.blob.size] : [])),
+        });
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function selectFile(format, base64) {
+  const input = document.querySelector(
+    format === "json" ? '[data-workbook-file="input"]' : `[data-${format}-file-input]`,
+  );
   const files = new DataTransfer();
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   files.items.add(
-    new File([JSON.stringify(snapshot)], "backup.json", { type: "application/json" }),
+    new File([bytes], "table." + format, { type: format === "json" ? "application/json" : "" }),
   );
   input.files = files.files;
   input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -122,10 +150,36 @@ export async function exerciseConcurrentRecovery(browser, url, report, trackPage
     await press(tab.send, "Enter");
     checkCell(await read(tab), "A2", "");
   }
+  const choose = (tab, format, bytes) =>
+    tab.evaluate(`(${selectFile})("${format}", "${bytes.toString("base64")}")`);
   async function importBackup(tab, snapshot) {
     await focus(tab);
-    await tab.evaluate(`(${selectBackup})(${JSON.stringify(snapshot)})`);
+    await choose(tab, "json", Buffer.from(JSON.stringify(snapshot)));
     await click(tab, /^(Replace and import|替换并导入)$/);
+  }
+  const pictureFile = readFileSync(
+    new URL(
+      "../../packages/xlsx-io/src/tests/images/fixtures/b2-wps-desktop-untouched.xlsx",
+      import.meta.url,
+    ),
+  );
+  const replaceXlsx = /^(确认替换并导入|Replace and import)$/;
+  async function preview(tab, format, bytes) {
+    await focus(tab);
+    await click(tab, menu);
+    await until(tab, `!!document.querySelector('[data-${format}-file-input]')`);
+    await choose(tab, format, bytes);
+    if (format === "csv") {
+      const target = '[data-csv-target] input[value="replace-workbook"]';
+      await until(tab, `!!document.querySelector('${target}')`);
+      await tab.evaluate(`document.querySelector('${target}').closest("label").click()`);
+      await until(tab, `document.querySelector('${target}').checked`);
+    } else {
+      await until(
+        tab,
+        `[...document.querySelectorAll("button:enabled")].some(b => ${replaceXlsx}.test(b.innerText.trim()))`,
+      );
+    }
   }
   async function verify(revision) {
     const fresh = await open();
@@ -144,6 +198,10 @@ export async function exerciseConcurrentRecovery(browser, url, report, trackPage
   const importer = await open();
   const blank = await open();
   const editor = await open();
+  const csv = await open();
+  await preview(csv, "csv", Buffer.from("ID,Name\r\n032,Luna\r\n"));
+  const pictures = await open();
+  await preview(pictures, "xlsx", pictureFile);
   const writer = await open();
   await edit(writer, "728");
   await waitForGrid(() => read(writer), "saved");
@@ -171,6 +229,29 @@ export async function exerciseConcurrentRecovery(browser, url, report, trackPage
     `/文档已变化|document changed/i.test(document.querySelector('[data-local-workbook-dialog] [role=alert]')?.textContent)`,
   );
   await verify(revision);
+
+  report.steps.push("Reject stale CSV and XLSX replacements and retain pending picture data");
+  await focus(csv);
+  await click(csv, "[data-csv-import-confirm]");
+  await until(
+    csv,
+    `/其他标签页|another tab/i.test(document.querySelector("[data-csv-error]")?.textContent)`,
+  );
+  const csvKept = await verify(revision);
+  await csv.close();
+  await focus(pictures);
+  await click(pictures, replaceXlsx);
+  await until(
+    pictures,
+    `/其他标签页|another tab/i.test(document.querySelector("[data-xlsx-error]")?.textContent)`,
+  );
+  const xlsxKept = await verify(revision);
+  const { keys, sizes } = await pictures.evaluate(`(${imageState})()`);
+  assert.deepEqual(sizes, [756]);
+  const id = keys.find((key) => typeof key === "string");
+  assert.match(id, /^image-/);
+  assert.deepEqual(keys, [id, ["pending-import", id]]);
+  await pictures.close();
 
   report.steps.push("SR-29: retain the unsaved edit in the stale tab");
   await edit(editor, "345");
@@ -201,5 +282,29 @@ export async function exerciseConcurrentRecovery(browser, url, report, trackPage
     repaired: repaired.revision,
     reopened,
     unsaved: retained.input,
+  };
+
+  report.steps.push("Retry the picture workbook and verify the new copy after reload");
+  const retry = await open();
+  await preview(retry, "xlsx", pictureFile);
+  await click(retry, replaceXlsx);
+  await until(
+    retry,
+    `(${storedCopy})(false).then(record => record.revision > ${repaired.revision})`,
+  );
+  await waitForGrid(() => read(retry), "saved");
+  const imported = await open();
+  const saved = await current(imported);
+  const images = saved.snapshot.sheets[0].floatingImages;
+  assert.equal(images.length, 12);
+  assert.ok(images.every((image) => image.assetId === id));
+  assert.deepEqual(await imported.evaluate(`(${imageState})()`), { keys: [id], sizes });
+  report.imports = {
+    csvKept,
+    xlsxKept,
+    pending: keys.filter(Array.isArray).length,
+    pictureBytes: sizes[0],
+    retry: saved.revision,
+    pictures: images.length,
   };
 }
