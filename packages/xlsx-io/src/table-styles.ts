@@ -21,6 +21,7 @@ import type {
 import type { CompatibilityReportBuilder } from "./report.js";
 import type { CellBorder } from "@sheetcraft/core/style";
 import { readXlsxDxfEntries, readXlsxDxfStyle, xlsxDxfXml } from "./conditional-formatting.js";
+import type { SecondGroupValues } from "./worksheet-filter-dates.js";
 import { readXlsxAutoFilter, writeXlsxAutoFilter } from "./data-tools-metadata.js";
 import { materializeXlsxStyleColors } from "./xlsx-colors.js";
 import { readGeneratedTableTotalsCells, xlsxTableTotalsColumn } from "./table-totals.js";
@@ -262,8 +263,15 @@ function tableFilter(
   name: string,
   dateSystem: ExcelDateSystem,
   report?: CompatibilityReportBuilder,
+  expandSeconds?: SecondGroupValues,
 ): SheetFilter | null {
-  const { value, unsupported } = readXlsxAutoFilter(xml, dxfs, undefined, dateSystem);
+  const { value, unsupported } = readXlsxAutoFilter(
+    xml,
+    dxfs,
+    undefined,
+    dateSystem,
+    expandSeconds,
+  );
   if (unsupported) report?.add("filter-omitted", "warning", name);
   return value as SheetFilter | null;
 }
@@ -371,6 +379,7 @@ function readTable(
   dxfs: readonly string[],
   dateSystem: ExcelDateSystem,
   report?: CompatibilityReportBuilder,
+  expandSeconds?: SecondGroupValues,
 ): ImportedTable | null {
   let root: XmlNode;
   try {
@@ -424,7 +433,7 @@ function readTable(
     bandedRows: info["@_showRowStripes"] === undefined || truthy(attr(info, "showRowStripes")),
     bandedColumns: truthy(attr(info, "showColumnStripes")),
     filterButton: tableFilterButton(xml, columns.length, name, report),
-    filter: tableFilter(xml, dxfs, name, dateSystem, report),
+    filter: tableFilter(xml, dxfs, name, dateSystem, report, expandSeconds),
   };
 }
 
@@ -432,6 +441,7 @@ export function readXlsxTableMetadata(
   source: OoxmlPackage | Uint8Array,
   report?: CompatibilityReportBuilder,
   dateSystem: ExcelDateSystem = "1900",
+  secondReaders?: readonly SecondGroupValues[],
 ): {
   sheets: ImportedTable[][];
   tableStyles: TableStyleDefinition[];
@@ -448,12 +458,14 @@ export function readXlsxTableMetadata(
   const styleDxfs = dxfs.map((dxf) => materializeXlsxStyleColors(dxf, themeXml));
   const styles = customStyles(stylesXml, styleDxfs);
   const pivotStyles = customPivotStyles(stylesXml, styleDxfs);
-  const sheets = pkg.worksheetParts.map(({ path, xml }) => {
+  const sheets = pkg.worksheetParts.map(({ path, xml }, index) => {
     const targets = tableRelationshipTargets(pkg, path);
     return [...xml.matchAll(/<tablePart\b([^>]*)\/?\s*>/gi)].flatMap((part) => {
       const table = pkg.getText(targets.get(attribute(part[1] ?? "", "r:id") ?? "") ?? "");
       const parsed =
-        table !== undefined ? readTable(table, styles.definitions, dxfs, dateSystem, report) : null;
+        table !== undefined
+          ? readTable(table, styles.definitions, dxfs, dateSystem, report, secondReaders?.[index])
+          : null;
       return parsed ? [parsed] : [];
     });
   });

@@ -3,8 +3,212 @@ import {
   excelSerialToDateParts,
   type ExcelDateSystem,
 } from "@sheetcraft/core/formula";
-import type { SheetFilterCondition, SheetFilterValueCondition } from "@sheetcraft/core/workbook";
+import { doesSheetFilterColumnMatch } from "@sheetcraft/core/commands";
+import { calendarDateFormat } from "@sheetcraft/core/number-format";
+import {
+  getCellStyle,
+  type CellRange,
+  type Sheet,
+  type SheetFilter,
+  type SheetFilterColumn,
+  type SheetFilterCondition,
+  type SheetFilterValueCondition,
+  type SheetEvaluator,
+} from "@sheetcraft/core/workbook";
 import { attribute } from "./xml-text.js";
+import type { NativeSheetData } from "./native/model.js";
+import { MAX_SPARSE_CELLS } from "./codec-shared.js";
+
+const secondsPerDay = 86400;
+const secondKey = (serial: number) => Math.round(serial * secondsPerDay);
+
+/** Expand native second groups to exact values without rounding the source cells. */
+export type SecondGroupValues = (range: CellRange, column: number, seconds: Set<number>) => boolean;
+
+export function secondGroupReaders(sheets: readonly NativeSheetData[]): SecondGroupValues[] {
+  let budget = MAX_SPARSE_CELLS;
+  return sheets.map(({ rows }) => (range, column, seconds) => {
+    const keys = new Set(Array.from(seconds, secondKey));
+    budget -= range.end.row - range.start.row;
+    if (budget < 0) return false;
+    for (let r = range.start.row + 2; r <= range.end.row + 1; r++) {
+      const cell = rows.get(r)?.cells.get(column + 1);
+      const value = cell?.formula === undefined ? cell?.value : cell.result;
+      if (typeof value === "number" && keys.has(secondKey(value))) seconds.add(value);
+    }
+    return true;
+  });
+}
+
+export function readSecondGroups(body: string, system: ExcelDateSystem): Set<number> | null {
+  const values = new Set<number>();
+  for (const match of body.matchAll(/<dateGroupItem\b([^>]*)\/?\s*>/gi)) {
+    const attrs = match[1]!;
+    if (attribute(attrs, "dateTimeGrouping") !== "second") return null;
+    const part = (key: string) => {
+      const value = attribute(attrs, key) ?? "";
+      return (key === "year" ? /^\d{4}$/ : /^\d{1,2}$/).test(value) ? Number(value) : Number.NaN;
+    };
+    const day = part("day");
+    if (!day) return null;
+    try {
+      values.add(
+        datePartsToExcelSerial(
+          {
+            year: part("year"),
+            month: part("month"),
+            day,
+            hour: part("hour"),
+            minute: part("minute"),
+            second: part("second"),
+            millisecond: 0,
+          },
+          system,
+        ),
+      );
+    } catch {
+      return null;
+    }
+  }
+  return values.size ? values : null;
+}
+
+// Only an export-time copy of the column can have this key. No new snapshot fields.
+export const nativeDates = Symbol("nativeDates");
+export type DateProjection = SheetFilterColumn | string;
+type ProjectedColumn = SheetFilterColumn & { [nativeDates]?: DateProjection };
+
+function secondGroupsXml(keys: Set<number>, system: ExcelDateSystem): string | undefined {
+  const groups: string[] = [];
+  for (const key of keys) {
+    try {
+      const { year, month, day, hour, minute, second } = excelSerialToDateParts(
+        key / secondsPerDay,
+        system,
+      );
+      if (!day) return;
+      groups.push(
+        `<dateGroupItem year="${year}" month="${month}" day="${day}" hour="${hour}" minute="${minute}" second="${second}" dateTimeGrouping="second"/>`,
+      );
+    } catch {
+      return;
+    }
+  }
+  return `<filters>${groups.join("")}</filters>`;
+}
+
+/** WPS matches plain value lists against display text. Use bounds or native seconds for calendar values. */
+export function projectDateFilters(
+  sheet: Sheet,
+  evaluator: SheetEvaluator,
+  system: ExcelDateSystem,
+  onLoss: () => void,
+): Sheet {
+  let budget = MAX_SPARSE_CELLS;
+  function calendarColumn(range: CellRange, column: number): boolean {
+    for (let row = range.start.row + 1; row <= range.end.row && budget > 0; row++) {
+      budget--;
+      const address = { row, column };
+      const value = evaluator.getComputedValue(address);
+      if (typeof value === "number")
+        return Boolean(calendarDateFormat(getCellStyle(sheet, address)?.numberFormat, value));
+    }
+    return false;
+  }
+
+  function project(column: SheetFilterColumn, range: CellRange): ProjectedColumn {
+    const { condition, allowedValues } = column;
+    if (!allowedValues.length) return column;
+    // Ordinary numeric lists need no date sets or scan of the rest of the column.
+    if (
+      !condition &&
+      (allowedValues[0]?.kind !== "number" || !calendarColumn(range, column.column))
+    )
+      return column;
+    let selected = allowedValues;
+    if (condition) {
+      if (
+        condition.kind !== "date" &&
+        !(condition.kind === "compound" && condition.conditions.every((c) => c.kind === "date"))
+      )
+        return column;
+      // A native column cannot express an intersection of a date rule and checked items.
+      onLoss();
+      const rule = { ...column, allowedValues: [] };
+      selected = allowedValues.filter((value) => doesSheetFilterColumnMatch(rule, value));
+    }
+    // Keep the original fields for the worksheet/table ownership comparison.
+    const output = (projection: DateProjection): ProjectedColumn => ({
+      ...column,
+      [nativeDates]: projection,
+    });
+    const fallback = () =>
+      condition ? output({ column: column.column, allowedValues: selected }) : column;
+    const exact = new Set<number>();
+    for (const item of selected) {
+      if (item.kind !== "number") return fallback();
+      exact.add(item.value);
+    }
+    // An empty list loses its criterion in WPS. Non-overlapping bounds keep zero rows.
+    if (!exact.size)
+      return output({
+        column: column.column,
+        allowedValues: [],
+        condition: {
+          kind: "compound",
+          operator: "and",
+          conditions: [
+            { kind: "number", operator: "greaterThanOrEqual", value: 0 },
+            { kind: "number", operator: "lessThan", value: 0 },
+          ],
+        },
+      });
+    if (exact.size === 1) {
+      const [value] = exact;
+      return output({
+        column: column.column,
+        allowedValues: [],
+        condition: { kind: "number", operator: "between", value: value!, value2: value! },
+      });
+    }
+    const keys = new Set<number>();
+    for (const value of exact) keys.add(secondKey(value));
+    let collision = false;
+    for (let row = range.start.row + 1; row <= range.end.row; row++) {
+      if (--budget < 0) {
+        collision = true;
+        break;
+      }
+      const value = evaluator.getComputedValue({ row, column: column.column });
+      if (typeof value === "number" && keys.has(secondKey(value)) && !exact.has(value)) {
+        collision = true;
+        break;
+      }
+    }
+    const groups = !collision && secondGroupsXml(keys, system);
+    if (groups) return output(groups);
+    // A native group would also include an unchecked value from the same second.
+    if (!condition) onLoss();
+    return fallback();
+  }
+
+  function forFilter(filter: SheetFilter | null): SheetFilter | null {
+    if (!filter || filter.advanced || !filter.columns.some((column) => column.allowedValues.length))
+      return filter;
+    const columns = filter.columns.map((column) => project(column, filter.range));
+    return columns.some((column, i) => column !== filter.columns[i])
+      ? { ...filter, columns }
+      : filter;
+  }
+  const filter = forFilter(sheet.filter);
+  const tables = sheet.tables?.map((table) => {
+    const next = forFilter(table.filter);
+    return next === table.filter ? table : { ...table, filter: next };
+  });
+  return filter !== sheet.filter || tables?.some((table, i) => table !== sheet.tables?.[i])
+    ? { ...sheet, filter, tables }
+    : sheet;
+}
 
 function dateSerial(year: number, month: number, day: number, system: ExcelDateSystem): number {
   return datePartsToExcelSerial(

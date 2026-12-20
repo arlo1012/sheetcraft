@@ -42,6 +42,7 @@ import {
   sheetFilterOutsideTables,
 } from "./codec-shared.js";
 import { pixelsToExcelColumnWidth } from "./column-width.js";
+import { projectDateFilters } from "./worksheet-filter-dates.js";
 import { hasUnsupportedFilterPair, type XlsxDataMetadata } from "./data-tools-metadata.js";
 import { hasXlsxDataValidationExportLoss } from "./data-validations.js";
 import { collectDefinedNames } from "./defined-names.js";
@@ -445,6 +446,7 @@ export async function encodeWithNativeXlsx(
   };
   const imageExporter = createXlsxImageExporter(target, options);
   const cellImages: NativeCellImage[] = [];
+  const exportSheets: Sheet[] = [];
   const dataMetadata: Array<
     Omit<XlsxDataMetadata, "unsupportedFilters" | "unsupportedValidations">
   > = [];
@@ -513,14 +515,16 @@ export async function encodeWithNativeXlsx(
     }
     const filteredRows = filterHiddenRows(sheet, evaluator);
     const filters = [sheet.filter, ...(sheet.tables ?? []).map((table) => table.filter)];
-    for (const filter of filters) {
-      if (
-        filter?.columns.some((column) =>
-          hasUnsupportedFilterPair(column.condition, workbook.dateSystem),
-        )
-      )
-        addWarning(report, "filter-omitted", sheet.name);
-    }
+    let filterLoss = filters.some((filter) =>
+      filter?.columns.some((column) =>
+        hasUnsupportedFilterPair(column.condition, workbook.dateSystem),
+      ),
+    );
+    const exportSheet = projectDateFilters(sheet, evaluator, workbook.dateSystem, () => {
+      filterLoss = true;
+    });
+    if (filterLoss) addWarning(report, "filter-omitted", sheet.name);
+    exportSheets.push(exportSheet);
     const advancedIntervals = filters.flatMap((filter) => filter?.advanced?.hiddenRows ?? []);
     // Advanced criteria are intentionally omitted. Keep their visibility-only
     // downgrade on import instead of removing rows with no restorable filter.
@@ -546,8 +550,8 @@ export async function encodeWithNativeXlsx(
     for (const entry of subtotalMetadata)
       if (entry.summaryBelow !== undefined) summaryBelow = entry.summaryBelow;
     const exportFilter = sheetFilterOutsideTables(
-      sheet.filter,
-      sheet.tables ?? [],
+      exportSheet.filter,
+      exportSheet.tables ?? [],
       report,
       sheet.name,
     );
@@ -745,7 +749,7 @@ export async function encodeWithNativeXlsx(
       workbook.calculation,
       dataMetadata,
       conditionalFormats,
-      [...workbook.sheets.values()],
+      exportSheets,
       workbook.tableStyles ?? [],
       workbook.defaultTableStyleId,
       workbook.pivotTableStyles ?? [],

@@ -5,6 +5,8 @@ import {
   createWorkbook,
   getActiveSheet,
   setCellContent,
+  setCellStyle,
+  setCellValue,
   type CellRange,
   type SheetFilter,
 } from "@sheetcraft/core/workbook";
@@ -57,6 +59,42 @@ function parts(bytes: Uint8Array) {
     styles: strFromU8(entries["xl/styles.xml"]!),
   };
 }
+
+test("table date selections use the saved filter range and preserve exact visible rows on re-export", async () => {
+  let book = fixture();
+  const sheet = getActiveSheet(book);
+  const table = sheet.tables![0]!;
+  const selected = [46376, 46376.5, 46377, 46378];
+  selected.forEach((value, i) => {
+    const address = { row: i + 1, column: 2 };
+    setCellValue(sheet, address, value);
+    setCellStyle(sheet, address, { numberFormat: { kind: "custom", code: "yyyy-mm-dd hh:mm:ss" } });
+  });
+  table.filter = {
+    range: { start: { row: 0, column: 2 }, end: { row: 4, column: 3 } },
+    columns: [
+      {
+        column: 2,
+        allowedValues: [46376, 46377, 46378].map((value) => ({ kind: "number", value })),
+        condition: { kind: "date", operator: "lessThanOrEqual", value: 46377 },
+      },
+    ],
+  };
+  const before = serializeWorkbook(book);
+  for (let round = 0; round < 2; round++) {
+    const output = await encodeXlsx(book);
+    if (!round) expect(serializeWorkbook(book)).toEqual(before);
+    const { table: xml, worksheet } = parts(output.bytes);
+    expect(xml).toContain('<autoFilter ref="C1:D5">');
+    expect(xml.match(/dateTimeGrouping="second"/g)).toHaveLength(2);
+    expect(worksheet).not.toContain("<autoFilter");
+    book = (await decodeXlsx(output.bytes)).workbook;
+    expect(createSheetFilterHiddenRowIntervals(getActiveSheet(book))).toEqual([
+      { start: 2, end: 2 },
+      { start: 4, end: 4 },
+    ]);
+  }
+});
 
 function eastFilter(): SheetFilter {
   return {

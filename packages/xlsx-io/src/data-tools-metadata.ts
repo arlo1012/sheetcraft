@@ -20,7 +20,14 @@ import {
   writeXlsxDataValidations,
   type XlsxDataValidation,
 } from "./data-validations.js";
-import { readDateGroups, dateGroupsXml } from "./worksheet-filter-dates.js";
+import {
+  readSecondGroups,
+  nativeDates,
+  type DateProjection,
+  type SecondGroupValues,
+  readDateGroups,
+  dateGroupsXml,
+} from "./worksheet-filter-dates.js";
 import { columnIndex, columnLabel } from "./codec-shared.js";
 import { createXlsxColorPalette, type XlsxColorPalette } from "./xlsx-colors.js";
 import { attribute, escapeXml as encodeXml } from "./xml-text.js";
@@ -46,6 +53,7 @@ export type XlsxFilter = {
     column: number;
     allowedValues: XlsxFilterValue[];
     condition?: XlsxFilterCondition;
+    [nativeDates]?: DateProjection;
   }>;
 };
 
@@ -278,6 +286,7 @@ export function readXlsxAutoFilter(
   dxfs: readonly string[] = [],
   palette?: XlsxColorPalette,
   dateSystem: ExcelDateSystem = "1900",
+  expandSeconds?: SecondGroupValues,
 ): {
   value: XlsxFilter | null;
   unsupported: boolean;
@@ -310,12 +319,19 @@ export function readXlsxAutoFilter(
         else allowedValues.push(filterValue(value));
       }
       if (/<dateGroupItem\b/i.test(filters[2] ?? "")) {
-        const group = readDateGroups(filters[2] ?? "", dateSystem);
-        if (!group || allowedValues.length) {
+        const groups = filters[2] ?? "";
+        const group = readDateGroups(groups, dateSystem);
+        const seconds = group ? null : readSecondGroups(groups, dateSystem);
+        if (
+          allowedValues.length ||
+          (!group && !seconds) ||
+          (seconds && expandSeconds && !expandSeconds(range, range.start.column + offset, seconds))
+        ) {
           unsupported = true;
           continue;
         }
-        condition = group;
+        if (group) condition = group;
+        if (seconds) for (const value of seconds) allowedValues.push({ kind: "number", value });
       }
     }
     const custom = /<customFilters\b([^>]*)>([\s\S]*?)<\/customFilters>/i.exec(body);
@@ -491,12 +507,13 @@ function readOutlineGroups(xml: string): XlsxOutlineGroup[] {
 export function readXlsxDataMetadata(
   source: OoxmlPackage | Uint8Array,
   dateSystem: ExcelDateSystem = "1900",
+  secondReaders?: readonly SecondGroupValues[],
 ): XlsxDataMetadata[] {
   const pkg = OoxmlPackage.resolve(source);
   const dxfs = readXlsxDxfEntries(pkg.stylesText ?? "");
   const palette = createXlsxColorPalette(pkg.themeText, pkg.stylesText);
-  return pkg.worksheetParts.map(({ xml }) => {
-    const filter = readXlsxAutoFilter(xml, dxfs, palette, dateSystem);
+  return pkg.worksheetParts.map(({ xml }, index) => {
+    const filter = readXlsxAutoFilter(xml, dxfs, palette, dateSystem, secondReaders?.[index]);
     const validations = readXlsxDataValidations(xml);
     return {
       filter: filter.value,
@@ -549,7 +566,6 @@ function customCriterion(condition: XlsxSimpleFilterCondition): string[] | null 
   return operator ? [operator, String(condition.value)] : null;
 }
 
-/** Nested date equalities can need more than the two native custom comparisons. */
 export function hasUnsupportedFilterPair(
   condition: XlsxFilterCondition | undefined,
   system: ExcelDateSystem,
@@ -574,13 +590,16 @@ export function writeXlsxAutoFilter(
   },
 ): string {
   let columns = filter.columns
-    .map((column) => {
+    .map((source) => {
+      const offset = source.column - filter.range.start.column;
+      const column = source[nativeDates] ?? source;
+      if (typeof column === "string")
+        return `<filterColumn colId="${offset}">${column}</filterColumn>`;
       // OOXML can express exactly one color criterion. A color-set is stored
       // in the product extension below, so do not reinterpret it as matching
       // its cell values (equal values may have different colors).
       if (column.condition?.kind === "color-set" && column.allowedValues.length === 0) return "";
-      const offset = column.column - filter.range.start.column;
-      const values = column.allowedValues;
+      const values: XlsxFilterValue[] = column.allowedValues;
       const blanks = values.some((value) => value.kind === "blank");
       const items = values
         .filter((value) => value.kind !== "blank")

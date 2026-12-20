@@ -1,8 +1,10 @@
 import {
   createWorkbook,
+  createFilterDatePeriodCondition,
   createWorkbookEvaluator,
   getActiveSheet,
   setCellValue,
+  setCellStyle,
   setCellContent,
   type SheetFilterColumn,
 } from "@sheetcraft/core/workbook";
@@ -179,6 +181,118 @@ test("excluding a day skips blank and text rows, unlike a numeric notEqual", asy
     expect(subtotal(workbook)).toBe(31);
   }
 });
+
+test.each([
+  ["day", [46376, 46377], 1],
+  ["day", [46376.5, 46377], 2],
+  ["day", [46377], 0],
+  ["month", [46376, 46377, 46388], 17],
+  ["period", [46376.5, 46388], 2],
+  ["pair", [46376.5, 46377, 46388], 18],
+] as const)(
+  "keeps the intersection of checked dates and a %s rule (%j)",
+  async (kind, selected, expected) => {
+    const first = { kind: "date", operator: "equals", value: 46376 } as const;
+    const column: SheetFilterColumn = {
+      column: 0,
+      allowedValues: [
+        { kind: "blank" },
+        { kind: "string", value: "TBD" },
+        ...selected.map((value) => ({ kind: "number" as const, value })),
+      ],
+      condition:
+        kind === "day"
+          ? first
+          : kind === "period"
+            ? createFilterDatePeriodCondition("thisMonth", new Date(2026, 11, 20), "1900")
+            : kind === "month"
+              ? { kind: "date", operator: "between", value: 46357, value2: 46387 }
+              : {
+                  kind: "compound",
+                  operator: "or",
+                  conditions: [first, { ...first, value: 46377 }],
+                },
+    };
+    const book = mixedDateWorkbook(column);
+    const initial = structuredClone(column);
+    expect(subtotal(book)).toBe(expected);
+    const output = await encodeXlsx(book);
+    expect(output.report.issues).toContainEqual(
+      expect.objectContaining({ code: "filter-omitted" }),
+    );
+    const xml = strFromU8(unzipSync(output.bytes)["xl/worksheets/sheet1.xml"]!);
+    expect(xml).not.toMatch(/dateTimeGrouping="(?:day|month|year)"|<dynamicFilter/);
+    if (kind === "month" || kind === "pair")
+      expect(xml.match(/dateTimeGrouping="second"/g)).toHaveLength(2);
+    expect(xml.match(/<(?:customFilters|filters)\b/g)).toHaveLength(1);
+    expect(column).toEqual(initial);
+    const { workbook } = await decodeXlsx(output.bytes);
+    expect(subtotal(workbook)).toBe(expected);
+    applyWorkbookCommand(workbook, createClearSheetFilterCommand(getActiveSheet(workbook).id));
+    expect(subtotal(workbook)).toBe(31);
+  },
+);
+
+test.each([false, true])(
+  "respects checked and unchecked fractions of a second (include both: %s)",
+  async (both) => {
+    const early = 46376.5 + 0.18 / 86400;
+    const late = 46376.5 + 0.9 / 86400;
+    const dates = [46376.5, 46377, ...(both ? [early] : [])];
+    const column = {
+      column: 0,
+      allowedValues: dates.map((value) => ({ kind: "number" as const, value })),
+    };
+    const book = mixedDateWorkbook(column);
+    const sheet = getActiveSheet(book);
+    setCellValue(sheet, { row: 3, column: 0 }, early);
+    setCellValue(sheet, { row: 4, column: 0 }, late);
+    for (let row = 1; row <= 5; row++)
+      setCellStyle(
+        sheet,
+        { row, column: 0 },
+        { numberFormat: { kind: "custom", code: "yyyy-mm-dd hh:mm:ss" } },
+      );
+    const expected = both ? 22 : 18;
+    expect(subtotal(book)).toBe(expected);
+    let reopened = book;
+    for (let round = 0; round < 2; round++) {
+      const output = await encodeXlsx(reopened);
+      const xml = strFromU8(unzipSync(output.bytes)["xl/worksheets/sheet1.xml"]!);
+      expect(output.report.issues.some((issue) => issue.code === "filter-omitted")).toBe(!both);
+      expect(xml.match(/dateTimeGrouping="second"/g) ?? []).toHaveLength(both ? 2 : 0);
+      reopened = (await decodeXlsx(output.bytes)).workbook;
+      expect(subtotal(reopened)).toBe(expected);
+    }
+    expect(sheet.filter!.columns[0]).toBe(column);
+  },
+);
+
+test.each(["1900", "1904"] as const)(
+  "validates a complete %s second group and rejects mixed or invalid selections",
+  (system) => {
+    const second = day.replace(
+      'dateTimeGrouping="day"',
+      'hour="12" minute="0" second="0" dateTimeGrouping="second"',
+    );
+    const value = 46376.5 - (system === "1904" ? 1462 : 0);
+    expect(
+      readXlsxAutoFilter(filter(second), [], undefined, system).value?.columns[0]?.allowedValues,
+    ).toEqual([{ kind: "number", value }]);
+    for (const raw of [
+      day + second,
+      second + day,
+      second.replace('hour="12"', 'hour="24"'),
+      second.replace('second="0"', ""),
+      second.replace('day="20"', 'day="0"'),
+      second + '<filter val="TBD"/>',
+    ]) {
+      const result = readXlsxAutoFilter(filter(raw), [], undefined, system);
+      expect(result.unsupported).toBe(true);
+      expect(result.value?.columns).toEqual([]);
+    }
+  },
+);
 
 test("reports a date pair requiring more than two native bounds", async () => {
   const workbook = createWorkbook({ id: "nested-bounds", sheetId: "nested" });

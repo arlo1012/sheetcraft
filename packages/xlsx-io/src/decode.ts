@@ -53,6 +53,7 @@ import {
 import { readXlsxColumnCharts } from "./column-chart-reader.js";
 import { excelColumnWidthToPixels } from "./column-width.js";
 import { readXlsxConditionalFormatMetadata } from "./conditional-formatting.js";
+import { secondGroupReaders } from "./worksheet-filter-dates.js";
 import { readXlsxDataMetadata } from "./data-tools-metadata.js";
 import { readDefinedNames } from "./defined-names.js";
 import { readXlsxHyperlinks } from "./hyperlinks.js";
@@ -371,8 +372,9 @@ export async function decodeWithNativeXlsx(
     report,
   );
   const dateSystem = nativeData.properties.date1904 ? "1904" : "1900";
-  const rawDataMetadata = readXlsxDataMetadata(pkg, dateSystem);
-  const rawTables = readXlsxTableMetadata(pkg, report, dateSystem);
+  const secondReaders = secondGroupReaders(nativeData.sheets);
+  const rawDataMetadata = readXlsxDataMetadata(pkg, dateSystem, secondReaders);
+  const rawTables = readXlsxTableMetadata(pkg, report, dateSystem, secondReaders);
   const calculation = readWorkbookCalculationSettings(pkg);
   const theme = readXlsxWorkbookTheme(pkg.themeBytes, () =>
     report.add("style-omitted", "warning", "xl/theme/theme1.xml.chartFontSlots"),
