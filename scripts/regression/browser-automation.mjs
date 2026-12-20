@@ -19,6 +19,15 @@ function monthlyWorkbook() {
     { row: 1, column: 1 },
     { bold: true, fillColor: "#ffcccc" },
   );
+  for (const [index, value] of [120, 240, 360, 480].entries()) {
+    const cell = { row: index + 2, column: 1 };
+    setCellValue(getActiveSheet(workbook), cell, value);
+    setCellStyle(getActiveSheet(workbook), cell, {
+      bold: true,
+      fillColor: "#ffcccc",
+      numberFormat: { kind: "number", fractionDigits: 2 },
+    });
+  }
   const sheet = createSheet("Payments", "payments");
   insertSheet(workbook, sheet);
   for (const [index, amount] of [10, 5, 7, 8].entries()) {
@@ -141,8 +150,23 @@ async function automationStep(step) {
     const review = await preview();
     await fill("Summary!B3", write);
     if (query("[data-script-approve]")) throw new Error("Stale scope retained a pending approval");
-    await fill("Summary!B2", write);
-    return { denied, review };
+    await fill(
+      area().value.replace(
+        /End Sub\s*$/i,
+        [
+          '  Worksheets("Summary").Range("B3:B4").ClearContents',
+          '  Worksheets("Summary").Cells(5, 2).ClearContents',
+          "End Sub",
+        ].join("\n"),
+      ),
+    );
+    await fill("Summary!B2:B4", write);
+    await click("[data-script-preview]");
+    const clearDenied = await until(() => status("alert"), "unauthorized stale total");
+    await fill("Summary!B2:B5", write);
+    const clearReview = await preview();
+    await click("[data-script-cancel]");
+    return { denied, review, clearDenied, clearReview };
   }
   if (step === "apply") {
     await preview();
@@ -222,6 +246,10 @@ export function prepareAutomationTest() {
       assert.match(macro.denied, /未授权|beyond the listed permissions/);
       assert.match(macro.review, /Summary!B2.*17/);
       assert.ok(macro.review.includes("#,##0.00"));
+      assert.match(macro.clearDenied, /未授权|beyond the listed permissions/);
+      for (const [index, amount] of [120, 240, 360].entries())
+        assert.match(macro.clearReview, new RegExp("Summary!B" + (index + 3) + ".*" + amount));
+      assert.doesNotMatch(macro.clearReview, /Summary!B6/);
       checkCell(await read(), "B2", "");
       const after = await step("apply");
       assert.equal(after.running, 0);
@@ -230,6 +258,11 @@ export function prepareAutomationTest() {
       checkCell(await read(), "B2", "17", "17.00");
       await press(send, "z", 2);
       checkCell(await read(), "B2", "");
+      for (const [index, amount] of [120, 240, 360].entries()) {
+        await focus(1, index + 2);
+        checkCell(await read(), "B" + (index + 3), String(amount), amount + ".00");
+      }
+      await focus(1, 1);
       await press(send, "y", 2);
       checkCell(await read(), "B2", "17", "17.00");
       await waitForGrid(read, "saved");
@@ -237,8 +270,19 @@ export function prepareAutomationTest() {
       await waitForGrid(read, "saved", true);
       await focus(1, 1);
       checkCell(await read(), "B2", "17", "17.00");
+      for (let row = 3; row <= 5; row++) {
+        await focus(1, row - 1);
+        checkCell(await read(), "B" + row, "");
+      }
+      await focus(1, 5);
+      checkCell(await read(), "B6", "480", "480.00");
+      await focus(1, 2);
+      await press(send, "7");
+      await press(send, "Enter");
+      await focus(1, 2);
+      checkCell(await read(), "B3", "7", "7.00");
       report.steps.push(
-        "Limit macro scopes, review monthly value and format, undo together, redo and reload",
+        "Limit scopes, approve the total and ClearContents together, undo, redo and reload with original formats",
       );
     },
   };

@@ -161,12 +161,18 @@ in the [number format panel](../../apps/web/src/modules/cell-format/components/C
 ## Shipped integrations
 
 - [Workspace layouts](../features/extensions.md) use explicit Vue composition.
-  The session retains document state and history. The five optional controls
+  The session retains document state and history. The six optional controls
   preload before switching. The built-in recovery action remains available
-  outside the replaceable controls. Layout selection expires on reload.
+  outside the replaceable controls. The sheet tabs and status bar can switch
+  independently. Layout selection expires on reload.
 - The [proofreading package](../../scripts/extensions/README.md) is trusted
   first-party code loaded from the configured site. The host checks the hash,
   compatibility, permissions and a sample response before replacing the worker.
+- The [office palette](../../scripts/extensions/README.md) contains JSON data.
+  Its only permission replaces the standard color row. A validated candidate
+  can replace the installed version while proofreading remains active.
+  The host stores one previous package and migrates the selected scheme from a
+  digest-bound index to a stable ID. Workbooks store the selected color value.
 - [Selection plugins](../development/selection-plugin-sandbox.md) are data-only
   declarations. A fixed interpreter in an isolated frame can receive a numeric
   copy for statistics or request a truncation preview. It cannot approve a plan.
