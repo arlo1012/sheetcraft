@@ -96,6 +96,59 @@ Worksheets("Summary").Range("B2").Value = Empty`;
   ]);
 });
 
+test("clears authorized ranges and cells and exposes the staged blank to later statements", () => {
+  const body = `Dim rowIndex As Long
+Worksheets("Summary").Range("B2:B3").Value = 88
+Worksheets("Summary").Range("B2:B3").clearContents ' clear prior totals
+Worksheets("Summary").Range("B3").Value = Worksheets("Summary").Range("B2").Value + 5
+rowIndex = 2
+Worksheets("Summary").Cells(rowIndex, 2).ClearContents`;
+  expect(planOfficeMacro(macro(body), input)).toEqual([
+    { kind: "value", sheet: "Summary", row: 1, column: 1, value: null },
+    { kind: "value", sheet: "Summary", row: 2, column: 1, value: 5 },
+  ]);
+  expect(input.sheets[1]?.regions[0]?.values).toEqual([["Old"], [null]]);
+});
+
+test.each([
+  'Worksheets("Payments").Range("B2:C5").ClearContents',
+  'Worksheets("Summary").Range("B2:B4").ClearContents',
+  'If 1 = 0 Then\n  Worksheets("Summary").Range("B4").ClearContents\nEnd If',
+])("requires write access to every statically addressed cell in %s", (body) => {
+  expect(() => planOfficeMacro(macro(body), input)).toThrow(
+    expect.objectContaining({ code: "out-of-scope" }),
+  );
+});
+
+test("discards the whole plan when a later dynamic clear falls outside the grant", () => {
+  const body = `Dim i As Long
+For i = 2 To 4
+  Worksheets("Summary").Cells(i, 2).ClearContents
+Next i`;
+  expect(() => planOfficeMacro(macro(body), input)).toThrow(
+    expect.objectContaining({ code: "out-of-scope", line: 4 }),
+  );
+  expect(input.sheets[1]?.regions[0]?.values).toEqual([["Old"], [null]]);
+});
+
+test("charges clears to the range and cell visit budgets", () => {
+  const values = Array.from({ length: 1000 }, () => [1]);
+  const scoped: OfficeMacroInput = {
+    sheets: [{ name: "Sheet", regions: [{ row: 0, column: 0, values, writable: true }] }],
+  };
+  const clear = 'Worksheets("Sheet").Range("A1:A1000").ClearContents';
+  const repeated = (loops: number) =>
+    macro(`Dim i As Long\nFor i = 1 To ${loops}\n${clear}\nNext i`);
+  expect(() => planOfficeMacro(macro(clear.replace("A1000", "A1001")), scoped)).toThrow(
+    expect.objectContaining({ code: "limit", line: 2 }),
+  );
+  expect(planOfficeMacro(repeated(9), scoped)).toHaveLength(1000);
+  expect(() => planOfficeMacro(repeated(10), scoped)).toThrow(
+    expect.objectContaining({ code: "limit", line: 4 }),
+  );
+  expect(values.every(([value]) => value === 1)).toBe(true);
+});
+
 test("supports descending loops, Else, arithmetic, Sum and formatting a rectangular range", () => {
   const body = `Dim i As Long, total As Double
 For i = 5 To 3 Step -2
@@ -138,6 +191,8 @@ test.each([
   'Call CreateObject("WScript.Shell")',
   'ActiveWorkbook.Worksheets("Summary").Range("B2").Value = 1',
   'Worksheets("Summary").Range("B2").Formula = "=1"',
+  'Worksheets("Summary").Range("B2").Clear',
+  'Worksheets("Summary").Range("B2").ClearFormats',
   'Worksheets("Summary").Range("NamedRange").Value = 1',
   'Worksheets("Summary").Cells(2, 2).Value = Evaluate("1")',
   'Worksheets("Summary").Cells(2, 2).Value = Worksheets("Payments").Range("B2:C2").Value',

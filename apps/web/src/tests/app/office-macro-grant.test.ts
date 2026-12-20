@@ -118,6 +118,53 @@ test("a value-only edit keeps an existing numeric format and font", () => {
   expect(getCellStyle(summary, output)).toEqual(style);
 });
 
+test("clears old report values only after approval and preserves the template through undo and redo", () => {
+  const { open, c, summary, apply } = setup();
+  const subtotal = { row: 2, column: 1 };
+  const outside = { row: 3, column: 1 };
+  setCellValue(summary, output, 99);
+  setCellValue(summary, subtotal, "Prior total");
+  setCellValue(summary, outside, "Next section");
+  setCellStyle(summary, output, {
+    bold: true,
+    fillColor: "#ddeeff",
+    numberFormat: { kind: "currency", currency: "USD", fractionDigits: 2 },
+  });
+  setCellStyle(summary, subtotal, {
+    italic: true,
+    numberFormat: { kind: "number", fractionDigits: 2 },
+  });
+  const styles = [output, subtotal].map((address) => getCellStyle(summary, address));
+  const grant = open({ read: "", write: "Summary!B2:B3" });
+  const clear = `Sub ResetReport()
+Worksheets("Summary").Range("B2:B3").ClearContents
+End Sub`;
+  expect(grant.preview(planOfficeMacro(clear, grant.input))).toEqual([
+    { address: "Summary!B2", before: "99", after: "null" },
+    { address: "Summary!B3", before: '"Prior total"', after: "null" },
+  ]);
+  expect(getCellValue(summary, output)).toBe(99);
+  expect(getCellValue(summary, subtotal)).toBe("Prior total");
+  expect(apply).not.toHaveBeenCalled();
+
+  expect(grant.approve()).toBe(true);
+  expect(apply).toHaveBeenCalledOnce();
+  expect(c.session.history.undoStack).toHaveLength(1);
+  expect(getCellContent(summary, output)).toBeNull();
+  expect(getCellContent(summary, subtotal)).toBeNull();
+  expect(getCellValue(summary, outside)).toBe("Next section");
+  expect([output, subtotal].map((address) => getCellStyle(summary, address))).toEqual(styles);
+
+  c.undo();
+  expect(getCellValue(summary, output)).toBe(99);
+  expect(getCellValue(summary, subtotal)).toBe("Prior total");
+  expect([output, subtotal].map((address) => getCellStyle(summary, address))).toEqual(styles);
+  c.redo();
+  expect(getCellContent(summary, output)).toBeNull();
+  expect(getCellContent(summary, subtotal)).toBeNull();
+  expect([output, subtotal].map((address) => getCellStyle(summary, address))).toEqual(styles);
+});
+
 test("literal strings never enter the formula parser, even when the format comes first", () => {
   const { open, summary } = setup();
   const grant = open();

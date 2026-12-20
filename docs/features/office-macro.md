@@ -30,6 +30,8 @@ End Sub
 
 金额和状态依次为 `(10, Paid)`、`(5, Open)`、`(7, Paid)`、`(8, paid)` 时，计划写入数值 `17` 及数字格式 `#,##0.00`。字符串比较区分大小写。该示例已在 Core 测试和 Chrome 159 生产构建中验证。结果在 B2 显示为 `17.00`，可一并撤销、重做和保存后重开。尚未与原生 Excel 实机对照。
 
+如果模板的 `B3:B5` 留有上月小计，可把可写授权改为 `Summary!B2:B5`，再在同一个过程中加入 `Worksheets("Summary").Range("B3:B5").ClearContents`。预览会列出需要清空的旧值，确认后与新汇总一起提交，旧小计位置的数字格式、字体和底色保留。
+
 ## 支持语法
 
 - 在过程顶部用 `Dim` 声明本地变量。可选 `As Long`、`As Double`、`As String` 或 `As Variant`。`Long` 使用有符号 32 位整数。支持有限数值、双引号字符串、`Empty`、括号、算术 `+ - * /` 及字符串连接 `&`。字符串中的成对双引号表示一个引号。写回的字符串保留为字面文本。
@@ -37,6 +39,7 @@ End Sub
 - `"合计 " & 10 & Empty` 得到 `"合计 10"`。空白按空串处理，数值按本机脚本的十进制字符串转换。此处不模拟 Excel 的区域、货币或日期显示，也不支持 `Null`。[VBA 字符串连接运算符](https://learn.microsoft.com/en-us/office/vba/language/reference/user-interface-help/ampersand-operator)
 - `For … To … [Step …]` 与 `Next [变量]` 支持整数边界和非零步长。可用 `If … Then`、可选 `Else` 及 `End If` 区分分支。使用 `=`、`<>`、`<`、`<=`、`>`、`>=` 比较。语句各占一行，可附单引号注释。
 - `Worksheets("名称")` 只能引用授权清单中明确列出的工作表。`Cells(行, 列)` 从 1 开始。`Range("B2")` 和 `Range("B2:B5")` 使用固定的 A1 地址。可单格读取 `.Value`，或将一个值、常见 `.NumberFormat` 格式写入所选矩形。`WorksheetFunction.Sum(Worksheets("名称").Range("地址"))` 可给数值求和，跳过文本和空白。可加固定的 `Application.` 前缀。
+- 在 `Worksheets("名称").Range("地址")` 或 `Worksheets("名称").Cells(行, 列)` 后接 `.ClearContents`，即可清空可写区域中的普通文字和数字。方法独占一条语句，省略参数和括号。过程内后续读取会得到 `Empty`。清空沿用单元格访问预算和原有授权条件，含公式的区域仍无法授权。[VBA ClearContents 方法](https://learn.microsoft.com/en-us/office/vba/api/excel.range.clearcontents)
 
 该语法是 Sheetcraft 的受限子集。入口只处理手工提交的文本，既有工作簿中的真实 VBA 项目不参与解析或执行。其他过程、任意函数调用、公式属性、文件访问及外部对象等能力均在预检时拒绝。固定的工作表和区域会预先核验授权，动态 `Cells` 坐标在访问时核验。超出授权、语法错误、数据类型错误或超出预算会拒绝整个计划，错误包含从 1 开始的行和列。
 

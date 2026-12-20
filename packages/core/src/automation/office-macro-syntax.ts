@@ -309,6 +309,11 @@ class Parser {
       const reference = this.reference(1);
       this.access.push({ reference, write: true });
       this.expect(".");
+      const clearContents = this.take("CLEARCONTENTS");
+      if (clearContents) {
+        const expression = this.node({ kind: "literal", value: null }, clearContents.offset);
+        return { kind: "value", reference, expression, offset };
+      }
       if (this.take("NUMBERFORMAT")) {
         this.expect("=");
         const format = this.literalString();
