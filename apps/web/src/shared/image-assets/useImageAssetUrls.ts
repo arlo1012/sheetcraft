@@ -94,8 +94,15 @@ export function useImageAssetUrls(
       } else URL.revokeObjectURL(url);
     }
     const pendingIds = [...ids].filter((id) => !retained.has(id));
+    // A second refresh can switch back before these reads finish. Never let it
+    // reuse a revoked URL or observe the next batch before its sizes are ready.
+    if (retained.size !== urls.value.size) {
+      urls.value = new Map(retained);
+      sizes.value = new Map(retainedSizes);
+    }
     loading.value = new Set(pendingIds);
     missing.value = new Set();
+    if (!pendingIds.length) return;
     const createdUrls = new Set<string>();
     let index = 0;
     const load = async () => {
@@ -125,7 +132,7 @@ export function useImageAssetUrls(
     // Header byte reads are bounded, and repeated refreshes reuse the same read.
     await Promise.all([load(), load()]);
     if (current === generation) {
-      urls.value = new Map(retained);
+      urls.value = retained;
       sizes.value = retainedSizes;
       loading.value = new Set();
     } else {

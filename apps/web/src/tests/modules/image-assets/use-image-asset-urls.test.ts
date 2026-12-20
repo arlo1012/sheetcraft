@@ -311,6 +311,39 @@ describe("useImageAssetUrls", () => {
     expect(put).not.toHaveBeenCalled();
     fixture.unmount();
   });
+  test("does not reuse a revoked URL when switching back during another image read", async () => {
+    const workbook = ref(imageWorkbook("first"));
+    const pending = deferred<ReturnType<typeof asset>>();
+    const get = vi.fn((id: string) =>
+      id === "second" ? pending.promise : Promise.resolve(asset(id)),
+    );
+    const create = vi.fn().mockReturnValueOnce("blob:first").mockReturnValueOnce("blob:restored");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL: create, revokeObjectURL: revoke });
+    const fixture = mount(workbook, { get, put: vi.fn() }, () => 0);
+    try {
+      await fixture.value.refresh();
+      expect(fixture.value.urls.value.get("first")).toBe("blob:first");
+      workbook.value = imageWorkbook("second");
+      await nextTick();
+      const delayed = fixture.value.refresh();
+      expect(revoke).toHaveBeenCalledWith("blob:first");
+      expect(fixture.value.urls.value.size).toBe(0);
+      expect(fixture.value.sizes.value.size).toBe(0);
+
+      workbook.value = imageWorkbook("first");
+      await nextTick();
+      await fixture.value.refresh();
+      pending.resolve(asset("second"));
+      await delayed;
+      expect(fixture.value.urls.value).toEqual(new Map([["first", "blob:restored"]]));
+      expect(fixture.value.sizes.value).toEqual(new Map([["first", { width: 8, height: 4 }]]));
+      expect(get.mock.calls).toEqual([["first"], ["second"], ["first"]]);
+    } finally {
+      fixture.unmount();
+    }
+    expect(revoke.mock.calls).toEqual([["blob:first"], ["blob:restored"]]);
+  });
   test("does not publish a delayed group leaf from an older workbook generation", async () => {
     const pending = deferred<ReturnType<typeof asset> | undefined>();
     const oldBook = createWorkbook({ id: "old-group-book", sheetId: "sheet" });
