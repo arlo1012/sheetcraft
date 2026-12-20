@@ -228,8 +228,15 @@ function matchesCondition(value: SheetFilterValue, condition: SheetFilterValueCo
       ? !matches
       : matches;
   }
-  const number = value.kind === "number" ? value.value : Number.NaN;
+  const raw = value.kind === "number" ? value.value : Number.NaN;
   const second = condition.value2;
+  // Calendar controls select whole days. Explicit fractional bounds still compare exact times.
+  const number =
+    condition.kind === "date" &&
+    Number.isInteger(condition.value) &&
+    (second === undefined || Number.isInteger(second))
+      ? Math.floor(raw)
+      : raw;
   switch (condition.operator) {
     case "equals":
       return number === condition.value;

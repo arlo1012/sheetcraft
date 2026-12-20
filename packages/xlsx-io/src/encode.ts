@@ -42,7 +42,7 @@ import {
   sheetFilterOutsideTables,
 } from "./codec-shared.js";
 import { pixelsToExcelColumnWidth } from "./column-width.js";
-import type { XlsxDataMetadata } from "./data-tools-metadata.js";
+import { hasUnsupportedFilterPair, type XlsxDataMetadata } from "./data-tools-metadata.js";
 import { hasXlsxDataValidationExportLoss } from "./data-validations.js";
 import { collectDefinedNames } from "./defined-names.js";
 import { finalizeXlsxExport } from "./export-finalizer.js";
@@ -513,6 +513,14 @@ export async function encodeWithNativeXlsx(
     }
     const filteredRows = filterHiddenRows(sheet, evaluator);
     const filters = [sheet.filter, ...(sheet.tables ?? []).map((table) => table.filter)];
+    for (const filter of filters) {
+      if (
+        filter?.columns.some((column) =>
+          hasUnsupportedFilterPair(column.condition, workbook.dateSystem),
+        )
+      )
+        addWarning(report, "filter-omitted", sheet.name);
+    }
     const advancedIntervals = filters.flatMap((filter) => filter?.advanced?.hiddenRows ?? []);
     // Advanced criteria are intentionally omitted. Keep their visibility-only
     // downgrade on import instead of removing rows with no restorable filter.

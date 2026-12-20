@@ -112,6 +112,7 @@ export function finalizeXlsxExport(
     entries,
     tableFilterMetadata,
     sheets.map((sheet) => sheet.name),
+    workbook?.dateSystem,
   );
   writeXlsxPageSetups(entries, pageSetups, report);
   writeXlsxConditionalFormats(entries, conditionalFormats, report);
@@ -154,6 +155,7 @@ export function finalizeXlsxExport(
   writeXlsxFilterColorFormats(
     entries,
     tableFilterSheets as unknown as Parameters<typeof writeXlsxFilterColorFormats>[1],
+    workbook?.dateSystem,
   );
   writeDefinedNames(entries, [
     ...definedNames,

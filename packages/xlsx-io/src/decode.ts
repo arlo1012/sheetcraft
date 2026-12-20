@@ -322,9 +322,7 @@ export async function decodeWithNativeXlsx(
     source instanceof Uint8Array
       ? OoxmlPackage.fromValidatedBytes(source)
       : OoxmlPackage.fromValidatedEntries(source, preflight?.decodedTexts);
-  const rawDataMetadata = readXlsxDataMetadata(pkg);
   const rawConditionalFormats = readXlsxConditionalFormatMetadata(pkg, report);
-  const rawTables = readXlsxTableMetadata(pkg, report);
   const textRunStyleLosses = readXlsxTextRunStyleLosses(pkg);
   const cellStyles = readXlsxCellStyles(pkg.stylesBytes, pkg.themeBytes);
   const namedStyleBindings = readXlsxNamedCellStyleBindings(pkg.stylesBytes);
@@ -373,6 +371,8 @@ export async function decodeWithNativeXlsx(
     report,
   );
   const dateSystem = nativeData.properties.date1904 ? "1904" : "1900";
+  const rawDataMetadata = readXlsxDataMetadata(pkg, dateSystem);
+  const rawTables = readXlsxTableMetadata(pkg, report, dateSystem);
   const calculation = readWorkbookCalculationSettings(pkg);
   const theme = readXlsxWorkbookTheme(pkg.themeBytes, () =>
     report.add("style-omitted", "warning", "xl/theme/theme1.xml.chartFontSlots"),

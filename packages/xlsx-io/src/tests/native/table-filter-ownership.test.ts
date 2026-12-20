@@ -120,6 +120,42 @@ describe("native table filter ownership", () => {
     }
   });
 
+  test("uses the 1904 epoch for table date groups after color filters rebuild both parts", async () => {
+    const workbook = fixture();
+    workbook.dateSystem = "1904";
+    const sheet = getActiveSheet(workbook);
+    const table = sheet.tables![0]!;
+    const day = '<dateGroupItem year="2026" month="12" day="20" dateTimeGrouping="day"/>';
+    const dateFilter: SheetFilter = {
+      range: table.range,
+      columns: [
+        {
+          column: 0,
+          allowedValues: [],
+          condition: { kind: "date", operator: "equals", value: 44914 },
+        },
+      ],
+    };
+    table.filter = dateFilter;
+    sheet.filter = {
+      range: { start: { row: 6, column: 0 }, end: { row: 9, column: 2 } },
+      columns: [
+        ...dateFilter.columns,
+        {
+          column: 1,
+          allowedValues: [],
+          condition: { kind: "color", target: "fill", color: "#123456" },
+        },
+      ],
+    };
+    const encoded = await encodeXlsx(workbook);
+    expect(parts(encoded.bytes).worksheet).toContain(day);
+    expect(parts(encoded.bytes).table).toContain(day);
+    const restored = getActiveSheet((await decodeXlsx(encoded.bytes)).workbook);
+    expect(restored.tables![0]!.filter).toEqual(dateFilter);
+    expect(restored.filter?.columns[0]?.condition).toEqual(dateFilter.columns[0]?.condition);
+  });
+
   test("omits unsupported table criteria without hiding rows matched by supported columns", async () => {
     const workbook = fixture();
     getActiveSheet(workbook).filter = eastFilter();

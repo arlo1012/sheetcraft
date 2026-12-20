@@ -1,3 +1,4 @@
+import type { ExcelDateSystem } from "@sheetcraft/core/formula";
 import { strFromU8, strToU8 } from "fflate/browser";
 import { OoxmlPackage } from "./ooxml-package.js";
 import {
@@ -259,9 +260,10 @@ function tableFilter(
   xml: string,
   dxfs: readonly string[],
   name: string,
+  dateSystem: ExcelDateSystem,
   report?: CompatibilityReportBuilder,
 ): SheetFilter | null {
-  const { value, unsupported } = readXlsxAutoFilter(xml, dxfs);
+  const { value, unsupported } = readXlsxAutoFilter(xml, dxfs, undefined, dateSystem);
   if (unsupported) report?.add("filter-omitted", "warning", name);
   return value as SheetFilter | null;
 }
@@ -367,6 +369,7 @@ function readTable(
   xml: string,
   styles: ReadonlyMap<string, TableStyleDefinition>,
   dxfs: readonly string[],
+  dateSystem: ExcelDateSystem,
   report?: CompatibilityReportBuilder,
 ): ImportedTable | null {
   let root: XmlNode;
@@ -421,13 +424,14 @@ function readTable(
     bandedRows: info["@_showRowStripes"] === undefined || truthy(attr(info, "showRowStripes")),
     bandedColumns: truthy(attr(info, "showColumnStripes")),
     filterButton: tableFilterButton(xml, columns.length, name, report),
-    filter: tableFilter(xml, dxfs, name, report),
+    filter: tableFilter(xml, dxfs, name, dateSystem, report),
   };
 }
 
 export function readXlsxTableMetadata(
   source: OoxmlPackage | Uint8Array,
   report?: CompatibilityReportBuilder,
+  dateSystem: ExcelDateSystem = "1900",
 ): {
   sheets: ImportedTable[][];
   tableStyles: TableStyleDefinition[];
@@ -449,7 +453,7 @@ export function readXlsxTableMetadata(
     return [...xml.matchAll(/<tablePart\b([^>]*)\/?\s*>/gi)].flatMap((part) => {
       const table = pkg.getText(targets.get(attribute(part[1] ?? "", "r:id") ?? "") ?? "");
       const parsed =
-        table !== undefined ? readTable(table, styles.definitions, dxfs, report) : null;
+        table !== undefined ? readTable(table, styles.definitions, dxfs, dateSystem, report) : null;
       return parsed ? [parsed] : [];
     });
   });
@@ -548,6 +552,7 @@ function tableXml(
   const filter = filterValue
     ? writeXlsxAutoFilter(filterValue as Parameters<typeof writeXlsxAutoFilter>[0], {
         hideButtons: !table.filterButton,
+        dateSystem: workbook?.dateSystem,
       })
     : "";
   const style = xlsxStyleName(table.style);

@@ -1,4 +1,5 @@
 import {
+  type ExcelDateSystem,
   FORMULA_ERROR_TOKENS,
   formulaErrorCodeFromToken,
   isFormulaErrorCode,
@@ -19,6 +20,7 @@ import {
   writeXlsxDataValidations,
   type XlsxDataValidation,
 } from "./data-validations.js";
+import { readDateGroups, dateGroupsXml } from "./worksheet-filter-dates.js";
 import { columnIndex, columnLabel } from "./codec-shared.js";
 import { createXlsxColorPalette, type XlsxColorPalette } from "./xlsx-colors.js";
 import { attribute, escapeXml as encodeXml } from "./xml-text.js";
@@ -161,26 +163,6 @@ function decodeCustomFilter(
   return null;
 }
 
-function excelSerial(year: number, month: number, day: number): number {
-  return Math.floor((Date.UTC(year, month - 1, day) - Date.UTC(1899, 11, 30)) / 86_400_000);
-}
-
-function dateGroupCondition(body: string): XlsxSimpleFilterCondition | null {
-  const groups = [...body.matchAll(/<dateGroupItem\b([^>]*)\/?\s*>/gi)];
-  if (groups.length !== 1) return null;
-  const attrs = groups[0]?.[1] ?? "";
-  const year = Number(attribute(attrs, "year"));
-  const month = Number(attribute(attrs, "month"));
-  const day = Number(attribute(attrs, "day"));
-  if (!Number.isInteger(year) || year < 1900 || year > 9999) return null;
-  const hasMonth = Number.isInteger(month) && month >= 1 && month <= 12;
-  const hasDay = hasMonth && Number.isInteger(day) && day >= 1 && day <= 31;
-  const start = excelSerial(year, hasMonth ? month : 1, hasDay ? day : 1);
-  if (hasDay) return { kind: "date", operator: "equals", value: start };
-  const end = hasMonth ? excelSerial(year, month + 1, 1) - 1 : excelSerial(year + 1, 1, 1) - 1;
-  return { kind: "date", operator: "between", value: start, value2: end };
-}
-
 function readColorFilter(
   body: string,
   dxfs: readonly string[],
@@ -295,6 +277,7 @@ export function readXlsxAutoFilter(
   xml: string,
   dxfs: readonly string[] = [],
   palette?: XlsxColorPalette,
+  dateSystem: ExcelDateSystem = "1900",
 ): {
   value: XlsxFilter | null;
   unsupported: boolean;
@@ -326,9 +309,14 @@ export function readXlsxAutoFilter(
         if (value === undefined) unsupported = true;
         else allowedValues.push(filterValue(value));
       }
-      const dateCondition = dateGroupCondition(filters[2] ?? "");
-      if (/<dateGroupItem\b/i.test(filters[2] ?? "") && !dateCondition) unsupported = true;
-      if (dateCondition && allowedValues.length === 0) condition = dateCondition;
+      if (/<dateGroupItem\b/i.test(filters[2] ?? "")) {
+        const group = readDateGroups(filters[2] ?? "", dateSystem);
+        if (!group || allowedValues.length) {
+          unsupported = true;
+          continue;
+        }
+        condition = group;
+      }
     }
     const custom = /<customFilters\b([^>]*)>([\s\S]*?)<\/customFilters>/i.exec(body);
     if (custom) {
@@ -500,12 +488,15 @@ function readOutlineGroups(xml: string): XlsxOutlineGroup[] {
   ];
 }
 
-export function readXlsxDataMetadata(source: OoxmlPackage | Uint8Array): XlsxDataMetadata[] {
+export function readXlsxDataMetadata(
+  source: OoxmlPackage | Uint8Array,
+  dateSystem: ExcelDateSystem = "1900",
+): XlsxDataMetadata[] {
   const pkg = OoxmlPackage.resolve(source);
   const dxfs = readXlsxDxfEntries(pkg.stylesText ?? "");
   const palette = createXlsxColorPalette(pkg.themeText, pkg.stylesText);
   return pkg.worksheetParts.map(({ xml }) => {
-    const filter = readXlsxAutoFilter(xml, dxfs, palette);
+    const filter = readXlsxAutoFilter(xml, dxfs, palette, dateSystem);
     const validations = readXlsxDataValidations(xml);
     return {
       filter: filter.value,
@@ -539,6 +530,13 @@ function customCriterion(condition: XlsxSimpleFilterCondition): string[] | null 
     };
     return map[condition.operator] ?? null;
   }
+  if (condition.kind === "date" && Number.isInteger(condition.value)) {
+    // Compare the first instant of the following day instead of dropping times.
+    if (condition.operator === "greaterThan")
+      return ["greaterThanOrEqual", String(condition.value + 1)];
+    if (condition.operator === "lessThanOrEqual") return ["lessThan", String(condition.value + 1)];
+    if (condition.operator === "equals" || condition.operator === "notEquals") return null;
+  }
   const map: Record<string, string> = {
     equals: "equal",
     notEquals: "notEqual",
@@ -551,11 +549,20 @@ function customCriterion(condition: XlsxSimpleFilterCondition): string[] | null 
   return operator ? [operator, String(condition.value)] : null;
 }
 
-function dateGroupXml(serial: number): string | null {
-  if (!Number.isFinite(serial)) return null;
-  const date = new Date(Date.UTC(1899, 11, 30) + Math.trunc(serial) * 86_400_000);
-  if (Number.isNaN(date.getTime())) return null;
-  return `<filters><dateGroupItem year="${date.getUTCFullYear()}" month="${date.getUTCMonth() + 1}" day="${date.getUTCDate()}" dateTimeGrouping="day"/></filters>`;
+/** Nested date equalities can need more than the two native custom comparisons. */
+export function hasUnsupportedFilterPair(
+  condition: XlsxFilterCondition | undefined,
+  system: ExcelDateSystem,
+): boolean {
+  return (
+    condition?.kind === "compound" &&
+    !dateGroupsXml(condition, system) &&
+    condition.conditions.some((item) => customCriterion(item) === null)
+  );
+}
+
+function customFiltersXml(criteria: string[][], join: "and" | "or" = "or"): string {
+  return `<customFilters${join === "and" ? ' and="1"' : ""}>${criteria.map(([operator, value]) => `<customFilter operator="${operator}" val="${encodeXml(value!)}"/>`).join("")}</customFilters>`;
 }
 
 export function writeXlsxAutoFilter(
@@ -563,6 +570,7 @@ export function writeXlsxAutoFilter(
   options?: {
     colorDxfId?: (condition: Extract<XlsxFilterCondition, { kind: "color" }>) => number;
     hideButtons?: boolean;
+    dateSystem?: ExcelDateSystem;
   },
 ): string {
   let columns = filter.columns
@@ -593,7 +601,9 @@ export function writeXlsxAutoFilter(
           : "<filters></filters>";
       let custom = "";
       if (column.condition) {
-        if (column.condition.kind === "compound") {
+        const dateGroups = dateGroupsXml(column.condition, options?.dateSystem ?? "1900");
+        if (dateGroups) filters = dateGroups;
+        else if (column.condition.kind === "compound") {
           if (
             column.condition.datePeriod !== undefined &&
             isValidFilterDatePeriod(column.condition)
@@ -603,28 +613,43 @@ export function writeXlsxAutoFilter(
           } else {
             const criteria = column.condition.conditions.map(customCriterion);
             if (criteria.every((criterion): criterion is string[] => criterion !== null))
-              custom = `<customFilters${column.condition.operator === "and" ? ' and="1"' : ""}>${criteria.map((criterion) => `<customFilter operator="${criterion[0]!}" val="${encodeXml(criterion[1]!)}"/>`).join("")}</customFilters>`;
+              custom = customFiltersXml(criteria, column.condition.operator);
           }
-        } else if (column.condition.kind === "date" && column.condition.operator === "equals") {
-          filters = dateGroupXml(column.condition.value) ?? filters;
-        } else if (
-          (column.condition.kind === "number" ||
-            column.condition.kind === "date" ||
-            column.condition.kind === "text") &&
-          (column.condition.operator === "between" || column.condition.operator === "notBetween") &&
-          column.condition.value2 !== undefined
-        ) {
-          const lower = column.condition.operator === "between" ? "greaterThanOrEqual" : "lessThan";
-          const upper = column.condition.operator === "between" ? "lessThanOrEqual" : "greaterThan";
-          custom = `<customFilters${column.condition.operator === "between" ? ' and="1"' : ""}><customFilter operator="${lower}" val="${encodeXml(String(column.condition.value))}"/><customFilter operator="${upper}" val="${encodeXml(String(column.condition.value2))}"/></customFilters>`;
         } else if (
           column.condition.kind === "text" ||
           column.condition.kind === "number" ||
           column.condition.kind === "date"
         ) {
-          const criterion = customCriterion(column.condition);
-          if (criterion)
-            custom = `<customFilters><customFilter operator="${criterion[0]!}" val="${encodeXml(criterion[1]!)}"/></customFilters>`;
+          const { kind, operator, value, value2 } = column.condition;
+          const span = operator === "between" || operator === "notBetween";
+          const wholeDays =
+            kind === "date" && Number.isInteger(value) && (!span || Number.isInteger(value2));
+          if (
+            (span && value2 !== undefined) ||
+            (wholeDays && (operator === "equals" || operator === "notEquals"))
+          ) {
+            const inside = operator === "between" || operator === "equals";
+            const upper = wholeDays ? Number(span ? value2 : value) + 1 : value2;
+            custom = customFiltersXml(
+              [
+                [inside ? "greaterThanOrEqual" : "lessThan", String(value)],
+                [
+                  inside
+                    ? wholeDays
+                      ? "lessThan"
+                      : "lessThanOrEqual"
+                    : wholeDays
+                      ? "greaterThanOrEqual"
+                      : "greaterThan",
+                  String(upper),
+                ],
+              ],
+              inside ? "and" : "or",
+            );
+          } else {
+            const criterion = customCriterion(column.condition);
+            if (criterion) custom = customFiltersXml([criterion]);
+          }
         }
       }
       const special =
@@ -751,6 +776,7 @@ export function writeXlsxFilterColorFormats(
     filter: XlsxFilter | null;
     tables?: readonly { name: string; filter: XlsxFilter | null }[];
   }[],
+  dateSystem: ExcelDateSystem = "1900",
 ): void {
   const styles = entries["xl/styles.xml"];
   if (!styles) throw new Error("Missing generated XLSX styles.");
@@ -790,7 +816,7 @@ export function writeXlsxFilterColorFormats(
     }
     return id;
   };
-  const options = { colorDxfId: dxfId };
+  const options = { colorDxfId: dxfId, dateSystem };
   for (const [index, sheet] of sheets.entries()) {
     if (!sheet.filter) continue;
     const path = `xl/worksheets/sheet${index + 1}.xml`;
@@ -1010,6 +1036,7 @@ export function writeXlsxDataMetadata(
   entries: Record<string, Uint8Array>,
   sheets: readonly Omit<XlsxDataMetadata, "unsupportedFilters" | "unsupportedValidations">[],
   sheetNames: readonly string[] = [],
+  dateSystem: ExcelDateSystem = "1900",
 ): void {
   for (const [index, metadata] of sheets.entries()) {
     const path = `xl/worksheets/sheet${index + 1}.xml`;
@@ -1020,7 +1047,7 @@ export function writeXlsxDataMetadata(
       xml = replaceElement(
         xml,
         "autoFilter",
-        writeXlsxAutoFilter(metadata.filter),
+        writeXlsxAutoFilter(metadata.filter, { dateSystem }),
         /<sheetData\b[^>]*(?:\/>|>[\s\S]*?<\/sheetData>)/i,
       );
     if (metadata.filter || metadata.colorSetHiddenRows?.length)
