@@ -151,33 +151,28 @@ export function createBatchSetCellContentsCommand(
 ): SetCellContentsCommand {
   return {
     type: "setCellContents",
-    changes: changes.map((change, index) => ({
-      sheetId: change.sheetId,
-      address: { ...change.address },
-      content: normalizeCommandCellContent(change.content, `changes.${index}.content`),
-      ...("style" in change
-        ? {
-            style:
-              validateCommandPayload(`changes.${index}.style`, change.style, () =>
-                cloneCellStyle(change.style ?? undefined),
-              ) ?? null,
-          }
-        : {}),
-      ...("namedStyle" in change
-        ? { namedStyle: cloneCellNamedStyleBinding(change.namedStyle ?? undefined) ?? null }
-        : {}),
-      ...("hyperlink" in change
-        ? { hyperlink: cloneCellHyperlink(change.hyperlink ?? undefined) ?? null }
-        : {}),
-      ...("sparkline" in change ? { sparkline: cloneCellSparkline(change.sparkline) ?? null } : {}),
-      ...("note" in change ? { note: cloneCellNote(change.note ?? undefined) ?? null } : {}),
-      ...("threadedComments" in change
-        ? {
-            threadedComments:
-              cloneCellThreadedComments(change.threadedComments ?? undefined) ?? null,
-          }
-        : {}),
-    })),
+    changes: changes.map((change, index) => {
+      const copy: CellContentChange = {
+        sheetId: change.sheetId,
+        address: { ...change.address },
+        content: normalizeCommandCellContent(change.content, `changes.${index}.content`),
+      };
+      if ("style" in change)
+        copy.style =
+          validateCommandPayload(`changes.${index}.style`, change.style, () =>
+            cloneCellStyle(change.style ?? undefined),
+          ) ?? null;
+      if ("namedStyle" in change)
+        copy.namedStyle = cloneCellNamedStyleBinding(change.namedStyle ?? undefined) ?? null;
+      if ("hyperlink" in change)
+        copy.hyperlink = cloneCellHyperlink(change.hyperlink ?? undefined) ?? null;
+      if ("sparkline" in change) copy.sparkline = cloneCellSparkline(change.sparkline) ?? null;
+      if ("note" in change) copy.note = cloneCellNote(change.note ?? undefined) ?? null;
+      if ("threadedComments" in change)
+        copy.threadedComments =
+          cloneCellThreadedComments(change.threadedComments ?? undefined) ?? null;
+      return copy;
+    }),
     ...(options?.reconcileBorders ? { reconcileBorders: true } : {}),
   };
 }
@@ -489,62 +484,43 @@ function applySetCellContentsCommandInner(
         "Batch cell updates cannot target a merged cell tail.",
       );
     }
-    return {
+    const normalized: CellContentChange = {
       sheetId: change.sheetId,
       // A direct edit of a displayed merge tail belongs to its sole anchor.
       address: anchor ?? { ...change.address },
       content: normalizeCommandCellContent(change.content, `changes.${index}.content`),
-      ...(Object.hasOwn(change, "style")
-        ? {
-            style:
-              validateCommandPayload(`changes.${index}.style`, change.style, () =>
-                normalizeCellStyle(change.style),
-              ) ?? null,
-          }
-        : {}),
-      ...(Object.hasOwn(change, "namedStyle")
-        ? {
-            namedStyle:
-              validateCommandPayload(`changes.${index}.namedStyle`, change.namedStyle, () =>
-                cloneCellNamedStyleBinding(change.namedStyle ?? undefined),
-              ) ?? null,
-          }
-        : {}),
-      ...(Object.hasOwn(change, "hyperlink")
-        ? {
-            hyperlink:
-              validateCommandPayload(`changes.${index}.hyperlink`, change.hyperlink, () =>
-                cloneCellHyperlink(change.hyperlink ?? undefined),
-              ) ?? null,
-          }
-        : {}),
-      ...(Object.hasOwn(change, "sparkline")
-        ? {
-            sparkline:
-              validateCommandPayload("sparkline", change.sparkline, () =>
-                cloneCellSparkline(change.sparkline),
-              ) ?? null,
-          }
-        : {}),
-      ...(Object.hasOwn(change, "note")
-        ? {
-            note:
-              validateCommandPayload(`changes.${index}.note`, change.note, () =>
-                cloneCellNote(change.note ?? undefined),
-              ) ?? null,
-          }
-        : {}),
-      ...(Object.hasOwn(change, "threadedComments")
-        ? {
-            threadedComments:
-              validateCommandPayload(
-                `changes.${index}.threadedComments`,
-                change.threadedComments,
-                () => cloneCellThreadedComments(change.threadedComments ?? undefined),
-              ) ?? null,
-          }
-        : {}),
-    } satisfies CellContentChange;
+    };
+    if (Object.hasOwn(change, "style"))
+      normalized.style =
+        validateCommandPayload(`changes.${index}.style`, change.style, () =>
+          normalizeCellStyle(change.style),
+        ) ?? null;
+    if (Object.hasOwn(change, "namedStyle"))
+      normalized.namedStyle =
+        validateCommandPayload(`changes.${index}.namedStyle`, change.namedStyle, () =>
+          cloneCellNamedStyleBinding(change.namedStyle ?? undefined),
+        ) ?? null;
+    if (Object.hasOwn(change, "hyperlink"))
+      normalized.hyperlink =
+        validateCommandPayload(`changes.${index}.hyperlink`, change.hyperlink, () =>
+          cloneCellHyperlink(change.hyperlink ?? undefined),
+        ) ?? null;
+    if (Object.hasOwn(change, "sparkline"))
+      normalized.sparkline =
+        validateCommandPayload("sparkline", change.sparkline, () =>
+          cloneCellSparkline(change.sparkline),
+        ) ?? null;
+    if (Object.hasOwn(change, "note"))
+      normalized.note =
+        validateCommandPayload(`changes.${index}.note`, change.note, () =>
+          cloneCellNote(change.note ?? undefined),
+        ) ?? null;
+    if (Object.hasOwn(change, "threadedComments"))
+      normalized.threadedComments =
+        validateCommandPayload(`changes.${index}.threadedComments`, change.threadedComments, () =>
+          cloneCellThreadedComments(change.threadedComments ?? undefined),
+        ) ?? null;
+    return normalized;
   });
   const tableMetadataEdit =
     !command.clearRange && (normalizedChanges.length === 1 || command.inputIntent === "manual")
@@ -683,20 +659,11 @@ function applySetCellContentsCommandInner(
           )
         : "style" in change && setCellStyle(sheet, change.address, change.style);
     const hyperlinkChanged =
-      "hyperlink" in change
-        ? setCellHyperlink(sheet, change.address, (change as CellContentChange).hyperlink)
-        : false;
-    const noteChanged =
-      "note" in change
-        ? setCellNote(sheet, change.address, (change as CellContentChange).note)
-        : false;
+      "hyperlink" in change ? setCellHyperlink(sheet, change.address, change.hyperlink) : false;
+    const noteChanged = "note" in change ? setCellNote(sheet, change.address, change.note) : false;
     const threadedCommentsChanged =
       "threadedComments" in change
-        ? setCellThreadedComments(
-            sheet,
-            change.address,
-            (change as CellContentChange).threadedComments,
-          )
+        ? setCellThreadedComments(sheet, change.address, change.threadedComments)
         : false;
     const sparklineChanged =
       "sparkline" in change ? setCellSparkline(sheet, change.address, change.sparkline) : false;

@@ -7,13 +7,61 @@ import { executeWorkbookCommand, undoWorkbookCommand, redoWorkbookCommand } from
 import {
   createSheetSparseState,
   getActiveSheet,
+  getCell,
   getCellNamedStyle,
   getCellStyle,
+  setCellHyperlink,
   setCellNamedStyle,
+  setCellNote,
+  setCellStyle,
   setCellValue,
 } from "../../workbook.js";
 import { DEFAULT_CELL_TEXT_COLOR } from "../../style.js";
 import { createTestWorkbookSession } from "../helpers.js";
+
+test("a mixed batch keeps omitted metadata and clears explicit nulls through undo and redo", () => {
+  const session = createTestWorkbookSession();
+  const sheet = getActiveSheet(session.workbook);
+  const left = { row: 0, column: 0 };
+  const right = { row: 0, column: 1 };
+  const fields = {
+    style: { bold: true as const },
+    note: { text: "original" },
+    hyperlink: { target: "https://example.com" },
+  };
+  for (const address of [left, right]) {
+    setCellStyle(sheet, address, fields.style);
+    setCellNote(sheet, address, fields.note);
+    setCellHyperlink(sheet, address, fields.hyperlink);
+  }
+  const before = createSheetSparseState(sheet);
+  const edit = {
+    sheetId: sheet.id,
+    address: left,
+    content: { kind: "literal" as const, value: 8 },
+  };
+  const clear = {
+    ...edit,
+    address: right,
+    style: null,
+    note: null,
+    hyperlink: null,
+    namedStyle: null,
+    sparkline: null,
+    threadedComments: null,
+  };
+  const command = createBatchSetCellContentsCommand([edit, clear]);
+  expect(command.changes).toStrictEqual([edit, clear]);
+  edit.content.value = 9;
+  expect(executeWorkbookCommand(session, command)).toBe(true);
+  expect(getCell(sheet, left)).toMatchObject({ ...fields, content: { value: 8 } });
+  expect(getCell(sheet, right)).toEqual({ content: { kind: "literal", value: 8 } });
+  const after = createSheetSparseState(sheet);
+  expect(undoWorkbookCommand(session)).toBe(true);
+  expect(createSheetSparseState(sheet)).toEqual(before);
+  expect(redoWorkbookCommand(session)).toBe(true);
+  expect(createSheetSparseState(sheet)).toEqual(after);
+});
 
 test.each(["binding only", "style and binding"])(
   "preserves a definition-owned default font color through %s, undo and redo",
