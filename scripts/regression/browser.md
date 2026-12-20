@@ -40,9 +40,12 @@ node scripts/regression/browser.mjs --benchmark ledger --batch
 node scripts/regression/browser.mjs --benchmark formula --batch
 node scripts/regression/browser.mjs --benchmark ledger --small
 node scripts/regression/browser.mjs --benchmark formula --small --batch
+node scripts/regression/browser.mjs --benchmark ledger --batch --cpu-slowdown 2
 ```
 
 剪贴板场景在临时页面中用 `ClipboardEvent` 和 `DataTransfer` 检查公式、TSV 和撤销重做。脚本禁用系统剪贴板访问。Excel 和 WPS 的跨应用粘贴另行验收。
+
+可选 `--cpu-slowdown 2` 至 `6` 对本次独立 Chromium 页指定整数倍 CPU 限速。报告会写入 `environment.cpuSlowdownFactor`，默认输出在 `test-results/performance/cpu-2x/` 等独立目录。该设置用于查找耗时明显放大的操作。主机内存、磁盘、图形和处理器数量仍按实机记录，结果不能用于四核、8 GB、集显办公机的正式验收。
 
 常规性能报告默认写入 `test-results/performance/<样本>/report.json`。指定 `--plugin` 会在样本前加一层校对状态，例如 `test-results/performance/active/formula/report.json`。台账和公式表各 10 万行、8 列，公式表含 20 万个公式和一条条件格式。稀疏表跨 100 万行，实际填充 1,000 行。生成数据及写入初始快照在计时前完成。报告包含设备、浏览器、构建资产、运行时仓库版本、工作区是否有未提交变更、样本摘要、冷启动与重开时间。
 

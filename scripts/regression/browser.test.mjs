@@ -13,6 +13,10 @@ test("the runner rejects unsafe fixture names and ambiguous browser scenarios", 
   const script = fileURLToPath(new URL("./browser.mjs", import.meta.url));
   for (const args of [
     ["--benchmark", "../bad"],
+    ["--cpu-slowdown", "2"],
+    ["--benchmark", "ledger", "--cpu-slowdown", "1"],
+    ["--benchmark", "formula", "--cpu-slowdown", "2.5"],
+    ["--benchmark", "formula", "--cpu-slowdown", "7"],
     ["--benchmark", "formula", "--clipboard"],
     ["--plugin", "active"],
     ["--small"],

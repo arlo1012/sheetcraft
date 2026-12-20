@@ -12,6 +12,7 @@ const { values } = parseArgs({
     "out-dir": { type: "string" },
     "build-dir": { type: "string" },
     benchmark: { type: "string" },
+    "cpu-slowdown": { type: "string" },
     small: { type: "boolean" },
     long: { type: "boolean" },
     batch: { type: "boolean" },
@@ -25,6 +26,9 @@ const { values } = parseArgs({
 });
 if (values.benchmark !== undefined && !/^(ledger|formula|sparse)$/.test(values.benchmark))
   throw new Error("Expected --benchmark ledger, formula or sparse");
+const slowdown = values["cpu-slowdown"];
+if (slowdown !== undefined && (!values.benchmark || !/^[2-6]$/.test(slowdown)))
+  throw new Error("Expected --benchmark together with --cpu-slowdown 2 through 6");
 if (values.small && (!values.benchmark || values.benchmark === "sparse"))
   throw new Error("Expected --benchmark ledger or formula together with --small");
 if (values.long && !values.benchmark) throw new Error("Expected --benchmark together with --long");
@@ -51,6 +55,7 @@ const output = resolve(
   values["out-dir"] ??
     (values.benchmark
       ? "test-results/performance/" +
+        (slowdown ? "cpu-" + slowdown + "x/" : "") +
         (values.small ? "small/" : "") +
         (values.batch ? "batch/" : values.long ? "long/" : "") +
         (values.plugin ? values.plugin + "/" : "") +
@@ -117,6 +122,10 @@ async function run() {
       timeoutMs: values.benchmark ? 120_000 : 15_000,
     });
     page = (await browser.newPage()).send;
+    if (slowdown) {
+      await page("Emulation.setCPUThrottlingRate", { rate: Number(slowdown) });
+      report.environment.cpuSlowdownFactor = Number(slowdown);
+    }
     const run = values.clipboard
       ? (await import("./browser-clipboard.mjs")).exerciseClipboard
       : (scenario?.run ?? exerciseGrid);
