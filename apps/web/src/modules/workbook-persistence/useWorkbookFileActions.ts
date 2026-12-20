@@ -4,6 +4,7 @@ import { UnsupportedPictureDocumentError } from "../sheet-images/picture-documen
 import { computed, onBeforeUnmount, onMounted, readonly, ref, shallowRef } from "vue";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
+import { markImportedImagesReferenced } from "../image-assets/storeImageAssetBatch";
 import type { MessageKey } from "../../shared/i18n";
 import type { RestoreResult, useWorkbookPersistence } from "./useWorkbookPersistence";
 import { isWorkbookStoreConflict, type WorkbookHistoryEntry } from "./workbookStore";
@@ -276,14 +277,7 @@ export function useWorkbookFileActions(options: {
           }
           return;
         }
-        if (assets.length) {
-          try {
-            const ids = Array.from(new Set(assets.map(({ id }) => id)));
-            await options.assetStore?.imports?.markReferenced(ids);
-          } catch {
-            // A committed workbook is usable. Retain pending markers if their cleanup fails.
-          }
-        }
+        await markImportedImagesReferenced(assets, options.assetStore);
         if (!disposed) feedback.value = { key: "persistence.imported", error: false };
       } else if (confirmation.value === "reset") {
         const reset = await persistence.resetDocument();

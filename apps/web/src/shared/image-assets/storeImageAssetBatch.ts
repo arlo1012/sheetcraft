@@ -89,3 +89,16 @@ export async function stageImageAssetImport(
     signal,
   );
 }
+
+/** A saved workbook owns these assets, including any staged by an earlier failed attempt. */
+export async function markImportedImagesReferenced(
+  assets: readonly ImageAsset[],
+  store?: ImageAssetStore,
+): Promise<void> {
+  if (!assets.length || !store?.imports) return;
+  try {
+    await store.imports.markReferenced([...new Set(assets.map(({ id }) => id))]);
+  } catch {
+    // The workbook already committed. Keep the markers for later inspection.
+  }
+}

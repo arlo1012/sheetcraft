@@ -6,12 +6,14 @@ import {
   getActiveSheet,
   getCellContent,
   setCellContent,
+  type Workbook,
 } from "@sheetcraft/core/workbook";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import {
   createMemoryImageAssetStore,
   type ImageAssetStore,
 } from "../../../../modules/image-assets/imageAssetStore";
+import { WorkbookStoreError } from "../../../../modules/workbook-persistence/workbookStore";
 import { useWorkbookXlsxActions } from "../../../../modules/workbook-xlsx/useWorkbookXlsxActions";
 import type { XlsxWorkerImportedImage } from "../../../../modules/workbook-xlsx/xlsxWorkerProtocol";
 import type { XlsxWorkerPort } from "../../../../modules/workbook-xlsx/workbookXlsxWorker";
@@ -53,13 +55,24 @@ function fixture(images: readonly XlsxWorkerImportedImage[] = [image()], store?:
   let workbook = createWorkbook({ id: "original", sheetId: "original-sheet" });
   const original = workbook;
   let revision = 1;
-  const replaceDocument = vi.fn(async (next) => {
+  const commit = vi.fn(async (next: Workbook) => {
     workbook = next;
     revision++;
   });
+  const loading = ref(false);
+  async function replaceDocument(next: Workbook, options?: { prepare?: () => Promise<void> }) {
+    loading.value = true;
+    try {
+      await options?.prepare?.();
+      await commit(next);
+    } finally {
+      loading.value = false;
+    }
+  }
   const assetStore = store ?? createMemoryImageAssetStore();
   const put = vi.spyOn(assetStore, "put");
-  const putAll = assetStore.putAll ? vi.spyOn(assetStore, "putAll") : undefined;
+  const stageImages = assetStore.imports?.stage;
+  const stage = assetStore.imports && vi.spyOn(assetStore.imports, "stage");
   const scope = effectScope();
   mounted.push(scope);
   const port: XlsxWorkerPort = {
@@ -84,7 +97,7 @@ function fixture(images: readonly XlsxWorkerImportedImage[] = [image()], store?:
   };
   const actions = scope.run(() =>
     useWorkbookXlsxActions({
-      persistence: { loading: ref(false), replaceDocument } as never,
+      persistence: { loading, replaceDocument } as never,
       getWorkbook: () => workbook,
       getRevision: () => revision,
       flushPendingEdits: () => true,
@@ -101,10 +114,11 @@ function fixture(images: readonly XlsxWorkerImportedImage[] = [image()], store?:
     incoming,
     getWorkbook: () => workbook,
     start,
-    replaceDocument,
+    commit,
+    stageImages,
     assetStore,
     put,
-    putAll,
+    stage,
     changeRevision: () => {
       revision++;
     },
@@ -118,14 +132,15 @@ describe("XLSX imported picture resources", () => {
     expect(f.actions.confirmation.value).toBe("import");
     expect(f.getWorkbook()).toBe(f.original);
     expect(f.put).not.toHaveBeenCalled();
-    expect(f.putAll).not.toHaveBeenCalled();
-    f.replaceDocument.mockImplementationOnce(async (next) => {
-      const root = getActiveSheet(next).floatingImages[0]!;
-      expect("assetId" in root && (await f.assetStore.get(root.assetId))).toBeDefined();
+    expect(f.stage).not.toHaveBeenCalled();
+    const imports = f.assetStore.imports!;
+    let atCommit: string[] = [];
+    f.commit.mockImplementationOnce(async () => {
+      atCommit = await imports.listPending();
     });
     await f.actions.confirm();
-    expect(f.putAll).toHaveBeenCalledOnce();
-    const next = f.replaceDocument.mock.calls[0]![0];
+    expect(f.stage).toHaveBeenCalledOnce();
+    const next = f.commit.mock.calls[0]![0];
     const sheet = getActiveSheet(next);
     const floating = sheet.floatingImages[0]!;
     expect(floating).toMatchObject({
@@ -135,7 +150,10 @@ describe("XLSX imported picture resources", () => {
     expect(sheet.pageDecoration?.backgroundAssetId).toBe(
       "assetId" in floating ? floating.assetId : undefined,
     );
-    expect(f.putAll?.mock.calls[0]?.[0]).toHaveLength(1);
+    expect(f.stage?.mock.calls[0]?.[0]).toHaveLength(1);
+    expect(atCommit).toEqual([sheet.pageDecoration?.backgroundAssetId]);
+    expect(await f.assetStore.get(atCommit[0]!)).toBeDefined();
+    expect(await imports.listPending()).toEqual([]);
   });
 
   test("decodes and remaps in-cell images alongside floating and background pictures", async () => {
@@ -151,8 +169,8 @@ describe("XLSX imported picture resources", () => {
     await f.start();
     expect(f.actions.confirmation.value).toBe("import");
     await f.actions.confirm();
-    expect(f.putAll).toHaveBeenCalledOnce();
-    const next = f.replaceDocument.mock.calls[0]![0];
+    expect(f.stage).toHaveBeenCalledOnce();
+    const next = f.commit.mock.calls[0]![0];
     const sheet = getActiveSheet(next);
     const cell = getCellContent(sheet, { row: 0, column: 0 });
     expect(cell).toEqual({
@@ -167,7 +185,7 @@ describe("XLSX imported picture resources", () => {
       assetId: expect.stringMatching(/^image-[a-f0-9]{64}$/),
     });
     expect(sheet.pageDecoration?.backgroundAssetId).toMatch(/^image-[a-f0-9]{64}$/);
-    expect(f.putAll?.mock.calls[0]?.[0]).toHaveLength(2);
+    expect(f.stage?.mock.calls[0]?.[0]).toHaveLength(2);
   });
 
   test("cancelled imports do not write any assets or change the workbook", async () => {
@@ -175,9 +193,9 @@ describe("XLSX imported picture resources", () => {
     await f.start();
     f.actions.cancel();
     await f.actions.confirm();
-    expect(f.putAll).not.toHaveBeenCalled();
+    expect(f.stage).not.toHaveBeenCalled();
     expect(f.put).not.toHaveBeenCalled();
-    expect(f.replaceDocument).not.toHaveBeenCalled();
+    expect(f.commit).not.toHaveBeenCalled();
     expect(f.getWorkbook()).toBe(f.original);
   });
 
@@ -194,16 +212,63 @@ describe("XLSX imported picture resources", () => {
       await f.start();
       expect(f.actions.feedback.value).toEqual({ key: "xlsx.feedback.invalidImages", error: true });
       expect(f.actions.confirmation.value).toBeUndefined();
-      expect(f.putAll).not.toHaveBeenCalled();
+      expect(f.stage).not.toHaveBeenCalled();
       expect(f.put).not.toHaveBeenCalled();
-      expect(f.replaceDocument).not.toHaveBeenCalled();
+      expect(f.commit).not.toHaveBeenCalled();
       expect(f.getWorkbook()).toBe(f.original);
     },
   );
 
+  test("a stale tab journals new image bytes until a successful retry", async () => {
+    const f = fixture();
+    const imports = f.assetStore.imports!;
+    f.commit.mockRejectedValueOnce(new WorkbookStoreError("conflict"));
+    await f.start();
+    await f.actions.confirm();
+    expect(f.actions.feedback.value?.key).toBe("persistence.conflict");
+    expect(f.getWorkbook()).toBe(f.original);
+    const pending = await imports.listPending();
+    expect(pending).toHaveLength(1);
+    const asset = await f.assetStore.get(pending[0]!);
+    expect(asset).toBeDefined();
+
+    const retry = fixture([image()], f.assetStore);
+    await retry.start();
+    await retry.actions.confirm();
+    expect(retry.actions.feedback.value).toEqual({ key: "xlsx.feedback.imported", error: false });
+    expect(await imports.listPending()).toEqual([]);
+    expect(await f.assetStore.get(pending[0]!)).toBe(asset);
+    expect(f.stage).toHaveBeenCalledOnce();
+  });
+
+  test("cancelling after image staging leaves a marker and does not replace the workbook", async () => {
+    const f = fixture();
+    f.stage!.mockImplementationOnce(async (assets) => {
+      const inserted = await f.stageImages!(assets);
+      f.actions.cancel();
+      return inserted;
+    });
+    await f.start();
+    await f.actions.confirm();
+    expect(f.commit).not.toHaveBeenCalled();
+    expect(f.getWorkbook()).toBe(f.original);
+    expect(f.actions.feedback.value).toBeUndefined();
+    expect(await f.assetStore.imports!.listPending()).toHaveLength(1);
+  });
+
+  test("a cleanup failure preserves the committed import and its diagnostic marker", async () => {
+    const f = fixture();
+    vi.spyOn(f.assetStore.imports!, "markReferenced").mockRejectedValueOnce(new Error("quota"));
+    await f.start();
+    await f.actions.confirm();
+    expect(f.actions.feedback.value).toEqual({ key: "xlsx.feedback.imported", error: false });
+    expect(f.getWorkbook().id).toBe("incoming");
+    expect(await f.assetStore.imports!.listPending()).toHaveLength(1);
+  });
+
   test("a batch save failure never replaces the workbook", async () => {
     const store = createMemoryImageAssetStore();
-    store.putAll = vi.fn(async () => {
+    store.imports!.stage = vi.fn(async () => {
       throw new Error("quota");
     });
     const f = fixture([image()], store);
@@ -214,7 +279,7 @@ describe("XLSX imported picture resources", () => {
       error: true,
     });
     expect(f.actions.confirmation.value).toBeUndefined();
-    expect(f.replaceDocument).not.toHaveBeenCalled();
+    expect(f.commit).not.toHaveBeenCalled();
     expect(f.getWorkbook()).toBe(f.original);
   });
 
@@ -231,18 +296,21 @@ describe("XLSX imported picture resources", () => {
     await f.actions.confirm();
     expect(f.actions.feedback.value?.key).toBe("xlsx.feedback.imageStorageFailed");
     expect(f.put).not.toHaveBeenCalled();
-    expect(f.replaceDocument).not.toHaveBeenCalled();
+    expect(f.commit).not.toHaveBeenCalled();
   });
 
   test("checks for edits again after saving resources", async () => {
     const f = fixture();
-    f.putAll!.mockImplementationOnce(async () => {
+    f.stage!.mockImplementationOnce(async (assets) => {
+      const inserted = await f.stageImages!(assets);
       f.changeRevision();
+      return inserted;
     });
     await f.start();
     await f.actions.confirm();
     expect(f.actions.feedback.value?.key).toBe("xlsx.feedback.stale");
-    expect(f.replaceDocument).not.toHaveBeenCalled();
+    expect(await f.assetStore.imports!.listPending()).toHaveLength(1);
+    expect(f.commit).not.toHaveBeenCalled();
     expect(f.getWorkbook()).toBe(f.original);
   });
 });

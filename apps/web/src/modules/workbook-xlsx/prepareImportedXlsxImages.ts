@@ -1,4 +1,4 @@
-import { ImageAssetBatchError, storeImageAssetBatch } from "../image-assets/storeImageAssetBatch";
+import { ImageAssetBatchError, stageImageAssetImport } from "../image-assets/storeImageAssetBatch";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { ImageAsset, ImageAssetStore } from "../image-assets/imageAssetStore";
 import { inspectEncodedImageHeader } from "../image-assets/inspectEncodedImageHeader";
@@ -88,14 +88,14 @@ export async function prepareImportedXlsxImages(
 }
 
 /** Existing content-addressed assets are never overwritten; new assets commit as one batch. */
-export async function storeImportedXlsxImages(
+export async function stageImportedXlsxImages(
   assets: readonly ImageAsset[],
   store?: ImageAssetStore,
   signal?: AbortSignal,
 ): Promise<void> {
   try {
     assertActive(signal);
-    await storeImageAssetBatch(assets, store, signal);
+    await stageImageAssetImport(assets, store, signal);
     assertActive(signal);
   } catch (cause) {
     assertActive(signal);

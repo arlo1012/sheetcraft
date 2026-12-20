@@ -63,11 +63,14 @@ function fixture(locale: AppLocale = "en-US", mode: "move-only" | "move-and-size
   let revision = 1;
   const assetStore = createMemoryImageAssetStore();
   const put = vi.spyOn(assetStore, "put");
-  const putAll = assetStore.putAll ? vi.spyOn(assetStore, "putAll") : undefined;
-  const replaceDocument = vi.fn(async (next: Workbook) => {
-    workbook = next;
-    revision++;
-  });
+  const stage = vi.spyOn(assetStore.imports!, "stage");
+  const replaceDocument = vi.fn(
+    async (next: Workbook, options?: { prepare?: () => Promise<void> }) => {
+      await options?.prepare?.();
+      workbook = next;
+      revision++;
+    },
+  );
   const port: XlsxWorkerPort = {
     onerror: null,
     onmessage: null,
@@ -132,7 +135,7 @@ function fixture(locale: AppLocale = "en-US", mode: "move-only" | "move-and-size
     snapshot,
     report,
     put,
-    putAll,
+    stage,
     replaceDocument,
     getWorkbook: () => workbook,
     start: async () => {
@@ -161,7 +164,7 @@ describe("native free-pixel picture import confirmation", () => {
       expect(details?.textContent).toContain(f.report.issues[0]!.locations[0]);
       expect(f.getWorkbook()).toBe(f.original);
       expect(f.put).not.toHaveBeenCalled();
-      expect(f.putAll).not.toHaveBeenCalled();
+      expect(f.stage).not.toHaveBeenCalled();
       expect(f.replaceDocument).not.toHaveBeenCalled();
       const button = Array.from(document.body.querySelectorAll("button")).find(
         (entry) => entry.textContent?.trim() === cancel,
@@ -173,19 +176,19 @@ describe("native free-pixel picture import confirmation", () => {
       await f.actions.confirm();
       expect(f.getWorkbook()).toBe(f.original);
       expect(f.put).not.toHaveBeenCalled();
-      expect(f.putAll).not.toHaveBeenCalled();
+      expect(f.stage).not.toHaveBeenCalled();
       expect(f.replaceDocument).not.toHaveBeenCalled();
     },
   );
 
   test.each(["move-only", "move-and-size"] as const)(
-    "confirmed %s imports persist V86 with raw markers and policy intact",
+    "confirmed %s imports persist V116 with raw markers and policy intact",
     async (mode) => {
       const f = fixture("en-US", mode);
       await f.start();
       await f.actions.confirm();
       expect(f.actions.feedback.value?.error).not.toBe(true);
-      expect(f.putAll).toHaveBeenCalledOnce();
+      expect(f.stage).toHaveBeenCalledOnce();
       expect(f.replaceDocument).toHaveBeenCalledOnce();
       const saved = serializeWorkbook(f.getWorkbook());
       expect(saved.version).toBe(116);

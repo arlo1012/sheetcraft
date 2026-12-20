@@ -7,9 +7,10 @@ import {
 import { downloadBlob } from "../../shared/files/download";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { ImageAsset, ImageAssetStore } from "../image-assets/imageAssetStore";
+import { markImportedImagesReferenced } from "../image-assets/storeImageAssetBatch";
 import {
   prepareImportedXlsxImages,
-  storeImportedXlsxImages,
+  stageImportedXlsxImages,
   XlsxImportImageError,
 } from "./prepareImportedXlsxImages";
 import type { useWorkbookPersistence } from "../workbook-persistence/useWorkbookPersistence";
@@ -53,6 +54,8 @@ export type XlsxFeedbackKey =
 
 export type XlsxFeedback = { key: XlsxFeedbackKey; error: boolean; locations?: string };
 export type XlsxConfirmation = "import" | "export";
+
+class StaleImportError extends Error {}
 
 type PendingImport = {
   workbook: Workbook;
@@ -134,15 +137,20 @@ export function useWorkbookXlsxActions(options: {
     encryptedImport = undefined;
   }
 
-  function canApplyImport(pending: PendingImport): boolean {
-    return (
-      !disposed &&
-      !options.isBlocked?.() &&
-      !options.persistence.loading.value &&
-      options.getWorkbook() === pending.workbookAtStart &&
-      options.getRevision() === pending.revisionAtStart &&
-      !options.hasPendingEdits()
-    );
+  function assertCurrentImport(
+    pending: PendingImport,
+    phase: "ready" | "replacing" = "ready",
+  ): void {
+    if (disposed) throw new XlsxWorkerAbortError();
+    // While preparing images, this replacement owns the persistence loading flag.
+    if (
+      (phase === "ready" && options.persistence.loading.value) ||
+      options.isBlocked?.() ||
+      options.getWorkbook() !== pending.workbookAtStart ||
+      options.getRevision() !== pending.revisionAtStart ||
+      options.hasPendingEdits()
+    )
+      throw new StaleImportError();
   }
 
   function prepare(): boolean {
@@ -254,6 +262,10 @@ export function useWorkbookXlsxActions(options: {
       error instanceof XlsxWorkerFailure && error.report && hasBlockingIssue(error.report)
         ? error.report
         : undefined;
+    if (error instanceof StaleImportError) {
+      feedback.value = { key: "xlsx.feedback.stale", error: true };
+      return;
+    }
     if (isWorkbookStoreConflict(error)) {
       feedback.value = { key: "persistence.conflict", error: true };
       return;
@@ -365,11 +377,7 @@ export function useWorkbookXlsxActions(options: {
         revisionAtStart,
         localMetadata: readWorkbookLocalMetadata({ xlsxWorksheetExtensionLoss: extensionLoss }),
       } satisfies PendingImport;
-      if (!canApplyImport(pending)) {
-        report.value = undefined;
-        feedback.value = { key: "xlsx.feedback.stale", error: true };
-        return;
-      }
+      assertCurrentImport(pending);
       pendingImport.value = pending;
       confirmation.value = "import";
     } catch (error) {
@@ -550,26 +558,17 @@ export function useWorkbookXlsxActions(options: {
     const controller = new AbortController();
     abortController = controller;
     try {
-      if (!canApplyImport(pending)) {
-        report.value = undefined;
-        feedback.value = { key: "xlsx.feedback.stale", error: true };
-        return;
-      }
-      await storeImportedXlsxImages(pending.images, options.assetStore, controller.signal);
-      if (controller.signal.aborted) throw new XlsxWorkerAbortError();
-      // Resource reads/writes yield; recheck edits and document identity before replacement.
-      if (!canApplyImport(pending)) {
-        report.value = undefined;
-        feedback.value = { key: "xlsx.feedback.stale", error: true };
-        return;
-      }
-      if (pending.localMetadata) {
-        await options.persistence.replaceDocument(pending.workbook, {
-          localMetadata: pending.localMetadata,
-        });
-      } else {
-        await options.persistence.replaceDocument(pending.workbook);
-      }
+      assertCurrentImport(pending);
+      await options.persistence.replaceDocument(pending.workbook, {
+        localMetadata: pending.localMetadata,
+        async prepare() {
+          assertCurrentImport(pending, "replacing");
+          await stageImportedXlsxImages(pending.images, options.assetStore, controller.signal);
+          assertCurrentImport(pending, "replacing");
+        },
+      });
+      if (!options.persistence.error?.value)
+        await markImportedImagesReferenced(pending.images, options.assetStore);
       if (!disposed) {
         report.value = undefined;
         feedback.value = options.persistence.error?.value
