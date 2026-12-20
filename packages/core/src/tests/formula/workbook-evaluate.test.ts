@@ -61,6 +61,25 @@ describe("sheet formula evaluation", () => {
     expect(evaluator.getRuntimeValue?.(at(5))).toMatchObject({ code: "CYCLE" });
   });
 
+  test("resolves a computed branch inside a sum after its static inputs are ready", () => {
+    const workbook = createTestWorkbook();
+    const sheet = getActiveSheet(workbook);
+    const at = (column: number) => ({ row: 0, column });
+    const formulas = ["=2", "=A1*2", "=SUM(A1:B1,IF(B1=4,D1,C1))", "=B1+3"];
+    formulas.forEach((source, column) =>
+      setCellContent(sheet, at(column), { kind: "formula", formula: { source } }),
+    );
+    const onFormulaEvaluated = vi.fn();
+    const evaluator = createWorkbookEvaluator(workbook, sheet.id, { onFormulaEvaluated });
+    expect(evaluator.getComputedValue(at(2))).toBe(13);
+    expect(onFormulaEvaluated).toHaveBeenCalledTimes(4);
+    expect(onFormulaEvaluated.mock.calls.at(-1)?.[0]).toMatchObject({
+      address: at(2),
+      dependencies: [0, 1, 3].map((column) => ({ address: at(column) })),
+      ranges: [{ sheetId: sheet.id, start: at(0), end: at(1) }],
+    });
+  });
+
   test("keeps raw formula source while calculating direct and indirect dependencies", () => {
     const sheet = getActiveSheet(createTestWorkbook());
     setCellContent(sheet, { row: 0, column: 0 }, { kind: "literal", value: 4 });

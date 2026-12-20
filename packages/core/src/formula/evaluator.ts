@@ -1292,15 +1292,14 @@ export function createWorkbookEvaluator(
   };
 
   const dependenciesFor = (
-    fromSheetId: string,
-    address: CellAddress,
+    { sheetId: fromSheetId, address }: Dependency,
     stage: "prepare" | "select",
-  ): Dependency[] => {
-    const content = contentFor(fromSheetId, address);
-    if (content?.kind !== "formula") return [];
-    const ast = getFormulaAst(content.formula.source);
-    if (!ast) return [];
-    const key = keyFor(fromSheetId, address);
+    key: string,
+    source: string,
+  ) => {
+    const ast = getFormulaAst(source);
+    if (!ast) return { dependencies: [], needsSelection: false };
+    let needsSelection = false;
     const unresolvedFormula = (dependency: Dependency): boolean =>
       contentFor(dependency.sheetId, dependency.address)?.kind === "formula" &&
       !memo.has(keyFor(dependency.sheetId, dependency.address));
@@ -1660,7 +1659,11 @@ export function createWorkbookEvaluator(
         if ((name === "SUMIF" || name === "AVERAGEIF") && mayExtendValueRange(current.args)) {
           implicit = true;
           for (const argument of current.args) visit(argument);
-          if (mode === "prepare" || dependencies.some(unresolvedFormula)) return;
+          if (mode === "prepare") {
+            needsSelection = true;
+            return;
+          }
+          if (dependencies.some(unresolvedFormula)) return;
           // The criteria can select formulas outside the written value range.
           // Discover only actual reads, so unmatched rows cannot create cycles.
           const resolver = resolverFor(
@@ -1678,25 +1681,25 @@ export function createWorkbookEvaluator(
               implicit = true;
             },
           );
-          evaluateFormulaRuntimeAst(
-            { source: content.formula.source, expression: current },
-            resolver,
-            {
-              dateSystem: workbook.dateSystem,
-              address,
-              now: () => cycleNow,
-            },
-          );
+          evaluateFormulaRuntimeAst({ source, expression: current }, resolver, {
+            dateSystem: workbook.dateSystem,
+            address,
+            now: () => cycleNow,
+          });
           return;
         }
         if (name === "SUBTOTAL" || name === "AGGREGATE") {
           const firstData = name === "SUBTOTAL" ? 1 : 2;
           for (const argument of current.args.slice(0, firstData)) visit(argument);
-          if (mode === "prepare" || dependencies.some(unresolvedFormula)) return;
+          if (mode === "prepare") {
+            needsSelection = true;
+            return;
+          }
+          if (dependencies.some(unresolvedFormula)) return;
           const numbers = current.args.slice(0, firstData).map((argument) =>
             scalarize(
               evaluateFormulaRuntimeAst(
-                { source: content.formula.source, expression: argument },
+                { source, expression: argument },
                 resolverFor(fromSheetId, valueFor, () => {
                   implicit = true;
                 }),
@@ -1725,6 +1728,7 @@ export function createWorkbookEvaluator(
         const selector = current.args[0];
         if (!selector) return;
         if (mode === "prepare") {
+          needsSelection = true;
           dependencies.push(...collect(selector, "prepare", boundNames));
           return;
         }
@@ -1797,7 +1801,7 @@ export function createWorkbookEvaluator(
       formulaAddresses.set(key, { sheetId: fromSheetId, address });
       formulaDependencies.set(key, new Set(inputs.keys()));
     }
-    return dependencies;
+    return { dependencies, needsSelection };
   };
 
   const evaluateSimulationTable = (
@@ -1959,38 +1963,23 @@ export function createWorkbookEvaluator(
           continue;
         }
         visiting.add(frameKey);
-        stack.push({ ...frame, stage: "select" });
-        for (const dependency of dependenciesFor(
-          frame.sheetId,
-          frame.address,
-          "prepare",
-        ).reverse()) {
-          const dependencyKey = keyFor(dependency.sheetId, dependency.address);
-          if (
-            contentFor(dependency.sheetId, dependency.address)?.kind !== "formula" ||
-            memo.has(dependencyKey)
-          )
-            continue;
-          if (visiting.has(dependencyKey)) markCircularReference(dependencyKey);
-          else stack.push({ ...dependency, stage: "prepare" });
-        }
-        continue;
       }
-      if (frame.stage === "select") {
-        const dependencies = dependenciesFor(frame.sheetId, frame.address, "select");
-        const pending = dependencies.some(
-          (dependency) =>
-            contentFor(dependency.sheetId, dependency.address)?.kind === "formula" &&
-            !memo.has(keyFor(dependency.sheetId, dependency.address)),
+      if (frame.stage !== "evaluate") {
+        // Static inputs are complete after preparation. Only deferred arguments or
+        // a selection that discovered another pending input need a further pass.
+        const { dependencies, needsSelection } = dependenciesFor(
+          frame,
+          frame.stage,
+          frameKey,
+          content.formula.source,
         );
-        stack.push({ ...frame, stage: pending ? "select" : "evaluate" });
+        const next: Frame = { ...frame, stage: needsSelection ? "select" : "evaluate" };
+        stack.push(next);
         for (const dependency of dependencies.reverse()) {
+          if (contentFor(dependency.sheetId, dependency.address)?.kind !== "formula") continue;
           const dependencyKey = keyFor(dependency.sheetId, dependency.address);
-          if (
-            contentFor(dependency.sheetId, dependency.address)?.kind !== "formula" ||
-            memo.has(dependencyKey)
-          )
-            continue;
+          if (memo.has(dependencyKey)) continue;
+          if (frame.stage === "select") next.stage = "select";
           if (visiting.has(dependencyKey)) markCircularReference(dependencyKey);
           else stack.push({ ...dependency, stage: "prepare" });
         }
