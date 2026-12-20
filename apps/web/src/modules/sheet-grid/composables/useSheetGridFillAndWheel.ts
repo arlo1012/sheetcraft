@@ -24,33 +24,13 @@ import type { GridFillFeedback, GridFillRequest, GridFillResult } from "../auto-
 import { createBrowserGridClipboardPort } from "../gridClipboardPort";
 import type { SheetGridActions } from "../sheet-grid-actions";
 import {
+  gridClipboardMessageKey,
   useGridClipboard,
   type GridClipboardFeedback,
   type GridPastePayload,
   type GridPasteResult,
 } from "../useGridClipboard";
 import { useSheetAutoFill } from "./useSheetAutoFill";
-
-export const CLIPBOARD_MESSAGE_KEYS: Record<GridClipboardFeedback, MessageKey> = {
-  unavailable: "clipboard.unavailable",
-  axisCopyUnsupported: "clipboard.axisCopyUnsupported",
-  readyToMove: "clipboard.readyToMove",
-  copied: "clipboard.copied",
-  axisPasteUnsupported: "clipboard.axisPasteUnsupported",
-  missingText: "clipboard.missingText",
-  rangeMismatch: "clipboard.rangeMismatch",
-  moved: "clipboard.moved",
-  pasted: "clipboard.pasted",
-  valuesPasted: "clipboard.valuesPasted",
-  formatsPasted: "clipboard.formatsPasted",
-  formatsUnavailable: "clipboard.formatsUnavailable",
-  filteredCutUnsupported: "clipboard.filteredCutUnsupported",
-  mergedRangeUnsupported: "clipboard.mergedRangeUnsupported",
-  noVisibleCells: "clipboard.noVisibleCells",
-  rangeTooLarge: "clipboard.rangeTooLarge",
-  pasteRejected: "clipboard.pasteRejected",
-  documentChanged: "clipboard.documentChanged",
-};
 
 export type SheetGridFillAndWheelProps = {
   readonly actions: SheetGridActions;
@@ -262,7 +242,7 @@ export function useSheetGridFillAndWheel(options: UseSheetGridFillAndWheelOption
   );
 
   const cutDisabledReasonText = computed(() =>
-    cutDisabledReason.value ? t(CLIPBOARD_MESSAGE_KEYS[cutDisabledReason.value]) : undefined,
+    cutDisabledReason.value ? t(gridClipboardMessageKey(cutDisabledReason.value)) : undefined,
   );
 
   const {

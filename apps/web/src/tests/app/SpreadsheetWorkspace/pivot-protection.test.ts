@@ -83,9 +83,7 @@ describe("workspace pivot result protection feedback", () => {
         kind: "all",
         plan: { anchor: result, range: { start: result, end: result }, values: [[99]] },
       }),
-    ).toEqual({ ok: false, reason: "pasteRejected" });
-    expect(controller.workspaceStatusText.value).toBe(controller.t("pivot.resultProtected"));
-    controller.showClipboardFeedback("pasteRejected");
+    ).toEqual({ ok: false, reason: "pivotResultProtected" });
     expect(controller.workspaceStatusText.value).toBe(controller.t("pivot.resultProtected"));
     expect(getCellValue(sheet, result)).toBe(10);
     expect(controller.session.history.undoStack).toHaveLength(historyLength);
@@ -114,7 +112,7 @@ describe("workspace pivot result protection feedback", () => {
         kind: "all",
         plan: { anchor: address, range: { start: address, end: address }, values: [[value]] },
       });
-    expect(paste(result, 99)).toEqual({ ok: false, reason: "pasteRejected" });
+    expect(paste(result, 99)).toEqual({ ok: false, reason: "pivotResultProtected" });
     expect(controller.workspaceStatusText.value).toBe(controller.t("pivot.resultProtected"));
     expect(paste(outside, 42)).toEqual({ ok: true });
     expect(controller.workspaceStatusText.value).toBe("");

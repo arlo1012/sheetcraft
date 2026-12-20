@@ -161,7 +161,7 @@ describe("workspace data validation", () => {
           values: [["Unique"], ["Taken"]],
         },
       }),
-    ).toEqual({ ok: false, reason: "pasteRejected" });
+    ).toEqual({ ok: false, reason: "duplicate" });
     expect(controller.workspaceStatusText.value).toBe("Duplicate values are not allowed.");
     expect(getCellContent(sheet, { row: 1, column: 0 })).toBeNull();
     expect(getCellContent(sheet, { row: 2, column: 0 })).toBeNull();

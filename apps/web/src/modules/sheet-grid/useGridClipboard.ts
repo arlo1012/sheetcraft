@@ -53,6 +53,7 @@ import {
   type CellSelection,
 } from "@sheetcraft/sheet-engine/selection";
 import type { HiddenRowInterval } from "@sheetcraft/sheet-engine/visibility";
+import type { MessageKey } from "../../shared/i18n";
 import { createBrowserGridClipboardPort } from "./gridClipboardPort";
 import {
   areGridClipboardTextsEqual,
@@ -160,7 +161,15 @@ export type GridClipboardFeedback =
   | "noVisibleCells"
   | "rangeTooLarge"
   | "pasteRejected"
+  | "pivotResultProtected"
+  | "duplicate"
   | "documentChanged";
+
+export function gridClipboardMessageKey(feedback: GridClipboardFeedback): MessageKey {
+  if (feedback === "pivotResultProtected") return "pivot.resultProtected";
+  if (feedback === "duplicate") return "dataTools.duplicates.duplicateRejected";
+  return `clipboard.${feedback}`;
+}
 
 type PendingClipboard = {
   sheetId: string;

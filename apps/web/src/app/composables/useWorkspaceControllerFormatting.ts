@@ -65,6 +65,7 @@ import {
 } from "../../modules/sheet-grid/gridClipboardRows";
 import {
   getCellRangeStyles,
+  gridClipboardMessageKey,
   type CellStyleMatrix,
   type GridPastePayload,
   type GridPasteResult,
@@ -515,7 +516,7 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
       styles: tileCellMatrix(source.styles, getCellMatrixSize(plan.values)),
     });
     if (!result.ok) {
-      options.showWorkspaceStatus({ key: `clipboard.${result.reason}` });
+      options.showWorkspaceStatus({ key: gridClipboardMessageKey(result.reason) });
       return;
     }
     if (!options.formatPainterSticky?.value) {

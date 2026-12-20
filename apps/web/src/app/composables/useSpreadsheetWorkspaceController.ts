@@ -91,11 +91,7 @@ import {
   createSheetGridViewState,
   type SheetGridViewState,
 } from "@sheetcraft/sheet-engine/view-state";
-import type {
-  GridClipboardFeedback,
-  GridPastePayload,
-  GridPasteResult,
-} from "../../modules/sheet-grid/useGridClipboard";
+import type { GridPastePayload, GridPasteResult } from "../../modules/sheet-grid/useGridClipboard";
 import {
   createGridPasteCommand,
   GridPasteError,
@@ -505,28 +501,19 @@ export function useSpreadsheetWorkspaceController(
         payload.kind === "all" && payload.moveSource ? "cells.move" : "cells.paste",
       );
       if (!changed && workspaceStatus.value?.key === "pivot.resultProtected")
-        return { ok: false, reason: "pasteRejected" };
+        return { ok: false, reason: "pivotResultProtected" };
       clearWorkspaceStatus();
       return { ok: true };
     } catch (error) {
       if (isDuplicateEntryError(error)) {
         showWorkspaceStatus({ key: "dataTools.duplicates.duplicateRejected" });
+        return { ok: false, reason: "duplicate" };
       }
       return {
         ok: false,
         reason: error instanceof GridPasteError ? error.reason : "pasteRejected",
       };
     }
-  }
-
-  function showClipboardFeedback(feedback: GridClipboardFeedback): void {
-    if (
-      feedback === "pasteRejected" &&
-      (workspaceStatus.value?.key === "dataTools.duplicates.duplicateRejected" ||
-        workspaceStatus.value?.key === "pivot.resultProtected")
-    )
-      return;
-    showWorkspaceStatus({ key: `clipboard.${feedback}` });
   }
 
   function isDuplicateEntryError(error: unknown): boolean {
@@ -1052,7 +1039,6 @@ export function useSpreadsheetWorkspaceController(
     convertFloatingImageToCell,
     convertCellImageToFloating,
     pasteCells,
-    showClipboardFeedback,
     clearCells,
     clearSelections,
     autoSum,

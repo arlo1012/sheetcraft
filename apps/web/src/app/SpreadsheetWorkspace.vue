@@ -1570,6 +1570,7 @@ defineExpose({ extensions });
             :cancel-fill-context="gridBridge.fillActions.cancelContextFill"
             @end-fill="gridBridge.fillActions.clear"
             @split-active-change="viewState.splitActive.value = $event"
+            @clipboard-feedback="gridBridge.onClipboardFeedback"
             @fill-feedback="gridBridge.onFillFeedback"
             :view-state="activeSheetViewState"
             :format-painter-active="formatPainterActive"

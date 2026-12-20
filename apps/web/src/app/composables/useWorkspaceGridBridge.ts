@@ -22,6 +22,10 @@ import { createCellOperationActions } from "../../modules/sheet-grid/cell-operat
 import type { SheetContextMenuState } from "../../modules/sheet-grid/context-menu-contracts";
 import type { GridFillFeedback } from "../../modules/sheet-grid/auto-fill-contracts";
 import type { SheetGridActions } from "../../modules/sheet-grid/sheet-grid-actions";
+import {
+  gridClipboardMessageKey,
+  type GridClipboardFeedback,
+} from "../../modules/sheet-grid/useGridClipboard";
 import type { useTableStylesController } from "../../modules/table-styles/useTableStylesController";
 import type ChartFormatPaneType from "../../modules/charts/components/ChartFormatPane.vue";
 import type PivotFieldsPaneType from "../../modules/pivot-tables/components/PivotFieldsPane.vue";
@@ -411,6 +415,20 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
     );
   }
 
+  function onClipboardFeedback(event: GridClipboardFeedback): void {
+    switch (event) {
+      case "copied":
+      case "readyToMove":
+      case "moved":
+      case "pasted":
+      case "valuesPasted":
+      case "formatsPasted":
+        return;
+      default:
+        options.notify("warning", t(gridClipboardMessageKey(event)));
+    }
+  }
+
   function onFillFeedback(event: GridFillFeedback): void {
     options.notify(
       "warning",
@@ -771,6 +789,7 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
     contextActions,
     editSheetDrawing,
     onWorkspaceWheel,
+    onClipboardFeedback,
     onFillFeedback,
     onWorkspaceShapeTextOutsideAction,
     onWorkspaceNativeTextCopy,

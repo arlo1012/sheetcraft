@@ -78,7 +78,7 @@ function createMemoryStore(initialSnapshot: WorkbookSnapshot) {
 
 async function mountWorkspace(store: WorkbookStore) {
   const wrapper = mount(SpreadsheetWorkspace, {
-    props: { workbookStore: store },
+    props: { workbookStore: store, notify: vi.fn() },
     attachTo: document.body,
     global: { plugins: [createAppI18n("en-US")] },
   });
@@ -119,6 +119,7 @@ describe("filtered clipboard workspace integration", () => {
     await flushPromises();
 
     expect(grid.props("workbookRevision")).toBe(beforePasteRevision + 1);
+    expect(wrapper.props("notify")).not.toHaveBeenCalled();
     expect(wrapper.find("[data-sheet-canvas]").exists()).toBe(true);
 
     const editor = wrapper.get("textarea.cell-editor");
@@ -162,6 +163,60 @@ describe("filtered clipboard workspace integration", () => {
     expect(restored.find("[data-sheet-canvas]").exists()).toBe(true);
   });
 
+  test("reports the reason for each rejected paste without reusing an earlier warning", async () => {
+    const workbook = deserializeWorkbook(createFilteredClipboardSnapshot());
+    const sheet = getActiveSheet(workbook);
+    sheet.duplicateRules = [
+      {
+        id: "unique",
+        kind: "reject",
+        range: { start: { row: 0, column: 2 }, end: { row: 4, column: 2 } },
+      },
+    ];
+    setCellValue(sheet, { row: 0, column: 2 }, "Taken");
+    const memory = createMemoryStore(serializeWorkbook(workbook));
+    const wrapper = await mountWorkspace(memory.store);
+    const editor = wrapper.get("textarea.cell-editor");
+    await triggerCanvasCell(wrapper, { row: 1, column: 2 }, "mousedown", { button: 0 });
+    editor.element.dispatchEvent(
+      createTestClipboardEvent("paste", new Map([["text/plain", "Taken"]])).event,
+    );
+    await flushPromises();
+    expect(wrapper.props("notify")).toHaveBeenCalledExactlyOnceWith(
+      "warning",
+      "Duplicate values are not allowed.",
+    );
+
+    wrapper.getComponent(SheetGrid).vm.$emit("clipboardFeedback", "pasteRejected");
+    expect(wrapper.props("notify")).toHaveBeenNthCalledWith(
+      2,
+      "warning",
+      "Cells could not be pasted. No changes were made.",
+    );
+    expect(memory.store.save).not.toHaveBeenCalled();
+  });
+
+  test("explains an oversized external paste once without creating an edit", async () => {
+    const memory = createMemoryStore(createFilteredClipboardSnapshot());
+    const wrapper = await mountWorkspace(memory.store);
+    const grid = wrapper.getComponent(SheetGrid);
+    const revision = grid.props("workbookRevision");
+    const paste = createTestClipboardEvent(
+      "paste",
+      new Map([["text/plain", "7\n".repeat(150_000)]]),
+    );
+    wrapper.get("textarea.cell-editor").element.dispatchEvent(paste.event);
+    await flushPromises();
+
+    expect(paste.event.defaultPrevented).toBe(true);
+    expect(wrapper.props("notify")).toHaveBeenCalledExactlyOnceWith(
+      "warning",
+      "A clipboard action can contain up to 100,000 visible cells.",
+    );
+    expect(grid.props("workbookRevision")).toBe(revision);
+    expect(memory.store.save).not.toHaveBeenCalled();
+  });
+
   test("rejects a non-divisible filtered paste without changing revision or scheduling a save", async () => {
     const memory = createMemoryStore(createFilteredClipboardSnapshot());
     const wrapper = await mountWorkspace(memory.store);
@@ -181,6 +236,10 @@ describe("filtered clipboard workspace integration", () => {
 
     expect(grid.props("workbookRevision")).toBe(beforePasteRevision);
     expect(memory.store.save).not.toHaveBeenCalled();
+    expect(wrapper.props("notify")).toHaveBeenCalledExactlyOnceWith(
+      "warning",
+      "Clipboard data does not fit the selected range.",
+    );
     expect(wrapper.find(".workbook-status-bar__status").exists()).toBe(false);
   });
 });
