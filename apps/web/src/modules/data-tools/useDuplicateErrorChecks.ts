@@ -69,10 +69,9 @@ function sameScope(
  * It never mutates sheet rules or command-time validation.
  */
 export function useDuplicateErrorChecks(options: Options): {
-  errorCells: ComputedRef<ReadonlySet<string>>;
   gridErrorCells: ComputedRef<Pick<ReadonlySet<string>, "has">>;
   getGridErrorKind: (key: string) => ErrorCheckKind | undefined;
-  errorKinds: ComputedRef<ReadonlyMap<string, ErrorCheckKind>>;
+  getAllErrorKinds: () => ReadonlyMap<string, ErrorCheckKind>;
   settings: ComputedRef<ErrorCheckSettings>;
   enabled: ComputedRef<boolean>;
   ignoredCount: ComputedRef<number>;
@@ -181,7 +180,14 @@ export function useDuplicateErrorChecks(options: Options): {
     return { ...rest };
   });
 
-  const presentation = computed((previous?: { full?: CurrentIssues }) => {
+  function displayedKinds(snapshot: CurrentIssues): ReadonlyMap<string, ErrorCheckKind> {
+    if (!preferences.enabled) return new Map();
+    const ignored = ignoredKeys(snapshot);
+    if (!ignored.size) return snapshot.errorKinds;
+    return new Map([...snapshot.errorKinds].filter(([cellKey]) => !ignored.has(cellKey)));
+  }
+
+  const presentation = computed(() => {
     void stateVersion.value;
     // Recheck eligibility even for in-place changes to a raw sheet.
     void options.getRevision();
@@ -191,41 +197,30 @@ export function useDuplicateErrorChecks(options: Options): {
     const local = preferences.ignored.some((item) => sameScope(item, workbook, sheet))
       ? undefined
       : createGridErrorLookup(workbook, sheet, options.getEvaluator, preferences);
-    if (local) {
-      // Release the full index when switching sheets or leaving whole-sheet checks.
-      if (previous?.full || cache?.workbook !== workbook || cache.sheet !== sheet)
-        cache = undefined;
-      return { local, full: undefined };
-    }
-    // Revalidate exceptions even while warnings are hidden.
-    return { full: visibleIssues(currentIssues()) };
+    // Keep a full result only for the revision that requested it. In particular,
+    // returning to local checks must release the previous whole-sheet index.
+    if (local) cache = undefined;
+    let snapshot = local ? undefined : visibleIssues(currentIssues());
+    let kinds: ReadonlyMap<string, ErrorCheckKind> | undefined;
+    const allIssues = () => (snapshot ??= visibleIssues(currentIssues()));
+    const allKinds = () => (kinds ??= displayedKinds(allIssues()));
+    return { local, allIssues, allKinds };
   });
 
-  function allPresentedIssues() {
-    return presentation.value.full ?? visibleIssues(currentIssues());
+  function getAllErrorKinds() {
+    return presentation.value.allKinds();
   }
 
-  const errorKinds = computed<ReadonlyMap<string, ErrorCheckKind>>(() => {
-    void stateVersion.value;
-    const snapshot = allPresentedIssues();
-    if (!preferences.enabled) return new Map();
-    const ignored = ignoredKeys(snapshot);
-    if (!ignored.size) return snapshot.errorKinds;
-    return new Map([...snapshot.errorKinds].filter(([cellKey]) => !ignored.has(cellKey)));
-  });
-
-  const errorCells = computed<ReadonlySet<string>>(() => {
-    return new Set(errorKinds.value.keys());
-  });
-
-  const gridErrorCells = computed(() => presentation.value.local ?? errorCells.value);
+  const gridErrorCells = computed(
+    () => presentation.value.local ?? new Set(getAllErrorKinds().keys()),
+  );
   function getGridErrorKind(key: string) {
-    return (presentation.value.local ?? errorKinds.value).get(key);
+    return (presentation.value.local ?? getAllErrorKinds()).get(key);
   }
 
   const ignoredCount = computed(() => {
-    const { full } = presentation.value;
-    return full ? ignoredKeys(full).size : 0;
+    const view = presentation.value;
+    return view.local ? 0 : ignoredKeys(view.allIssues()).size;
   });
 
   function ignoreCell(address: CellAddress): void {
@@ -243,7 +238,7 @@ export function useDuplicateErrorChecks(options: Options): {
 
   function ignoreMatchingIssues(matches: (cellKey: string, kind: ErrorCheckKind) => boolean): void {
     if (!preferences.enabled) return;
-    const snapshot = allPresentedIssues();
+    const snapshot = presentation.value.allIssues();
     const ignored = ignoredKeys(snapshot);
     const additions = [...snapshot.errorKinds.keys()]
       .filter((cellKey) => matches(cellKey, snapshot.errorKinds.get(cellKey)!))
@@ -262,7 +257,7 @@ export function useDuplicateErrorChecks(options: Options): {
   }
 
   function resetIgnored(): void {
-    const snapshot = allPresentedIssues();
+    const snapshot = presentation.value.allIssues();
     const ignored = preferences.ignored.filter(
       (item) => !sameScope(item, snapshot.workbook, snapshot.sheet),
     );
@@ -292,10 +287,9 @@ export function useDuplicateErrorChecks(options: Options): {
   }
 
   return {
-    errorCells,
     gridErrorCells,
     getGridErrorKind,
-    errorKinds,
+    getAllErrorKinds,
     settings,
     enabled,
     ignoredCount,

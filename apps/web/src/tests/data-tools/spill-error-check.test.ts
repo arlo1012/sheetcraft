@@ -64,9 +64,9 @@ describe("#SPILL! error check rule and obstructing cell quick action", () => {
       getEvaluator: () => evaluator,
       getRevision: () => 0,
     });
-    expect(checks.errorKinds.value.get("0:0")).toBe("spill-error");
+    expect(checks.getAllErrorKinds().get("0:0")).toBe("spill-error");
     checks.applySettings({ ...DEFAULT_ERROR_CHECK_SETTINGS, formulaError: false });
-    expect(checks.errorCells.value.has("0:0")).toBe(false);
+    expect(checks.gridErrorCells.value.has("0:0")).toBe(false);
   });
 
   test("describes #SPILL! error and exposes Select obstructing cells action", () => {

@@ -60,9 +60,9 @@ function fixture(storage = memoryStorage(), workbookId = "workbook-a") {
 describe("duplicate error checks", () => {
   test("ignores one current warning and restores that exact exception from storage", () => {
     const f = fixture();
-    expect([...f.checks.errorCells.value]).toEqual(["0:0", "1:0"]);
+    expect([...f.checks.getAllErrorKinds().keys()]).toEqual(["0:0", "1:0"]);
     f.checks.ignoreCell({ row: 0, column: 0 });
-    expect([...f.checks.errorCells.value]).toEqual(["1:0"]);
+    expect([...f.checks.getAllErrorKinds().keys()]).toEqual(["1:0"]);
     expect(f.checks.ignoredCount.value).toBe(1);
 
     const restored = useDuplicateErrorChecks({
@@ -72,18 +72,18 @@ describe("duplicate error checks", () => {
       getRevision: () => f.revision.value,
       storage: f.storage,
     });
-    expect([...restored.errorCells.value]).toEqual(["1:0"]);
+    expect([...restored.getAllErrorKinds().keys()]).toEqual(["1:0"]);
   });
 
   test("can ignore and reset all existing warnings without storing blank or unique cells", () => {
     const f = fixture();
     f.checks.ignoreAll();
-    expect(f.checks.errorCells.value).toEqual(new Set());
+    expect(f.checks.gridErrorCells.value).toEqual(new Set());
     expect(f.checks.ignoredCount.value).toBe(2);
     f.checks.ignoreCell({ row: 4, column: 4 });
     expect(readDuplicateErrorChecks(f.storage).ignored).toHaveLength(2);
     f.checks.resetIgnored();
-    expect([...f.checks.errorCells.value]).toEqual(["0:0", "1:0"]);
+    expect([...f.checks.getAllErrorKinds().keys()]).toEqual(["0:0", "1:0"]);
     expect(f.checks.ignoredCount.value).toBe(0);
   });
 
@@ -107,7 +107,7 @@ describe("duplicate error checks", () => {
       end: { row: 1, column: 3 },
     });
 
-    expect([...f.checks.errorCells.value]).toEqual(["2:0", "2:1"]);
+    expect([...f.checks.getAllErrorKinds().keys()]).toEqual(["2:0", "2:1"]);
     expect(
       new Set(readDuplicateErrorChecks(f.storage).ignored.map((item) => item.cellKey)),
     ).toEqual(new Set(["0:0", "1:0", "0:1", "1:1"]));
@@ -136,13 +136,13 @@ describe("duplicate error checks", () => {
       start: { row: 0, column: 0 },
       end: { row: 0, column: MAX_SHEET_COLUMNS - 1 },
     });
-    expect([...f.checks.errorCells.value]).toEqual(["1:0", "1:1"]);
+    expect([...f.checks.getAllErrorKinds().keys()]).toEqual(["1:0", "1:1"]);
 
     f.checks.ignoreRange({
       start: { row: 0, column: 0 },
       end: { row: MAX_SHEET_ROWS - 1, column: 0 },
     });
-    expect([...f.checks.errorCells.value]).toEqual(["1:1"]);
+    expect([...f.checks.getAllErrorKinds().keys()]).toEqual(["1:1"]);
   });
 
   test("discards an ignored exception after the value changes, so a later return is warned", () => {
@@ -150,11 +150,11 @@ describe("duplicate error checks", () => {
     f.checks.ignoreAll();
     setCellValue(f.sheet, { row: 0, column: 0 }, "changed");
     f.revision.value += 1;
-    expect(f.checks.errorCells.value).toEqual(new Set());
+    expect(f.checks.gridErrorCells.value).toEqual(new Set());
     expect(readDuplicateErrorChecks(f.storage).ignored).toEqual([]);
     setCellValue(f.sheet, { row: 0, column: 0 }, "same");
     f.revision.value += 1;
-    expect([...f.checks.errorCells.value]).toEqual(["0:0", "1:0"]);
+    expect([...f.checks.getAllErrorKinds().keys()]).toEqual(["0:0", "1:0"]);
   });
 
   test("discards an ignored exception after a relevant rule changes", () => {
@@ -162,11 +162,11 @@ describe("duplicate error checks", () => {
     f.checks.ignoreCell({ row: 0, column: 0 });
     f.sheet.duplicateRules![0]!.range.end.row = 0;
     f.revision.value += 1;
-    expect(f.checks.errorCells.value).toEqual(new Set());
+    expect(f.checks.gridErrorCells.value).toEqual(new Set());
     expect(readDuplicateErrorChecks(f.storage).ignored).toEqual([]);
     f.sheet.duplicateRules![0]!.range.end.row = 1;
     f.revision.value += 1;
-    expect([...f.checks.errorCells.value]).toEqual(["0:0", "1:0"]);
+    expect([...f.checks.getAllErrorKinds().keys()]).toEqual(["0:0", "1:0"]);
   });
 
   test("keeps browser-enabled state global while isolating ignored entries by workbook and sheet", () => {
@@ -177,7 +177,7 @@ describe("duplicate error checks", () => {
     const right = fixture(storage, "workbook-b");
     expect(right.checks.enabled.value).toBe(false);
     right.checks.setEnabled(true);
-    expect([...right.checks.errorCells.value]).toEqual(["0:0", "1:0"]);
+    expect([...right.checks.getAllErrorKinds().keys()]).toEqual(["0:0", "1:0"]);
   });
 
   test("uses the duplicate-entry setting independently from the overall error-check switch", () => {
@@ -187,14 +187,14 @@ describe("duplicate error checks", () => {
       duplicateEntries: false,
     });
     expect(f.checks.enabled.value).toBe(true);
-    expect(f.checks.errorCells.value).toEqual(new Set());
+    expect(f.checks.gridErrorCells.value).toEqual(new Set());
     f.checks.applySettings({
       ...f.checks.settings.value,
       duplicateEntries: true,
     });
-    expect([...f.checks.errorCells.value]).toEqual(["0:0", "1:0"]);
+    expect([...f.checks.getAllErrorKinds().keys()]).toEqual(["0:0", "1:0"]);
     f.checks.setEnabled(false);
-    expect(f.checks.errorCells.value).toEqual(new Set());
+    expect(f.checks.gridErrorCells.value).toEqual(new Set());
   });
 
   test("finds literal numeric text without flagging numbers, formulas, booleans, or ordinary text", () => {
@@ -210,7 +210,7 @@ describe("duplicate error checks", () => {
       content: { kind: "formula", formula: { source: "=12" } },
     });
 
-    expect(f.checks.errorKinds.value).toEqual(
+    expect(f.checks.getAllErrorKinds()).toEqual(
       new Map([
         ["0:0", "number-stored-as-text"],
         ["0:1", "number-stored-as-text"],
@@ -227,20 +227,20 @@ describe("duplicate error checks", () => {
       ...f.checks.settings.value,
       duplicateEntries: false,
     });
-    expect(f.checks.errorKinds.value).toEqual(
+    expect(f.checks.getAllErrorKinds()).toEqual(
       new Map([
         ["0:0", "number-stored-as-text"],
         ["1:0", "number-stored-as-text"],
       ]),
     );
     f.checks.ignoreAll("number-stored-as-text");
-    expect(f.checks.errorCells.value).toEqual(new Set());
+    expect(f.checks.gridErrorCells.value).toEqual(new Set());
 
     f.checks.applySettings({
       ...f.checks.settings.value,
       duplicateEntries: true,
     });
-    expect(f.checks.errorKinds.value).toEqual(
+    expect(f.checks.getAllErrorKinds()).toEqual(
       new Map([
         ["0:0", "duplicate"],
         ["1:0", "duplicate"],
@@ -252,7 +252,7 @@ describe("duplicate error checks", () => {
   test("ignores numeric-text warnings independently and can disable only that check", () => {
     const f = fixture();
     setCellValue(f.sheet, { row: 0, column: 1 }, "0012");
-    expect(f.checks.errorKinds.value).toEqual(
+    expect(f.checks.getAllErrorKinds()).toEqual(
       new Map([
         ["0:0", "duplicate"],
         ["1:0", "duplicate"],
@@ -261,7 +261,7 @@ describe("duplicate error checks", () => {
     );
 
     f.checks.ignoreAll("number-stored-as-text");
-    expect(f.checks.errorKinds.value).toEqual(
+    expect(f.checks.getAllErrorKinds()).toEqual(
       new Map([
         ["0:0", "duplicate"],
         ["1:0", "duplicate"],
@@ -273,7 +273,7 @@ describe("duplicate error checks", () => {
       ...f.checks.settings.value,
       numberStoredAsText: false,
     });
-    expect(f.checks.errorKinds.value).toEqual(
+    expect(f.checks.getAllErrorKinds()).toEqual(
       new Map([
         ["0:0", "duplicate"],
         ["1:0", "duplicate"],
@@ -303,7 +303,7 @@ describe("duplicate error checks", () => {
       getRevision: () => f.revision.value,
       storage: f.storage,
     });
-    expect(restored.errorCells.value).toEqual(new Set(["1:0"]));
+    expect(restored.gridErrorCells.value).toEqual(new Set(["1:0"]));
     expect(readDuplicateErrorChecks(f.storage).ignored).toEqual(ignored);
   });
 
@@ -426,15 +426,15 @@ describe("duplicate error checks", () => {
     const f = fixture();
     f.checks.ignoreAll();
     f.checks.setEnabled(false);
-    expect(f.checks.errorCells.value).toEqual(new Set());
+    expect(f.checks.gridErrorCells.value).toEqual(new Set());
     setCellValue(f.sheet, { row: 0, column: 0 }, "changed");
     f.revision.value += 1;
-    expect(f.checks.errorCells.value).toEqual(new Set());
+    expect(f.checks.gridErrorCells.value).toEqual(new Set());
     expect(readDuplicateErrorChecks(f.storage).ignored).toEqual([]);
     setCellValue(f.sheet, { row: 0, column: 0 }, "same");
     f.revision.value += 1;
     f.checks.setEnabled(true);
-    expect([...f.checks.errorCells.value]).toEqual(["0:0", "1:0"]);
+    expect([...f.checks.getAllErrorKinds().keys()]).toEqual(["0:0", "1:0"]);
   });
 
   test("uses defaults for malformed or unavailable storage and never throws on writes", () => {

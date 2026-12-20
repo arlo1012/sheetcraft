@@ -109,12 +109,16 @@ describe("incremental background error checks", () => {
     f.formula(1, 1, "=SUM(A1:A3)");
     const keys = ["0:1", "1:1", "4999:0", "5:0"];
     const seen = keys.map((key) => f.checks.getGridErrorKind(key));
-    expect(seen).toEqual(keys.map((key) => f.checks.errorKinds.value.get(key)));
+    const report = f.checks.getAllErrorKinds();
+    expect(seen).toEqual(keys.map((key) => report.get(key)));
+    expect(f.checks.getAllErrorKinds()).toBe(report);
     expect(seen[0]).toBe("formula-error");
     expect(seen[3]).toBeUndefined();
     f.checks.ignoreCell(target);
     expect(f.checks.ignoredCount.value).toBe(1);
     expect(f.checks.gridErrorCells.value.has("4999:0")).toBe(false);
+    expect(f.checks.getAllErrorKinds().has("4999:0")).toBe(false);
+    expect(report.has("4999:0")).toBe(true);
 
     f.checks.setEnabled(false);
     setCellValue(f.sheet, target, 52);
@@ -170,16 +174,16 @@ describe("incremental background error checks", () => {
         changedFormulaCells,
       }),
     });
-    expect(checks.errorKinds.value.size).toBe(1);
+    expect(checks.getAllErrorKinds().size).toBe(1);
     reads.mockClear();
     f.sheet.filter = { range: { start: at(0, 0), end: at(10, 0) }, columns: [] };
     f.change([]);
-    expect(checks.errorKinds.value.size).toBe(1);
+    expect(checks.getAllErrorKinds().size).toBe(1);
     expect(reads).not.toHaveBeenCalled();
     f.formula(0, 0, "=1+2");
     changedFormulaCells = undefined;
     f.change([]);
-    expect(checks.errorKinds.value.size).toBe(0);
+    expect(checks.getAllErrorKinds().size).toBe(0);
     expect(reads).toHaveBeenCalled();
   });
 
@@ -203,7 +207,7 @@ describe("incremental background error checks", () => {
       }),
     });
 
-    expect(checks.errorKinds.value.size).toBe(0);
+    expect(checks.getAllErrorKinds().size).toBe(0);
     expect(reads).toHaveBeenCalledTimes(1);
     expect(getComputedValue).toHaveBeenCalledTimes(2_000);
     reads.mockClear();
@@ -211,7 +215,7 @@ describe("incremental background error checks", () => {
 
     setCellValue(f.sheet, at(40, 0), " 21 ");
     f.change([at(40, 0)], [at(40, 0), at(40, 2), at(40, 4)]);
-    expect(checks.errorKinds.value.get("40:0")).toBe("number-stored-as-text");
+    expect(checks.getAllErrorKinds().get("40:0")).toBe("number-stored-as-text");
     expect(checks.ignoredCount.value).toBe(0);
     expect(reads).not.toHaveBeenCalled();
     expect(getComputedValue).toHaveBeenCalledTimes(2);
@@ -223,15 +227,15 @@ describe("incremental background error checks", () => {
     f.workbook.sheets.set(other.id, other);
     setCellValue(other, at(0, 0), 1);
     f.formula(0, 0, "=1/Other!A1");
-    expect(f.checks.errorKinds.value.size).toBe(0);
+    expect(f.checks.getAllErrorKinds().size).toBe(0);
 
     setCellValue(other, at(0, 0), 0);
     f.change([], [at(0, 0)]);
-    expect(f.checks.errorKinds.value.get("0:0")).toBe("formula-error");
+    expect(f.checks.getAllErrorKinds().get("0:0")).toBe("formula-error");
 
     setCellValue(other, at(0, 0), 1);
     f.change([]);
-    expect(f.checks.errorKinds.value.size).toBe(0);
+    expect(f.checks.getAllErrorKinds().size).toBe(0);
   });
 
   test("refreshes omission warnings when a numeric cell outside the formula range changes", () => {
@@ -239,11 +243,11 @@ describe("incremental background error checks", () => {
     setCellValue(f.sheet, at(0, 0), 2);
     setCellValue(f.sheet, at(1, 0), 3);
     f.formula(0, 3, "=SUM(A1:A2)");
-    expect(f.checks.errorKinds.value.size).toBe(0);
+    expect(f.checks.getAllErrorKinds().size).toBe(0);
 
     setCellValue(f.sheet, at(2, 0), 4);
     f.change([at(2, 0)], []);
-    expect(f.checks.errorKinds.value.get("0:3")).toBe("formula-omitting-cells");
+    expect(f.checks.getAllErrorKinds().get("0:3")).toBe("formula-omitting-cells");
     f.checks.ignoreCell(at(0, 3));
     expect(f.checks.ignoredCount.value).toBe(1);
 
@@ -252,14 +256,14 @@ describe("incremental background error checks", () => {
     expect(f.checks.ignoredCount.value).toBe(0);
     setCellValue(f.sheet, at(2, 0), 4);
     f.change([at(2, 0)], []);
-    expect(f.checks.errorKinds.value.get("0:3")).toBe("formula-omitting-cells");
+    expect(f.checks.getAllErrorKinds().get("0:3")).toBe("formula-omitting-cells");
 
     f.formula(0, 3, "=SUM(B1:B2)");
     f.change([at(0, 3)], [at(0, 3)]);
-    expect(f.checks.errorKinds.value.has("0:3")).toBe(false);
+    expect(f.checks.getAllErrorKinds().has("0:3")).toBe(false);
     setCellValue(f.sheet, at(2, 1), 5);
     f.change([at(2, 1)], []);
-    expect(f.checks.errorKinds.value.get("0:3")).toBe("formula-omitting-cells");
+    expect(f.checks.getAllErrorKinds().get("0:3")).toBe("formula-omitting-cells");
   });
 
   test.each([0, 1, 2])("finds the outlier at position %i along each axis", (outlier) => {
@@ -271,7 +275,7 @@ describe("incremental background error checks", () => {
       f.formula(i, 4, `=Targets!$A${i + 1}*${i === outlier ? 3 : 2}`);
       f.formula(6, i, `=${column}$6+${i === outlier ? 2 : 1}`);
     }
-    const outliers = [...f.checks.errorKinds.value]
+    const outliers = [...f.checks.getAllErrorKinds()]
       .filter(([, kind]) => kind === "inconsistent-formula")
       .map(([key]) => key)
       .sort();
@@ -283,7 +287,7 @@ describe("incremental background error checks", () => {
     for (const [row, source] of ["=1", "=2", null, "=1", "=1", "=2", "=2"].entries()) {
       if (source) f.formula(row, 0, source);
     }
-    const issues = f.checks.errorKinds.value;
+    const issues = f.checks.getAllErrorKinds();
     expect(issues.has("0:0")).toBe(false);
     expect(issues.has("1:0")).toBe(false);
     expect(issues.get("4:0")).toBe("inconsistent-formula");
@@ -295,11 +299,11 @@ describe("incremental background error checks", () => {
     f.formula(0, 0, "=1");
     f.formula(1, 0, "=1");
     f.formula(2, 0, "=2");
-    expect(f.checks.errorKinds.value.get("2:0")).toBe("inconsistent-formula");
+    expect(f.checks.getAllErrorKinds().get("2:0")).toBe("inconsistent-formula");
 
     f.formula(0, 0, "=3");
     f.change([at(0, 0)], [at(0, 0)]);
-    expect(f.checks.errorKinds.value.has("2:0")).toBe(false);
+    expect(f.checks.getAllErrorKinds().has("2:0")).toBe(false);
   });
 
   test("restores a mixed-reference formula's consistency after undoing an edit", () => {
@@ -308,7 +312,7 @@ describe("incremental background error checks", () => {
     f.formula(0, 2, "=Targets!$A1+$A$1");
     f.formula(1, 2, "=targets!$a2 + $a$1");
     f.formula(2, 2, "=Targets!$A3+$A$1");
-    expect(f.checks.errorKinds.value.size).toBe(0);
+    expect(f.checks.getAllErrorKinds().size).toBe(0);
 
     const address = at(1, 2);
     const session = createWorkbookSession({
@@ -323,27 +327,27 @@ describe("incremental background error checks", () => {
       }),
     );
     f.change([address], [address]);
-    expect([...f.checks.errorKinds.value]).toEqual([["1:2", "inconsistent-formula"]]);
+    expect([...f.checks.getAllErrorKinds()]).toEqual([["1:2", "inconsistent-formula"]]);
 
     expect(undoWorkbookCommand(session)).toBe(true);
     f.change([address], [address]);
-    expect(f.checks.errorKinds.value.size).toBe(0);
+    expect(f.checks.getAllErrorKinds().size).toBe(0);
   });
 
   test("updates a literal-only sheet with an incomplete formula delta and rebuilds when a formula is added", () => {
     const f = fixture();
     const reads = vi.spyOn(f.sheet.cells, Symbol.iterator);
     setCellValue(f.sheet, at(0, 0), " 321 ");
-    expect(f.checks.errorKinds.value.get("0:0")).toBe("number-stored-as-text");
+    expect(f.checks.getAllErrorKinds().get("0:0")).toBe("number-stored-as-text");
     reads.mockClear();
     setCellValue(f.sheet, at(0, 0), 321);
     f.change([at(0, 0)]);
-    expect(f.checks.errorKinds.value.has("0:0")).toBe(false);
+    expect(f.checks.getAllErrorKinds().has("0:0")).toBe(false);
     expect(reads).not.toHaveBeenCalled();
 
     f.formula(0, 1, "=1/0");
     f.change([at(0, 1)]);
-    expect(f.checks.errorKinds.value.get("0:1")).toBe("formula-error");
+    expect(f.checks.getAllErrorKinds().get("0:1")).toBe("formula-error");
     expect(reads).toHaveBeenCalled();
   });
 
@@ -352,13 +356,13 @@ describe("incremental background error checks", () => {
     const other = createSheet("Other", "other");
     f.workbook.sheets.set(other.id, other);
     f.formula(0, 0, "=IF(FALSE,Other!A1,1)");
-    expect(f.checks.errorKinds.value.size).toBe(0);
+    expect(f.checks.getAllErrorKinds().size).toBe(0);
     f.checks.applySettings({ ...f.checks.settings.value, formulaRefersToEmpty: true });
-    expect(f.checks.errorKinds.value.get("0:0")).toBe("formula-refers-to-empty");
+    expect(f.checks.getAllErrorKinds().get("0:0")).toBe("formula-refers-to-empty");
 
     setCellValue(other, at(0, 0), 3);
     f.change([], []);
-    expect(f.checks.errorKinds.value.size).toBe(0);
+    expect(f.checks.getAllErrorKinds().size).toBe(0);
   });
 
   test("rebuilds diagnostics after manual recalculation without a new document revision", () => {
@@ -371,15 +375,15 @@ describe("incremental background error checks", () => {
       ...f.options,
       getEvaluator: () => state.getEvaluator(f.sheet.id),
     });
-    expect(checks.errorKinds.value.size).toBe(0);
+    expect(checks.getAllErrorKinds().size).toBe(0);
 
     setCellValue(f.sheet, at(0, 0), 2);
     state.invalidateCells([{ sheetId: f.sheet.id, address: at(0, 0) }]);
     f.change([at(0, 0)]);
-    expect(checks.errorKinds.value.get("0:1")).toBe("calculation-incomplete");
+    expect(checks.getAllErrorKinds().get("0:1")).toBe("calculation-incomplete");
 
     state.recalculate();
     f.calculationRevision.value += 1;
-    expect(checks.errorKinds.value.size).toBe(0);
+    expect(checks.getAllErrorKinds().size).toBe(0);
   });
 });
