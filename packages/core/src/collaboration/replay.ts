@@ -122,6 +122,17 @@ export function replayProjection(
   previous?: readonly CollaborationOperation[],
 ) {
   const { byId, ordered, frontier, pendingOperationIds } = arrangeOperations(baseline, operations);
+  const { rowsFor, writeById, ...content } = replayInOrder(baseline, byId, ordered, previous);
+  const projection: CollaborationProjection = { ...content, frontier, pendingOperationIds };
+  return { projection, rowsFor, writeById, byId };
+}
+
+function replayInOrder(
+  baseline: CollaborationBaseline,
+  byId: ReadonlyMap<string, CollaborationOperation>,
+  ordered: readonly CollaborationOperation[],
+  previous?: readonly CollaborationOperation[],
+) {
   const workbook = deserializeWorkbook(baseline.snapshot);
   const preflight = previous && createWritePreflight(workbook, previous, ordered, readPrefix);
 
@@ -129,10 +140,12 @@ export function replayProjection(
     prefix: readonly CollaborationOperation[],
     target: CollaborationCell,
   ): { workbook: Workbook; address: CellAddress } {
-    const prior = replayProjection(baseline, prefix);
+    // A later activated write and all its descendants are omitted together.
+    // Every retained dependency is present, in the same validated order.
+    const prior = replayInOrder(baseline, byId, prefix);
     const row = prior.rowsFor(target.sheetId).indexOf(target.row);
     if (row === undefined) unavailableRow("The validated row is no longer available.");
-    return { workbook: prior.projection.workbook, address: { row, column: target.column } };
+    return { workbook: prior.workbook, address: { row, column: target.column } };
   }
 
   const rowsBySheet = new Map([...workbook.sheets.keys()].map((id) => [id, new RowIntervals()]));
@@ -465,12 +478,5 @@ export function replayProjection(
       });
   }
 
-  const projection: CollaborationProjection = {
-    workbook,
-    conflicts,
-    resolvedConflicts,
-    frontier,
-    pendingOperationIds,
-  };
-  return { projection, rowsFor, writeById, byId };
+  return { workbook, conflicts, resolvedConflicts, rowsFor, writeById };
 }

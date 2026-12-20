@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import * as protocol from "../../collaboration/protocol.js";
 import {
   createCollaborationOperation,
   preflightCollaborationOperations,
@@ -145,6 +146,31 @@ describe("collaboration admission", () => {
       expect(() => check([invalidSource], reference, corrected)).toThrow(/validation/);
     },
   );
+
+  test("checks newly unblocked references at their own admission points with one log sort", () => {
+    const { op, write, check } = fixture((sheet) => {
+      sheet.dataValidations = [{ ...list, range: { start: a2, end: a3 } }];
+      setCellValue(sheet, a1, "open");
+    });
+    const first = op("m1", { kind: "write-reference", sheetId, address: a2, source: "=A1" });
+    const second = op(
+      "m2",
+      { kind: "write-reference", sheetId, address: a3, source: "=A1" },
+      first,
+    );
+    const change = write("m3", a1, "other", first, second);
+    const remote = write("z", b1, "unrelated");
+    const invalid = write("z", a1, "invalid");
+    const split = check([remote, first, second], change);
+    const arrange = vi.spyOn(protocol, "arrangeOperations");
+    try {
+      expect(check([remote, change, second], first)).toEqual(split);
+      expect(arrange).toHaveBeenCalledTimes(1);
+      expect(() => check([invalid, change, second], first)).toThrow(/validation/);
+    } finally {
+      arrange.mockRestore();
+    }
+  });
 
   test("validates a literal against its cell-backed list before later edits in a batch", () => {
     const { write, check } = fixture((sheet) => {
