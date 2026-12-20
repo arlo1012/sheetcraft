@@ -254,10 +254,15 @@ function readWorksheet(
       if (typeof resolvedStyle.numFmt === "string") cell.numFmt = resolvedStyle.numFmt;
       if (source.f !== undefined) {
         const formula = typeof source.f === "object" ? (source.f as XmlNode) : {};
-        const sourceText = textValue(source.f);
         const formulaType = attr(formula, "t");
+        const dataTable = formulaType === "dataTable";
+        const sourceText = dataTable ? "" : textValue(source.f);
         const sharedFormula = formulaType === "shared";
-        if (sharedFormula) {
+        if (dataTable) {
+          // The table definition lives in the formula attributes. Keep the stored
+          // value and report the omitted definition without reading the table range.
+          cell.omittedFormula = "dataTable";
+        } else if (sharedFormula) {
           const id = integer(attr(formula, "si"));
           if (sourceText) {
             if (shared.has(id)) throw new Error("Duplicate XLSX shared-formula definition.");
@@ -313,7 +318,13 @@ function readWorksheet(
       );
       if (!rowRanges.length) continue;
       for (const [columnNumber, cell] of row.cells) {
-        if (cell.formula !== undefined || cell.value === null || cell.value === undefined) continue;
+        if (
+          cell.formula !== undefined ||
+          cell.omittedFormula !== undefined ||
+          cell.value === null ||
+          cell.value === undefined
+        )
+          continue;
         if (
           rowRanges.some(
             (range) =>

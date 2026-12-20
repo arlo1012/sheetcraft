@@ -6,6 +6,7 @@ export type NativeCell = {
   address: string;
   value: unknown;
   formula?: string;
+  omittedFormula?: "dataTable";
   result?: unknown;
   dynamicArrayRef?: string;
   valueMetadataIndex?: number;

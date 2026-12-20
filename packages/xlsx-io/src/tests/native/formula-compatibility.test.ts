@@ -13,6 +13,18 @@ import { findFormulaSupportLoss } from "../../native/formula-compatibility.js";
 
 const worksheet = "xl/worksheets/sheet1.xml";
 
+async function decodeFormulaRows(rows: string) {
+  const workbook = createWorkbook({ id: "native-formulas", sheetId: "sheet", sheetName: "Local" });
+  const entries = unzipSync((await encodeXlsx(workbook)).bytes);
+  entries[worksheet] = strToU8(
+    strFromU8(entries[worksheet]!).replace(
+      "<sheetData></sheetData>",
+      `<sheetData>${rows}</sheetData>`,
+    ),
+  );
+  return decodeXlsx(zipSync(entries));
+}
+
 describe("native formula compatibility evidence", () => {
   test.each(["1900", "1904"] as const)(
     "keeps sources, blank distinctions, date-system serials and spill results in %s",
@@ -112,6 +124,51 @@ describe("native formula compatibility evidence", () => {
         ]),
       },
     });
+  });
+
+  test("reports a native what-if data table and retains its existing results as values", async () => {
+    const decoded = await decodeFormulaRows(
+      '<row r="1"><c r="D1"><v>3</v></c><c r="E1"><v>5</v></c></row>' +
+        '<row r="2"><c r="D2"><f t="dataTable" ref="D2:E2" dtr="1" r1="A1"/>' +
+        '<v>30</v></c><c r="E2"><v>50</v></c></row>',
+    );
+    expect(decoded.report.issues).toContainEqual({
+      code: "feature-omitted",
+      severity: "warning",
+      count: 1,
+      locations: ["Local!D2.formula.dataTable"],
+    });
+    const sheet = getActiveSheet(decoded.workbook);
+    expect(getCellContent(sheet, { row: 1, column: 3 })).toEqual({ kind: "literal", value: 30 });
+    expect(getCellContent(sheet, { row: 1, column: 4 })).toEqual({ kind: "literal", value: 50 });
+    const copy = strFromU8(unzipSync((await encodeXlsx(decoded.workbook)).bytes)[worksheet]!);
+    expect(copy).toContain('<c r="D2"><v>30</v></c><c r="E2"><v>50</v></c>');
+    expect(copy).not.toContain('t="dataTable"');
+  });
+
+  test.each([
+    '<f t="dataTable"/>',
+    '<f t="dataTable" ref="NOT_A_RANGE"/>',
+    '<f t="dataTable" ref="A1:XFD1048576">2+3</f>',
+  ])("reports an uncached what-if formula without expanding its range (%s)", async (formula) => {
+    const decoded = await decodeFormulaRows(
+      `<row r="1"><c r="A1">${formula}</c>` +
+        '<c r="B1"><v>0</v></c><c r="C1"><f>2+3</f></c></row>',
+    );
+    expect(decoded.report.issues).toContainEqual({
+      code: "feature-omitted",
+      severity: "warning",
+      count: 1,
+      locations: ["Local!A1.formula.dataTable"],
+    });
+    const sheet = getActiveSheet(decoded.workbook);
+    expect(getCellContent(sheet, { row: 0, column: 0 })).toBeNull();
+    expect(getCellContent(sheet, { row: 0, column: 1 })).toEqual({ kind: "literal", value: 0 });
+    expect(getCellContent(sheet, { row: 0, column: 2 })).toEqual({
+      kind: "formula",
+      formula: { source: "=2+3" },
+    });
+    expect(sheet.cells.size).toBe(3);
   });
 
   test("ignores strings, table references and scoped functions when reporting formula support", () => {
