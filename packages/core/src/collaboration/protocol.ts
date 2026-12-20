@@ -204,7 +204,7 @@ export function originOf(operation: CollaborationOperation): CollaborationOrigin
   return { id: operation.id, actorId: operation.actorId, replicaId: operation.replicaId };
 }
 
-export function arrangeOperations(
+function validateOperations(
   baseline: CollaborationBaseline,
   operations: readonly CollaborationOperation[],
 ) {
@@ -264,66 +264,96 @@ export function arrangeOperations(
       byId.set(operation.id, operation);
     }
   }
+  return byId;
+}
 
-  const pending = [...byId.values()].sort(
+export function arrangeOperations(
+  baseline: CollaborationBaseline,
+  operations: readonly CollaborationOperation[],
+) {
+  const byId = validateOperations(baseline, operations);
+  const ranked = [...byId.values()].sort(
     (left, right) =>
       compareIdentifier(left.actorId, right.actorId) ||
       compareIdentifier(left.replicaId, right.replicaId) ||
       compareIdentifier(left.id, right.id),
   );
+  const children = new Map<string, number[]>();
+  const remaining = new Uint32Array(ranked.length);
+  const ready: number[] = [];
+  for (const [index, operation] of ranked.entries()) {
+    let count = 0;
+    for (const id of operation.dependencies) {
+      if (!byId.has(id)) continue;
+      const dependents = children.get(id);
+      if (dependents) dependents.push(index);
+      else children.set(id, [index]);
+      count++;
+    }
+    if (count) remaining[index] = count;
+    else ready.push(index); // Already in rank order, so this is a valid min-heap.
+  }
+
   const ordered: CollaborationOperation[] = [];
   const applied = new Set<string>();
   const frontier = new Set<string>();
-  while (true) {
-    const index = pending.findIndex((operation) =>
-      operation.dependencies.every((id) => applied.has(id)),
-    );
-    if (index === -1) break;
-    const operation = pending.splice(index, 1)[0]!;
-    ordered.push(operation);
-    applied.add(operation.id);
-    for (const dependency of operation.dependencies) frontier.delete(dependency);
-    frontier.add(operation.id);
+  let visited = 0;
+  while (ready.length) {
+    const operation = ranked[takeFirst(ready)]!;
+    visited++;
+    // Traverse all known edges for cycle detection. Missing ancestors block
+    // application of this operation and all of its descendants.
+    if (operation.dependencies.every((id) => applied.has(id))) {
+      ordered.push(operation);
+      applied.add(operation.id);
+      for (const dependency of operation.dependencies) frontier.delete(dependency);
+      frontier.add(operation.id);
+    }
+    for (const index of children.get(operation.id) ?? []) {
+      if (--remaining[index]! === 0) addReady(ready, index);
+    }
   }
-  assertNoCausalCycle(pending, byId);
+  if (visited !== ranked.length)
+    throw new CollaborationProtocolError("causal-cycle", "Operation dependencies contain a cycle.");
   return {
     byId,
     ordered,
     applied,
     frontier: [...frontier].sort(),
-    pendingOperationIds: pending.map(({ id }) => id),
+    pendingOperationIds:
+      applied.size === ranked.length
+        ? []
+        : ranked.filter(({ id }) => !applied.has(id)).map(({ id }) => id),
   };
 }
 
-function assertNoCausalCycle(
-  pending: readonly CollaborationOperation[],
-  byId: ReadonlyMap<string, CollaborationOperation>,
-): void {
-  const remaining = new Set(pending.map(({ id }) => id));
-  const visited = new Set<string>();
-  for (const operation of pending) {
-    if (visited.has(operation.id)) continue;
-    const walking = new Set<string>();
-    const path = [{ id: operation.id, next: 0 }];
-    walking.add(operation.id);
-    while (path.length) {
-      const entry = path.at(-1)!;
-      const dependency = byId.get(entry.id)!.dependencies[entry.next++];
-      if (dependency === undefined) {
-        visited.add(entry.id);
-        walking.delete(entry.id);
-        path.pop();
-      } else if (walking.has(dependency)) {
-        throw new CollaborationProtocolError(
-          "causal-cycle",
-          "Operation dependencies contain a cycle.",
-        );
-      } else if (remaining.has(dependency) && !visited.has(dependency)) {
-        walking.add(dependency);
-        path.push({ id: dependency, next: 0 });
-      }
-    }
+// Newly enabled operations may precede older ready entries. Keep the same
+// actor/replica/id tie-break without repeatedly scanning the entire log.
+function addReady(ready: number[], rank: number): void {
+  let index = ready.length;
+  while (index > 0) {
+    const parent = (index - 1) >>> 1;
+    if (ready[parent]! < rank) break;
+    ready[index] = ready[parent]!;
+    index = parent;
   }
+  ready[index] = rank;
+}
+
+function takeFirst(ready: number[]): number {
+  const first = ready[0]!;
+  const last = ready.pop()!;
+  if (!ready.length) return first;
+  let index = 0;
+  while (index * 2 + 1 < ready.length) {
+    let child = index * 2 + 1;
+    if (child + 1 < ready.length && ready[child + 1]! < ready[child]!) child++;
+    if (last < ready[child]!) break;
+    ready[index] = ready[child]!;
+    index = child;
+  }
+  ready[index] = last;
+  return first;
 }
 
 export function dependsOn(
