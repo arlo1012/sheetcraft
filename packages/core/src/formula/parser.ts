@@ -33,6 +33,7 @@ const ERROR_TOKEN_STICKY = /#[A-Za-z0-9_/?]+[!?]?/y;
 
 class FormulaParser {
   private offset = 1;
+  private checkedWhitespaceAt = -1;
 
   constructor(private readonly source: string) {}
 
@@ -60,9 +61,11 @@ class FormulaParser {
   }
 
   private skipWhitespace(): void {
+    // Multiple precedence levels can inspect the same token boundary.
+    if (this.offset === this.checkedWhitespaceAt) return;
     WHITESPACE_STICKY.lastIndex = this.offset;
-    const match = WHITESPACE_STICKY.exec(this.source);
-    if (match) this.offset += match[0].length;
+    if (WHITESPACE_STICKY.test(this.source)) this.offset = WHITESPACE_STICKY.lastIndex;
+    this.checkedWhitespaceAt = this.offset;
   }
 
   private matchSticky(pattern: RegExp, offset = this.offset): string | undefined {
@@ -429,14 +432,7 @@ class FormulaParser {
       (!parseA1FormulaReference(identifierCandidate) ||
         identifierCandidate.toUpperCase() === "LOG10"),
     );
-    const qualifiedReferenceText = isFunction
-      ? undefined
-      : this.matchSticky(QUALIFIED_REFERENCE_STICKY);
-    const referenceText = qualifiedReferenceText?.includes("!")
-      ? qualifiedReferenceText
-      : isFunction
-        ? undefined
-        : this.matchSticky(REFERENCE_STICKY);
+    const referenceText = isFunction ? undefined : this.matchSticky(QUALIFIED_REFERENCE_STICKY);
     if (referenceText) {
       const qualifier = splitSheetQualifier(referenceText, this.offset);
       if (!qualifier) return null;
@@ -825,21 +821,26 @@ function splitSheetQualifier(
 
 const FORMULA_AST_CACHE_LIMIT = 2048;
 const formulaParseCache = new Map<string, FormulaParseResult>();
+let newestSource: string | undefined;
+let evictionKeys: MapIterator<string> | undefined;
 
 export function parseFormula(source: string): FormulaParseResult {
   const cached = formulaParseCache.get(source);
+  if (cached !== undefined && source === newestSource) return cached;
+  const result = cached ?? new FormulaParser(source).parse();
   if (cached !== undefined) {
+    // A hit changes the eviction order. Release the old iterator while the hot set rotates.
+    evictionKeys = undefined;
     formulaParseCache.delete(source);
-    formulaParseCache.set(source, cached);
-    return cached;
-  }
-  const parsed = new FormulaParser(source).parse();
-  if (formulaParseCache.size >= FORMULA_AST_CACHE_LIMIT) {
-    const oldestKey = formulaParseCache.keys().next().value;
+  } else if (formulaParseCache.size >= FORMULA_AST_CACHE_LIMIT) {
+    // Consecutive misses consume the oldest keys without rescanning deleted entries.
+    evictionKeys ??= formulaParseCache.keys();
+    const oldestKey = evictionKeys.next().value;
     if (oldestKey !== undefined) formulaParseCache.delete(oldestKey);
   }
-  formulaParseCache.set(source, parsed);
-  return parsed;
+  newestSource = source;
+  formulaParseCache.set(source, result);
+  return result;
 }
 
 export function getFormulaAst(source: string): FormulaAst | null {

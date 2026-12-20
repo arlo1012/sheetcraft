@@ -9,6 +9,37 @@ import {
 } from "../../formula/index.js";
 
 describe("formula parser", () => {
+  test("keeps offsets across whitespace, qualified cells and local range endpoints", () => {
+    const source = "=\u3000SUM( 'Sales 1'!$A2:B$3,\tC4 ) +\u00a0D5 ";
+    const parsed = parseFormula(source);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const [range] = collectFormulaRanges(parsed.ast);
+    expect(range?.start.sheetName).toBe("Sales 1");
+    expect(range?.end.sheetName).toBe("Sales 1");
+    expect(source.slice(range?.startOffset, range?.endOffset)).toBe("$A2:B$3");
+    expect(
+      collectFormulaReferences(parsed.ast).map(({ start, end }) => source.slice(start, end)),
+    ).toEqual(["$A2", "B$3", "C4", "D5"]);
+  });
+
+  test("evicts the least recently used parses after repeated hits and consecutive misses", () => {
+    const invalid = parseFormula("=A0");
+    const first = parseFormula("=A1");
+    const second = parseFormula("=A2");
+    const third = parseFormula("=A3");
+    for (let row = 4; row < 2_048; row++) parseFormula(`=A${row}`);
+
+    expect(parseFormula("=A0")).toBe(invalid);
+    expect(parseFormula("=A0")).toBe(invalid);
+    parseFormula("=B1");
+    parseFormula("=B2");
+    expect(parseFormula("=A3")).toBe(third);
+    expect(parseFormula("=A0")).toBe(invalid);
+    expect(parseFormula("=A1")).not.toBe(first);
+    expect(parseFormula("=A2")).not.toBe(second);
+  });
+
   test("parses arithmetic, parenthesized expressions, SUM, and mixed references", () => {
     const result = parseFormula("=SUM($A1:B$2, (C3 + 4) / 2)");
 
