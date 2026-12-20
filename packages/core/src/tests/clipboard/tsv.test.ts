@@ -53,4 +53,29 @@ describe("workbook TSV clipboard", () => {
       ['He said "yes"', ""],
     ]);
   });
+
+  test("preserves literal quotes without swallowing other rows or quoted fields", () => {
+    const text = '"北区\t部门\r\n"南\r\n区"\t"人数\t说明"\n"标"号\t0012\r"未完成\t备注';
+    expect(parseTsvToCellTexts(text)).toEqual([
+      ['"北区', "部门"],
+      ["南\r\n区", "人数\t说明"],
+      ['"标"号', "0012"],
+      ['"未完成', "备注"],
+    ]);
+  });
+
+  test("keeps an ordinary trailing separator separate from a quoted trailing newline", () => {
+    expect(parseTsvToCellTexts('"first\n"\t""\r\n')).toEqual([["first\n", ""]]);
+  });
+
+  test("limits the padded rectangle and accepts the exact cell limit", () => {
+    const text = "a\tb\tc\r\nd\n";
+    expect(parseTsvToCellTexts(text, 5)).toBeNull();
+    expect(parseTsvToCellTexts(text, 6)).toEqual([
+      ["a", "b", "c"],
+      ["d", "", ""],
+    ]);
+    const sparseText = "a\n".repeat(2_000) + "\t".repeat(10_000);
+    expect(parseTsvToCellTexts(sparseText, 100_000)).toBeNull();
+  });
 });

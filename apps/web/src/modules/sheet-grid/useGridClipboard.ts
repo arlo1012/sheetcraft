@@ -795,7 +795,13 @@ export function useGridClipboard(options: {
       return;
     }
     const rawTextValues =
-      !isMatchingLocalClipboard && text !== undefined ? parseTsvToCellTexts(text) : undefined;
+      !isMatchingLocalClipboard && text !== undefined
+        ? parseTsvToCellTexts(text, MAX_GRID_CLIPBOARD_CELLS)
+        : undefined;
+    if (rawTextValues === null) {
+      options.onFeedback("rangeTooLarge");
+      return;
+    }
     const rawSource = isMatchingLocalClipboard ? pending?.values : rawTextValues;
     if (!rawSource) {
       options.onFeedback("missingText");

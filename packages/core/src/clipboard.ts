@@ -235,45 +235,54 @@ export function serializeCellValuesToTsv(values: readonly (readonly CellValue[])
   return values.map((row) => row.map(encodeTsvField).join("\t")).join("\r\n");
 }
 
-function readTsvRows(text: string): string[][] {
+function findTsvClosingQuote(text: string, start: number): number {
+  for (let index = start + 1; index < text.length; index += 1) {
+    if (text[index] !== '"') continue;
+    const next = text[index + 1];
+    if (next === '"') {
+      index += 1;
+      continue;
+    }
+    return next === undefined || next === "\t" || next === "\r" || next === "\n" ? index : -1;
+  }
+  return -1;
+}
+
+/** Parses raw TSV fields. A supplied limit rejects the matrix before padding uneven rows. */
+export function parseTsvToCellTexts(text: string): string[][];
+export function parseTsvToCellTexts(text: string, maxCells: number): string[][] | null;
+export function parseTsvToCellTexts(text: string, maxCells = Infinity): string[][] | null {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
-  let quoted = false;
+  let columnCount = 1;
   let endedWithRowSeparator = false;
+
+  function appendField(): boolean {
+    row.push(field);
+    columnCount = Math.max(columnCount, row.length);
+    return (rows.length + 1) * columnCount <= maxCells;
+  }
 
   for (let index = 0; index < text.length; index += 1) {
     const character = text[index];
     endedWithRowSeparator = false;
 
-    if (quoted) {
-      if (character === '"') {
-        if (text[index + 1] === '"') {
-          field += '"';
-          index += 1;
-        } else {
-          quoted = false;
-        }
-      } else {
-        field += character;
-      }
-      continue;
-    }
-
+    // A literal leading quote must leave later tabs and row separators visible.
     if (character === '"' && field === "") {
-      quoted = true;
-      continue;
+      const closing = findTsvClosingQuote(text, index);
+      if (closing !== -1) {
+        field = text.slice(index + 1, closing).replaceAll('""', '"');
+        index = closing;
+        continue;
+      }
     }
-    if (character === "\t") {
-      row.push(field);
+    if (character === "\t" || character === "\r" || character === "\n") {
+      if (!appendField()) return null;
       field = "";
-      continue;
-    }
-    if (character === "\r" || character === "\n") {
-      row.push(field);
+      if (character === "\t") continue;
       rows.push(row);
       row = [];
-      field = "";
       endedWithRowSeparator = true;
       if (character === "\r" && text[index + 1] === "\n") {
         index += 1;
@@ -284,18 +293,10 @@ function readTsvRows(text: string): string[][] {
     field += character;
   }
 
-  if (!endedWithRowSeparator || row.length > 0 || field !== "") {
-    row.push(field);
+  if (!endedWithRowSeparator) {
+    if (!appendField()) return null;
     rows.push(row);
   }
-
-  return rows.length > 0 ? rows : [[""]];
-}
-
-/** Parses TSV fields without coercing their text representation. */
-export function parseTsvToCellTexts(text: string): string[][] {
-  const rows = readTsvRows(text);
-  const columnCount = Math.max(...rows.map((row) => row.length));
 
   return rows.map((row) => Array.from({ length: columnCount }, (_, column) => row[column] ?? ""));
 }

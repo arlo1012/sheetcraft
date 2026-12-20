@@ -260,6 +260,36 @@ describe("SheetGrid clipboard", () => {
     expect(wrapper.find('[aria-live="polite"]').exists()).toBe(false);
   });
 
+  test("keeps leading literal quotes and later TSV fields in their original cells", async () => {
+    const { session, sheet, wrapper } = mountSheetGrid();
+    const text = '"北区\t部门\r\n"南\n区"\t人数\r\n';
+    const paste = createTestClipboardEvent("paste", new Map([["text/plain", text]]));
+    const editor = wrapper.get("textarea.cell-editor");
+    editor.element.dispatchEvent(paste.event);
+    await wrapper.vm.$nextTick();
+
+    expect(getCellValue(sheet, { row: 0, column: 0 })).toBe('"北区');
+    expect(getCellValue(sheet, { row: 0, column: 1 })).toBe("部门");
+    expect(getCellValue(sheet, { row: 1, column: 0 })).toBe("南\n区");
+    expect(getCellValue(sheet, { row: 1, column: 1 })).toBe("人数");
+    expect(getCellValue(sheet, { row: 2, column: 0 })).toBeNull();
+    expect(session.history.undoStack).toHaveLength(1);
+  });
+
+  test("reports oversized external text without touching the workbook", async () => {
+    const { session, sheet, wrapper } = mountSheetGrid();
+    const target = { row: 0, column: 0 };
+    setCellValue(sheet, target, "keep");
+    const text = "7\n".repeat(150_000);
+    const paste = createTestClipboardEvent("paste", new Map([["text/plain", text]]));
+    wrapper.get("textarea.cell-editor").element.dispatchEvent(paste.event);
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.emitted("clipboardFeedback")).toEqual([["rangeTooLarge"]]);
+    expect(getCellValue(sheet, target)).toBe("keep");
+    expect(session.history.undoStack).toHaveLength(0);
+  });
+
   test("ignores non-text clipboard content without clearing the selected cells", async () => {
     const { session, sheet, wrapper } = mountSheetGrid();
     setCellValue(sheet, { row: 0, column: 0 }, "keep A1");
