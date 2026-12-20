@@ -134,6 +134,67 @@ describe("collaboration admission", () => {
     expect(check([left], write("z2", a1, "different")).conflicts).toHaveLength(1);
   });
 
+  test("undo checks the exposed baseline at its live row but skips deleted rows and retries", () => {
+    const { base, op, write, check } = fixture((sheet) => {
+      sheet.duplicateRules = [{ id: "unique", kind: "reject", range: { start: a1, end: a2 } }];
+      setCellValue(sheet, a1, "x");
+    });
+    const clear = write("a1", a1, null);
+    const reuse = write("b1", a2, "x", clear);
+    const insert = op("b2", { kind: "insert-rows", sheetId, index: 0, count: 1 }, clear, reuse);
+    const undo = op(
+      "a2",
+      { kind: "undo-write", sourceOperationId: clear.id },
+      clear,
+      reuse,
+      insert,
+    );
+    expect(() => check([clear, reuse, insert], undo)).toThrow(/duplicate/);
+    expect(() => check([clear, reuse, undo], insert)).toThrow(/duplicate/);
+    const remove = op(
+      "b3",
+      { kind: "delete-rows", sheetId, index: 1, count: 1 },
+      clear,
+      reuse,
+      insert,
+    );
+    expect(check([clear, reuse, insert, remove], undo).pendingOperationIds).toEqual([]);
+    const legacy = [clear, reuse, insert, undo];
+    expect(check(legacy, undo)).toEqual(replayCollaboration(base, legacy));
+  });
+
+  test("undo checks an exposed concurrent candidate but leaves hidden and overwritten writes alone", () => {
+    const { op, write, check } = fixture((sheet) => {
+      sheet.duplicateRules = [{ id: "unique", kind: "reject", range: { start: a1, end: a2 } }];
+    });
+    const other = write("a1", a1, "x");
+    const winner = write("b1", a1, "y");
+    const reuse = write("c1", a2, "x", other, winner);
+    const undo = op(
+      "b2",
+      { kind: "undo-write", sourceOperationId: winner.id },
+      other,
+      winner,
+      reuse,
+    );
+    expect(() => check([other, winner, reuse], undo)).toThrow(/duplicate/);
+    const replace = write("c2", a1, "safe", other, winner, reuse);
+    expect(check([other, winner, reuse], undo, replace).conflicts).toEqual([]);
+
+    // An unrelated historical duplicate must not block undoing a losing write.
+    const duplicate = write("c3", a2, "y", other, winner);
+    const hidden = op("a2", { kind: "undo-write", sourceOperationId: other.id }, other, winner);
+    expect(check([other, winner, duplicate], hidden).conflicts).toEqual([]);
+    const overwrite = write("c4", a1, "y", other, winner);
+    const superseded = op(
+      "b3",
+      { kind: "undo-write", sourceOperationId: winner.id },
+      other,
+      winner,
+    );
+    expect(check([other, winner, duplicate, overwrite], superseded).conflicts).toEqual([]);
+  });
+
   test("checks transitive pending writes only once their dependencies arrive", () => {
     const { write, check } = fixture((sheet) => {
       sheet.dataValidations = [list];

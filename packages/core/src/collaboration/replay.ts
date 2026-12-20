@@ -308,6 +308,7 @@ export function replayProjection(
           frontiers.set(key, remaining);
         };
         if (historicalFrontiers) advance(historicalFrontiers, true);
+        preflight?.trackUndo(key, candidate);
         if (undone.has(operation.id)) break;
         advance(candidatesByCell, !historicalFrontiers);
         const rowIndex = rowsFor(sheetId).indexOf(row);
@@ -383,6 +384,18 @@ export function replayProjection(
     return gap === undefined
       ? undefined
       : { address: { row: gap, column: target.column }, deleted: true };
+  }
+
+  if (preflight) {
+    for (const [key, target] of preflight.undoTargets) {
+      const location = conflictLocation(target);
+      if (location && !location.deleted)
+        preflight.checkUndo(
+          target.sheetId,
+          location.address,
+          candidatesByCell.get(key)?.at(-1)?.id,
+        );
+    }
   }
 
   const conflicts: CollaborationConflict[] = [];

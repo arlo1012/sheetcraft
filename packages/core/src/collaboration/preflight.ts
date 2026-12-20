@@ -8,7 +8,12 @@ import {
   type CellAddress,
   type Workbook,
 } from "../workbook.js";
-import { invalidOperation, type CollaborationOperation } from "./protocol.js";
+import {
+  invalidOperation,
+  type CollaborationCell,
+  type CollaborationOperation,
+  type CollaborationWriteCandidate,
+} from "./protocol.js";
 
 export function createWritePreflight(
   workbook: Workbook,
@@ -17,22 +22,47 @@ export function createWritePreflight(
 ) {
   const known = new Set(previous.map(({ id }) => id));
   const activated = new Map<string, number>();
+  const oldUndos = new Set<string>();
+  const newUndos = new Set<string>();
   let lastExisting = -1;
   // In causal order a previously pending operation becomes applicable exactly
   // when at least one of its dependencies has just become applicable.
-  for (const [index, { id, dependencies }] of ordered.entries()) {
+  for (const [index, { id, dependencies, intent }] of ordered.entries()) {
     if (!known.has(id) || dependencies.some((parent) => activated.has(parent)))
       activated.set(id, index);
     else lastExisting = index;
+    if (intent.kind === "undo-write")
+      (activated.has(id) ? newUndos : oldUndos).add(intent.sourceOperationId);
   }
   const spillFreeSheets = new Set<string>();
   const recheck = new Set<string>();
 
+  function checkDuplicates(changes: CellContentChange[]) {
+    if (!validateDuplicateEntries(workbook, changes, { includeUnchanged: true }).valid)
+      invalidOperation("The cell value violates a duplicate-entry rule.");
+  }
+
   function checkRules(change: CellContentChange) {
     const changes = [change];
     assertFillDataValidation(workbook, { type: "setCellContents", changes });
-    if (!validateDuplicateEntries(workbook, changes, { includeUnchanged: true }).valid)
-      invalidOperation("The cell value violates a duplicate-entry rule.");
+    checkDuplicates(changes);
+  }
+
+  // Only the last previously visible write can expose a different value on undo.
+  // Its replacement may come from the baseline, with no remaining candidate.
+  const undoTargets = new Map<string, CollaborationCell>();
+  function trackUndo(key: string, { id, target }: CollaborationWriteCandidate) {
+    if (!newUndos.size || activated.has(id) || oldUndos.has(id)) return;
+    if (newUndos.has(id)) undoTargets.set(key, target);
+    else undoTargets.delete(key);
+  }
+
+  function checkUndo(sheetId: string, address: CellAddress, winner?: string) {
+    if (winner && activated.has(winner)) return;
+    const sheet = workbook.sheets.get(sheetId)!;
+    if (!sheet.duplicateRules?.length) return;
+    const content = getCellContent(sheet, address);
+    if (content) checkDuplicates([{ sheetId, address, content }]);
   }
 
   function beforeWrite(id: string, change: CellContentChange) {
@@ -67,5 +97,5 @@ export function createWritePreflight(
     });
   }
 
-  return { beforeWrite, checkVisibleWrite, spillFreeSheets };
+  return { beforeWrite, checkVisibleWrite, spillFreeSheets, trackUndo, undoTargets, checkUndo };
 }
