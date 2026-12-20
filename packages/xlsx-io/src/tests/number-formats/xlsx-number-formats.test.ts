@@ -8,9 +8,13 @@ import {
   setCellStyle,
 } from "@sheetcraft/core/workbook";
 import type { CellNumberFormat } from "@sheetcraft/core/style";
+import { formatCellNumberValue } from "@sheetcraft/core/number-format";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate/browser";
 import { describe, expect, test } from "vitest";
 import { decodeXlsx, encodeXlsx } from "../../index.js";
 import { fromExcelNumberFormat, toExcelNumberFormat } from "../../number-format.js";
+import { OoxmlPackage } from "../../ooxml-package.js";
+import { attr, child, nodes } from "../../pivot-xml.js";
 
 const formats: readonly CellNumberFormat[] = [
   { kind: "number", fractionDigits: 2 },
@@ -79,6 +83,60 @@ describe("XLSX number formats", () => {
       expect(decoded.report.issues).not.toEqual(
         expect.arrayContaining([expect.objectContaining({ code: "date-normalized" })]),
       );
+    },
+  );
+
+  test.each([
+    ["1900", 46023.999994213],
+    ["1904", 44561.999994213],
+  ] as const)(
+    "preserves built-in fractional seconds and an explicit compact format in %s",
+    async (dateSystem, value) => {
+      const workbook = createWorkbook({ id: "fractional-seconds", sheetId: "sheet", dateSystem });
+      const sheet = getActiveSheet(workbook);
+      for (const [column, code] of ["hh:mm:ss.000", "mmss.0"].entries()) {
+        setCellContent(sheet, { row: 0, column }, { kind: "literal", value });
+        setCellStyle(sheet, { row: 0, column }, { numberFormat: { kind: "time", code } });
+      }
+      const input = unzipSync((await encodeXlsx(workbook)).bytes);
+      const styles = strFromU8(input["xl/styles.xml"]!);
+      const sourceFormat = /<numFmt numFmtId="(\d+)" formatCode="hh:mm:ss\.000"\/>/u.exec(styles);
+      expect(sourceFormat).not.toBeNull();
+      input["xl/styles.xml"] = strToU8(
+        styles.replace(`<xf numFmtId="${sourceFormat![1]}"`, '<xf numFmtId="47"'),
+      );
+
+      const imported = await decodeXlsx(zipSync(input));
+      const roundtrip = (await encodeXlsx(imported.workbook)).bytes;
+      for (const result of [imported, await decodeXlsx(roundtrip)]) {
+        expect(result.workbook.dateSystem).toBe(dateSystem);
+        const restored = getActiveSheet(result.workbook);
+        for (const [column, [code, display]] of [
+          ["mm:ss.0", "59:59.5"],
+          ["mmss.0", "5959.5"],
+        ].entries()) {
+          const address = { row: 0, column };
+          expect(getCellContent(restored, address)).toEqual({ kind: "literal", value });
+          const format = getCellStyle(restored, address)?.numberFormat;
+          expect(format).toEqual({ kind: "time", code });
+          expect(formatCellNumberValue(value, format, { dateSystem }).text).toBe(display);
+        }
+      }
+
+      const output = OoxmlPackage.fromBytes(roundtrip);
+      const root = child(output.stylesXml!, "styleSheet");
+      const cellXfs = nodes(child(root, "cellXfs").xf);
+      const worksheet = child(output.getXml(output.worksheetTargets[0]!)!, "worksheet");
+      const cells = nodes(child(child(worksheet, "sheetData"), "row").c);
+      const [builtIn, explicit] = cells.map((cell) =>
+        attr(cellXfs[Number(attr(cell, "s"))]!, "numFmtId"),
+      );
+      expect(builtIn).toBe("47");
+      const custom = nodes(child(root, "numFmts").numFmt);
+      expect(custom.some((item) => attr(item, "numFmtId") === "47")).toBe(false);
+      expect(custom.find((item) => attr(item, "numFmtId") === explicit)).toMatchObject({
+        "@_formatCode": "mmss.0",
+      });
     },
   );
 

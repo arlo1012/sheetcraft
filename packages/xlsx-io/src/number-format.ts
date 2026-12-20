@@ -339,6 +339,8 @@ export function builtinNumberFormat(id: number): string | undefined {
     [11, "0.00E+00"],
     [14, "mm-dd-yy"],
     [22, "m/d/yy h:mm"],
+    // Excel and WPS interpret the built-in ID with a colon. Keep literal mmss.0 custom.
+    [47, "mm:ss.0"],
     [49, "@"],
   ]).get(id);
 }
