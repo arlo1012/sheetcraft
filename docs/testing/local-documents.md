@@ -77,6 +77,7 @@ XLSX 的验证报告同样放在 `test-results/<目录>/result.json`。按上述
 - **历史恢复。** 分别模拟历史快照无效、引用的图片缺失、图片记录存在但 Blob 已损坏、可用配额不足。四次恢复修订 6 均被拒绝，数据库内容未变。前三次改选修订 4，配额场景解除限制后重试修订 6。四次重开均为修订 8，与所选历史快照一致。配额场景 A1 为 `315`。
 - **只剩标记。** 在三张图的 JSON 导入中，图片提交后中断浏览器，重开仍为修订 6。只移除一个新图片的测试字节，保留两条标记，报告显示一份缺失、一份通过预检。重试后修订 7 生效，标记清零。再次重启并导出，12 个对象、三份图片及原始字节全部一致。
 - **撤销和重做。** [工作区回归](../../apps/web/src/tests/app/SpreadsheetWorkspace/picture-history-recovery.test.ts)通过真实命令和模拟存储，检查独立图片仅在重做栈可达时的空引用报告、跨表重做、自动保存前切换文档、历史恢复及导出 JSON。旧文档的撤销栈没有带入新文档。空引用报告不足以判定图片可删除。
+- **记录损坏。** 后续用 `d09631d7` 的[历史恢复测试](../../apps/web/src/tests/modules/workbook-persistence/useWorkbookPersistence/history.test.ts)检查合法 PNG 字节、存储宽度为 0 的样本。旧版允许切换历史后再显示缺图。历史、目录、图片诊断、复用和展示现在共用[存储记录校验](../../apps/web/src/shared/image-assets/imageAssetValidation.ts)。标识不符或尺寸无效时，诊断报告无效，恢复在写入前停止。高度和宽度按安全范围校验，显示时使用文件头解析到的尺寸。
 
 本机报告在 `test-results/reset-p0-0fa39fea.json`、`test-results/history-p0-0fa39fea.json` 和 `test-results/multiple-images-CB76uc/result.json`。故障注入脚本与报告未提交。长期回归见[原件保护用例](../../apps/web/src/tests/modules/workbook-persistence/useWorkbookPersistence/safe-working-copy.test.ts)和[图片库用例](../../apps/web/src/tests/modules/image-assets/image-asset-store.test.ts)。
 
