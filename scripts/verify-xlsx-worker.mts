@@ -2,7 +2,14 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
-import type { XlsxWorkerRequest } from "../apps/web/src/modules/workbook-xlsx/xlsxWorkerProtocol";
+import type {
+  SimulationWorkerRequest,
+  SimulationWorkerResponse,
+} from "../apps/web/src/modules/data-tools/simulation-worker-protocol";
+import type {
+  XlsxWorkerRequest,
+  XlsxWorkerResponse,
+} from "../apps/web/src/modules/workbook-xlsx/xlsxWorkerProtocol";
 import {
   deserializeWorkbook,
   serializeWorkbook,
@@ -23,38 +30,8 @@ import {
   setSheetMetadata,
 } from "@sheetcraft/core/workbook";
 
-type CompatibilityIssue = {
-  code: string;
-  severity: "warning" | "block";
-  count: number;
-};
-type CompatibilityReport = { issues: CompatibilityIssue[] };
-type WorkerResponse =
-  | {
-      id: string;
-      ok: true;
-      type: "encode";
-      bytes: ArrayBuffer;
-      report: CompatibilityReport;
-    }
-  | {
-      id: string;
-      ok: true;
-      type: "decode";
-      snapshot: WorkbookSnapshot;
-      report: CompatibilityReport;
-    }
-  | {
-      id: string;
-      ok: false;
-      error: { message: string; report?: CompatibilityReport };
-    };
-
 const workspaceRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const workerEntry = join(
-  workspaceRoot,
-  "apps/web/src/modules/workbook-xlsx/workbookXlsx.worker.ts",
-);
+const workerEntry = join(workspaceRoot, "apps/web/src/app/workers/worker-workbook.ts");
 const xlsxArtifact = join(workspaceRoot, "packages/xlsx-io/dist/index.js");
 const workerTimeoutMs = 10_000;
 
@@ -143,7 +120,15 @@ function assertFixture(snapshot: WorkbookSnapshot): void {
   }
 }
 
-async function postWorker(worker: Worker, request: XlsxWorkerRequest): Promise<WorkerResponse> {
+function postWorker(worker: Worker, request: XlsxWorkerRequest): Promise<XlsxWorkerResponse>;
+function postWorker(
+  worker: Worker,
+  request: SimulationWorkerRequest,
+): Promise<SimulationWorkerResponse>;
+async function postWorker(
+  worker: Worker,
+  request: XlsxWorkerRequest | SimulationWorkerRequest,
+): Promise<XlsxWorkerResponse | SimulationWorkerResponse> {
   return new Promise((resolveValue, reject) => {
     const timeout = setTimeout(
       () => reject(new Error(`Worker request ${request.id} timed out.`)),
@@ -156,10 +141,16 @@ async function postWorker(worker: Worker, request: XlsxWorkerRequest): Promise<W
       worker.onmessageerror = null;
     };
     worker.onmessage = (event: MessageEvent<unknown>) => {
-      const response = event.data as Partial<WorkerResponse> | null;
-      if (!response || response.id !== request.id || typeof response.ok !== "boolean") return;
+      const response = event.data as XlsxWorkerResponse | SimulationWorkerResponse | null;
+      if (!response || response.id !== request.id) return;
+      if (
+        "kind" in request
+          ? "ok" in response
+          : !("ok" in response && typeof response.ok === "boolean")
+      )
+        return;
       cleanup();
-      resolveValue(response as WorkerResponse);
+      resolveValue(response);
     };
     worker.onerror = (event) => {
       cleanup();
@@ -170,9 +161,11 @@ async function postWorker(worker: Worker, request: XlsxWorkerRequest): Promise<W
       reject(new Error("XLSX worker returned an unreadable message."));
     };
     const transfer =
-      request.type === "decode"
-        ? [request.bytes]
-        : [...new Set(request.images?.map((image) => image.bytes) ?? [])];
+      "kind" in request
+        ? []
+        : request.type === "encode"
+          ? [...new Set(request.images?.map((image) => image.bytes) ?? [])]
+          : [request.bytes];
     try {
       worker.postMessage(request, transfer);
     } catch (error) {
@@ -180,6 +173,33 @@ async function postWorker(worker: Worker, request: XlsxWorkerRequest): Promise<W
       reject(error);
     }
   });
+}
+
+async function verifySimulationWorker(url: string, snapshot: WorkbookSnapshot): Promise<void> {
+  const sheetId = snapshot.activeSheetId;
+  const worker = new Worker(url, { type: "module" });
+  try {
+    const response = await postWorker(worker, {
+      id: 1,
+      kind: "goalSeek",
+      workbookSnapshot: snapshot,
+      request: {
+        target: { sheetId, address: { row: 0, column: 2 } },
+        variable: { sheetId, address: { row: 0, column: 0 } },
+        targetValue: 3,
+      },
+    });
+    if (
+      !("result" in response) ||
+      response.result.status !== "success" ||
+      !("achievedValue" in response.result) ||
+      response.result.achievedValue !== 3
+    ) {
+      throw new Error(`Simulation Worker did not match the target: ${JSON.stringify(response)}`);
+    }
+  } finally {
+    worker.terminate();
+  }
 }
 
 function assertImageExport(bytes: ArrayBuffer, originalImage: Uint8Array): void {
@@ -227,13 +247,13 @@ function assertImageExport(bytes: ArrayBuffer, originalImage: Uint8Array): void 
     throw new Error("XLSX Worker did not write the native in-cell image rich value.");
 }
 
-function requireSuccess<T extends WorkerResponse["type"]>(
-  response: WorkerResponse,
+function requireSuccess<T extends Extract<XlsxWorkerResponse, { ok: true }>["type"]>(
+  response: XlsxWorkerResponse,
   type: T,
-): Extract<WorkerResponse, { ok: true; type: T }> {
+): Extract<XlsxWorkerResponse, { ok: true; type: T }> {
   if (!response.ok) throw new Error(`XLSX worker failed: ${response.error.message}`);
   if (response.type !== type) throw new Error(`XLSX worker returned ${response.type} for ${type}.`);
-  return response as Extract<WorkerResponse, { ok: true; type: T }>;
+  return response as Extract<XlsxWorkerResponse, { ok: true; type: T }>;
 }
 
 async function main(): Promise<void> {
@@ -254,27 +274,27 @@ async function main(): Promise<void> {
       outdir: join(temporaryDirectory, "dist"),
       target: "browser",
       format: "esm",
-      splitting: false,
+      splitting: true,
       sourcemap: "none",
       minify: false,
     });
-    if (!build.success || build.outputs.length !== 1) {
+    if (!build.success || build.outputs.length < 3) {
       const diagnostics = build.logs.map((log) => log.message).join("\n");
       throw new Error(`Browser-target XLSX Worker bundle failed:\n${diagnostics}`);
     }
-    const output = build.outputs[0];
+    const output = build.outputs.find((asset) => asset.kind === "entry-point");
     if (!output || !existsSync(output.path))
       throw new Error("XLSX Worker bundle output is missing.");
-    const source = await output.text();
-    if (/\bnode:[a-z_]+\b/u.test(source)) {
+    const sources = await Promise.all(build.outputs.map((asset) => asset.text()));
+    if (sources.some((source) => /\bnode:[a-z_]+\b/u.test(source))) {
       throw new Error("Browser-target XLSX Worker bundle references a Node builtin.");
     }
 
     const snapshot = createFixtureSnapshot();
     const originalSnapshot = JSON.stringify(snapshot);
-    const worker = new Worker(pathToFileURL(output.path).href, {
-      type: "module",
-    });
+    const workerUrl = pathToFileURL(output.path).href;
+    await verifySimulationWorker(workerUrl, snapshot);
+    const worker = new Worker(workerUrl, { type: "module" });
     try {
       const encoded = requireSuccess(
         await postWorker(worker, { id: "encode", type: "encode", snapshot }),
@@ -378,7 +398,7 @@ async function main(): Promise<void> {
     }
 
     console.log(
-      "Browser-target XLSX Worker bundle, codec round trip, image media/anchors, and malformed-archive gate passed.",
+      "Browser-target Worker bundles, isolated goal seek, XLSX round trip, image media/anchors, and malformed-archive gate passed.",
     );
   } finally {
     rmSync(temporaryDirectory, { recursive: true, force: true });

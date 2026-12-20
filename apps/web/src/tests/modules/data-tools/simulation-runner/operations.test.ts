@@ -31,24 +31,44 @@ class FakeWorker {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+function runGoalSeek() {
+  return runSimulation({
+    kind: "goalSeek",
+    workbook: createWorkbook({ id: "book", sheetId: "sheet" }),
+    request: {
+      target: { sheetId: "sheet", address: { row: 0, column: 1 } },
+      variable: { sheetId: "sheet", address: { row: 0, column: 0 } },
+      targetValue: 1,
+    },
+  });
+}
 
 describe("simulation runner", () => {
   test("sends a serializable workbook snapshot to its worker", async () => {
     vi.stubGlobal("Worker", FakeWorker);
-    const workbook = createWorkbook({ id: "book", sheetId: "sheet" });
-    await runSimulation({
-      kind: "goalSeek",
-      workbook,
-      request: {
-        target: { sheetId: "sheet", address: { row: 0, column: 1 } },
-        variable: { sheetId: "sheet", address: { row: 0, column: 0 } },
-        targetValue: 1,
-      },
-    });
+    await runGoalSeek();
     const payload = FakeWorker.current!.payload as { workbookSnapshot: { sheets: unknown[] } };
     expect(Array.isArray(payload.workbookSnapshot.sheets)).toBe(true);
     expect(FakeWorker.current!.terminated).toBe(true);
+  });
+
+  test("terminates the simulation worker if the lazy task does not respond before timeout", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "Worker",
+      class extends FakeWorker {
+        override postMessage() {}
+      },
+    );
+    const rejected = expect(runGoalSeek()).rejects.toThrow("simulation worker timed out");
+    const stalledWorker = FakeWorker.current;
+    expect(stalledWorker?.terminated).toBe(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await rejected;
+    expect(stalledWorker?.terminated).toBe(true);
   });
 });

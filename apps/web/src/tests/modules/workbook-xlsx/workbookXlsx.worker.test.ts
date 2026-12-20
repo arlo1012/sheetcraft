@@ -35,7 +35,7 @@ test("the XLSM worker route returns metadata without invoking workbook decode or
     },
     postMessage,
   });
-  await import("../../../modules/workbook-xlsx/workbookXlsx.worker");
+  await import("../../../app/workers/worker-workbook");
   const bytes = Uint8Array.of(5, 7, 9);
   listener?.({
     data: { id: "inspect", type: "inspect-xlsm", bytes: bytes.buffer },
@@ -72,7 +72,7 @@ test("the decode worker transfers original picture bytes alongside the matching 
     },
     postMessage,
   });
-  await import("../../../modules/workbook-xlsx/workbookXlsx.worker");
+  await import("../../../app/workers/worker-workbook");
   listener?.({
     data: { id: "decode-images", type: "decode", bytes: new ArrayBuffer(1) },
   } as MessageEvent<XlsxWorkerRequest>);

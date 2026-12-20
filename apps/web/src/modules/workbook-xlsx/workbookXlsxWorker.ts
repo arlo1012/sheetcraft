@@ -41,7 +41,7 @@ export class XlsxWorkerAbortError extends Error {
 }
 
 export function createWorkbookXlsxWorker(): XlsxWorkerPort {
-  return new Worker(new URL("./workbookXlsx.worker.ts", import.meta.url), {
+  return new Worker(new URL("../../app/workers/worker-workbook.ts", import.meta.url), {
     type: "module",
   }) as unknown as XlsxWorkerPort;
 }
