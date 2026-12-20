@@ -38,6 +38,7 @@ export function mountFileActions(options?: {
   const dirty = ref(false);
   const error = ref<WorkbookPersistenceError>();
   const resetDocument = vi.fn(async () => true);
+  const readRecoverySnapshot = vi.fn<Persistence["readRecoverySnapshot"]>();
   const saveNow = vi.fn(async () => true);
   const reload = vi.fn(async () => false);
   const replaceDocument = vi.fn(async (_workbook: Workbook) => {});
@@ -46,6 +47,7 @@ export function mountFileActions(options?: {
     loading,
     error,
     resetDocument,
+    readRecoverySnapshot,
     dirty,
     saveNow,
     reload,
@@ -82,6 +84,7 @@ export function mountFileActions(options?: {
       loading,
       error,
       resetDocument,
+      readRecoverySnapshot,
       saveNow,
       reload,
       replaceDocument,

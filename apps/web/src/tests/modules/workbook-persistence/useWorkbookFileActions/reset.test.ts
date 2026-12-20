@@ -1,7 +1,37 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import * as transfer from "../../../../modules/workbook-persistence/workbookJsonTransfer";
 import { mountFileActions } from "./fixture";
 
 describe("blank document recovery confirmation", () => {
+  test("a failed reset keeps the original downloadable across feedback changes until a conflict", async () => {
+    const fixture = mountFileActions();
+    const download = vi.spyOn(transfer, "downloadRecoverySnapshot").mockImplementation(() => {});
+    try {
+      const original = { version: 999, retained: "original" };
+      fixture.persistence.error.value = "invalid-snapshot";
+      fixture.persistence.readRecoverySnapshot.mockResolvedValue(original);
+      fixture.persistence.resetDocument.mockImplementationOnce(async () => {
+        fixture.persistence.error.value = "quota";
+        return false;
+      });
+      fixture.actions.requestReset();
+      await fixture.actions.confirm();
+      await fixture.actions.exportOriginal();
+      expect(download).toHaveBeenCalledExactlyOnceWith(original);
+      expect(fixture.actions.canReset.value).toBe(true);
+      await fixture.actions.save();
+      await fixture.actions.exportOriginal();
+      expect(download).toHaveBeenCalledTimes(2);
+      fixture.persistence.error.value = "conflict";
+      expect(fixture.actions.canReset.value).toBe(false);
+      fixture.persistence.error.value = "quota";
+      expect(fixture.actions.canReset.value).toBe(false);
+    } finally {
+      download.mockRestore();
+      fixture.wrapper.unmount();
+    }
+  });
+
   test("requires confirmation and leaves the stored copy untouched on cancel", async () => {
     const fixture = mountFileActions();
     fixture.persistence.error.value = "invalid-snapshot";

@@ -1,7 +1,7 @@
 import { WorkbookDomainError } from "@sheetcraft/core/errors";
 import { UnsupportedShapeFrameDocumentError } from "../sheet-drawings/shape-document-support";
 import { UnsupportedPictureDocumentError } from "../sheet-images/picture-document-support";
-import { computed, onBeforeUnmount, onMounted, readonly, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, readonly, ref, shallowRef, watch } from "vue";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
 import { markImportedImagesReferenced } from "../image-assets/storeImageAssetBatch";
@@ -75,11 +75,20 @@ export function useWorkbookFileActions(options: {
   const versions = shallowRef<WorkbookHistoryEntry[]>([]);
   const historyError = ref<HistoryErrorKey>();
   const feedback = ref<WorkbookFileFeedback>();
+  // Downloading the original changes feedback, but must not end a failed recovery.
+  const retryReset = ref(false);
+  watch(
+    persistence.error,
+    () => {
+      retryReset.value = false;
+    },
+    { flush: "sync" },
+  );
   const canReset = computed(
     () =>
       persistence.error.value === "invalid-record" ||
       persistence.error.value === "invalid-snapshot" ||
-      feedback.value?.key === "persistence.resetFailed",
+      retryReset.value,
   );
   let disposed = false;
   const importController = new AbortController();
@@ -280,7 +289,11 @@ export function useWorkbookFileActions(options: {
         await markImportedImagesReferenced(assets, options.assetStore);
         if (!disposed) feedback.value = { key: "persistence.imported", error: false };
       } else if (confirmation.value === "reset") {
+        if (!canReset.value) return;
         const reset = await persistence.resetDocument();
+        retryReset.value =
+          !reset &&
+          (persistence.error.value === "quota" || persistence.error.value === "unavailable");
         feedback.value = {
           key: reset
             ? "persistence.resetDone"
