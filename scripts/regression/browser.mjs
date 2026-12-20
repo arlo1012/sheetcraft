@@ -139,7 +139,7 @@ async function run() {
     if (processMemory) {
       const { measureProcessMemory } = await import("../performance/office-memory.mjs");
       await measureProcessMemory(browser, page, report, () => run(page, url, report));
-    } else await run(page, url, report);
+    } else await run(page, url, report, browser);
     if (!selected.length) {
       await exerciseConcurrentRecovery(browser, url, report, (send) => {
         page = send;

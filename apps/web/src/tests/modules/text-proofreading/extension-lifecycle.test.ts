@@ -8,7 +8,9 @@ vi.mock("../../../modules/text-proofreading/proofreading-release", () => ({
   checkProofreadingRelease: check,
   startProofreadingRelease: start,
 }));
+const storageKey = "sheetcraft.proofreading.installed.v1";
 const release = { version: "1.0.0", sha256: "a".repeat(64) };
+const update = { version: "1.1.0", sha256: "b".repeat(64) };
 const owners: EffectScope[] = [];
 
 function mountExtension() {
@@ -18,6 +20,20 @@ function mountExtension() {
 }
 function scanner() {
   return { stop: vi.fn(), scan: vi.fn() };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((accept) => {
+    resolve = accept;
+  });
+  return { promise, resolve };
+}
+
+function notifyStorage(options: StorageEventInit = {}) {
+  window.dispatchEvent(
+    new StorageEvent("storage", { storageArea: localStorage, key: storageKey, ...options }),
+  );
 }
 
 afterEach(() => {
@@ -61,7 +77,9 @@ test("failed storage and cancelled upgrades keep the original scanner and dispos
   await extension.check();
   await extension.install();
   await extension.check();
+  const storage = localStorage;
   vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.getItem(key),
     setItem() {
       throw Error("quota");
     },
@@ -71,17 +89,13 @@ test("failed storage and cancelled upgrades keep the original scanner and dispos
   expect(rejected.stop).toHaveBeenCalledOnce();
   expect(extension.failed.value).toBe(true);
   expect(extension.scanner.value).toBe(original);
-  let resolve!: (value: ProofreadingScanner) => void;
-  start.mockReturnValueOnce(
-    new Promise<ProofreadingScanner>((accept) => {
-      resolve = accept;
-    }),
-  );
+  const worker = deferred<ProofreadingScanner>();
+  start.mockReturnValueOnce(worker.promise);
   const pending = extension.install();
   await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(3));
   extension.cancel();
   expect(start.mock.lastCall![1].aborted).toBe(true);
-  resolve(late);
+  worker.resolve(late);
   await pending;
   expect(late.stop).toHaveBeenCalledOnce();
   expect(extension.scanner.value).toBe(original);
@@ -96,19 +110,190 @@ test("failed storage and cancelled upgrades keep the original scanner and dispos
 
 test("a pending check cannot reactivate a disposed instance", async () => {
   const { owner, extension } = mountExtension();
-  let finish!: (value: unknown) => void;
-  check.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
+  const manifest = deferred<typeof release>();
+  check.mockReturnValueOnce(manifest.promise);
   const pending = extension.check();
   await vi.waitFor(() => expect(check).toHaveBeenCalledOnce());
   owner.stop();
-  finish(release);
+  manifest.resolve(release);
   await pending;
+  localStorage.setItem(storageKey, JSON.stringify(release));
+  notifyStorage();
+  expect(extension.installed.value).toBeUndefined();
   expect(extension.candidate.value).toBeUndefined();
   await extension.check();
   expect(check).toHaveBeenCalledOnce();
   expect(start).not.toHaveBeenCalled();
+});
+
+test.each([
+  { name: "uninstalled", latest: undefined },
+  { name: "upgraded", latest: update },
+  { name: "replaced at the same version", latest: { ...release, sha256: update.sha256 } },
+])("revokes the scanner and pending check when the recorded pack is $name", async ({ latest }) => {
+  localStorage.setItem(storageKey, JSON.stringify(release));
+  const { extension } = mountExtension();
+  const original = scanner();
+  check.mockResolvedValueOnce(release).mockResolvedValueOnce(update);
+  start.mockResolvedValueOnce(original);
+  await extension.enable();
+  await extension.check();
+  expect(extension.candidate.value).toEqual(update);
+
+  const pending = deferred<typeof update>();
+  check.mockReturnValueOnce(pending.promise);
+  const request = extension.check();
+  await vi.waitFor(() => expect(check).toHaveBeenCalledTimes(3));
+  if (latest) localStorage.setItem(storageKey, JSON.stringify(latest));
+  else localStorage.clear();
+  notifyStorage({ key: latest ? storageKey : null, newValue: JSON.stringify(release) });
+
+  expect(check.mock.lastCall![0].aborted).toBe(true);
+  expect(extension.busy.value).toBe(false);
+  expect(extension.candidate.value).toBeUndefined();
+  expect(extension.active.value).toBe(false);
+  expect(extension.installed.value).toEqual(latest);
+  expect(original.stop).toHaveBeenCalledOnce();
+  pending.resolve(update);
+  await request;
+  expect(extension.candidate.value).toBeUndefined();
+  expect(start).toHaveBeenCalledOnce();
+});
+
+test("ignores unrelated events and equivalent records, and disables only the local scanner", async () => {
+  const raw = JSON.stringify({ sha256: release.sha256, version: release.version });
+  localStorage.setItem(storageKey, raw);
+  const { extension } = mountExtension();
+  const original = scanner();
+  check.mockResolvedValueOnce(release);
+  start.mockResolvedValueOnce(original);
+  await extension.enable();
+  expect(localStorage.getItem(storageKey)).toBe(raw);
+
+  localStorage.setItem(storageKey, JSON.stringify(release));
+  notifyStorage({ newValue: JSON.stringify(update) });
+  localStorage.removeItem(storageKey);
+  notifyStorage({ key: "other-key" });
+  notifyStorage({ storageArea: sessionStorage });
+  expect(extension.scanner.value).toBe(original);
+  expect(original.stop).not.toHaveBeenCalled();
+
+  localStorage.setItem(storageKey, raw);
+  extension.disable();
+  expect(original.stop).toHaveBeenCalledOnce();
+  expect(extension.active.value).toBe(false);
+  expect(extension.installed.value).toEqual(release);
+  expect(localStorage.getItem(storageKey)).toBe(raw);
+});
+
+test.each(["enable", "install"] as const)(
+  "a pending %s cannot restore consent removed before its worker finishes",
+  async (action) => {
+    localStorage.setItem(storageKey, JSON.stringify(release));
+    const { extension } = mountExtension();
+    check.mockResolvedValueOnce(action === "enable" ? release : update);
+    if (action === "install") await extension.check();
+    const staged = scanner();
+    const pending = deferred<ProofreadingScanner>();
+    start.mockReturnValueOnce(pending.promise);
+    const request = extension[action]();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    localStorage.removeItem(storageKey);
+    pending.resolve(staged);
+    await request;
+
+    expect(localStorage.getItem(storageKey)).toBeNull();
+    expect(extension.installed.value).toBeUndefined();
+    expect(extension.candidate.value).toBeUndefined();
+    expect(extension.active.value).toBe(false);
+    expect(staged.stop).toHaveBeenCalledOnce();
+  },
+);
+
+test("checks stored consent again before starting a worker after a manifest request", async () => {
+  localStorage.setItem(storageKey, JSON.stringify(release));
+  const { extension } = mountExtension();
+  const pending = deferred<typeof release>();
+  check.mockReturnValueOnce(pending.promise);
+  const request = extension.enable();
+  await vi.waitFor(() => expect(check).toHaveBeenCalledOnce());
+  localStorage.removeItem(storageKey);
+  pending.resolve(release);
+  await request;
+  expect(start).not.toHaveBeenCalled();
+  expect(extension.installed.value).toBeUndefined();
+  expect(extension.candidate.value).toBeUndefined();
+});
+
+test("a stale install or removal leaves the newer persisted release in place", async () => {
+  localStorage.setItem(storageKey, JSON.stringify(release));
+  const installer = mountExtension().extension;
+  const remover = mountExtension().extension;
+  check.mockResolvedValueOnce(release);
+  await installer.check();
+  const saved = JSON.stringify(update);
+  localStorage.setItem(storageKey, saved);
+
+  await installer.install();
+  remover.uninstall();
+  expect(start).not.toHaveBeenCalled();
+  expect(installer.candidate.value).toBeUndefined();
+  expect(installer.installed.value).toEqual(update);
+  expect(remover.installed.value).toEqual(update);
+  expect(localStorage.getItem(storageKey)).toBe(saved);
+});
+
+test("can check without storage but never starts a worker it cannot install", async () => {
+  vi.stubGlobal("localStorage", undefined);
+  const { extension } = mountExtension();
+  check.mockResolvedValueOnce(release);
+
+  await extension.check();
+  expect(extension.candidate.value).toEqual(release);
+  await extension.install();
+  expect(start).not.toHaveBeenCalled();
+  expect(extension.failed.value).toBe(true);
+  expect(extension.active.value).toBe(false);
+});
+
+test("page teardown stops the scanner and detaches storage synchronization", async () => {
+  localStorage.setItem(storageKey, JSON.stringify(release));
+  const { owner, extension } = mountExtension();
+  const original = scanner();
+  check.mockResolvedValueOnce(release);
+  start.mockResolvedValueOnce(original);
+  await extension.enable();
+
+  window.dispatchEvent(new Event("pagehide"));
+  localStorage.removeItem(storageKey);
+  notifyStorage();
+  owner.stop();
+  await extension.enable();
+
+  expect(original.stop).toHaveBeenCalledOnce();
+  expect(extension.installed.value).toEqual(release);
+  expect(extension.active.value).toBe(false);
+  expect(check).toHaveBeenCalledOnce();
+});
+
+test("a page restored from the back-forward cache rechecks consent and stays inactive", async () => {
+  localStorage.setItem(storageKey, JSON.stringify(release));
+  const { extension } = mountExtension();
+  const original = scanner();
+  check.mockResolvedValueOnce(release);
+  start.mockResolvedValueOnce(original);
+  await extension.enable();
+
+  window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+  localStorage.setItem(storageKey, JSON.stringify(update));
+  window.dispatchEvent(new Event("pageshow"));
+  expect(original.stop).toHaveBeenCalledOnce();
+  expect(extension.installed.value).toEqual(update);
+  expect(extension.active.value).toBe(false);
+  expect(start).toHaveBeenCalledOnce();
+
+  check.mockResolvedValueOnce(update);
+  start.mockResolvedValueOnce(scanner());
+  await extension.enable();
+  expect(extension.active.value).toBe(true);
 });

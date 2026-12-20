@@ -134,6 +134,11 @@ async function interact(action, pack = "proofreading") {
     await click("[data-release-close]");
     await until(() => !document.querySelector("[data-extension-manager]"), "close manager");
     return { ...window.releaseWorkers };
+  } else if (action === "updated") {
+    await find("[data-release-enable]");
+  } else if (action === "removed") {
+    await find("[data-release-check]");
+    await until(() => !query("[data-release-remove]"), "uninstall from another tab");
   } else if (action === "rollback") {
     await click("[data-palette-rollback]");
     await until(() => !query("[data-palette-rollback]"), "rollback");
@@ -230,7 +235,7 @@ export function prepareExtensionTest(outDir) {
         });
       },
     },
-    async run(send, url, report) {
+    async run(send, url, report, browser) {
       const evaluate = async (expression) => {
         const { result, exceptionDetails } = await send("Runtime.evaluate", {
           expression,
@@ -241,13 +246,16 @@ export function prepareExtensionTest(outDir) {
           throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
         return result.value;
       };
-      await send("Page.enable");
-      await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${countWorkers})()` });
-      await send("Page.navigate", { url });
-      await waitForGrid(() => evaluate(`(${readGrid})()`), "idle");
-      async function step(action, expectedRunning, expectedStarted, version) {
-        const info = await evaluate(`(${interact})("${action}")`);
-        report.steps.push({ action, ...info });
+      async function visit(page, read, status) {
+        await page("Page.enable");
+        await page("Page.addScriptToEvaluateOnNewDocument", { source: `(${countWorkers})()` });
+        await page("Page.navigate", { url });
+        await waitForGrid(() => read(`(${readGrid})()`), status);
+      }
+      await visit(send, evaluate, "idle");
+      async function step(action, expectedRunning, expectedStarted, version, read = evaluate) {
+        const info = await read(`(${interact})("${action}")`);
+        report.steps.push({ action: read === evaluate ? action : "peer-" + action, ...info });
         assert.equal(info.running, expectedRunning);
         assert.equal(info.started, expectedStarted);
         if (version) assert.ok(info.status.includes(version));
@@ -292,15 +300,26 @@ export function prepareExtensionTest(outDir) {
       assert.deepEqual(await swatches(), expected);
       await palette("remove");
       assert.deepEqual(await swatches(), builtin);
+      const peer = await browser.newPage();
+      await visit(peer.send, peer.evaluate, "saved");
+      await step("open", 0, 0, original.version, peer.evaluate);
+      await step("enable", 1, 1, original.version, peer.evaluate);
+      await send("Page.bringToFront");
       state = "corrupt";
       await step("check", 1, 1);
       await step("reject", 1, 1, original.version);
       state = "upgrade";
       await step("check", 1, 1);
+      await step("check", 1, 1, original.version, peer.evaluate);
       await step("install", 1, 2, version);
+      await step("updated", 0, 1, version, peer.evaluate);
+      await step("enable", 1, 2, version, peer.evaluate);
       await step("disable", 0, 2, version);
       await step("enable", 1, 3, version);
+      assert.equal(await peer.evaluate("window.releaseWorkers.running"), 1);
       await step("remove", 0, 3);
+      await step("removed", 0, 2, undefined, peer.evaluate);
+      await peer.close();
       await step("close", 0, 3);
       const read = () => evaluate(`(${readGrid})()`);
       const { grid } = await read();
