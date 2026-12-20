@@ -584,7 +584,11 @@ export function useTableStylesController(options: {
   }
   function expandTable(payload: { tableId: string; range: CellRange }): void {
     if (begin())
-      execute(createResizeTableCommand(options.getSheet().id, payload.tableId, payload.range));
+      execute(
+        createResizeTableCommand(options.getSheet().id, payload.tableId, payload.range, {
+          appendDataRow: true,
+        }),
+      );
   }
 
   return {

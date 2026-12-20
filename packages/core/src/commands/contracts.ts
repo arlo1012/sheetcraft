@@ -119,6 +119,7 @@ export type ResizeTableCommand = {
   sheetId: string;
   tableId: string;
   range: CellRange;
+  appendDataRow?: true;
 };
 export type RemoveTableCommand = { type: "removeTable"; sheetId: string; tableId: string };
 export type ApplyTableStyleToRangeCommand = {

@@ -10,7 +10,13 @@ import {
 } from "@sheetcraft/core/table-styles";
 import type { PivotTableStyleDefinition } from "@sheetcraft/core/pivot-table-styles";
 import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/serialization";
-import { createWorkbook, getCellContent, setCellContent } from "@sheetcraft/core/workbook";
+import {
+  createWorkbook,
+  getCellContent,
+  getCellStyle,
+  setCellContent,
+  setCellStyle,
+} from "@sheetcraft/core/workbook";
 import { createSheetGridViewState } from "@sheetcraft/sheet-engine/view-state";
 import { useSpreadsheetWorkspaceController } from "../../../app/composables/useSpreadsheetWorkspaceController";
 import { useTableStylesController } from "../../../modules/table-styles/useTableStylesController";
@@ -64,6 +70,22 @@ function fixture(populated = true) {
 afterEach(() => wrapper.unmount());
 
 describe("table style workspace integration", () => {
+  test("appends a row from the keyboard request using the final data row's number format", () => {
+    const { tables, sheet } = fixture();
+    tables.requestCreate();
+    tables.confirmCreate(tables.createInitial.value!);
+    const numberFormat = { kind: "percent", fractionDigits: 2 } as const;
+    setCellStyle(sheet, { row: 2, column: 1 }, { numberFormat });
+
+    tables.expandTable({
+      tableId: sheet.tables![0]!.id,
+      range: { start: { row: 0, column: 0 }, end: { row: 3, column: 1 } },
+    });
+
+    expect(sheet.tables![0]!.range.end.row).toBe(3);
+    expect(getCellStyle(sheet, { row: 3, column: 1 })).toEqual({ numberFormat });
+  });
+
   test("blank Insert defaults to generated headers and creates an undoable, serializable table", () => {
     const { workspace, tables, sheet } = fixture(false);
     // Appearance without content must still be treated as an empty source.

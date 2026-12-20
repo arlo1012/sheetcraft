@@ -17,10 +17,12 @@ import {
   createWorkbookEvaluator,
   replaceSheetSparseState,
   normalizeSheetSparseState,
+  getCell,
   getCellContent,
   getTableDataRows,
   getCellStyle,
   setCellContent,
+  setCellNamedStyle,
   setCellStyle,
   type CellAddress,
   type CellRange,
@@ -331,10 +333,17 @@ export function createResizeTableCommand(
   sheetId: string,
   tableId: string,
   range: CellRange,
+  options?: { appendDataRow?: true },
 ): ResizeTableCommand {
   const normalized = normalizeRange(range);
   assertCellRange(normalized);
-  return { type: "resizeTable", sheetId, tableId, range: normalized };
+  return {
+    type: "resizeTable",
+    sheetId,
+    tableId,
+    range: normalized,
+    ...(options?.appendDataRow ? { appendDataRow: true } : {}),
+  };
 }
 
 export function createRemoveTableCommand(sheetId: string, tableId: string): RemoveTableCommand {
@@ -789,6 +798,15 @@ export function applyResizeTableCommand(
   const current = (sheet.tables ?? []).find((table) => table.id === command.tableId);
   if (!current) throw new Error("Table does not exist.");
   const range = normalizeRange(command.range);
+  if (
+    command.appendDataRow !== undefined &&
+    (command.appendDataRow !== true ||
+      range.start.row !== current.range.start.row ||
+      range.start.column !== current.range.start.column ||
+      range.end.column !== current.range.end.column ||
+      range.end.row !== current.range.end.row + 1)
+  )
+    throw invalidCommandPayload("range", command.range, "A table row append adds one data row.");
   // Validate the target range before a total-row expansion shifts any cells.
   // A rejected overlap must leave the workbook untouched.
   const generatedColumns = columnNames(workbook, sheet, range, current.headerRow);
@@ -868,6 +886,31 @@ export function applyResizeTableCommand(
   transaction.captureSheetTables(sheet.id);
   resizeTableTotals(workbook, sheet, current, range, transaction);
   sheet.tables = (sheet.tables ?? []).map((table) => (table.id === next.id ? next : table));
+  // The totals row has moved and calculated cells have yet to be populated.
+  if (command.appendDataRow) {
+    const row = getTableDataRows(next).end;
+    for (let column = range.start.column; column <= range.end.column; column += 1) {
+      const numberFormat = getCellStyle(sheet, { row: row - 1, column })?.numberFormat;
+      if (!numberFormat) continue;
+      const address = { row, column };
+      const cell = getCell(sheet, address);
+      const binding = cell?.namedStyle;
+      if (
+        cell?.content ||
+        cell?.style?.numberFormat ||
+        binding?.includes.includes("number") ||
+        binding?.overrides?.includes("numberFormat")
+      )
+        continue;
+      transaction.captureCell(sheet, address);
+      setCellNamedStyle(
+        sheet,
+        address,
+        { ...cell?.style, numberFormat },
+        binding ? { ...binding, overrides: [...(binding.overrides ?? []), "numberFormat"] } : null,
+      );
+    }
+  }
   for (const change of inherited) {
     transaction.captureCell(sheet, change.address);
     setCellContent(sheet, change.address, change.content);
