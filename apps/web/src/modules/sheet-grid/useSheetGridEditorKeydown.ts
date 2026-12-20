@@ -23,7 +23,10 @@ import {
   type CellEditSession,
 } from "../../shared/cell-editing/useCellEditSession";
 import { completeFormulaForCommit } from "../../shared/formula-editing/formula-commit";
-import { createShortcutDispatcher } from "../../shared/keyboard/shortcut-dispatcher";
+import {
+  createShortcutDispatcher,
+  isComposingKeyboardEvent,
+} from "../../shared/keyboard/shortcut-dispatcher";
 import type { SheetRenderFrame } from "../sheet-rendering/sheet-render-frame";
 
 export type SheetGridEditorKeydownOptions = {
@@ -145,14 +148,8 @@ export function createSheetGridEditorKeydownHandler(options: SheetGridEditorKeyd
     layer: "modal-guard",
     allowRepeat: true,
     allowComposing: true,
-    when: (event) => options.isComposing() || event.isComposing || event.keyCode === 229,
-    handle: (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        options.cancelEdit();
-      }
-      return true;
-    },
+    when: (event) => isComposingKeyboardEvent(event, options.isComposing()),
+    handle: () => true,
   });
 
   // 2. Active in-cell editing session

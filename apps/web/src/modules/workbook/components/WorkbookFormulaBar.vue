@@ -23,6 +23,11 @@ import WorkbookFormulaBarAddressInput, {
 } from "./WorkbookFormulaBarAddressInput.vue";
 import CellTextInput from "../../../shared/cell-editing/CellTextInput.vue";
 import { getInputFontRuns } from "../../../shared/cell-editing/input-font-runs";
+import { isComposingKeyboardEvent } from "../../../shared/keyboard/shortcut-dispatcher";
+import {
+  getWorkbookHistoryShortcut,
+  type WorkbookHistoryShortcut,
+} from "../../../shared/keyboard/workbook-history-shortcuts";
 
 const props = defineProps<{
   address: CellAddress;
@@ -264,19 +269,22 @@ function onFormulaInput(event: Event): void {
 function onFormulaBeforeInput(event: Event): void {
   if (!(event instanceof InputEvent) || props.readOnly || props.previewing) return;
   if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
-    const handled =
-      event.inputType === "historyUndo" ? editSession.undoDraft() : editSession.redoDraft();
-    if (handled) {
+    if (applyFormulaDraftHistory(event.inputType === "historyUndo" ? "undo" : "redo"))
       event.preventDefault();
-      void nextTick(() => {
-        const selection = editSession.state.selection;
-        formulaInput.value?.setSelectionRange(selection.start, selection.end, selection.direction);
-      });
-    }
     return;
   }
   const input = formulaInput.value;
   if (input) editSession.prepareInput(input.selectionStart, input.selectionEnd, event.inputType);
+}
+
+function applyFormulaDraftHistory(action: WorkbookHistoryShortcut): boolean {
+  const handled = action === "undo" ? editSession.undoDraft() : editSession.redoDraft();
+  if (!handled) return false;
+  void nextTick(() => {
+    const selection = editSession.state.selection;
+    formulaInput.value?.setSelectionRange(selection.start, selection.end, selection.direction);
+  });
+  return true;
 }
 
 function flushPendingEdit(): boolean {
@@ -363,7 +371,8 @@ function tryEvaluateFormulaSelection(): boolean {
 }
 
 function onFormulaKeydown(event: KeyboardEvent): void {
-  if (props.readOnly || props.previewing) return;
+  if (props.readOnly || props.previewing || isComposingKeyboardEvent(event, isComposing.value))
+    return;
   if (formulaAssistRef.value?.handleKeydown(event)) {
     event.preventDefault();
     event.stopPropagation();
@@ -375,14 +384,19 @@ function onFormulaKeydown(event: KeyboardEvent): void {
     return;
   }
   if (!formulaOwnsSession.value) return;
+  const history = getWorkbookHistoryShortcut(event, { allowEditableTarget: true });
+  if (history && !event.altKey) {
+    event.preventDefault();
+    event.stopPropagation();
+    applyFormulaDraftHistory(history);
+    return;
+  }
   if (
     event.key === "F9" &&
     !event.ctrlKey &&
     !event.metaKey &&
     !event.altKey &&
     !event.shiftKey &&
-    !event.isComposing &&
-    !isComposing.value &&
     formulaDraft.value.startsWith("=") &&
     !editSession.state.asText &&
     !props.asText
@@ -392,24 +406,15 @@ function onFormulaKeydown(event: KeyboardEvent): void {
     tryEvaluateFormulaSelection();
     return;
   }
-  if (
-    event.key === "Enter" &&
-    (event.ctrlKey || event.metaKey) &&
-    !event.isComposing &&
-    !isComposing.value
-  ) {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
     event.preventDefault();
     if (!editSession.finish({ complete: true, fillSelection: true })) return;
     formulaFocused.value = false;
     blurFormulaInput();
-  } else if (event.key === "Enter" && event.altKey && !event.isComposing && !isComposing.value) {
+  } else if (event.key === "Enter" && event.altKey) {
     event.preventDefault();
     insertFormulaLineBreak();
-  } else if (
-    (event.key === "Enter" || event.key === "Tab") &&
-    !event.isComposing &&
-    !isComposing.value
-  ) {
+  } else if (event.key === "Enter" || event.key === "Tab") {
     event.preventDefault();
     const owner = editSession.state.owner;
     if (
@@ -482,6 +487,7 @@ function onFormulaCompositionEnd(event: CompositionEvent): void {
   if (props.readOnly) return;
   if (!compositionStartedHere) return;
   compositionStartedHere = false;
+  captureSelection();
   editSession.endComposition(readInputValue(event));
   if (finishAfterComposition) {
     finishAfterComposition = false;

@@ -69,8 +69,9 @@ export function useCellEditing(options: {
   });
   let compositionStartValue = "";
   let wasEditingBeforeComposition = false;
-  let shouldFinishAfterComposition = false;
-  let pendingSelectionAfterComposition: CellSelection | undefined;
+  let deferredFinish:
+    | { destination?: CellSelection; restoreFocus: boolean; options?: CellEditFinishOptions }
+    | undefined;
   let disposed = false;
   if (getCurrentScope()) {
     onScopeDispose(() => {
@@ -108,10 +109,9 @@ export function useCellEditing(options: {
     });
   }
 
-  function deferSelectionWhileComposing(selection: CellSelection): boolean {
+  function deferSelectionWhileComposing(selection: CellSelection, restoreFocus = true): boolean {
     if (!isComposing.value) return false;
-    pendingSelectionAfterComposition = selection;
-    shouldFinishAfterComposition = true;
+    finishEdit(selection, restoreFocus);
     return true;
   }
 
@@ -135,8 +135,7 @@ export function useCellEditing(options: {
 
   function clearDeferredComposition(): void {
     wasEditingBeforeComposition = false;
-    shouldFinishAfterComposition = false;
-    pendingSelectionAfterComposition = undefined;
+    deferredFinish = undefined;
   }
 
   function finishEdit(
@@ -146,8 +145,13 @@ export function useCellEditing(options: {
   ): boolean {
     if (isEditing.value) {
       if (isComposing.value) {
-        shouldFinishAfterComposition = true;
-        pendingSelectionAfterComposition = destination;
+        if (editSession.state.surface === "formula-bar") {
+          editSession.deferUntilCompositionEnd(() => {
+            if (!disposed) finishEdit(destination, restoreFocus, finishOptions);
+          });
+        } else {
+          deferredFinish = { destination, restoreFocus, options: finishOptions };
+        }
         return false;
       }
       const { pendingCommit } = editSession;
@@ -190,7 +194,7 @@ export function useCellEditing(options: {
       }
     }
     clearDeferredComposition();
-    if (destination) options.onSelectionChange(destination);
+    if (destination) options.onSelectionChange(destination, restoreFocus);
     else if (restoreFocus) focusEditor();
     return true;
   }
@@ -224,8 +228,7 @@ export function useCellEditing(options: {
   function onCompositionStart(): void {
     compositionStartValue = editingValue.value;
     wasEditingBeforeComposition = isEditing.value;
-    shouldFinishAfterComposition = false;
-    pendingSelectionAfterComposition = undefined;
+    deferredFinish = undefined;
     if (
       !isEditing.value &&
       !editSession.begin(context(), {
@@ -245,17 +248,16 @@ export function useCellEditing(options: {
   function onCompositionEnd(value: string, event: CompositionEvent): void {
     if (!isComposing.value) return;
     const preserveExisting = wasEditingBeforeComposition;
-    wasEditingBeforeComposition = false;
+    const pending = deferredFinish;
+    clearDeferredComposition();
     editSession.endComposition(value);
     if (event.data === "" && value === compositionStartValue && !preserveExisting) {
-      const destination = pendingSelectionAfterComposition;
-      const restoreFocus = !shouldFinishAfterComposition;
-      cancelEdit(restoreFocus);
-      if (destination) options.onSelectionChange(destination);
+      cancelEdit(!pending);
+      if (pending?.destination)
+        options.onSelectionChange(pending.destination, pending.restoreFocus);
       return;
     }
-    if (shouldFinishAfterComposition)
-      finishEdit(pendingSelectionAfterComposition, !pendingSelectionAfterComposition);
+    if (pending) finishEdit(pending.destination, pending.restoreFocus, pending.options);
   }
 
   function onBlur(event?: FocusEvent): void {
@@ -263,7 +265,7 @@ export function useCellEditing(options: {
     const next = event?.relatedTarget;
     if (isCellEditSessionTarget(next ?? null, editSession.id)) return;
     if (isComposing.value) {
-      shouldFinishAfterComposition = true;
+      deferredFinish ??= { restoreFocus: false };
       return;
     }
     finishEdit(undefined, false);

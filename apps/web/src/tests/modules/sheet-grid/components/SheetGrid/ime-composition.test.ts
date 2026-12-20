@@ -45,6 +45,14 @@ describe("cell editor IME composition", () => {
 
     await editor.trigger("compositionstart");
     await editor.setValue("draft unfinished");
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    editor.element.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(false);
     await editor.setValue("draft");
     await editor.trigger("compositionend", { data: "" });
 
@@ -63,17 +71,22 @@ describe("cell editor IME composition", () => {
   test("finishes a deferred blur after composition ends", async () => {
     const { session, sheet, wrapper } = mountSheetGrid();
     const editor = wrapper.get("textarea.cell-editor");
+    const focusSpy = vi.spyOn(editor.element as HTMLTextAreaElement, "focus");
 
     await editor.trigger("compositionstart");
     await editor.setValue("中文");
     await editor.trigger("blur");
     expect(getCellValue(sheet, { row: 0, column: 0 })).toBeNull();
 
+    focusSpy.mockClear();
     await editor.trigger("compositionend", { data: "中文" });
+    await nextTick();
 
+    expect(focusSpy).not.toHaveBeenCalled();
     expect(getCellValue(sheet, { row: 0, column: 0 })).toBe("中文");
     expect(wrapper.get("textarea.cell-editor").classes()).not.toContain("is-editing");
     expect(session.history.undoStack).toHaveLength(1);
+    focusSpy.mockRestore();
   });
 
   test("does not reclaim focus when a blurred composition is canceled", async () => {

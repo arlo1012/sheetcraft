@@ -303,6 +303,7 @@ export function useCellEditSession(options: {
   let typingFontAffinity: TypingFontAffinity | undefined;
   let sessionBaseStyle: CellStyle | undefined;
   let compositionStart: DraftSnapshot | undefined;
+  let compositionEndAction: (() => void) | undefined;
   let pendingInput: DraftSnapshot | undefined;
   const undoDrafts: DraftSnapshot[] = [];
   const redoDrafts: DraftSnapshot[] = [];
@@ -483,6 +484,7 @@ export function useCellEditSession(options: {
     mutableState.composing = false;
     mutableState.mode = "edit";
     compositionStart = undefined;
+    compositionEndAction = undefined;
     pendingInput = undefined;
     typingFontAffinity = undefined;
     sessionBaseStyle = undefined;
@@ -856,6 +858,12 @@ export function useCellEditSession(options: {
     mutableState.composing = true;
   }
 
+  function deferUntilCompositionEnd(action: () => void): boolean {
+    if (!mutableState.composing) return false;
+    compositionEndAction = action;
+    return true;
+  }
+
   function endComposition(value: string): void {
     if (!mutableState.active) return;
     const before = compositionStart ?? snapshot();
@@ -874,6 +882,9 @@ export function useCellEditSession(options: {
       if (selectionAfter.start === selectionAfter.end) setCaret(selectionAfter.start);
       else setSelection(selectionAfter.start, selectionAfter.end, selectionAfter.direction);
     }
+    const action = compositionEndAction;
+    compositionEndAction = undefined;
+    action?.();
   }
 
   function hasPendingEdit(): boolean {
@@ -1121,6 +1132,7 @@ export function useCellEditSession(options: {
     cancel,
     startComposition,
     endComposition,
+    deferUntilCompositionEnd,
     hasPendingEdit,
   };
 }

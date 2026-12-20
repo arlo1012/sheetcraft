@@ -81,7 +81,7 @@ type SheetGridSelectionAndNavigationOptions = {
   ) => boolean;
   cancelCellEdit: (restoreFocus?: boolean) => void;
   onCellEditorBlur: (event: FocusEvent) => void;
-  deferSelectionWhileComposing: (nextSelection: CellSelection) => boolean;
+  deferSelectionWhileComposing: (nextSelection: CellSelection, restoreFocus?: boolean) => boolean;
   stopDragSelection: () => void;
   startDragSelection: (nextSelection: CellSelection, event: MouseEvent) => void;
   stopFormulaReferenceDragInternal: () => void;
@@ -666,7 +666,7 @@ export function useSheetGridSelectionAndNavigation(
         : ctrlKey && mode !== "all"
           ? beginAdditionalAxisSelection(selection.value, mode, index)
           : createAxisSelection(mode, address);
-    if (options.deferSelectionWhileComposing(nextSelection)) {
+    if (options.deferSelectionWhileComposing(nextSelection, restoreFocus)) {
       return;
     }
     if (isEditing.value) {

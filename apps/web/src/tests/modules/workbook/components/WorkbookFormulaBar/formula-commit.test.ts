@@ -109,4 +109,54 @@ describe("WorkbookFormulaBar formula commit completion", () => {
     expect(input.element.value).toBe("=SUM(B1:C2\n");
     expect(wrapper.emitted("commitCell")).toBeUndefined();
   });
+
+  test("leaves Escape to the IME until the formula bar composition ends", async () => {
+    const wrapper = mountFormulaBar();
+    const input = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
+    await input.trigger("focus");
+    await input.setValue("draft");
+    await input.trigger("compositionstart");
+    await input.setValue("draftzhong");
+
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.element.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(false);
+    await input.setValue("draft");
+    await input.trigger("compositionend", { data: "" });
+    expect(wrapper.emitted("cancelEdit")).toBeUndefined();
+    await input.trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("commitCell")).toEqual([
+      [{ address: { row: 0, column: 0 }, input: "draft", confirmPendingWarning: true }],
+    ]);
+  });
+
+  test.each([{ key: "y" }, { key: "Z", shiftKey: true }])(
+    "undoes and redoes a Chinese composition in the plain formula bar with $key",
+    async (redoShortcut) => {
+      const wrapper = mountFormulaBar();
+      const input = wrapper.get<HTMLTextAreaElement>("[data-formula-input]");
+      await input.trigger("focus");
+      await input.setValue("a");
+      input.element.setSelectionRange(1, 1);
+      await input.trigger("select");
+      await input.trigger("compositionstart");
+      await input.setValue("azhong");
+      await input.setValue("a中文");
+      input.element.setSelectionRange(3, 3);
+      await input.trigger("compositionend", { data: "中文" });
+
+      await input.trigger("keydown", { key: "z", ctrlKey: true });
+      expect(input.element.value).toBe("a");
+      expect(input.element.selectionStart).toBe(1);
+      await input.trigger("keydown", { ...redoShortcut, ctrlKey: true });
+      expect(input.element.value).toBe("a中文");
+      expect(input.element.selectionStart).toBe(3);
+      expect(wrapper.emitted("commitCell")).toBeUndefined();
+    },
+  );
 });
