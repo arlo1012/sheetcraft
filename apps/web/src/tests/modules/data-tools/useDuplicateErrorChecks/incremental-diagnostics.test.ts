@@ -1,6 +1,13 @@
 import { ref } from "vue";
 import { describe, expect, test, vi } from "vitest";
+import { createSetCellContentCommand } from "@sheetcraft/core/commands";
 import { createWorkbookCalculationSession } from "@sheetcraft/core/formula";
+import {
+  createWorkbookSession,
+  executeWorkbookCommand,
+  undoWorkbookCommand,
+} from "@sheetcraft/core/history";
+import { createSequentialIdFactory } from "@sheetcraft/core/runtime";
 import {
   createSheet,
   createWorkbook,
@@ -192,6 +199,34 @@ describe("incremental background error checks", () => {
     f.formula(0, 0, "=3");
     f.change([at(0, 0)], [at(0, 0)]);
     expect(f.checks.errorKinds.value.has("2:0")).toBe(false);
+  });
+
+  test("restores a mixed-reference formula's consistency after undoing an edit", () => {
+    const f = fixture();
+    for (let row = 0; row < 3; row++) setCellValue(f.sheet, at(row, 0), row + 1);
+    f.formula(0, 2, "=Targets!$A1+$A$1");
+    f.formula(1, 2, "=targets!$a2 + $a$1");
+    f.formula(2, 2, "=Targets!$A3+$A$1");
+    expect(f.checks.errorKinds.value.size).toBe(0);
+
+    const address = at(1, 2);
+    const session = createWorkbookSession({
+      workbook: f.workbook,
+      idFactory: createSequentialIdFactory(),
+    });
+    executeWorkbookCommand(
+      session,
+      createSetCellContentCommand(f.sheet.id, address, {
+        kind: "formula",
+        formula: { source: "=Targets!$A2+$A$2" },
+      }),
+    );
+    f.change([address], [address]);
+    expect([...f.checks.errorKinds.value]).toEqual([["1:2", "inconsistent-formula"]]);
+
+    expect(undoWorkbookCommand(session)).toBe(true);
+    f.change([address], [address]);
+    expect(f.checks.errorKinds.value.size).toBe(0);
   });
 
   test("updates a literal-only sheet with an incomplete formula delta and rebuilds when a formula is added", () => {

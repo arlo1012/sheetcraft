@@ -130,16 +130,18 @@ function normalizeFormulaText(source: string): string {
 
 function formulasMatchRelatively(
   sourceA: string,
-  addrA: CellAddress,
   sourceB: string,
-  addrB: CellAddress,
+  rowOffset: number,
+  columnOffset: number,
 ): boolean {
   const translated = translateFormulaForCopy(
     sourceA,
-    { row: addrB.row - addrA.row, column: addrB.column - addrA.column },
+    { row: rowOffset, column: columnOffset },
     { includeSheetQualifiedReferences: true },
   );
-  return normalizeFormulaText(translated) === normalizeFormulaText(sourceB);
+  return (
+    translated === sourceB || normalizeFormulaText(translated) === normalizeFormulaText(sourceB)
+  );
 }
 
 function daysInMonth(year: number, month: number): number {
@@ -379,12 +381,7 @@ function detectCalculatedColumnIssues(sheet: Sheet): ErrorCheckIssue[] {
         let count = 0;
         for (const other of formulaEntries) {
           if (
-            formulasMatchRelatively(
-              candidate.source,
-              { row: candidate.row, column: col },
-              other.source,
-              { row: other.row, column: col },
-            )
+            formulasMatchRelatively(candidate.source, other.source, other.row - candidate.row, 0)
           ) {
             count++;
           }
@@ -400,12 +397,7 @@ function detectCalculatedColumnIssues(sheet: Sheet): ErrorCheckIssue[] {
         const address = { row: entry.row, column: col };
         const matches =
           entry.source !== null &&
-          formulasMatchRelatively(
-            bestAnchor.source,
-            { row: bestAnchor.row, column: col },
-            entry.source,
-            address,
-          );
+          formulasMatchRelatively(bestAnchor.source, entry.source, entry.row - bestAnchor.row, 0);
         if (!matches) {
           const cell = sheet.cells.get(createCellKey(address));
           issues.push({
@@ -426,55 +418,61 @@ function detectCalculatedColumnIssues(sheet: Sheet): ErrorCheckIssue[] {
   return issues;
 }
 
+function readFormulaAt(sheet: Sheet, row: number, column: number): string | undefined {
+  const content = sheet.cells.get(createCellKey({ row, column }))?.content;
+  return content?.kind === "formula" ? content.formula.source : undefined;
+}
+
+function isFormulaOutlierAlongAxis(
+  sheet: Sheet,
+  { row, column }: CellAddress,
+  source: string,
+  dr: number,
+  dc: number,
+): boolean {
+  const prev1 = readFormulaAt(sheet, row - dr, column - dc);
+  const next1 = readFormulaAt(sheet, row + dr, column + dc);
+  if (prev1 !== undefined) {
+    // When there is a successor, postpone reading the second predecessor until
+    // the center differs from the first predecessor and the middle case fails.
+    const prev2 =
+      next1 === undefined ? readFormulaAt(sheet, row - dr * 2, column - dc * 2) : undefined;
+    if (
+      (prev2 !== undefined || next1 !== undefined) &&
+      !formulasMatchRelatively(prev1, source, dr, dc)
+    ) {
+      if (next1 !== undefined && formulasMatchRelatively(prev1, next1, dr * 2, dc * 2)) return true;
+      const trailingAnchor =
+        next1 === undefined ? prev2 : readFormulaAt(sheet, row - dr * 2, column - dc * 2);
+      if (trailingAnchor !== undefined && formulasMatchRelatively(trailingAnchor, prev1, dr, dc))
+        return true;
+    }
+  }
+  if (next1 === undefined) return false;
+  const next2 = readFormulaAt(sheet, row + dr * 2, column + dc * 2);
+  return (
+    next2 !== undefined &&
+    !formulasMatchRelatively(next1, source, -dr, -dc) &&
+    formulasMatchRelatively(next1, next2, dr, dc)
+  );
+}
+
 function detectInconsistentFormula(
   sheet: Sheet,
   address: CellAddress,
   source: string,
 ): ErrorCheckIssue | undefined {
-  const formulaAt = (row: number, column: number) => {
-    const address = { row, column };
-    const content = sheet.cells.get(createCellKey(address))?.content;
-    if (content?.kind === "formula") return { address, source: content.formula.source };
-  };
+  if (
+    !isFormulaOutlierAlongAxis(sheet, address, source, 1, 0) &&
+    !isFormulaOutlierAlongAxis(sheet, address, source, 0, 1)
+  )
+    return undefined;
   const { row, column } = address;
-
-  const checkAxis = (dr: number, dc: number): boolean => {
-    const prev1 = formulaAt(row - dr, column - dc);
-    const next1 = formulaAt(row + dr, column + dc);
-    // A matching predecessor rules out both the middle and trailing outlier.
-    if (prev1) {
-      const prev2 = formulaAt(row - dr * 2, column - dc * 2);
-      if (
-        (prev2 || next1) &&
-        !formulasMatchRelatively(prev1.source, prev1.address, source, address)
-      ) {
-        if (
-          next1 &&
-          formulasMatchRelatively(prev1.source, prev1.address, next1.source, next1.address)
-        )
-          return true;
-        if (
-          prev2 &&
-          formulasMatchRelatively(prev2.source, prev2.address, prev1.source, prev1.address)
-        )
-          return true;
-      }
-    }
-    if (!next1) return false;
-    const next2 = formulaAt(row + dr * 2, column + dc * 2);
-    return Boolean(
-      next2 &&
-      !formulasMatchRelatively(next1.source, next1.address, source, address) &&
-      formulasMatchRelatively(next1.source, next1.address, next2.source, next2.address),
-    );
-  };
-
-  if (!checkAxis(1, 0) && !checkAxis(0, 1)) return undefined;
   const neighborSources = [
-    formulaAt(row - 1, column)?.source ?? null,
-    formulaAt(row + 1, column)?.source ?? null,
-    formulaAt(row, column - 1)?.source ?? null,
-    formulaAt(row, column + 1)?.source ?? null,
+    readFormulaAt(sheet, row - 1, column) ?? null,
+    readFormulaAt(sheet, row + 1, column) ?? null,
+    readFormulaAt(sheet, row, column - 1) ?? null,
+    readFormulaAt(sheet, row, column + 1) ?? null,
   ];
   return {
     address,
