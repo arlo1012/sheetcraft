@@ -36,6 +36,54 @@ async function clickTool(selector) {
   await new Promise((resolve) => requestAnimationFrame(resolve));
 }
 
+// Installed only for the refresh in an isolated benchmark profile. Reading
+// request.result can be expensive, so the success listener must not read it.
+function observeWorkbookRead() {
+  const read = IDBObjectStore.prototype.get;
+  const result = Object.getOwnPropertyDescriptor(IDBRequest.prototype, "result").get;
+  const marks = (window.workbookRead = { requests: 0, reads: 0 });
+  IDBObjectStore.prototype.get = function (key) {
+    if (
+      key !== "current" ||
+      this.name !== "workbooks" ||
+      this.transaction.db.name !== "sheetcraft-workbook"
+    )
+      return read.apply(this, arguments);
+    marks.requests++;
+    marks.start = performance.now();
+    const request = read.apply(this, arguments);
+    request.addEventListener("success", () => (marks.success = performance.now()), { once: true });
+    Object.defineProperty(request, "result", {
+      configurable: true,
+      get() {
+        marks.reads++;
+        marks.access = performance.now();
+        const value = result.call(this);
+        marks.end = performance.now();
+        return value;
+      },
+    });
+    return request;
+  };
+}
+
+export function reloadTimings({ requests, reads, start, success, access, end }, ready) {
+  assert.equal(requests, 1, "expected one workbook request");
+  assert.equal(reads, 1, "expected one workbook result read");
+  const times = [start, success, access, end, ready];
+  assert.ok(
+    times.every((t, i) => Number.isFinite(t) && t >= (times[i - 1] ?? 0)),
+    "invalid reload timing",
+  );
+  return {
+    beforeRequestMs: start,
+    requestToSuccessMs: success - start,
+    successToAccessMs: access - success,
+    readResultMs: end - access,
+    afterReadMs: ready - end,
+  };
+}
+
 export async function measureOfficeBatch({
   send,
   evaluate,
@@ -44,6 +92,7 @@ export async function measureOfficeBatch({
   click,
   saved,
   sampleMemory,
+  reloadTiming,
 }) {
   const { rows, workload } = report.fixture;
   const formula = workload === "formula";
@@ -136,9 +185,15 @@ export async function measureOfficeBatch({
   await click(0, 1);
   checkCell(await read(), "A20", "20");
   report.steps.push("Reload and verify filtered rows");
+  if (reloadTiming) {
+    await send("Page.enable");
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${observeWorkbookRead})()` });
+  }
   await send("Page.reload");
   await waitForGrid(read, "saved", true, 120000);
   report.reloadMs = await evaluate("performance.now()");
+  if (reloadTiming)
+    report.reloadTiming = reloadTimings(await evaluate("window.workbookRead"), report.reloadMs);
   await click(1, 1);
   checkCell(await read(), "B20", "Item 20");
   await click(1, 2);

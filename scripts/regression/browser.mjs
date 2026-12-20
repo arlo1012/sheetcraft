@@ -17,6 +17,7 @@ const { values } = parseArgs({
     long: { type: "boolean" },
     batch: { type: "boolean" },
     "process-memory": { type: "boolean" },
+    "reload-timing": { type: "boolean" },
     plugin: { type: "string" },
     clipboard: { type: "boolean" },
     extensions: { type: "boolean" },
@@ -39,6 +40,9 @@ if (
 )
   throw new Error("Expected --benchmark ledger or formula for --batch, without --plugin or --long");
 const processMemory = values["process-memory"];
+const reloadTiming = values["reload-timing"];
+if (reloadTiming && (!values.batch || processMemory))
+  throw new Error("Expected --benchmark and --batch for --reload-timing, without --process-memory");
 if (processMemory && !values.batch)
   throw new Error("Expected --benchmark and --batch for --process-memory");
 if (processMemory && process.platform !== "win32")
@@ -57,13 +61,14 @@ if (
   (!values.benchmark || !/^(off|active|stopped)$/.test(values.plugin))
 )
   throw new Error("Expected --plugin off, active or stopped together with --benchmark");
+const batchFolder = processMemory ? "memory/" : reloadTiming ? "reload/" : "batch/";
 const output = resolve(
   values["out-dir"] ??
     (values.benchmark
       ? "test-results/performance/" +
         (slowdown ? "cpu-" + slowdown + "x/" : "") +
         (values.small ? "small/" : "") +
-        (processMemory ? "memory/" : values.batch ? "batch/" : values.long ? "long/" : "") +
+        (values.batch ? batchFolder : values.long ? "long/" : "") +
         (values.plugin ? values.plugin + "/" : "") +
         values.benchmark
       : "test-results/regression/" + (selected[0] ?? "browser")),
@@ -92,7 +97,7 @@ async function run() {
       report,
       values.plugin,
       outDir,
-      { small: values.small, long: values.long, batch: values.batch },
+      { small: values.small, long: values.long, batch: values.batch, reloadTiming },
     );
   if (values.extensions)
     scenario = (await import("./browser-extensions.mjs")).prepareExtensionTest(outDir);

@@ -74,7 +74,14 @@ export function prepareBenchmark(workload, report, pluginState, outDir, options 
   };
 }
 
-async function runBenchmark(send, url, report, pluginState, release, { long, batch }) {
+async function runBenchmark(
+  send,
+  url,
+  report,
+  pluginState,
+  release,
+  { long, batch, reloadTiming },
+) {
   async function evaluate(expression) {
     const { result, exceptionDetails } = await send("Runtime.evaluate", {
       expression,
@@ -138,7 +145,16 @@ async function runBenchmark(send, url, report, pluginState, release, { long, bat
   };
   const saved = async () => waitForGrid(read, "saved", false, 120_000);
   if (batch)
-    return measureOfficeBatch({ send, evaluate, read, report, click, saved, sampleMemory });
+    return measureOfficeBatch({
+      send,
+      evaluate,
+      read,
+      report,
+      click,
+      saved,
+      sampleMemory,
+      reloadTiming,
+    });
   report.steps.push("Check recalculation and undo");
   await edit("8", "1");
   checkCell(await read(), "A2", report.fixture.workload === "sparse" ? "" : "2");

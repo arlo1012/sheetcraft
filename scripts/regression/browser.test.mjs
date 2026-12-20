@@ -7,8 +7,29 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkCell, exerciseGrid, press, waitForGrid } from "./browser-grid.mjs";
 import { processMemoryPeaks } from "../performance/office-memory.mjs";
+import { reloadTimings } from "../performance/office-batch.mjs";
 
 const idle = { cell: "J2", editing: false, draft: "", input: "" };
+
+test("reload timing keeps the result getter separate and rejects ambiguous samples", () => {
+  const marks = { requests: 1, reads: 1, start: 10, success: 12, access: 12, end: 18 };
+  assert.deepEqual(reloadTimings(marks, 38), {
+    beforeRequestMs: 10,
+    requestToSuccessMs: 2,
+    successToAccessMs: 0,
+    readResultMs: 6,
+    afterReadMs: 20,
+  });
+  for (const patch of [
+    { requests: 2 },
+    { reads: 0 },
+    { reads: 2 },
+    { end: 39 },
+    { success: 9 },
+    { access: NaN },
+  ])
+    assert.throws(() => reloadTimings({ ...marks, ...patch }, 38));
+});
 
 test("browser memory peaks exclude partial process lists and require repeated samples", () => {
   const complete = { requested: 3, measured: 3, privateBytes: 300, workingSetBytes: 410 };
@@ -43,6 +64,9 @@ test("the runner rejects unsafe fixture names and ambiguous browser scenarios", 
     ["--long"],
     ["--batch"],
     ["--process-memory"],
+    ["--reload-timing"],
+    ["--benchmark", "ledger", "--reload-timing"],
+    ["--benchmark", "formula", "--batch", "--reload-timing", "--process-memory"],
     ["--benchmark", "ledger", "--process-memory"],
     ["--benchmark", "sparse", "--batch"],
     ["--benchmark", "formula", "--batch", "--long"],
