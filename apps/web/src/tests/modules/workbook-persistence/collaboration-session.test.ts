@@ -24,12 +24,18 @@ const edit = {
   value: "offline draft",
 } as const;
 
-function fixture(role: "owner" | "writer" | "reader" = "writer") {
+function fixture(
+  role: "owner" | "writer" | "reader" = "writer",
+  confirmUpgrade?: () => Promise<boolean>,
+) {
   const workbook = createWorkbook({ id: credentials.documentId, sheetId: "sheet" });
   const baseline = { id: "baseline", snapshot: serializeWorkbook(workbook) };
   const checkpoint = { baseline, revision: 1, checkpointCursor: 0, actorId: "alice", role };
   const transport = {
-    getSession: vi.fn(async () => ({ actorId: "alice", tenantId: "team" })),
+    getSession: vi.fn<ReturnType<typeof createCollaborationTransport>["getSession"]>(async () => ({
+      actorId: "alice",
+      tenantId: "team",
+    })),
     getSnapshot: vi.fn(
       async (): ReturnType<ReturnType<typeof createCollaborationTransport>["getSnapshot"]> =>
         checkpoint,
@@ -65,6 +71,7 @@ function fixture(role: "owner" | "writer" | "reader" = "writer") {
       makeTransport,
       replicaId: () => key.replicaId,
       syncJournal: synchronize,
+      confirmUpgrade,
       newId: () => `operation-${++id}`,
     }),
   )!;
@@ -79,6 +86,97 @@ function fixture(role: "owner" | "writer" | "reader" = "writer") {
     close: () => scope.stop(),
   };
 }
+
+test("keeps the rendered workbook stable on a presence-only poll", async () => {
+  const { session, close } = fixture();
+  try {
+    expect(await session.connect(credentials)).toBe(true);
+    await vi.waitFor(() => expect(session.remoteStatus.value).toBe("synced"));
+    const book = session.projection.value!.workbook;
+    await session.synchronize();
+    expect(session.projection.value!.workbook).toBe(book);
+  } finally {
+    close();
+  }
+});
+
+test("requires an upgraded service and explicit confirmation before the first range formula", async () => {
+  const change = {
+    kind: "write-reference",
+    sheetId: "sheet",
+    address: { row: 0, column: 1 },
+    source: "=SUM($A$1:A3)",
+  } as const;
+  const old = fixture();
+  try {
+    expect(await old.session.connect(credentials)).toBe(true);
+    expect(await old.session.apply(change)).toBe(false);
+    expect(old.session.issue.value).toBe("old-service");
+    expect((await old.journal.load(key))?.operations).toEqual([]);
+    expect(await old.session.apply(edit)).toBe(true);
+  } finally {
+    old.close();
+  }
+  const approve = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const f = fixture("writer", approve);
+  try {
+    f.transport.getSession.mockResolvedValue({
+      actorId: "alice",
+      tenantId: "team",
+      protocolVersion: 2,
+    });
+    expect(await f.session.connect(credentials)).toBe(true);
+    expect(await f.session.apply(change)).toBe(false);
+    expect((await f.journal.load(key))?.operations).toEqual([]);
+    expect(await f.session.apply(edit)).toBe(true);
+    expect(await f.session.apply(change)).toBe(true);
+    expect(await f.session.apply({ ...change, source: "=AVERAGE(A1:A3)" })).toBe(true);
+    expect(approve).toHaveBeenCalledTimes(2);
+    expect((await f.journal.load(key))?.operations.map((o) => o.protocolVersion)).toEqual([
+      1, 2, 2,
+    ]);
+    f.session.disconnect();
+    f.transport.getSession.mockResolvedValue({ actorId: "alice", tenantId: "team" });
+    expect(await f.session.connect(credentials)).toBe(false);
+    expect(f.session.issue.value).toBe("old-service");
+    expect((await f.journal.load(key))?.operations).toHaveLength(3);
+  } finally {
+    f.close();
+  }
+});
+
+test("protects an outstanding upgrade prompt if access is revoked", async () => {
+  let resolve!: (accepted: boolean) => void;
+  const promise = new Promise<boolean>((done) => {
+    resolve = done;
+  });
+  const approve = vi.fn(() => promise);
+  const f = fixture("writer", approve);
+  try {
+    f.transport.getSession.mockResolvedValue({
+      actorId: "alice",
+      tenantId: "team",
+      protocolVersion: 2,
+    });
+    expect(await f.session.connect(credentials)).toBe(true);
+    await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+    const pending = f.session.apply({
+      kind: "write-reference",
+      sheetId: "sheet",
+      address: { row: 0, column: 2 },
+      source: "=MAX(A1:A3)",
+    });
+    expect(approve).toHaveBeenCalledTimes(1);
+    f.synchronize.mockRejectedValueOnce(new CollaborationTransportError("forbidden", 403));
+    await f.session.synchronize();
+    resolve(true);
+    expect(await pending).toBe(false);
+    expect(f.session.issue.value).toBe("permission");
+    expect((await f.journal.load(key))?.operations).toEqual([]);
+  } finally {
+    f.close();
+  }
+});
 
 test("requires explicit activation and shares only selections from the active collaboration view", async () => {
   const { session, makeTransport, transport, synchronize, close } = fixture();

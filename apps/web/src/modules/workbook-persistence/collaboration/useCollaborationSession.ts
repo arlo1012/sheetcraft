@@ -33,6 +33,8 @@ type Active = {
   abort: AbortController;
   actorId: string;
   tenantId: string;
+  protocolVersion: 1 | 2;
+  upgraded: boolean;
   role: "reader" | "writer" | "owner";
   cursor: number;
   paused: boolean;
@@ -51,6 +53,7 @@ export type CollaborationSessionIssue =
   | "storage"
   | "connection"
   | "local-missing"
+  | "old-service"
   | "invalid-edit";
 
 function hasUnsupportedAssets(workbook: Workbook): boolean {
@@ -86,6 +89,7 @@ export function useCollaborationSession(
     replicaId?: typeof identifyReplica;
     findReplica?: typeof findLocalReplica;
     newId?: () => string;
+    confirmUpgrade?: () => Promise<boolean>;
   } = {},
 ) {
   const journal = dependencies.journal ?? createIndexedDbCollaborationJournal();
@@ -120,7 +124,8 @@ export function useCollaborationSession(
   );
 
   function accept(record: CollaborationJournalState) {
-    if (!state.value || record.revision >= state.value.revision) state.value = record;
+    // A presence poll returns a fresh object even if the journal is unchanged.
+    if (!state.value || record.revision > state.value.revision) state.value = record;
   }
 
   function clearTimer(): void {
@@ -248,6 +253,11 @@ export function useCollaborationSession(
       recoveryKey.value = key;
       const stored = await journal.load(key);
       if (abort.signal.aborted) return false;
+      const protocolVersion = identity.protocolVersion ?? 1;
+      if (protocolVersion === 1 && stored?.operations.some((op) => op.protocolVersion === 2)) {
+        issue.value = "old-service";
+        return false;
+      }
       const checkpoint = draft
         ? await transport.putSnapshot(
             documentId,
@@ -275,6 +285,8 @@ export function useCollaborationSession(
         tenantId: identity.tenantId,
         role: checkpoint.role,
         cursor: checkpoint.checkpointCursor,
+        protocolVersion,
+        upgraded: checkpoint.minimumProtocolVersion === 2,
         paused: previousCheckpoint,
       };
       if (previousCheckpoint) {
@@ -423,6 +435,7 @@ export function useCollaborationSession(
           if (advanced) {
             accept(advanced);
             context.cursor = checkpoint.checkpointCursor;
+            context.upgraded = checkpoint.minimumProtocolVersion === 2;
             context.role = checkpoint.role;
             triggerRef(active);
             remoteStatus.value = "synced";
@@ -476,6 +489,20 @@ export function useCollaborationSession(
         newId(),
         edit,
       );
+      if (operation.protocolVersion > context.protocolVersion) {
+        issue.value = "old-service";
+        return false;
+      }
+      if (
+        operation.protocolVersion === 2 &&
+        !context.upgraded &&
+        !record.operations.some((op) => op.protocolVersion === 2)
+      ) {
+        if (!(await dependencies.confirmUpgrade?.()) || active.value !== context || !canEdit.value)
+          return false;
+        if (record.baseline.id !== state.value?.baseline.id)
+          throw new CollaborationTransportError("checkpoint-required");
+      }
       // Check the proposal before offering it to storage, where a caller error is an invalid record.
       replayCollaboration(record.baseline, [...record.operations, operation]);
       for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -487,14 +514,15 @@ export function useCollaborationSession(
           });
           if (active.value !== context) return false;
           accept(result);
-          if (remoteStatus.value !== "offline") issue.value = undefined;
+          if (remoteStatus.value !== "offline" && remoteStatus.value !== "paused")
+            issue.value = undefined;
           void synchronize();
           return true;
         } catch (error) {
           if (!(error instanceof CollaborationJournalError) || error.code !== "conflict")
             throw error;
           const latest = await journal.load(context.key);
-          if (active.value !== context) return false;
+          if (active.value !== context || !canEdit.value) return false;
           if (!latest || latest.baseline.id !== record.baseline.id)
             throw new CollaborationTransportError("checkpoint-required");
           record = latest;

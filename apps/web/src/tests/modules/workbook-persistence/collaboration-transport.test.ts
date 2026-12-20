@@ -18,6 +18,26 @@ import {
 } from "../../../modules/workbook-persistence/collaborationTransport";
 import { createJournalDatabase } from "./collaboration-journal-fixture";
 
+test("announces the client protocol on all routes and rejects unknown session versions", async () => {
+  const urls: string[] = [];
+  const transport = createCollaborationTransport({
+    baseUrl: "http://127.0.0.1:7358/api/",
+    getToken: () => "temp",
+    fetch: async (resource) => {
+      urls.push(String(resource));
+      return Response.json(
+        urls.length === 1
+          ? { actorId: "a", tenantId: "tenant", protocolVersion: 3 }
+          : { baselineId: "base", role: "reader", operations: [], nextCursor: 2, hasMore: false },
+      );
+    },
+  });
+  await expect(transport.getSession()).rejects.toMatchObject({ code: "unsupported-version" });
+  await transport.pull("a", "base", 2);
+  expect(urls.map((text) => new URL(text).searchParams.get("protocolVersion"))).toEqual(["2", "2"]);
+  expect(new URL(urls[1]!).searchParams.get("after")).toBe("2");
+});
+
 test("two Web replicas recover a lost submission response over the local service and retain edits on revoked permission", async () => {
   const serverPath = new URL(
     "../../../../../../tools/collaboration-server/server.mjs",
@@ -80,7 +100,11 @@ test("two Web replicas recover a lost submission response over the local service
       id: "base-1",
       snapshot: serializeWorkbook(createWorkbook({ id: documentId, sheetId })),
     };
-    expect(await bob.getSession()).toEqual({ actorId: "bob", tenantId: "tenant" });
+    expect(await bob.getSession()).toEqual({
+      actorId: "bob",
+      tenantId: "tenant",
+      protocolVersion: 2,
+    });
     const { baseline } = await alice.putSnapshot(documentId, {
       baseline: source,
       expectedRevision: null,
@@ -184,6 +208,34 @@ test("two Web replicas recover a lost submission response over the local service
     ).rejects.toMatchObject({ status: 403, code: "forbidden", retryable: false });
     expect(await right.load(bobKey)).toEqual(retained);
     expect(retained.pendingOperationIds).toEqual(["reader-draft", "offline-later"]);
+    const aggregate = createCollaborationOperation(
+      compacted.baseline,
+      [],
+      { actorId: "alice", replicaId: "left" },
+      "total",
+      { kind: "write-reference", sheetId, address: { row: 0, column: 1 }, source: "=SUM(A1:A2)" },
+    );
+    await left.save(aliceKey, {
+      baseline: compacted.baseline,
+      expectedRevision: compacted.revision,
+      operations: [aggregate],
+    });
+    const synced = await syncCollaborationJournal({
+      key: aliceKey,
+      journal: left,
+      transport: alice,
+      cursor: checkpoint.checkpointCursor,
+    });
+    expect(synced.state.pendingOperationIds).toEqual([]);
+    expect((await alice.getSnapshot(documentId)).minimumProtocolVersion).toBe(2);
+    expect(
+      (await alice.pull(documentId, compacted.baseline.id, checkpoint.checkpointCursor)).operations,
+    ).toEqual([aggregate]);
+    const legacy = await fetch(`${baseUrl}/v1/documents/doc/snapshot`, {
+      headers: { authorization: "Bearer owner-local-test" },
+    });
+    expect(legacy.status).toBe(409);
+    expect(await legacy.json()).toMatchObject({ code: "unsupported-version" });
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

@@ -448,7 +448,11 @@ selectCell(selected.value);
           <Button
             v-if="editable"
             variant="text"
-            :disabled="saving || hasDraft"
+            :disabled="
+              saving ||
+              hasDraft ||
+              (candidate.value.kind === 'aggregate' && candidate.target.sheetId !== sheetId)
+            "
             @click="
               applyEdit({
                 kind: 'restore-write',

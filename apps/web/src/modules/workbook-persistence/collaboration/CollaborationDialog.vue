@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { Button } from "tdesign-vue-next/es/button";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Input } from "tdesign-vue-next/es/input";
@@ -23,7 +23,18 @@ const localLookup = ref<{
   documentId: string;
   identities: LocalReplicaIdentity[];
 }>();
-const session = useCollaborationSession();
+const upgrade = shallowRef<(accept: boolean) => void>();
+function resolveUpgrade(accept: boolean) {
+  upgrade.value?.(accept);
+  upgrade.value = undefined;
+}
+const session = useCollaborationSession({
+  confirmUpgrade: () =>
+    new Promise<boolean>((resolve) => {
+      upgrade.value = resolve;
+    }),
+});
+onScopeDispose(() => resolveUpgrade(false));
 const {
   active,
   recovered,
@@ -85,6 +96,7 @@ async function recover(identity: LocalReplicaIdentity): Promise<void> {
 }
 
 function disconnect(): void {
+  resolveUpgrade(false);
   session.disconnect();
   token.value = "";
   downloadFailed.value = false;
@@ -132,7 +144,7 @@ watch(
     :header="messages.title"
     :footer="false"
     :close-on-overlay-click="false"
-    :close-on-esc-keydown="true"
+    :close-on-esc-keydown="!upgrade"
     width="min(880px, calc(100vw - 32px))"
     placement="center"
     @close="close"
@@ -287,6 +299,19 @@ watch(
         <Button variant="text" @click="download">{{ messages.recover }}</Button>
       </div>
     </div>
+  </Dialog>
+  <Dialog
+    v-if="upgrade"
+    visible
+    :header="messages.upgrade"
+    :confirm-btn="messages.upgradeAction"
+    :cancel-btn="messages.cancel"
+    :close-on-overlay-click="false"
+    @confirm="resolveUpgrade(true)"
+    @close="resolveUpgrade(false)"
+    @cancel="resolveUpgrade(false)"
+  >
+    {{ messages.upgradeDetail }}
   </Dialog>
 </template>
 

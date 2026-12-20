@@ -11,7 +11,7 @@ const en = {
   close: "Close",
   disconnect: "Disconnect",
   limits:
-    "The current local workbook and its history stay separate. Sharing sends a copy to the configured service. Workbooks with pictures or attachments cannot be shared. This editor supports cell values, single-cell references, row edits and replies to existing comments.",
+    "The current local workbook and its history stay separate. Sharing sends a copy to the configured service. Workbooks with pictures or attachments cannot be shared. Edit values, single-cell references, rows and comment replies. Updated services also support SUM, AVERAGE, MIN and MAX over a range on the same sheet.",
   tokenNote:
     "The token stays in memory until you disconnect. Your selected cell is visible to members of the shared workbook while connected.",
   connecting: "Connecting…",
@@ -45,11 +45,18 @@ const en = {
   permission: "The service denied access. Your local copy is still available.",
   checkpoint: "The service has a different checkpoint. Your local copy is available for recovery.",
   quota: "Storage is full. The last saved local copy is intact.",
+  "old-service":
+    "The service needs an upgrade for range formulas. Your local changes have been kept.",
+  upgrade: "Upgrade this shared copy?",
+  upgradeAction: "Upgrade and save",
+  cancel: "Cancel",
+  upgradeDetail:
+    "Saving the first range formula upgrades this copy for everyone when it syncs. Older clients will lose access, even after undo. Have all members update first.",
   version: "This data uses an unsupported version. Download the original record to recover it.",
   storage: "Local storage could not complete the operation. Your saved copy is unchanged.",
   connection: "Could not complete the request to the configured service.",
   "invalid-edit":
-    "This edit cannot be saved. Single-cell A1 references and existing comment threads are supported.",
+    "Could not save this edit. Use a single A1 reference or a supported formula such as =SUM(A1:A5).",
   sheet: "Worksheet",
   cell: "Cell address",
   go: "Go to cell",
@@ -105,7 +112,7 @@ const zh: typeof en = {
   close: "关闭",
   disconnect: "断开连接",
   limits:
-    "当前本地工作簿和历史独立保存。共享会把副本发送至所填服务。含图片或附件的工作簿无法共享。此编辑器支持单元格值、单个单元格引用、行编辑和回复现有批注。",
+    "当前本地工作簿和历史独立保存。共享会把副本发送至所填服务。含图片或附件的工作簿无法共享。可编辑值、单格引用和行，回复已有批注。新版服务还支持同表矩形区域的 SUM、AVERAGE、MIN 和 MAX。",
   tokenNote: "令牌只保存在内存中，断开连接后清除。连接时，共享工作簿成员可以看到你选中的单元格。",
   connecting: "正在连接…",
   idle: "等待同步",
@@ -137,10 +144,16 @@ const zh: typeof en = {
   permission: "服务拒绝访问。本地副本仍可使用。",
   checkpoint: "服务使用了不同的检查点。可以下载本地副本来恢复。",
   quota: "本地存储空间不足，上次保存的副本保持完整。",
+  "old-service": "此服务尚不支持区域公式，请先升级服务。已保存的本地修改仍保留。",
+  upgrade: "升级这份协作副本？",
+  upgradeAction: "升级并保存",
+  cancel: "取消",
+  upgradeDetail:
+    "首次保存区域公式后，副本将在同步时升级。旧版客户端将无法打开这份副本，撤销公式也不会降级。请确认所有成员都已更新客户端。",
   version: "此数据使用不支持的版本，可以下载原始记录来恢复。",
   storage: "本地存储未完成操作，已保存的副本保持完整。",
   connection: "未能完成对所填服务的请求。",
-  "invalid-edit": "无法保存此次编辑。可以输入单个 A1 引用，或回复现有批注。",
+  "invalid-edit": "无法保存此次编辑。请检查引用或批注。支持单格引用和 =SUM(A1:A5) 等同表区域公式。",
   sheet: "工作表",
   cell: "单元格地址",
   go: "跳转到单元格",

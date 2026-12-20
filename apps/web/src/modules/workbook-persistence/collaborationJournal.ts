@@ -1,5 +1,5 @@
 import {
-  COLLABORATION_PROTOCOL_VERSION,
+  isCollaborationProtocolVersion,
   replayCollaboration,
   type CollaborationBaseline,
   type CollaborationOperation,
@@ -114,7 +114,7 @@ function project(
     throw new CollaborationJournalError("invalid-record");
   if (
     operations.some(
-      (operation) => !operation || operation.protocolVersion !== COLLABORATION_PROTOCOL_VERSION,
+      (operation) => !operation || !isCollaborationProtocolVersion(operation.protocolVersion),
     )
   ) {
     throw new CollaborationJournalError("unsupported-version");

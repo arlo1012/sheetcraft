@@ -1,15 +1,25 @@
-import type { CollaborationBaseline, CollaborationOperation } from "@sheetcraft/core/collaboration";
+import {
+  COLLABORATION_PROTOCOL_VERSION,
+  isCollaborationProtocolVersion,
+  type CollaborationBaseline,
+  type CollaborationOperation,
+} from "@sheetcraft/core/collaboration";
 import {
   type CollaborationJournalKey,
   type CollaborationJournalState,
   type createIndexedDbCollaborationJournal,
 } from "./collaborationJournal";
 
-type Session = Readonly<{ actorId: string; tenantId: string }>;
+type Session = Readonly<{
+  actorId: string;
+  tenantId: string;
+  protocolVersion?: CollaborationOperation["protocolVersion"];
+}>;
 type Role = "reader" | "writer" | "owner";
 type Checkpoint = Readonly<{
   baseline: CollaborationBaseline;
   checkpointCursor: number;
+  minimumProtocolVersion?: CollaborationOperation["protocolVersion"];
   revision: number;
   actorId: string;
   role: Role;
@@ -209,6 +219,7 @@ export function createCollaborationTransport(
     const [pathname, query] = path.split("?", 2);
     url.pathname = base.pathname.replace(/\/$/, "") + pathname;
     url.search = query ?? "";
+    url.searchParams.set("protocolVersion", String(COLLABORATION_PROTOCOL_VERSION));
     let response: Response;
     try {
       response = await requestFetch(url, {
@@ -249,6 +260,11 @@ export function createCollaborationTransport(
   ) => `/v1/documents/${encodeURIComponent(documentId)}/${resource}`;
 
   function checkpoint(value: Record<string, unknown>): Checkpoint {
+    if (
+      value.minimumProtocolVersion !== undefined &&
+      !isCollaborationProtocolVersion(value.minimumProtocolVersion)
+    )
+      throw new CollaborationTransportError("unsupported-version");
     const baseline = recordOf(value.baseline);
     if (
       !isId(baseline.id) ||
@@ -279,7 +295,10 @@ export function createCollaborationTransport(
       const value = await request("/v1/session", "GET", signal);
       if (!isId(value.actorId) || !isId(value.tenantId))
         throw new CollaborationTransportError("invalid-response");
-      return { actorId: value.actorId, tenantId: value.tenantId };
+      const protocolVersion = value.protocolVersion === undefined ? 1 : value.protocolVersion;
+      if (!isCollaborationProtocolVersion(protocolVersion))
+        throw new CollaborationTransportError("unsupported-version");
+      return { actorId: value.actorId, tenantId: value.tenantId, protocolVersion };
     },
 
     async getSnapshot(documentId: string, signal?: AbortSignal): Promise<Checkpoint> {
