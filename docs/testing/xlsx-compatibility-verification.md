@@ -1,6 +1,6 @@
 # XLSX 原生样本与自动化验收
 
-记录日期为 2026-12-19 UTC。原生样本使用 Windows 上的 WPS Spreadsheets 12.1.0.29690，COM 返回版本 12.0。本机的 Excel.Application 和 Ket.Application 均启动 WPS 的 et.exe。桌面 Microsoft Excel 尚未实测。样本均使用合成数据，在独立隐藏实例中创建，打开样本副本时禁用自动化宏。
+首轮记录日期为 2026-12-19 UTC。原生样本使用 Windows 上的 WPS Spreadsheets 12.1.0.29690，COM 返回版本 12.0。本机的 Excel.Application 和 Ket.Application 均启动 WPS 的 et.exe。桌面 Microsoft Excel 尚未实测。样本均使用合成数据，在独立隐藏实例中创建，打开样本副本时禁用自动化宏。
 
 2026-12-20 UTC 在 `ad986026` 和 `2242b27f` 上分别执行[完整本地回归](README.md)。两次均覆盖 XLSX 包的 157 个测试文件，各有 2,580 项通过、2 项按条件跳过。另在 `09d6e9a7` 上复跑公开接口兼容性探针，11 项通过。原生 WPS 记录沿用上面的实测日期。
 
@@ -63,6 +63,25 @@ WPS 源文件的 `formula1` 没有前导等号。Web 曾把未经转换的内容
 | =SEQUENCE(3)                 | 1、2、3                                                          |
 
 [公式回归](../../packages/xlsx-io/src/tests/native/formula-compatibility.test.ts)及[公开接口探针](../../tools/compatibility-lab/tests/synthetic-xlsx.test.ts)检查源、结果和位置告警。外部引用以合成公式文本验证，保留源并省略计算缓存。带外部关联的包仍走原有阻断。外部工作簿的实时计算与目标程序重连不在本次验证范围。
+
+### 第二轮 P0 · 清除外部筛选与重算
+
+2026-12-20 UTC 用 WPS 12.1.0.29690 新建四份样本。保留原件，分别用 `dc6b42d6` 和 `5e83077e` 读入、导出、再次导入。再用 Core 命令清除条件，另存一份。WPS 只读打开各版副本，重算并检查行号和合计。普通区域在工作表上执行“显示全部”，结构化表在对应表的 AutoFilter 上执行。
+
+工作表 Sales 的 A1、B1 是 Rank、Revenue。A2:A4 依次为 1、2、公式 `=100`，B2:B4 为 10、20、30。A1:B4 按 A 列保留前一名。原件的第 2、3 行有 `hidden="1"`，普通区域写入 `sheetPr@filterMode="1"`。结构化表的条件写在 `xl/tables/table1.xml`，工作表无该标记。两种条件都是 `top10 val="1" filterVal="100"`。
+
+| 样本                                           | 旧副本的问题                                  | 修复后在 WPS 打开副本的结果                                                  |
+| ---------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------- |
+| 普通区域前一名                                 | 清除后第 2、3 行仍隐藏                        | 筛选时仅显示第 4 行数据。清除后 3 行全部显示                                 |
+| 结构化表前一名                                 | 清除表内条件后第 2、3 行仍隐藏                | 只保留表内筛选，清除后 3 行全部显示                                          |
+| 前两名，另手动隐藏第 3、6 行                   | 清除后第 2、3、6 行仍隐藏                     | Sheetcraft 清除后只隐藏第 3、6 行。WPS 对原件执行“显示全部”只保留第 6 行隐藏 |
+| A2:A4 分别为三个月前、三个月后和当天，选“本月” | 不支持的 `thisMonth` 被写成空列表，3 行全隐藏 | 第 4 行仍显示，另两行保留为静态隐藏。提示筛选丢失，后续月份不会自动更新      |
+
+**公式边界。** 普通区域和表格保留前一名时，`SUBTOTAL(9,B2:B3)` 为 0，`SUBTOTAL(9,B2:B4)` 为 30，`SUM(B2:B3)` 为 30。WPS 重开与 Core 冷读、先读 A4 后再算均一致。清除后分别为 30、60、30。`AGGREGATE(9,1,B2:B3)` 在筛选和清除后也分别为 0 和 30。把选项改为 0 时，WPS 筛选后为 30，Core 为 0。覆盖 B2:B4 时两边分别为 60 和 30。暂保留原有计算规则，等待桌面 Excel 同文件对照。微软区分隐藏行选项的说明见 [AGGREGATE 函数](https://support.microsoft.com/en-us/excel/functions/aggregate-function)和 [SUBTOTAL 函数](https://support.microsoft.com/en-us/excel/functions/subtotal-function)。
+
+有手动隐藏或条件降级时，还要单独核对合计。前两名另藏第 3 行的样本在 WPS 中 `SUBTOTAL(9,B2:B3)` 为 0，Core 为 20。“本月”降级为静态隐藏后，WPS 对 B2:B4 的同类合计从 30 变为 60。行号相同不能保证公式结果相同。
+
+**实现和回退。** `5e3cf9d3` 区分不支持的条件和真正空选。后者仍保留 `<filters></filters>`。见[条件解析回归](../../packages/xlsx-io/src/tests/data-tools-metadata.test.ts)和[表内条件回归](../../packages/xlsx-io/src/tests/native/table-filter-ownership.test.ts)。`5e83077e` 优先读取明确的隐藏来源。仅在缺少来源时，才用[现有筛选算法](../../packages/xlsx-io/src/native/filter-visibility.ts)核对保存时的标量和公式缓存。不会为推断执行公式，也不会将缓存作为当前计算结果。合并筛选、颜色条件、来源不明的空选、缺缓存、存在反例或单表筛选列累计检查量超过 100 万格时，保留原隐藏行。不把稀疏区间展开为整张表。手动隐藏和筛选恰好重合的外部行无法可靠分离，导入提示需复核。见[外部筛选回归](../../packages/xlsx-io/src/tests/native/external-filter-visibility.test.ts)。
 
 ### 第二轮 P0 · 模拟运算表和固定范围数组
 
