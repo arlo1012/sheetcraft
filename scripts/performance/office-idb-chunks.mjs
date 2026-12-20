@@ -15,6 +15,7 @@ const args = parseArgs({
     repeats: { type: "string", default: "1" },
     report: { type: "string" },
     small: { type: "boolean", default: false },
+    partial: { type: "boolean", default: false },
   },
 }).values;
 assert.match(args.repeats, /^[12]$/u, "Run one or two repeats only");
@@ -43,7 +44,7 @@ const tempRoot = realpathSync(tmpdir());
 const workspace = mkdtempSync(join(tempRoot, "sheetcraft-idb-chunks-"));
 const report = {
   workload: description,
-  suite: args.small ? "faults" : "performance",
+  suite: args.small ? "faults" : args.partial ? "partial-comparison" : "performance",
   node: process.version,
   cpu: cpus()[0]?.model,
   results: [],
@@ -160,12 +161,16 @@ async function runPerformance(open) {
   const restored = await reopened.evaluate(
     `storageProbe.reopen(${JSON.stringify(saved.checkpoint)}, undefined, true)`,
   );
+  const previous = saved.updates.at(-1);
+  const archived = await reopened.evaluate(
+    `storageProbe.reopen(${JSON.stringify(previous)}, ${previous.revision})`,
+  );
   restored.openPageMs = openPageMs;
-  for (const { heap } of [saved.full, ...saved.updates, saved.checkpoint, restored]) {
+  for (const { heap } of [saved.full, ...saved.updates, saved.checkpoint, restored, archived]) {
     assert.ok(heap.peakSampledBytes > 0, "The browser did not report its JavaScript heap.");
     assert.ok(heap.peakSampledBytes >= Math.max(...Object.values(heap.sampled)));
   }
-  return { ...saved, restored };
+  return { ...saved, restored, archived };
 }
 
 let server;
@@ -207,8 +212,13 @@ try {
   await server.listen();
   const { port } = server.httpServer.address();
   const origin = `http://127.0.0.1:${port}`;
+  const preferredOrder = args.small
+    ? ["object", "string", "chunks", "partial"]
+    : args.partial
+      ? ["chunks", "partial"]
+      : ["object", "string", "chunks"];
   for (let repeat = 1; repeat <= Number(args.repeats); repeat += 1) {
-    const modes = repeat === 1 ? ["object", "string", "chunks"] : ["chunks", "string", "object"];
+    const modes = repeat === 1 ? preferredOrder : [...preferredOrder].reverse();
     for (const mode of modes) {
       checkMemory();
       if (!args.small) {
@@ -231,6 +241,11 @@ try {
       new Set(samples.map(finalDigest)).size,
       1,
       "Storage arms recovered different workbooks",
+    );
+    assert.equal(
+      new Set(samples.map(({ archived }) => archived.snapshot.digest)).size,
+      1,
+      "Storage arms recovered different history snapshots",
     );
     if (args.small) {
       for (const name of Object.keys(samples[0].samples)) {

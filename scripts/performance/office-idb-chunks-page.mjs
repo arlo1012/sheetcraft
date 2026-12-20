@@ -7,8 +7,12 @@ import {
   createSetCellContentCommand,
 } from "@sheetcraft/core/commands";
 import { createWorkbookCalculationSession } from "@sheetcraft/core/formula";
-import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/serialization";
-import { getCellContent, getCellValue } from "@sheetcraft/core/workbook";
+import {
+  CURRENT_SNAPSHOT_VERSION,
+  deserializeWorkbook,
+  serializeWorkbook,
+} from "@sheetcraft/core/serialization";
+import { getCell, getCellValue, normalizeCellContent } from "@sheetcraft/core/workbook";
 import { createIndexedDbWorkbookStore } from "/src/modules/workbook-persistence/indexedDbWorkbookStore.ts";
 import {
   openPrototype,
@@ -18,12 +22,15 @@ import {
 } from "./office-idb-chunks-store.mjs";
 
 const mode = new URL(location.href).searchParams.get("mode");
-check(["object", "string", "chunks"].includes(mode), "Unknown storage probe mode");
+check(["object", "string", "chunks", "partial"].includes(mode), "Unknown storage probe mode");
 const raw = mode === "object" ? createIndexedDbWorkbookStore() : undefined;
 const prototype = raw ? undefined : await openPrototype(mode);
 const noop = () => {};
 let workbook;
 let revision;
+let draftGeneration = 0;
+let draftMatchesCommitted = false;
+let pendingHint;
 
 const address = (row = 0, column = 0) => ({ row, column });
 const literal = (value) => ({ kind: "literal", value });
@@ -34,19 +41,53 @@ const change = (sheetId, row, column, content) => ({
 });
 
 function apply(command) {
-  check(applyWorkbookCommandDetailed(workbook, command), `Expected a change from ${command.type}`);
+  draftGeneration++;
+  draftMatchesCommitted = false;
+  pendingHint = undefined;
+  const applied = applyWorkbookCommandDetailed(workbook, command);
+  check(applied, `Expected a change from ${command.type}`);
+  return applied.mutation;
 }
 
-function edit(value, sheetId = "data", cell = address()) {
+function plainInteger(cell) {
+  return (
+    cell?.content?.kind === "literal" &&
+    Object.keys(cell).length === 1 &&
+    Number.isSafeInteger(cell.content.value) &&
+    !Object.is(cell.content.value, -0)
+  );
+}
+
+function edit(value, sheetId = "data", target = address()) {
   const sheet = workbook.sheets.get(sheetId);
-  // Only the probe's controlled literal edit may use this hint. A table can extend,
-  // rename a header or rewrite references even for a single-cell command.
-  const hint =
-    !sheet.tables?.length && getCellContent(sheet, cell)?.kind === "literal"
-      ? { sheetId, address: cell }
-      : undefined;
-  apply(createSetCellContentCommand(sheetId, cell, literal(value)));
-  return hint;
+  const fromCommitted = draftMatchesCommitted;
+  const previous = getCell(sheet, target);
+  const mutation = apply(createSetCellContentCommand(sheetId, target, literal(value)));
+  const next = getCell(sheet, target);
+  const cells = mutation.changedContentCells;
+  // A proof for these fixture commands only. Table and merge edits can affect
+  // other cells or metadata even when their command lists just one address.
+  if (
+    fromCommitted &&
+    !sheet.tables?.length &&
+    !sheet.mergedCells.length &&
+    plainInteger(previous) &&
+    plainInteger(next) &&
+    mutation.layoutStable &&
+    mutation.calculationInvalidation === "cells" &&
+    cells?.length === 1 &&
+    cells[0].sheetId === sheetId &&
+    cells[0].address.row === target.row &&
+    cells[0].address.column === target.column
+  ) {
+    pendingHint = {
+      sheetId,
+      address: target,
+      before: normalizeCellContent(previous.content),
+      after: normalizeCellContent(next.content),
+    };
+  }
+  return pendingHint;
 }
 
 async function withLegacyDatabase(operation) {
@@ -170,6 +211,11 @@ async function digest(snapshot) {
 }
 
 async function save({ hint, fault, compare = false } = {}) {
+  const generation = draftGeneration;
+  const provenHint = hint === pendingHint ? hint : undefined;
+  pendingHint = undefined;
+  draftMatchesCommitted = false;
+  const partial = mode === "partial" && provenHint !== undefined;
   const heap = sampleHeap();
   const stats = {
     locateMs: 0,
@@ -180,29 +226,31 @@ async function save({ hint, fault, compare = false } = {}) {
     ...(prototype && { writtenBlocks: 0, writtenBytes: 0, deletedBlocks: 0 }),
   };
   const start = performance.now();
-  const snapshot = serializeWorkbook(workbook);
+  const snapshot = partial ? undefined : serializeWorkbook(workbook);
   const serialized = performance.now();
-  heap.mark("serialized");
-  const receipt = await write(snapshot, hint, fault, heap.mark, stats);
+  if (!partial) heap.mark("serialized");
+  const receipt = await write(snapshot, provenHint, fault, heap.mark, stats);
   const done = performance.now();
   heap.mark("committed");
   revision = receipt.revision;
+  draftMatchesCommitted = draftGeneration === generation;
   const sample = {
     revision,
-    serializeMs: serialized - start,
+    serializeMs: partial ? 0 : serialized - start,
     storeMs: done - serialized,
     totalMs: done - start,
     ...stats,
     heap: heap.result(),
   };
   if (compare) {
+    const canonical = snapshot ?? serializeWorkbook(workbook);
     const current = await read();
     check(
       current.revision === revision &&
-        JSON.stringify(current.snapshot) === JSON.stringify(snapshot),
+        JSON.stringify(current.snapshot) === JSON.stringify(canonical),
       "Stored workbook differs from the canonical snapshot",
     );
-    sample.snapshot = await digest(snapshot);
+    sample.snapshot = await digest(canonical);
   }
   return sample;
 }
@@ -229,6 +277,9 @@ async function ageHistory(age) {
 
 async function loadFixture() {
   workbook = deserializeWorkbook(await (await fetch("/office-idb-fixture.json")).json());
+  draftGeneration++;
+  draftMatchesCommitted = false;
+  pendingHint = undefined;
 }
 
 async function loadCurrent() {
@@ -236,6 +287,9 @@ async function loadCurrent() {
   check(record, "Missing current workbook");
   workbook = deserializeWorkbook(record.snapshot);
   revision = record.revision;
+  draftGeneration++;
+  draftMatchesCommitted = record.snapshot.version === CURRENT_SNAPSHOT_VERSION;
+  pendingHint = undefined;
   return revision;
 }
 
@@ -290,9 +344,17 @@ async function runLarge() {
   const updates = [];
   for (const value of [10, 11, 12]) updates.push(await save({ hint: edit(value) }));
   const usageAfterRegular = await localUsage();
+  updates.at(-1).snapshot = await digest(serializeWorkbook(workbook));
   await ageHistory(360_000);
   const checkpoint = await save({ hint: edit(13) });
   checkpoint.snapshot = await digest(serializeWorkbook(workbook));
+  if (mode === "partial") {
+    for (const sample of [...updates, checkpoint])
+      check(
+        sample.strategy === "patch" && sample.writtenBlocks === 1 && sample.serializeMs === 0,
+        "Large trace unexpectedly serialized the whole workbook",
+      );
+  }
   await expectFailure("cancel");
   revision -= 1;
   await expectFailure("stale");
@@ -329,6 +391,16 @@ async function runSmall() {
     (await read(noop, samples.paste.revision))?.revision === samples.paste.revision,
     "Checkpoint missing",
   );
+  apply(
+    createBatchSetCellContentsCommand([
+      { ...change("data", 0, 2, literal(80)), style: { bold: true } },
+    ]),
+  );
+  samples.addStyle = await save({ compare: true });
+  samples.styledCell = await save({ compare: true, hint: edit(81, "data", address(0, 2)) });
+  samples.textCell = await save({ compare: true, hint: edit("文本更新", scratch, address(0, 8)) });
+  edit(8);
+  samples.twoCells = await save({ compare: true, hint: edit(7, scratch, address(2000)) });
   apply(createSetCellContentCommand(scratch, address(0, 8), null));
   samples.clearBlock = await save({ compare: true });
   apply(createInsertSheetAxisCommand("data", "row", 1999, 1));
@@ -337,7 +409,7 @@ async function runSmall() {
   check(
     createWorkbookCalculationSession(reopened)
       .getEvaluator("data")
-      .getComputedValue(address(2001, 8)) === 10,
+      .getComputedValue(address(2001, 8)) === 11,
     "Incorrect cross-block formula after row insertion",
   );
   apply(createSetCellContentCommand("data", address(2001, 8), null));
@@ -346,11 +418,25 @@ async function runSmall() {
   if (prototype) {
     const inventory = await prototype.inventory();
     check(inventory.history.includes(samples.paste.revision), "Missing retained checkpoint");
-    if (mode === "chunks") {
+    if (mode === "chunks" || mode === "partial") {
       check(
-        samples.checkpoint.strategy === "address" && samples.checkpoint.writtenBlocks === 1,
+        samples.checkpoint.strategy === (mode === "partial" ? "patch" : "address") &&
+          samples.checkpoint.writtenBlocks === 1,
         "Incremental edit did not isolate one block",
       );
+      for (const name of [
+        "addStyle",
+        "styledCell",
+        "textCell",
+        "twoCells",
+        "clearBlock",
+        "insertRow",
+        "deleteSheet",
+      ])
+        check(
+          samples[name].strategy === "all" && samples[name].serializeMs > 0,
+          `${name} did not use a full snapshot`,
+        );
       check(
         samples.clearBlock.liveBlocks === samples.checkpoint.liveBlocks - 1,
         "Cleared block remains current",
