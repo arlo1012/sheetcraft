@@ -154,6 +154,9 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     | "unsupported-picture-frame"
     | "unsupported-shape-frame"
     | undefined;
+  // A failed recovery operation can change the displayed error without making
+  // the placeholder workbook safe to save over the original.
+  let unreadableRecovery: "invalid-record" | "invalid-snapshot" | undefined;
   let expectedRevision: number | undefined;
   let localDocument: { workbook: Workbook; metadata: WorkbookLocalMetadata } | undefined;
   let saveRequest: SaveRequest | undefined;
@@ -318,18 +321,16 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       }
       if (record === undefined) {
         knownUnsupportedPictureRecovery = undefined;
+        unreadableRecovery = undefined;
         expectedRevision = undefined;
         savedAt.value = undefined;
         error.value = undefined;
         automaticSavingBlocked = false;
         return "empty";
       }
-      if (!isPersistedWorkbook(record)) {
-        expectedRevision = undefined;
-        blockAutomaticSaving("invalid-record");
-        return "failed";
-      }
+      if (!isPersistedWorkbook(record)) throw new WorkbookStoreError("invalid-record");
       expectedRevision = record.revision;
+      unreadableRecovery = "invalid-snapshot";
       const workbook = readSupportedWorkbook(record);
       knownUnsupportedPictureRecovery = undefined;
       acceptStoredWorkbook(workbook, record, record.localMetadata);
@@ -338,10 +339,12 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       if (disposed) {
         return "failed";
       }
-      if (cause instanceof WorkbookStoreError && cause.code === "invalid-record") {
-        expectedRevision = undefined;
-      }
-      blockAutomaticSaving(toPersistenceError(cause, "unavailable"));
+      const reason = toPersistenceError(cause, "unavailable");
+      if (reason === "invalid-record") expectedRevision = undefined;
+      if (reason === "invalid-record" || reason === "invalid-snapshot") unreadableRecovery = reason;
+      blockAutomaticSaving(
+        reason === "unavailable" || reason === "quota" ? (unreadableRecovery ?? reason) : reason,
+      );
       return "failed";
     }
   }
@@ -375,6 +378,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     }
     if (
       knownUnsupportedPictureRecovery ||
+      unreadableRecovery ||
       error.value === "conflict" ||
       error.value === "invalid-record" ||
       error.value === "invalid-snapshot" ||
@@ -429,6 +433,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     metadata?: WorkbookLocalMetadata,
   ): void {
     replaceFromPersistence(workbook);
+    unreadableRecovery = undefined;
     const localMetadata = readWorkbookLocalMetadata(metadata);
     localDocument = localMetadata
       ? { workbook: options.getWorkbook(), metadata: localMetadata }
@@ -545,7 +550,9 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
           receipt = await persistReplacement(
             snapshot,
             metadata,
-            error.value === "invalid-record" ? "discard-invalid" : undefined,
+            unreadableRecovery === "invalid-record" || error.value === "invalid-record"
+              ? "discard-invalid"
+              : undefined,
           );
         } catch (cause) {
           if (!disposed && isWorkbookStoreConflict(cause)) {

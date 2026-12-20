@@ -1,10 +1,71 @@
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { afterEach, expect, test, vi } from "vitest";
 import { createIndexedDbWorkbookStore } from "../../../../modules/workbook-persistence/indexedDbWorkbookStore";
+import { WorkbookStoreError } from "../../../../modules/workbook-persistence/workbookStore";
 import { installDatabase } from "../indexedDbWorkbookStore/fixture";
 import { createWorkbookWithValue, mountPersistence } from "./fixture";
 
 afterEach(() => vi.unstubAllGlobals());
+
+test.each(["reload", "reset"] as const)(
+  "a failed %s cannot let a leave save overwrite an unreadable local copy",
+  async (mode) => {
+    const { rows, commit } = installDatabase();
+    const receipt = { revision: 7, savedAt: Date.now() };
+    const snapshot = { version: 999, retained: "original" };
+    rows.set("current", { ...receipt, snapshot });
+    rows.set("current:meta", { ...receipt, historyCheckedAt: receipt.savedAt });
+    const store = createIndexedDbWorkbookStore();
+    const f = mountPersistence({ store });
+    try {
+      await f.persistence.ready;
+      expect(f.persistence.error.value).toBe("invalid-snapshot");
+      if (mode === "reload") {
+        vi.spyOn(store, "load").mockRejectedValueOnce(new WorkbookStoreError("unavailable"));
+        expect(await f.persistence.reload()).toBe(false);
+      } else {
+        commit.mockReturnValueOnce(new DOMException("Full", "QuotaExceededError"));
+        expect(await f.persistence.resetDocument()).toBe(false);
+      }
+      expect(f.persistence.dirty.value).toBe(false);
+      expect(await f.persistence.saveNow()).toBe(false);
+      if (mode === "reload") expect(f.persistence.error.value).toBe("invalid-snapshot");
+      f.edit("draft");
+      expect(await f.persistence.saveNow()).toBe(false);
+      expect(await f.persistence.readRecoverySnapshot()).toEqual(snapshot);
+      expect(await store.history!.list()).toEqual([]);
+      expect(await f.persistence.resetDocument()).toBe(true);
+      const [backup] = await store.history!.list();
+      expect((await store.history!.read(backup!.id))?.snapshot).toEqual(snapshot);
+      f.edit("safe to save");
+      expect(await f.persistence.saveNow()).toBe(true);
+    } finally {
+      f.wrapper.unmount();
+    }
+  },
+);
+
+test("a failed reset keeps a malformed record protected until confirmed import", async () => {
+  const { rows, commit } = installDatabase();
+  rows.set("current", { snapshot: "damaged" });
+  const store = createIndexedDbWorkbookStore();
+  const f = mountPersistence({ store });
+  try {
+    await f.persistence.ready;
+    expect(f.persistence.error.value).toBe("invalid-record");
+    commit.mockReturnValueOnce(new DOMException("Full", "QuotaExceededError"));
+    expect(await f.persistence.resetDocument()).toBe(false);
+    expect(f.persistence.error.value).toBe("quota");
+    expect(await f.persistence.saveNow()).toBe(false);
+    expect(await f.persistence.readRecoverySnapshot()).toBe("damaged");
+    await f.persistence.replaceDocument(createWorkbookWithValue("imported"));
+    expect(f.value()).toBe("imported");
+    f.edit("after import");
+    expect(await f.persistence.saveNow()).toBe(true);
+  } finally {
+    f.wrapper.unmount();
+  }
+});
 
 async function fixture() {
   const database = installDatabase();
