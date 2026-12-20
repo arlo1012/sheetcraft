@@ -1,6 +1,7 @@
 import { validateCellContentDataValidation } from "@sheetcraft/core/data-validation";
 import { getDuplicateEntryIssues } from "@sheetcraft/core/duplicate-values";
 import {
+  MAX_FORMULA_ROWS,
   collectFormulaRanges,
   collectFormulaReferences,
   getFormulaAst,
@@ -319,6 +320,89 @@ function duplicateIssueSignature(
   });
 }
 
+type ColumnFormula = { row: number; source: string };
+
+function shiftedColumnFormula(source: string, row: number) {
+  return normalizeFormulaText(
+    translateFormulaForCopy(source, { row, column: 0 }, { includeSheetQualifiedReferences: true }),
+  );
+}
+
+function findAnchorByComparison(formulas: ColumnFormula[], rowCount: number) {
+  let bestAnchor: ColumnFormula | undefined;
+  let bestCount = rowCount / 2;
+  for (const candidate of formulas) {
+    let count = 0;
+    for (const other of formulas) {
+      if (formulasMatchRelatively(candidate.source, other.source, other.row - candidate.row, 0))
+        count++;
+    }
+    if (count > bestCount) {
+      bestCount = count;
+      bestAnchor = candidate;
+      if (count === formulas.length) break;
+    }
+  }
+  return bestAnchor;
+}
+
+function findCalculatedColumnAnchor(formulas: ColumnFormula[], rowCount: number) {
+  if (formulas.length <= rowCount / 2) return;
+
+  // Apart from #REF!, a vertical copy changes only decimal row numbers.
+  // For each text shape, a one-row copy by Core identifies the moving slots.
+  // E.g. A12*2 and A13*2 share A0*0 and mask 10. Compare the first number
+  // relative to its formula row, keeping the second (a constant) verbatim.
+  const patterns = new Map<
+    string,
+    { relativeMask: string; groups: Map<string, { anchor: ColumnFormula; count: number }> }
+  >();
+  const firstRow = formulas[0]!.row;
+  const lastRow = formulas[formulas.length - 1]!.row;
+  let hasRefError = false;
+  let canOverflow = false;
+  let majority: ColumnFormula | undefined;
+  for (const formula of formulas) {
+    const source = normalizeFormulaText(formula.source);
+    hasRefError ||= source.includes("#REF!");
+    const shape = source.replace(/\d+/gu, "0");
+    let shifted = shiftedColumnFormula(formula.source, 1);
+    if (shifted.replace(/\d+/gu, "0") !== shape) {
+      shifted = shiftedColumnFormula(formula.source, -1);
+      if (shifted.replace(/\d+/gu, "0") !== shape)
+        return findAnchorByComparison(formulas, rowCount);
+    }
+    const numbers = source.match(/\d+/gu) ?? [];
+    const next = shifted.match(/\d+/gu) ?? [];
+    let relativeMask = "";
+    const key = numbers
+      .map((value, i) => {
+        const relative = value !== next[i];
+        relativeMask += relative ? "1" : "0";
+        if (!relative) return value;
+        const offset = Number(value) - formula.row;
+        canOverflow ||= firstRow + offset < 1 || lastRow + offset > MAX_FORMULA_ROWS;
+        return offset;
+      })
+      .join(",");
+
+    let pattern = patterns.get(shape);
+    if (!pattern) {
+      pattern = { relativeMask, groups: new Map() };
+      patterns.set(shape, pattern);
+    } else if (pattern.relativeMask !== relativeMask) {
+      // Removing whitespace can make different parses look alike (A 2 vs A2).
+      return findAnchorByComparison(formulas, rowCount);
+    }
+    const group = pattern.groups.get(key);
+    if (!group) pattern.groups.set(key, { anchor: formula, count: 1 });
+    else if (++group.count > rowCount / 2) majority = group.anchor;
+  }
+  // Out-of-bounds references can match a literal #REF! in only one direction.
+  if (hasRefError && canOverflow) return findAnchorByComparison(formulas, rowCount);
+  return majority;
+}
+
 function detectCalculatedColumnIssues(sheet: Sheet): ErrorCheckIssue[] {
   const tables = sheet.tables ?? [];
   if (!tables.length) return [];
@@ -362,44 +446,26 @@ function detectCalculatedColumnIssues(sheet: Sheet): ErrorCheckIssue[] {
       if (rowCount < 3) continue;
       // Fallback: if the majority of data rows share one relative formula pattern,
       // flag cells in that column that diverge from it.
-      const entries: Array<{ row: number; source: string | null }> = [];
+      const formulas: ColumnFormula[] = [];
       for (let row = startRow; row <= endRow; row++) {
-        const cell = sheet.cells.get(createCellKey({ row, column: col }));
-        entries.push({
-          row,
-          source: cell?.content?.kind === "formula" ? cell.content.formula.source : null,
-        });
+        const source = readFormulaAt(sheet, row, col);
+        if (source !== undefined) formulas.push({ row, source });
       }
-      const formulaEntries = entries.filter(
-        (entry): entry is { row: number; source: string } => entry.source !== null,
-      );
-      if (formulaEntries.length < 2) continue;
+      const bestAnchor = findCalculatedColumnAnchor(formulas, rowCount);
+      if (!bestAnchor) continue;
 
-      let bestAnchor: { row: number; source: string } | undefined;
-      let bestCount = 0;
-      for (const candidate of formulaEntries) {
-        let count = 0;
-        for (const other of formulaEntries) {
-          if (
-            formulasMatchRelatively(candidate.source, other.source, other.row - candidate.row, 0)
-          ) {
-            count++;
-          }
-        }
-        if (count > bestCount) {
-          bestCount = count;
-          bestAnchor = candidate;
-        }
-      }
-      if (!bestAnchor || bestCount < 2 || bestCount <= rowCount / 2) continue;
-
-      for (const entry of entries) {
-        const address = { row: entry.row, column: col };
+      for (let row = startRow; row <= endRow; row++) {
+        const address = { row, column: col };
+        const cell = sheet.cells.get(createCellKey(address));
         const matches =
-          entry.source !== null &&
-          formulasMatchRelatively(bestAnchor.source, entry.source, entry.row - bestAnchor.row, 0);
+          cell?.content?.kind === "formula" &&
+          formulasMatchRelatively(
+            bestAnchor.source,
+            cell.content.formula.source,
+            row - bestAnchor.row,
+            0,
+          );
         if (!matches) {
-          const cell = sheet.cells.get(createCellKey(address));
           issues.push({
             address,
             kind: "calculated-column",
