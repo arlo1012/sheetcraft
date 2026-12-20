@@ -1461,6 +1461,7 @@ defineExpose({ extensions });
       >
         <div class="spreadsheet-workspace__sheet">
           <SheetGrid
+            calendar-date-editing
             :actions="gridBridge.gridActions"
             :picture-source-busy="inertState.workspaceOrImageBusy.value"
             :restore-picture-original="pictureFormat.pictureOriginalResetOwner.value.apply"

@@ -10,7 +10,7 @@ import {
 } from "vue";
 import type { CellFillMode, CellFillPlan } from "@sheetcraft/core/cell-autofill";
 import type { ExcelDateSystem } from "@sheetcraft/core/formula";
-import { calendarDateFormat, isTextCellNumberFormat } from "@sheetcraft/core/number-format";
+import { isTextCellNumberFormat } from "@sheetcraft/core/number-format";
 import { formatCellContentForInput } from "@sheetcraft/core/input";
 import type { SheetPageSetup } from "@sheetcraft/core/page-setup";
 import type { PictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
@@ -204,6 +204,7 @@ const props = withDefaults(
     pageRulerUnit?: PageLayoutRulerUnit;
     fileName?: string;
     dateSystem?: ExcelDateSystem;
+    calendarDateEditing?: boolean;
     /** Resolved for the active cell by the Web data-tools adapter. */
     validationInfo?: ActiveCellValidationInfo;
     errorCells?: Pick<ReadonlySet<string>, "has">;
@@ -439,7 +440,8 @@ const editing = useCellEditing({
     const address = activeCell.value;
     const format = getCellStyle(props.sheet, address)?.numberFormat;
     return formatCellContentForInput(getCellContent(props.sheet, address), {
-      calendarDateSystem: calendarDateFormat(format) ? props.dateSystem : undefined,
+      calendarDateSystem: props.calendarDateEditing && format ? props.dateSystem : undefined,
+      numberFormat: format,
     });
   },
   getContent: () => getCellContent(props.sheet, activeCell.value),

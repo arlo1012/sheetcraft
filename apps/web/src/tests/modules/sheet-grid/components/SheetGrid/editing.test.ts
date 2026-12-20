@@ -1,10 +1,27 @@
 import { nextTick } from "vue";
 import { describe, expect, test } from "vitest";
-import { DEFAULT_ROW_HEIGHT, getCellValue, setCellValue } from "@sheetcraft/core/workbook";
+import {
+  DEFAULT_ROW_HEIGHT,
+  getCellValue,
+  setCellStyle,
+  setCellValue,
+} from "@sheetcraft/core/workbook";
 import { activeCell, mountSheetGrid, triggerCell } from "./fixture";
 import { useCellEditSession } from "../../../../../shared/cell-editing/useCellEditSession";
 
 describe("cell editor", () => {
+  test("keeps legacy serial input unless calendar editing is enabled by the host", async () => {
+    const address = { row: 0, column: 0 };
+    const { wrapper } = mountSheetGrid({
+      beforeMount(sheet) {
+        setCellStyle(sheet, address, { numberFormat: { kind: "date", code: "yyyy-mm-dd" } });
+        setCellValue(sheet, address, 46376);
+      },
+    });
+    const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+    await editor.trigger("keydown", { key: "F2" });
+    expect(editor.element.value).toBe("46376");
+  });
   test("keeps multiline drafts on canvas and uses native text for formulas and composition", async () => {
     const { wrapper } = mountSheetGrid();
     const input = wrapper.get("textarea.cell-editor");

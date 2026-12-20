@@ -9,6 +9,22 @@ import {
 import type { CellValue } from "./workbook.js";
 import type { ExcelDateSystem } from "./formula/date-system.js";
 import { formatCalendarDateInput, parseCalendarDateInput } from "./date-input.js";
+import { calendarDateFormat } from "./number-format.js";
+import type { CellNumberFormat } from "./style.js";
+
+type CalendarInputOptions = {
+  calendarDateSystem?: ExcelDateSystem;
+  numberFormat?: CellNumberFormat;
+};
+
+function parseDateWithFormat(input: string, options?: CalendarInputOptions): number | undefined {
+  if (!options?.calendarDateSystem) return;
+  const value = parseCalendarDateInput(input, options.calendarDateSystem);
+  return value !== undefined &&
+    (!options.numberFormat || calendarDateFormat(options.numberFormat, value))
+    ? value
+    : undefined;
+}
 
 const NUMBER_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 
@@ -56,7 +72,7 @@ export function parseCellInput(input: string): CellValue {
 
 export function parseCellContent(
   input: string,
-  options?: { asText?: boolean; calendarDateSystem?: ExcelDateSystem },
+  options?: CalendarInputOptions & { asText?: boolean },
 ): CellContent | null {
   if (input === "") return null;
   if (options?.asText) {
@@ -66,8 +82,7 @@ export function parseCellContent(
   if (input.startsWith("=")) return { kind: "formula", formula: { source: input } };
   const errorCode = formulaErrorCodeFromToken(input);
   if (errorCode) return { kind: "error", error: createFormulaError(errorCode) };
-  const date =
-    options?.calendarDateSystem && parseCalendarDateInput(input, options.calendarDateSystem);
+  const date = parseDateWithFormat(input, options);
   const value = date ?? parseCellInput(input);
   return value === null ? null : { kind: "literal", value };
 }
@@ -99,7 +114,7 @@ export function formatCellValueForInput(value: CellValue): string {
 
 export function formatCellContentForInput(
   content: CellContent | null | undefined,
-  options?: { calendarDateSystem?: ExcelDateSystem },
+  options?: CalendarInputOptions,
 ): string {
   if (!content) return "";
   if (content.kind === "formula") return content.formula.source;
@@ -110,12 +125,15 @@ export function formatCellContentForInput(
     (content.value.startsWith("=") ||
       content.value.startsWith("'") ||
       formulaErrorCodeFromToken(content.value) !== null ||
-      (options?.calendarDateSystem &&
-        parseCalendarDateInput(content.value, options.calendarDateSystem) !== undefined))
+      parseDateWithFormat(content.value, options) !== undefined)
   ) {
     return `'${content.value}`;
   }
-  if (typeof content.value === "number" && options?.calendarDateSystem) {
+  if (
+    typeof content.value === "number" &&
+    options?.calendarDateSystem &&
+    (!options.numberFormat || calendarDateFormat(options.numberFormat, content.value))
+  ) {
     const date = formatCalendarDateInput(content.value, options.calendarDateSystem);
     if (date !== undefined) return date;
   }

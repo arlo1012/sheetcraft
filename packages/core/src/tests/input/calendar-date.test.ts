@@ -1,9 +1,32 @@
 import { describe, expect, test } from "vitest";
 import { formatCellContentForInput, parseCellContent } from "../../input.js";
+import { calendarDateFormat, formatCellNumberValue } from "../../number-format.js";
 
 const calendar = { calendarDateSystem: "1900" } as const;
 
 describe("calendar date input", () => {
+  test.each([
+    ["[>=40000]yyyy-mm-dd;0.00", true, false, "25.00", "25"],
+    ["[>=100]0.00;yyyy-mm-dd", false, true, "1900-01-25", "1900-01-25"],
+  ] as const)(
+    "selects the displayed numeric section for %s",
+    (code, defaultDate, isDate, rendered, editable) => {
+      const numberFormat = { kind: "custom", code } as const;
+      const options = { ...calendar, numberFormat };
+      const content = { kind: "literal", value: 25 } as const;
+      expect(Boolean(calendarDateFormat(numberFormat))).toBe(defaultDate);
+      expect(Boolean(calendarDateFormat(numberFormat, 25))).toBe(isDate);
+      expect(formatCellNumberValue(25, numberFormat).text).toBe(rendered);
+      expect(formatCellContentForInput(content, options)).toBe(editable);
+      expect(parseCellContent("1900-01-25", options)).toEqual(
+        isDate ? content : { kind: "literal", value: "1900-01-25" },
+      );
+      expect(parseCellContent("2026-12-20", options)).toEqual({
+        kind: "literal",
+        value: isDate ? "2026-12-20" : 46376,
+      });
+    },
+  );
   test.each([
     ["2026-12-20", 46_376],
     ["2026/12/20 15:04", 46_376 + 54_240 / 86_400],

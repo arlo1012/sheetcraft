@@ -83,6 +83,51 @@ afterEach(() => {
 });
 
 describe("workspace formula authoring", () => {
+  test("undoing an editor paste restores a manually entered date as numeric input", async () => {
+    const workbook = createWorkbook({ idFactory: createSequentialIdFactory() });
+    const sheet = getActiveSheet(workbook);
+    const address = { row: 0, column: 0 };
+    setCellStyle(sheet, address, { numberFormat: { kind: "date", code: "yyyy-mm-dd" } });
+    const wrapper = await mountWorkspace(createMemoryStore(serializeWorkbook(workbook)).store);
+    const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+    await editor.trigger("keydown", { key: "F2" });
+    await editor.setValue("2026-12-20");
+    editor.element.value = "pasted";
+    editor.element.dispatchEvent(
+      new InputEvent("input", { inputType: "insertFromPaste", bubbles: true }),
+    );
+    await nextTick();
+    editor.element.dispatchEvent(
+      new InputEvent("beforeinput", { inputType: "historyUndo", bubbles: true, cancelable: true }),
+    );
+    await nextTick();
+    expect(editor.element.value).toBe("2026-12-20");
+    await editor.trigger("keydown", { key: "Enter" });
+    expect(wrapper.getComponent(SheetSurface).props("display").getComputedValue(address)).toBe(
+      46376,
+    );
+  });
+
+  test("local font changes alone leave an existing numeric calendar value intact", async () => {
+    const workbook = createWorkbook({ idFactory: createSequentialIdFactory() });
+    const sheet = getActiveSheet(workbook);
+    const address = { row: 0, column: 0 };
+    const value = 46376.6278356481;
+    setCellStyle(sheet, address, { numberFormat: { kind: "date", code: "yyyy-mm-dd" } });
+    setCellValue(sheet, address, value);
+    const wrapper = await mountWorkspace(createMemoryStore(serializeWorkbook(workbook)).store);
+    const editor = wrapper.get<HTMLTextAreaElement>("textarea.cell-editor");
+    const display = () => wrapper.getComponent(SheetSurface).props("display");
+    const revision = display().revision;
+    await editor.trigger("keydown", { key: "F2" });
+    editor.element.setSelectionRange(0, 4);
+    await editor.trigger("keydown", { key: "b", ctrlKey: true });
+    const rich = wrapper.get('[data-cell-editor="A1"][contenteditable]');
+    await rich.trigger("keydown", { key: "Enter" });
+    expect(display().getComputedValue(address)).toBe(value);
+    expect(display().revision).toBe(revision);
+  });
+
   test("edits calendar values on both surfaces and preserves existing date-shaped text", async () => {
     const workbook = createWorkbook({ idFactory: createSequentialIdFactory() });
     const sheet = getActiveSheet(workbook);

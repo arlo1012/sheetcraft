@@ -204,7 +204,8 @@ export function useSpreadsheetWorkspaceController(
     void workbookVersion.value;
     const format = getCellStyle(activeSheet.value, activeAddress.value)?.numberFormat;
     return formatCellContentForInput(getCellContent(activeSheet.value, activeAddress.value), {
-      calendarDateSystem: calendarDateFormat(format) ? session.workbook.dateSystem : undefined,
+      calendarDateSystem: format ? session.workbook.dateSystem : undefined,
+      numberFormat: format,
     });
   });
   const activeSheetEvaluator = computed(() => {
@@ -349,27 +350,28 @@ export function useSpreadsheetWorkspaceController(
     if (!sheet || !canEditCell(sheet, payload.address)) return false;
     try {
       const format = getCellStyle(sheet, payload.address)?.numberFormat;
-      const calendarDateSystem = calendarDateFormat(format)
-        ? session.workbook.dateSystem
-        : undefined;
+      const calendarDateSystem = format ? session.workbook.dateSystem : undefined;
       const existing = calendarDateSystem ? getCellContent(sheet, payload.address) : undefined;
       // The editor hides fractional noise beyond milliseconds. A no-op keeps the original serial.
       const preservesDateValue =
         existing?.kind === "literal" &&
         typeof existing.value === "number" &&
+        calendarDateFormat(format, existing.value) !== undefined &&
         payload.inputOrigin !== "paste" &&
-        !payload.inputFontRuns?.length &&
-        payload.input === formatCellContentForInput(existing, { calendarDateSystem });
+        payload.input ===
+          formatCellContentForInput(existing, { calendarDateSystem, numberFormat: format });
       const content = applyInputFontRuns(
         payload.input,
         payload.inputFontRuns,
         preservesDateValue
           ? existing
           : parseCellContent(payload.input, {
-              asText:
-                isTextCellNumberFormat(format) ||
-                Boolean(calendarDateSystem && payload.inputFontRuns?.length),
-              calendarDateSystem: payload.inputOrigin === "paste" ? undefined : calendarDateSystem,
+              asText: isTextCellNumberFormat(format),
+              calendarDateSystem:
+                payload.inputOrigin === "paste" || payload.inputFontRuns?.length
+                  ? undefined
+                  : calendarDateSystem,
+              numberFormat: format,
             }),
       );
       const view = activeSheetViewState.value;

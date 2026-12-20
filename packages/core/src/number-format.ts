@@ -203,11 +203,15 @@ export function toCellNumberFormatCode(
 /** Recognize both date presets and custom codes that display calendar components. */
 export function calendarDateFormat(
   format: CellNumberFormat | undefined,
+  value?: number,
 ): Extract<CellNumberFormat, { kind: "date" }> | undefined {
-  if (format?.kind === "date") return format;
-  if (format?.kind !== "custom") return;
-  const parts = getFormatDateInfo(format.code);
-  return parts.year || parts.month || parts.day ? { ...format, kind: "date" } : undefined;
+  if (format?.kind !== "date" && format?.kind !== "custom") return;
+  if (value === undefined && format.kind === "date") return format;
+  const section =
+    value === undefined ? format.code : selectNumericFormatSection(format.code, value);
+  return section !== undefined && hasCalendarFields(section)
+    ? { ...format, kind: "date" }
+    : undefined;
 }
 /**
  * Formats a core value without depending on DOM, Vue, Intl browser state, or
@@ -453,18 +457,27 @@ function selectFormatRendering(
   options: FormatterOptions,
 ): Readonly<{ code: string; value: Exclude<FormulaValue, { kind: "formula-error" }> }> {
   if (dateSystem !== "1904" || typeof value !== "number") return { code, value };
+  const selectedSection = selectNumericFormatSection(code, value, options);
+  if (!selectedSection || !hasCalendarFields(selectedSection)) return { code, value };
+  // Conditions select a section from the original serial. Once selected, they
+  // must not be evaluated again against the 1904-shifted serial.
+  return { code: removeConditions(selectedSection), value: value + 1462 };
+}
+
+function selectNumericFormatSection(
+  code: string,
+  value: number,
+  options?: FormatterOptions,
+): string | undefined {
   const sections = splitFormatSections(code);
+  if (sections.length === 1 && !/\[[<>=]/.test(code)) return sections[0];
   const markers = sections.map((_, index) => createMarker(code, value, "section", index));
   const markedCode = sections
     .map((section, index) => `${section}"${markers[index] ?? ""}"`)
     .join(";");
   const selectedText = format(markedCode, value, options);
   const selectedIndex = markers.findIndex((marker) => selectedText.includes(marker));
-  const selectedSection = selectedIndex >= 0 ? sections[selectedIndex] : undefined;
-  if (!selectedSection || !hasCalendarFields(selectedSection)) return { code, value };
-  // Conditions select a section from the original serial. Once selected, they
-  // must not be evaluated again against the 1904-shifted serial.
-  return { code: removeConditions(selectedSection), value: value + 1462 };
+  return selectedIndex >= 0 ? sections[selectedIndex] : undefined;
 }
 
 function hasCalendarFields(section: string): boolean {
