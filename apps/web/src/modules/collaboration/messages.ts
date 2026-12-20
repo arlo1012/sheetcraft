@@ -1,5 +1,5 @@
 import { computed } from "vue";
-import { useAppI18n } from "../../../shared/i18n";
+import { useAppI18n } from "../../shared/i18n";
 
 const en = {
   title: "Collaborative copy",
@@ -56,7 +56,7 @@ const en = {
   storage: "Local storage could not complete the operation. Your saved copy is unchanged.",
   connection: "Could not complete the request to the configured service.",
   "invalid-edit":
-    "Could not save this edit. Use a single A1 reference or a supported formula such as =SUM(A1:A5).",
+    "Cannot save. Check cell protection and validation, or use a reference or formula such as =SUM(A1:A5).",
   sheet: "Worksheet",
   cell: "Cell address",
   go: "Go to cell",
@@ -65,12 +65,10 @@ const en = {
   clear: "Clear cell",
   insert: "Insert row above",
   delete: "Delete row",
-  previous: "Previous rows",
-  next: "Next rows",
   undo: "Undo my last write",
-  newer:
-    "The document changed while you were editing. Review the selected cell before saving your draft.",
-  review: "Keep draft and review cell",
+  newer: "This copy has changed. Saving will merge with the original row and retain any conflicts.",
+  unsupportedAction:
+    "This action is unavailable in the shared copy. Edit one unlocked plain cell at a time.",
   discard: "Discard draft",
   unsaved: "Unsaved edit",
   comments: "Comments on this cell",
@@ -99,7 +97,7 @@ const en = {
   restore: "Copy into selected cell",
   blank: "Blank",
   thread: "Reply to this thread",
-  otherEditors: "Other editors selecting this cell",
+  otherEditors: "Recent selections by other members",
 };
 
 const zh: typeof en = {
@@ -153,7 +151,8 @@ const zh: typeof en = {
   version: "此数据使用不支持的版本，可以下载原始记录来恢复。",
   storage: "本地存储未完成操作，已保存的副本保持完整。",
   connection: "未能完成对所填服务的请求。",
-  "invalid-edit": "无法保存此次编辑。请检查引用或批注。支持单格引用和 =SUM(A1:A5) 等同表区域公式。",
+  "invalid-edit":
+    "无法保存。请检查单元格保护、验证规则或批注。公式支持单格引用和 =SUM(A1:A5) 等同表区域计算。",
   sheet: "工作表",
   cell: "单元格地址",
   go: "跳转到单元格",
@@ -162,11 +161,9 @@ const zh: typeof en = {
   clear: "清空单元格",
   insert: "在上方插入行",
   delete: "删除此行",
-  previous: "上一组行",
-  next: "下一组行",
   undo: "撤销我的上次写入",
-  newer: "编辑期间文档发生了变化。请检查选中的单元格再保存草稿。",
-  review: "保留草稿并检查单元格",
+  newer: "协作副本已有新操作。保存时会按开始编辑时的行合并并保留冲突记录。",
+  unsupportedAction: "协作副本不支持此操作。请一次编辑一个未锁定的普通单元格。",
   discard: "舍弃草稿",
   unsaved: "编辑未保存",
   comments: "此单元格的批注",
@@ -194,7 +191,7 @@ const zh: typeof en = {
   restore: "复制到选中的单元格",
   blank: "空白",
   thread: "回复此批注",
-  otherEditors: "选中该单元格的其他成员",
+  otherEditors: "其他成员最近选中的单元格",
 };
 
 export function useCollaborationMessages() {

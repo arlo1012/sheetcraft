@@ -449,7 +449,8 @@ const editing = useCellEditing({
       });
     else props.actions.cells.commitCell(payload);
   },
-  onSelectionChange: (nextSelection) => selectionNav.setSelection(nextSelection),
+  onSelectionChange: (nextSelection, restoreFocus) =>
+    selectionNav.setSelection(nextSelection, undefined, restoreFocus),
 });
 const {
   cancelEdit: cancelCellEdit,

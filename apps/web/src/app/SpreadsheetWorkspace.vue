@@ -495,6 +495,7 @@ function hasPendingEdits(): boolean {
 }
 
 const fileActions = useWorkbookFileActions({
+  ownsSaveShortcut: () => !workspaceTool.value,
   persistence,
   assetStore,
   getWorkbook: () => session.workbook,
@@ -844,6 +845,7 @@ const findAndGoTo = useWorkspaceFindAndGoTo({
   findDialogRef,
   findMode,
   isShortcutBlocked: () =>
+    Boolean(workspaceTool.value) ||
     formulaEditor.visible.value ||
     formulaInsertVisible.value ||
     Boolean(rangePickers.activeRangePicker.value) ||

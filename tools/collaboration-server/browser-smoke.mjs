@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { press } from "../../scripts/regression/browser-grid.mjs";
 import { launchBrowser } from "../../scripts/regression/chromium.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,17 +19,20 @@ const { createCollaborationOperation, replayCollaboration } = await importRoot(
 const { serializeWorkbook } = await importRoot("packages/core/dist/serialization.js");
 const mount = `
 import { createApp, h } from "vue";
+import "tdesign-vue-next/es/style/index.css";
+import "/src/shared/styles/index.scss";
 import { createWorkbook, getActiveSheet, getCellValue, setCellValue } from "@sheetcraft/core/workbook";
 import { applyWorkbookCommand, createBatchSetCellContentsCommand } from "@sheetcraft/core/commands";
 import { runNumberScript } from "@sheetcraft/core/automation/number-script";
 import { createAppI18n } from "/src/shared/i18n/index.ts";
 import { enUS } from "/src/app/i18n/messages/en-US.ts";
-import CollaborationDialog from "/src/modules/workbook-persistence/collaboration/CollaborationDialog.vue";
+import CollaborationDialog from "/src/modules/collaboration/CollaborationDialog.vue";
 const workbook = createWorkbook({ id:"original", sheetId:"sheet", sheetName:"Original" });
 setCellValue(getActiveSheet(workbook), {row:0,column:0}, "local baseline");
 const app = createApp({render:() => h(CollaborationDialog, { visible:true, workbook, "onUpdate:visible": () => app.unmount() })});
 app.use(createAppI18n("en-US", { "en-US": enUS }));
 app.mount("#app");
+window.originalValue = () => getCellValue(getActiveSheet(workbook), {row:0,column:0});
 window.applyLocalNumberScript = (source, initial) => {
   const local = createWorkbook({ id: "local-number-script", sheetId: "local" });
   const sheet = getActiveSheet(local);
@@ -100,6 +104,12 @@ try {
   });
   async function newTab() {
     const { send, evaluate, close } = await browser.newPage();
+    await send("Page.enable");
+    await send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `window.smokeErrors = [];
+        addEventListener("error", (event) => window.smokeErrors.push(event.message));
+        addEventListener("unhandledrejection", (event) => window.smokeErrors.push(String(event.reason)));`,
+    });
     await send("Page.navigate", { url: appOrigin + "/__collaboration-smoke" });
     const wait = async (expression) => {
       for (let index = 0; index < 165; index++) {
@@ -131,13 +141,52 @@ try {
         uploadThroughput: -1,
       });
     };
+    const cell = (address, value, extra) =>
+      wait(
+        `document.querySelector('[data-collaboration-cell="${address}"]')?.textContent.trim() === ${JSON.stringify(address + " " + value)}` +
+          (extra ? " && document.body.innerText.includes(" + JSON.stringify(extra) + ")" : ""),
+      );
+    const go = async (address) => {
+      await wait("document.querySelector('.collaboration-sheet .sheet-grid') !== null");
+      await set(
+        "[data-collaboration-address] input, input[data-collaboration-address]",
+        0,
+        address,
+      );
+      await click("Go to cell");
+      await wait(`document.querySelector('[data-collaboration-cell="${address}"]') !== null`);
+    };
+    const edit = (text) =>
+      set("[data-collaboration-input] input, input[data-collaboration-input]", 0, text);
+    const enterGrid = async (address, value) => {
+      await go(address);
+      await send("Page.bringToFront");
+      await wait(`document.activeElement?.closest('[data-cell-editor="${address}"]') !== null`);
+      const position = () =>
+        evaluate(
+          "document.querySelector('.collaboration-sheet .sheet-grid').getBoundingClientRect().top",
+        );
+      const top = await position();
+      await send("Input.insertText", { text: value });
+      await wait("document.body.innerText.includes('Unsaved edit')");
+      assert.ok(Math.abs((await position()) - top) <= 1, "Typing must not move the grid");
+      await press(send, "Enter");
+    };
     return {
+      send,
+      cell,
+      go,
+      edit,
+      enterGrid,
       evaluate,
       wait,
       click,
       set,
       setOffline,
-      close,
+      async close() {
+        assert.deepEqual(await evaluate("window.smokeErrors"), []);
+        await close();
+      },
     };
   }
   const alice = await newTab();
@@ -161,26 +210,24 @@ try {
   await initialReader.close();
   await bob.click("Open shared workbook");
   await bob.wait("document.querySelector('.collaboration-sheet') !== null");
-  await bob.evaluate("document.querySelector('button[aria-label^=\"B2 \"]').click()");
+  await bob.go("B2");
   await alice.wait(
-    "document.querySelector('button[aria-label^=\"B2 \"] .collaboration-sheet__peers')?.textContent.trim() === 'bob'",
+    "Array.from(document.querySelectorAll('[data-collaboration-peer]')).some(node => node.textContent.includes('bob') && node.textContent.includes('B2'))",
   );
-  await alice.set(".collaboration-sheet input", 2, "42");
-  await alice.click("Save cell");
-  await bob.wait("document.querySelector('button[aria-label=\"A1 42\"]') !== null");
+  await alice.enterGrid("A1", "42");
+  await alice.wait("document.querySelector('[data-collaboration-cell=A2]') !== null");
+  await bob.go("A1");
+  await bob.cell("A1", 42);
+  assert.equal(await alice.evaluate("window.originalValue()"), "local baseline");
   await alice.setOffline(true);
-  await alice.set(".collaboration-sheet input", 2, "43");
+  await alice.go("A1");
+  await alice.edit("43");
   await alice.click("Save cell");
-  await alice.wait(
-    "document.querySelector('button[aria-label=\"A1 43\"]') !== null && document.body.innerText.includes('Waiting to send')",
-  );
-  assert.equal(
-    await bob.evaluate("document.querySelector('button[aria-label=\"A1 42\"]') !== null"),
-    true,
-  );
+  await alice.cell("A1", 43, "Waiting to send");
+  await bob.cell("A1", 42);
   await alice.setOffline(false);
   await alice.evaluate("window.dispatchEvent(new Event('online'))");
-  await bob.wait("document.querySelector('button[aria-label=\"A1 43\"]') !== null");
+  await bob.cell("A1", 43);
   const source = "selection.map((value: number): number => value * 2 + 1)";
   const browserResult = await alice.evaluate(
     `window.applyLocalNumberScript(${JSON.stringify(source)}, 43)`,
@@ -198,16 +245,12 @@ try {
   const offline = await newTab();
   await credentials(offline, "bob-local");
   await offline.click("Open shared workbook");
-  await offline.wait("document.querySelector('button[aria-label=\"A1 43\"]') !== null");
+  await offline.cell("A1", 43);
   await offline.setOffline(true);
-  await offline.evaluate(
-    'document.querySelector(\'button[aria-label^="B1 "], button[aria-label="B1"]\').click()',
-  );
-  await offline.set(".collaboration-sheet input", 2, "11");
+  await offline.go("B1");
+  await offline.edit("11");
   await offline.click("Save cell");
-  await offline.wait(
-    "document.querySelector('button[aria-label=\"B1 11\"]') !== null && document.body.innerText.includes('Waiting to send')",
-  );
+  await offline.cell("B1", 11, "Waiting to send");
   await offline.close();
   bobTokenGranted = false;
   const recovery = await newTab();
@@ -223,9 +266,8 @@ try {
     true,
   );
   await recovery.click("Tenant local · Identity bob");
-  await recovery.wait(
-    "document.querySelector('button[aria-label=\"B1 11\"]') !== null && document.body.innerText.includes('Local recovery only')",
-  );
+  await recovery.go("B1");
+  await recovery.cell("B1", 11, "Local recovery only");
   assert.equal(
     await recovery.evaluate(
       "document.body.innerText.includes('Download original collaboration journal') && !document.body.innerText.includes('Sync now')",
@@ -280,9 +322,9 @@ try {
   const reopened = await newTab();
   await credentials(reopened, "bob-local");
   await reopened.click("Open shared workbook");
-  await reopened.wait(
-    `document.querySelector('button[aria-label="A1 ${browserResult}"]') !== null && document.querySelector('button[aria-label="B1 11"]') !== null`,
-  );
+  await reopened.cell("A1", browserResult);
+  await reopened.go("B1");
+  await reopened.cell("B1", 11);
   let operations = [];
   for (let attempt = 0; attempt < 35; attempt += 1) {
     const log = await (
@@ -319,11 +361,18 @@ try {
   const reader = await newTab();
   await credentials(reader, "carol-local");
   await reader.click("Open shared workbook");
-  await reader.wait(
-    `document.querySelector('button[aria-label="A1 ${browserResult}"]') !== null && document.querySelector('button[aria-label="B1 11"]') !== null && document.body.innerText.includes('Up to date with the service')`,
-  );
+  await reader.cell("A1", browserResult, "Up to date with the service");
+  await reader.go("B1");
+  await reader.cell("B1", 11);
   assert.equal(await reader.evaluate("document.body.innerText.includes('Sync paused')"), false);
   await reader.close();
+
+  // This device observes the first checkpoint. Bob will deliberately miss both.
+  const firstCheckpoint = await newTab();
+  await credentials(firstCheckpoint, "alice-local");
+  await firstCheckpoint.click("Open shared workbook");
+  await firstCheckpoint.cell("A1", browserResult, "Up to date with the service");
+  await firstCheckpoint.close();
 
   const base = (await checkpoint.json()).baseline;
   const author = { actorId: "alice", replicaId: "testing-owner" };
@@ -394,9 +443,7 @@ try {
   })()`);
   await credentials(archiveReader, "carol-local");
   await archiveReader.click("Open shared workbook");
-  await archiveReader.wait(
-    "document.querySelector('button[aria-label=\"A1 99\"]') !== null && document.body.innerText.includes('Up to date with the service')",
-  );
+  await archiveReader.cell("A1", 99, "Up to date with the service");
   assert.equal(await archiveReader.evaluate("window.archiveReads"), 0);
   await archiveReader.click("Load archived conflicts");
   await archiveReader.wait(
@@ -418,15 +465,11 @@ try {
   await archiveReader.wait(
     "document.querySelector('.collaboration-sheet') !== null && document.body.innerText.includes('Up to date with the service')",
   );
-  await archiveReader.evaluate(
-    'document.querySelector(\'button[aria-label^="B2 "], button[aria-label="B2"]\').click()',
-  );
+  await archiveReader.go("B2");
   await archiveReader.click("Load archived conflicts");
   await archiveReader.wait("document.body.innerText.includes('Copy into selected cell')");
   await archiveReader.click("Copy into selected cell");
-  await archiveReader.wait(
-    "document.querySelector('button[aria-label=\"B2 99\"]') !== null && document.body.innerText.includes('Up to date with the service')",
-  );
+  await archiveReader.cell("B2", 99, "Up to date with the service");
   const archivedAt = await archiveCheckpoint.json();
   const afterArchive = await (
     await fetch(
@@ -447,12 +490,112 @@ try {
       },
     ],
   );
+  const stale = await newTab();
+  await credentials(stale, "bob-local");
+  await stale.click("Open shared workbook");
+  await stale.cell("A1", browserResult, "The service has a different checkpoint");
+  await stale.go("B1");
+  await stale.cell("B1", 11, "Read-only");
+  assert.equal(
+    await stale.evaluate("!!document.querySelector('[data-collaboration-input]')"),
+    false,
+  );
+  await stale.evaluate(`(() => {
+    window.downloads = {};
+    document.addEventListener("click", (event) => {
+      const anchor = event.target.closest("a[download]");
+      if (!anchor) return;
+      event.preventDefault();
+      window.downloads[anchor.download] = fetch(anchor.href).then(response => response.json());
+    }, true);
+  })()`);
+  await stale.click("Download saved workbook JSON");
+  await stale.click("Download original collaboration journal");
+  await stale.wait("Object.keys(window.downloads).length === 2");
+  const saved = await stale.evaluate('window.downloads["sheetcraft-workbook.json"]');
+  const journal = await stale.evaluate('window.downloads["sheetcraft-recovery.json"]');
+  assert.deepEqual(saved, JSON.parse(JSON.stringify(checkpointSnapshot)));
+  assert.deepEqual(journal.snapshot, saved);
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        serializeWorkbook(replayCollaboration(journal.baseline, journal.operations).workbook),
+      ),
+    ),
+    saved,
+  );
+  await stale.close();
+
+  const owner = await newTab();
+  await credentials(owner, "alice-local");
+  await owner.click("Open shared workbook");
+  await owner.cell("A1", 99, "Up to date with the service");
+  await archiveReader.go("D1");
+  await archiveReader.edit("discarded");
+  const focusValue = () =>
+    archiveReader.evaluate(
+      `document.querySelector('[data-collaboration-input] input, input[data-collaboration-input]').focus()`,
+    );
+  await focusValue();
+  await press(archiveReader.send, "Escape");
+  await archiveReader.wait(
+    "!document.body.innerText.includes('Unsaved edit') && !!document.querySelector('.collaboration-sheet')",
+  );
+  await archiveReader.edit("my draft");
+  await archiveReader.wait("document.body.innerText.includes('Unsaved edit')");
+  await archiveReader.click("Disconnect");
+  assert.equal(
+    await archiveReader.evaluate("!!document.querySelector('.collaboration-sheet')"),
+    true,
+  );
+  await owner.enterGrid("D1", "peer change");
+  await owner.wait("document.querySelector('[data-collaboration-cell=D2]') !== null");
+  await archiveReader.wait("document.body.innerText.includes('This copy has changed')");
+  await focusValue();
+  await press(archiveReader.send, "s", 2);
+  await archiveReader.wait("document.body.innerText.includes('Conflicting edits')");
+  await owner.wait("document.body.innerText.includes('Conflicting edits')");
+  for (const tab of [owner, archiveReader]) {
+    const text = await tab.evaluate("document.body.innerText");
+    assert.match(text, /my draft/);
+    assert.match(text, /peer change/);
+    assert.equal(await tab.evaluate("window.originalValue()"), "local baseline");
+  }
+
+  await owner.enterGrid("C1", "=SUM(A1:B1)");
+  await owner.wait("document.body.innerText.includes('Upgrade this shared copy?')");
+  await owner.click("Cancel");
+  await owner.wait(
+    "!document.body.innerText.includes('Upgrade this shared copy?') && document.body.innerText.includes('Unsaved edit')",
+  );
+  assert.equal(
+    await owner.evaluate(
+      `document.querySelector('[data-collaboration-input] input, input[data-collaboration-input]').value`,
+    ),
+    "=SUM(A1:B1)",
+  );
+  await owner.click("Save cell");
+  await owner.wait("document.body.innerText.includes('Upgrade this shared copy?')");
+  await owner.click("Upgrade and save");
+  await owner.cell("C1", 110, "Up to date with the service");
+  await archiveReader.go("C1");
+  await archiveReader.cell("C1", 110);
+  assert.equal((await fetch(`${serviceEndpoint}/snapshot`, { headers: auth })).status, 409);
+  assert.equal(
+    (await fetch(`${serviceEndpoint}/snapshot?protocolVersion=2`, { headers: auth })).status,
+    200,
+  );
+  await owner.close();
   await archiveReader.close();
   console.log(
     JSON.stringify({
       browser: browser.version,
       participants: 3,
       cellRoundTrip: true,
+      sharedGridEnterAndNavigate: true,
+      originalUnchanged: true,
+      remoteEditMergedWithDraft: true,
+      formulaUpgradeCancelledAndConfirmed: true,
       selectionRoundTrip: true,
       offlineRoundTrip: true,
       backgroundWithAllPagesClosed: true,
@@ -460,6 +603,7 @@ try {
       reopenedOfflineReplicaRoundTrip: true,
       revokedIdentityReadOnlyRecovery: true,
       readerMissedCheckpointRecovered: true,
+      multipleCheckpointsPreservedReadOnly: true,
       conflictArchiveLoadedOnDemand: true,
       archivedScalarCopiedToSelectedCell: true,
       noCallsBeforeEnable: true,

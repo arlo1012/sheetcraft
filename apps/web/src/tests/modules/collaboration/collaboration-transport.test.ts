@@ -11,11 +11,11 @@ import {
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { createWorkbook } from "@sheetcraft/core/workbook";
 import { expect, test } from "vitest";
-import { createIndexedDbCollaborationJournal } from "../../../modules/workbook-persistence/collaborationJournal";
+import { createIndexedDbCollaborationJournal } from "../../../modules/collaboration/collaborationJournal";
 import {
   createCollaborationTransport,
   syncCollaborationJournal,
-} from "../../../modules/workbook-persistence/collaborationTransport";
+} from "../../../modules/collaboration/collaborationTransport";
 import { createJournalDatabase } from "./collaboration-journal-fixture";
 
 test("announces the client protocol on all routes and rejects unknown session versions", async () => {

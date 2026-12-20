@@ -5,14 +5,15 @@ import {
   createWorkbook,
   getActiveSheet,
   setCellThreadedComments,
+  setCellContent,
   setCellValue,
 } from "@sheetcraft/core/workbook";
 import { afterEach, expect, test, vi } from "vitest";
 import { Select } from "tdesign-vue-next/es/select";
-import CollaborationDialog from "../../../modules/workbook-persistence/collaboration/CollaborationDialog.vue";
-import CollaborationSheet from "../../../modules/workbook-persistence/collaboration/CollaborationSheet.vue";
-import { identifyReplica } from "../../../modules/workbook-persistence/collaboration/localReplicas";
-import { createIndexedDbCollaborationJournal } from "../../../modules/workbook-persistence/collaborationJournal";
+import CollaborationDialog from "../../../modules/collaboration/CollaborationDialog.vue";
+import CollaborationSheet from "../../../modules/collaboration/CollaborationSheet.vue";
+import { identifyReplica } from "../../../modules/collaboration/localReplicas";
+import { createIndexedDbCollaborationJournal } from "../../../modules/collaboration/collaborationJournal";
 import { createAppI18n } from "../../../shared/i18n";
 import { createJournalDatabase } from "./collaboration-journal-fixture";
 
@@ -123,19 +124,24 @@ test("requires an explicit saved identity to recover a local draft after a rejec
   }
 });
 
-test("edits real cells and replies to a root in the bounded collaboration worksheet", async () => {
+test("uses the shared grid, saves against the original journal and replies to a root", async () => {
   const workbook = createWorkbook({ id: "shared", sheetId: "sheet" });
   const sheet = getActiveSheet(workbook);
   setCellValue(sheet, { row: 0, column: 0 }, "original");
   setCellThreadedComments(sheet, { row: 0, column: 0 }, [
     { id: "root", personId: "bob", text: "Review", createdAt: "2026-01-01T00:00:00Z" },
   ]);
+  const journal = {
+    baseline: { id: "baseline", snapshot: serializeWorkbook(workbook) },
+    operations: [],
+    revision: 1,
+  };
   const applyEdit = vi.fn(async () => true);
   const wrapper = mount(CollaborationSheet, {
     props: {
       workbook,
       actorId: "alice",
-      operations: [],
+      journal,
       conflicts: [],
       presence: [],
       editable: true,
@@ -145,7 +151,8 @@ test("edits real cells and replies to a root in the bounded collaboration worksh
     global: { plugins: [createAppI18n("en-US")] },
   });
   try {
-    expect(wrapper.get("td button[aria-pressed=true]").text()).toBe("original");
+    expect(wrapper.get('[data-collaboration-cell="A1"]').text()).toBe("A1 original");
+    expect(wrapper.get(".sheet-grid").attributes("role")).toBe("grid");
     expect(wrapper.text()).toContain("Review");
     const button = (text: string) =>
       wrapper.findAll("button").find((candidate) => candidate.text() === text)!;
@@ -155,12 +162,15 @@ test("edits real cells and replies to a root in the bounded collaboration worksh
     await valueInput.setValue("=A2");
     await button("Save cell").trigger("click");
     await flushPromises();
-    expect(applyEdit).toHaveBeenCalledWith({
-      kind: "write-reference",
-      sheetId: "sheet",
-      address: { row: 0, column: 0 },
-      source: "=A2",
-    });
+    expect(applyEdit).toHaveBeenCalledWith(
+      {
+        kind: "write-reference",
+        sheetId: "sheet",
+        address: { row: 0, column: 0 },
+        source: "=A2",
+      },
+      journal,
+    );
     expect(wrapper.emitted("selection")?.[0]).toEqual([{ sheetId: "sheet", row: 0, column: 0 }]);
     wrapper.findAllComponents(Select).at(-1)!.vm.$emit("update:modelValue", "root");
     await wrapper.findAll("input").at(-1)!.setValue("Confirmed");
@@ -173,9 +183,18 @@ test("edits real cells and replies to a root in the bounded collaboration worksh
         text: "Confirmed",
         displayName: "alice",
       }),
+      journal,
     );
+    await wrapper.findAll("input").at(-1)!.setValue("Unsent reply");
     await wrapper.setProps({ editable: false });
     expect(button("Save cell")).toBeUndefined();
+    const pending = wrapper
+      .findAll("input")
+      .find((input) => input.element.value === "Unsent reply");
+    expect(pending?.element.readOnly).toBe(true);
+    expect(button("Reply").element.disabled).toBe(true);
+    await button("Discard draft").trigger("click");
+    expect(button("Reply")).toBeUndefined();
     expect(wrapper.text()).toContain("original");
   } finally {
     wrapper.unmount();
@@ -211,7 +230,7 @@ test("shows where a conflict came from, separates its two actions and keeps reso
     props: {
       ...projection,
       actorId: "alice",
-      operations: [left, right],
+      journal: { baseline, operations: [left, right], revision: 1 },
       presence: [],
       editable: true,
       saving: false,
@@ -241,12 +260,24 @@ test("shows where a conflict came from, separates its two actions and keeps reso
       address: { row: 0, column: 0 },
       sourceOperationId: left.id,
     });
+    applyEdit.mockClear();
+    setCellContent(
+      getActiveSheet(wrapper.props("workbook")),
+      { row: 0, column: 0 },
+      { kind: "literal", value: "rich", fontRuns: [{ start: 0, end: 1, bold: true }] },
+    );
+    await action("Copy into selected cell").trigger("click");
+    expect(applyEdit).not.toHaveBeenCalled();
+    expect(wrapper.get('[role="alert"]').text()).toContain("unlocked plain cell");
     const resolution = createCollaborationOperation(baseline, [left, right], author, "resolve", {
       kind: "restore-original",
       sourceOperationId: left.id,
     });
     const resolved = replayCollaboration(baseline, [left, right, resolution]);
-    await wrapper.setProps({ ...resolved, operations: [left, right, resolution] });
+    await wrapper.setProps({
+      ...resolved,
+      journal: { baseline, operations: [left, right, resolution], revision: 2 },
+    });
     expect(wrapper.text()).not.toContain("Conflicting edits");
     expect(wrapper.text()).not.toContain("second value");
     await wrapper
@@ -267,7 +298,10 @@ test("shows where a conflict came from, separates its two actions and keeps reso
       count: 1,
     });
     const deleted = replayCollaboration(baseline, [removal, right]);
-    await wrapper.setProps({ ...deleted, operations: [removal, right] });
+    await wrapper.setProps({
+      ...deleted,
+      journal: { baseline, operations: [removal, right], revision: 3 },
+    });
     expect(wrapper.text()).toContain("Data · Deleted row near A2");
     expect(wrapper.text()).toContain("Copy into selected cell");
     expect(wrapper.text()).not.toContain("Use in original cell");
@@ -290,7 +324,11 @@ test("archives require explicit loading and formula text is never executed as an
     props: {
       workbook,
       actorId: "alice",
-      operations: [],
+      journal: {
+        baseline: { id: "baseline", snapshot: serializeWorkbook(workbook) },
+        operations: [],
+        revision: 1,
+      },
       conflicts: [],
       presence: [],
       editable: true,
@@ -363,6 +401,14 @@ test("archives require explicit loading and formula text is never executed as an
       { row: 0, column: 0 },
     );
     expect(applyEdit).not.toHaveBeenCalled();
+    setCellContent(
+      getActiveSheet(wrapper.props("workbook")),
+      { row: 0, column: 0 },
+      { kind: "literal", value: "rich", fontRuns: [{ start: 0, end: 1, bold: true }] },
+    );
+    await button("Copy into selected cell").trigger("click");
+    expect(copyArchiveValue).toHaveBeenCalledTimes(1);
+    expect(wrapper.get('[role="alert"]').text()).toContain("unlocked plain cell");
     await wrapper.setProps({ canCopyArchive: false });
     expect(button("Copy into selected cell")).toBeUndefined();
     expect(button("Copy formula text")).toBeDefined();

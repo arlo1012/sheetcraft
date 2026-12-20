@@ -66,7 +66,7 @@ const AssistantDialog = defineAsyncComponent(() =>
   load(() => import("../../modules/ai-assistant/AssistantDialog.vue")),
 );
 const CollaborationDialog = defineAsyncComponent(() =>
-  load(() => import("../../modules/workbook-persistence/collaboration/CollaborationDialog.vue")),
+  load(() => import("../../modules/collaboration/CollaborationDialog.vue")),
 );
 const LocalWorkbookDocumentsDialog = defineAsyncComponent(() =>
   load(

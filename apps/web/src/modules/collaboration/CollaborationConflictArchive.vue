@@ -2,7 +2,7 @@
 import { ref } from "vue";
 import { Button } from "tdesign-vue-next/es/button";
 import { formatFormulaAddress } from "@sheetcraft/core/formula";
-import type { ArchivedConflict, ArchivedConflictCandidate } from "../collaborationTransport";
+import type { ArchivedConflict, ArchivedConflictCandidate } from "./collaborationTransport";
 import type { ConflictHistoryView } from "./useCollaborationSession";
 import { useCollaborationMessages } from "./messages";
 

@@ -66,6 +66,7 @@ export function useWorkbookFileActions(options: {
   flushPendingEdits: () => boolean;
   hasPendingEdits: () => boolean;
   isBlocked?: () => boolean;
+  ownsSaveShortcut?: () => boolean;
   assetStore?: ImageAssetStore;
 }) {
   const { persistence } = options;
@@ -339,7 +340,7 @@ export function useWorkbookFileActions(options: {
   function onKeydown(event: KeyboardEvent): void {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "s") {
       event.preventDefault();
-      if (!event.repeat) void save();
+      if (!event.repeat && options.ownsSaveShortcut?.() !== false) void save();
     }
   }
 

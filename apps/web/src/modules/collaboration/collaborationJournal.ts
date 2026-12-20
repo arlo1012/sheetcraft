@@ -150,6 +150,27 @@ function equalData(left: unknown, right: unknown): boolean {
   );
 }
 
+export type CollaborationEditBasis = Pick<CollaborationJournalState, "baseline" | "operations">;
+
+// Each journal revision appends operations. A draft can depend on a previous
+// revision even if IndexedDB or JSON has cloned its records.
+export function isJournalPrefix(
+  basis: CollaborationEditBasis,
+  current: CollaborationEditBasis,
+): boolean {
+  if (basis === current) return true;
+  if (
+    !Array.isArray(basis.operations) ||
+    basis.operations.length > current.operations.length ||
+    !equalData(basis.baseline, current.baseline)
+  )
+    return false;
+  for (let index = 0; index < basis.operations.length; index++) {
+    if (!equalData(basis.operations[index], current.operations[index])) return false;
+  }
+  return true;
+}
+
 function publicState(
   record: JournalRecord,
   key: CollaborationJournalKey,

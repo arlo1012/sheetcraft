@@ -1,18 +1,22 @@
 import { computed, onScopeDispose, ref, shallowRef, triggerRef } from "vue";
 import {
   createCollaborationOperation,
+  preflightCollaborationOperations,
   replayCollaboration,
   type CollaborationEdit,
+  type CollaborationOperation,
 } from "@sheetcraft/core/collaboration";
 import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/serialization";
 import type { CellAddress, Workbook } from "@sheetcraft/core/workbook";
-import { collectWorkbookImageAssetIds } from "../../../shared/image-assets/useImageAssetUrls";
+import { collectWorkbookImageAssetIds } from "../../shared/image-assets/useImageAssetUrls";
 import {
   CollaborationJournalError,
   createIndexedDbCollaborationJournal,
+  isJournalPrefix,
+  type CollaborationEditBasis,
   type CollaborationJournalKey,
   type CollaborationJournalState,
-} from "../collaborationJournal";
+} from "./collaborationJournal";
 import {
   CollaborationTransportError,
   createCollaborationTransport,
@@ -20,7 +24,7 @@ import {
   type ArchivedConflictCandidate,
   type CollaborationConflictHistory,
   type CollaborationPresence,
-} from "../collaborationTransport";
+} from "./collaborationTransport";
 import { findLocalReplica, identifyReplica, type LocalReplicaIdentity } from "./localReplicas";
 
 type Credentials = Readonly<{ baseUrl: string; token: string; documentId: string }>;
@@ -40,7 +44,6 @@ type Active = {
   paused: boolean;
 };
 type RecoveredReplica = LocalReplicaIdentity & { key: CollaborationJournalKey };
-export type CollaborationEditBasis = Pick<CollaborationJournalState, "baseline" | "operations">;
 export type ConflictHistoryView =
   | Readonly<{ status: "hidden" | "loading" | "unsupported" | "failed" | "offline" | "denied" }>
   | Readonly<{ status: "available"; result: CollaborationConflictHistory }>;
@@ -82,43 +85,13 @@ function issueOf(error: unknown): CollaborationSessionIssue {
   return "invalid-edit";
 }
 
-function equalData(left: unknown, right: unknown): boolean {
-  if (left === right) return true;
-  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
-  if (Array.isArray(left) || Array.isArray(right)) {
-    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
-    for (let index = 0; index < left.length; index += 1) {
-      if (!equalData(left[index], right[index])) return false;
-    }
-    return true;
-  }
-  const a = left as Record<string, unknown>;
-  const b = right as Record<string, unknown>;
-  // Accept copies carried through JSON, where optional fields are omitted.
-  const keys = Object.keys(a).filter((key) => a[key] !== undefined);
-  return (
-    keys.length === Object.keys(b).filter((key) => b[key] !== undefined).length &&
-    keys.every((key) => Object.hasOwn(b, key) && equalData(a[key], b[key]))
-  );
-}
-
 function validateEditBasis(basis: CollaborationEditBasis, current: CollaborationEditBasis): void {
-  if (basis === current) return;
   if (basis.baseline.snapshot.id !== current.baseline.snapshot.id)
     throw new Error("The edit basis belongs to another document.");
   if (basis.baseline.id !== current.baseline.id)
     throw new CollaborationTransportError("checkpoint-required");
-  if (
-    !equalData(basis.baseline, current.baseline) ||
-    !Array.isArray(basis.operations) ||
-    basis.operations.length > current.operations.length
-  )
+  if (!isJournalPrefix(basis, current))
     throw new Error("The edit basis is not a revision of this journal.");
-  // Each journal revision retains the previous operation list as a prefix.
-  for (let index = 0; index < basis.operations.length; index += 1) {
-    if (!equalData(basis.operations[index], current.operations[index]))
-      throw new Error("The edit basis is not a revision of this journal.");
-  }
 }
 
 export function useCollaborationSession(
@@ -155,12 +128,20 @@ export function useCollaborationSession(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let syncing: Active | undefined;
   let refreshAfterSync = false;
+  // A keystroke during an IndexedDB commit can leave the same draft open.
+  // Advance only that draft's own writes, never unseen rows or remote branches.
+  const draftWrites = new WeakMap<CollaborationEditBasis, CollaborationOperation[]>();
 
   const projection = computed(() =>
     state.value ? replayCollaboration(state.value.baseline, state.value.operations) : undefined,
   );
   const canEdit = computed(() =>
-    Boolean(active.value && active.value.role !== "reader" && remoteStatus.value !== "paused"),
+    Boolean(
+      active.value &&
+      !active.value.paused &&
+      active.value.role !== "reader" &&
+      remoteStatus.value !== "paused",
+    ),
   );
 
   function accept(record: CollaborationJournalState) {
@@ -411,6 +392,7 @@ export function useCollaborationSession(
     const context = active.value;
     const record = state.value;
     if (!context || !record || context.paused) return;
+    const isCurrent = () => active.value === context && !context.paused;
     if (syncing === context) {
       refreshAfterSync = true;
       return;
@@ -431,7 +413,7 @@ export function useCollaborationSession(
         cursor: context.cursor,
         signal: context.abort.signal,
       });
-      if (active.value !== context) return;
+      if (!isCurrent()) return;
       accept(result.state);
       context.cursor = result.cursor;
       context.role = result.role;
@@ -449,7 +431,7 @@ export function useCollaborationSession(
           },
           context.abort.signal,
         );
-        if (active.value === context) {
+        if (isCurrent()) {
           context.role = present.role;
           triggerRef(active);
           presence.value = present.positions.filter(
@@ -458,7 +440,7 @@ export function useCollaborationSession(
         }
       }
     } catch (error) {
-      if (active.value !== context) return;
+      if (!isCurrent()) return;
       let cause = error;
       if (error instanceof CollaborationTransportError && error.code === "checkpoint-required") {
         try {
@@ -466,12 +448,12 @@ export function useCollaborationSession(
             context.key.documentId,
             context.abort.signal,
           );
-          if (active.value !== context) return;
+          if (!isCurrent()) return;
           validateCheckpoint(checkpoint, context.key.documentId, context.actorId);
           const latest = await journal.load(context.key);
-          if (active.value !== context) return;
+          if (!isCurrent()) return;
           const advanced = latest && (await advanceCheckpoint(context.key, latest, checkpoint));
-          if (active.value !== context) return;
+          if (!isCurrent()) return;
           if (advanced) {
             accept(advanced);
             context.cursor = checkpoint.checkpointCursor;
@@ -483,21 +465,21 @@ export function useCollaborationSession(
             return;
           }
         } catch (readError) {
-          if (active.value !== context) return;
+          if (!isCurrent()) return;
           cause = readError;
         }
       }
       if (error instanceof CollaborationJournalError && error.code === "conflict") {
         try {
           const latest = await journal.load(context.key);
-          if (active.value !== context) return;
+          if (!isCurrent()) return;
           if (!latest || latest.baseline.id !== record.baseline.id)
             throw new CollaborationTransportError("checkpoint-required");
           accept(latest);
           refreshAfterSync = true;
           return;
         } catch (readError) {
-          if (active.value !== context) return;
+          if (!isCurrent()) return;
           cause = readError;
         }
       }
@@ -512,7 +494,7 @@ export function useCollaborationSession(
       remoteStatus.value = retryable ? "offline" : "paused";
     } finally {
       if (syncing === context) syncing = undefined;
-      if (active.value === context) schedule(refreshAfterSync ? 100 : 3000);
+      if (isCurrent()) schedule(refreshAfterSync ? 100 : 3000);
     }
   }
 
@@ -523,9 +505,11 @@ export function useCollaborationSession(
     localSaving.value = true;
     try {
       if (basis) validateEditBasis(basis, initial);
+      const local = basis && draftWrites.get(basis);
+      const observed = basis?.operations ?? initial.operations;
       const operation = createCollaborationOperation(
         initial.baseline,
-        basis ? initial.operations.slice(0, basis.operations.length) : initial.operations,
+        local ? [...observed, ...local] : observed,
         { actorId: context.actorId, replicaId: context.key.replicaId },
         newId(),
         edit,
@@ -548,7 +532,7 @@ export function useCollaborationSession(
       }
       for (let attempt = 0; attempt < 3; attempt += 1) {
         // Preflight again after a revision conflict without changing the edit's original intent.
-        replayCollaboration(record.baseline, [...record.operations, operation]);
+        preflightCollaborationOperations(record.baseline, record.operations, [operation]);
         try {
           const result = await journal.save(context.key, {
             expectedRevision: record.revision,
@@ -556,6 +540,10 @@ export function useCollaborationSession(
             operations: [operation],
           });
           if (active.value !== context) return false;
+          if (basis && operation.intent.kind === "write-cell") {
+            if (local) local.push(operation);
+            else draftWrites.set(basis, [operation]);
+          }
           accept(result);
           if (remoteStatus.value !== "offline" && remoteStatus.value !== "paused")
             issue.value = undefined;

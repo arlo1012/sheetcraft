@@ -4,7 +4,10 @@ import { Button } from "tdesign-vue-next/es/button";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import { Input } from "tdesign-vue-next/es/input";
 import type { Workbook } from "@sheetcraft/core/workbook";
-import { downloadRecoverySnapshot, downloadWorkbookJson } from "../workbookJsonTransfer";
+import {
+  downloadRecoverySnapshot,
+  downloadWorkbookJson,
+} from "../workbook-persistence/workbookJsonTransfer";
 import CollaborationSheet from "./CollaborationSheet.vue";
 import { listLocalReplicaIdentities, type LocalReplicaIdentity } from "./localReplicas";
 import { useCollaborationMessages } from "./messages";
@@ -16,6 +19,7 @@ const messages = useCollaborationMessages();
 const url = ref("");
 const token = ref("");
 const documentId = ref("");
+const hasDraft = ref(false);
 const downloadFailed = ref(false);
 const localLookupFailed = ref(false);
 const localLookup = ref<{
@@ -96,6 +100,7 @@ async function recover(identity: LocalReplicaIdentity): Promise<void> {
 }
 
 function disconnect(): void {
+  hasDraft.value = false;
   resolveUpgrade(false);
   session.disconnect();
   token.value = "";
@@ -105,6 +110,7 @@ function disconnect(): void {
 }
 
 function close(): void {
+  if (hasDraft.value || localSaving.value || upgrade.value) return;
   disconnect();
   emit("update:visible", false);
 }
@@ -129,6 +135,17 @@ function downloadWorkbook(): void {
   }
 }
 
+const editing = computed(() => hasDraft.value || localSaving.value);
+watch(editing, (pending, _, onCleanup) => {
+  if (!pending) return;
+  const warn = (event: BeforeUnloadEvent) => {
+    event.preventDefault();
+    event.returnValue = true;
+  };
+  window.addEventListener("beforeunload", warn);
+  onCleanup(() => window.removeEventListener("beforeunload", warn));
+});
+
 watch(
   () => props.visible,
   (visible) => {
@@ -144,8 +161,9 @@ watch(
     :header="messages.title"
     :footer="false"
     :close-on-overlay-click="false"
-    :close-on-esc-keydown="!upgrade"
-    width="min(880px, calc(100vw - 32px))"
+    :close-on-esc-keydown="!upgrade && !displayed"
+    :close-btn="!editing"
+    width="min(1060px, calc(100vw - 32px))"
     placement="center"
     @close="close"
   >
@@ -240,12 +258,17 @@ watch(
             @click="session.synchronize"
             >{{ messages.retry }}</Button
           >
-          <Button size="small" variant="base" @click="disconnect">{{
-            recovered ? messages.returnToConnection : messages.disconnect
-          }}</Button>
+          <Button
+            size="small"
+            theme="default"
+            variant="base"
+            :disabled="editing"
+            @click="disconnect"
+            >{{ recovered ? messages.returnToConnection : messages.disconnect }}</Button
+          >
         </div>
         <div role="status" class="collaboration-dialog__tools collaboration-dialog__secondary">
-          <span>{{ messages[localSaving ? "saving" : "saved"] }}</span>
+          <span>{{ messages[localSaving ? "saving" : hasDraft ? "unsaved" : "saved"] }}</span>
           <span>{{ recovered ? messages.localOnly : messages[remoteStatus] }}</span>
           <span v-if="recovered">{{ messages.service }} {{ location.baseUrl }}</span>
           <span v-if="state?.pendingOperationIds.length"
@@ -259,7 +282,7 @@ watch(
           v-if="projection && state"
           :workbook="projection.workbook"
           :actor-id="displayed.actorId"
-          :operations="state.operations"
+          :journal="state"
           :conflicts="projection.conflicts"
           :resolved-conflicts="projection.resolvedConflicts"
           :archive="active ? conflictHistory : undefined"
@@ -275,6 +298,7 @@ watch(
           @open-archive="session.loadConflictHistory"
           @close-archive="session.closeConflictHistory"
           @selection="session.select"
+          @draft-change="hasDraft = $event"
         />
       </template>
       <p
@@ -317,7 +341,8 @@ watch(
 
 <style scoped lang="scss">
 .collaboration-dialog {
-  max-height: min(75vh, 740px);
+  max-height: min(78vh, 850px);
+  grid-template-columns: minmax(0, 1fr);
   overflow: auto;
   display: grid;
   gap: 12px;

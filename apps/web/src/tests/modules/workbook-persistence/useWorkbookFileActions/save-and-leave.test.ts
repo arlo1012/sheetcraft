@@ -76,6 +76,16 @@ describe("useWorkbookFileActions save and leave", () => {
     },
   );
 
+  test("leaves Ctrl+S to the active copy without flushing the original workbook", async () => {
+    const fixture = mountActions({ ownsSaveShortcut: () => false });
+    const event = new KeyboardEvent("keydown", { key: "s", metaKey: true, cancelable: true });
+    window.dispatchEvent(event);
+    await Promise.resolve();
+    expect(event.defaultPrevented).toBe(true);
+    expect(fixture.flushPendingEdits).not.toHaveBeenCalled();
+    expect(fixture.persistence.saveNow).not.toHaveBeenCalled();
+  });
+
   test("flushes before Ctrl+S and saves the current document", async () => {
     const fixture = mountActions();
     const event = new KeyboardEvent("keydown", { key: "s", ctrlKey: true, cancelable: true });

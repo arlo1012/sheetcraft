@@ -1,4 +1,6 @@
 import { effectScope } from "vue";
+import { mount } from "@vue/test-utils";
+import { useCollaborationGrid } from "../../../modules/collaboration/useCollaborationGrid";
 import { createCollaborationOperation, replayCollaboration } from "@sheetcraft/core/collaboration";
 import { expect, test, vi } from "vitest";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
@@ -12,16 +14,16 @@ import {
   upsertWorkbookPerson,
   type Workbook,
 } from "@sheetcraft/core/workbook";
-import { createIndexedDbCollaborationJournal } from "../../../modules/workbook-persistence/collaborationJournal";
+import { createIndexedDbCollaborationJournal } from "../../../modules/collaboration/collaborationJournal";
 import {
   createCollaborationTransport,
   CollaborationTransportError,
   type ArchivedConflictCandidate,
   type CollaborationConflictHistory,
   type syncCollaborationJournal,
-} from "../../../modules/workbook-persistence/collaborationTransport";
-import { useCollaborationSession } from "../../../modules/workbook-persistence/collaboration/useCollaborationSession";
-import { listLocalReplicaIdentities } from "../../../modules/workbook-persistence/collaboration/localReplicas";
+} from "../../../modules/collaboration/collaborationTransport";
+import { useCollaborationSession } from "../../../modules/collaboration/useCollaborationSession";
+import { listLocalReplicaIdentities } from "../../../modules/collaboration/localReplicas";
 import { createJournalDatabase } from "./collaboration-journal-fixture";
 
 const credentials = { baseUrl: "http://127.0.0.1:7358", documentId: "doc", token: "session-token" };
@@ -98,6 +100,139 @@ function fixture(
     close: () => scope.stop(),
   };
 }
+
+test("continues typing through an outstanding save without competing against the previous draft", async () => {
+  const f = fixture();
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+    const save = f.journal.save.bind(f.journal);
+    vi.spyOn(f.journal, "save").mockImplementationOnce(async (...args) => {
+      await hold;
+      return save(...args);
+    });
+    let session!: ReturnType<typeof useCollaborationGrid>["session"];
+    const wrapper = mount({
+      setup() {
+        session = useCollaborationGrid(
+          {
+            actorId: "alice",
+            get journal() {
+              return f.session.state.value!;
+            },
+            get workbook() {
+              return f.session.projection.value!.workbook;
+            },
+            get editable() {
+              return f.session.canEdit.value;
+            },
+            get saving() {
+              return f.session.localSaving.value;
+            },
+            applyEdit: f.session.apply,
+          },
+          vi.fn(),
+          vi.fn(),
+        ).session;
+        return () => null;
+      },
+    });
+    try {
+      session.begin(
+        { sheetId: edit.sheetId, address: edit.address, input: "" },
+        { mode: "replace", surface: "grid", initialValue: "A" },
+      );
+      expect(session.finish()).toBe(false);
+      expect(f.session.localSaving.value).toBe(true);
+      session.setDraft("AB");
+      const first = session.pendingCommit;
+      release();
+      expect(await first).toBe(false);
+      expect(session.state.source).toBe("A");
+      expect(session.state.draft).toBe("AB");
+      expect(session.finish()).toBe(false);
+      expect(await session.pendingCommit).toBe(true);
+      const result = f.session.projection.value!;
+      expect(result.conflicts).toHaveLength(0);
+      expect(getCellValue(getActiveSheet(result.workbook), edit.address)).toBe("AB");
+      expect(f.session.state.value?.operations[1]?.dependencies).toEqual(["operation-1"]);
+    } finally {
+      wrapper.unmount();
+    }
+  } finally {
+    release();
+    f.close();
+  }
+});
+
+test("successive edits from one draft keep an unseen remote branch concurrent", async () => {
+  const f = fixture();
+  try {
+    expect(await f.session.connect(credentials)).toBe(true);
+    await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+    const basis = f.session.state.value!;
+    const remote = createCollaborationOperation(f.baseline, [], remoteAuthor, "remote", {
+      ...edit,
+      value: "remote",
+    });
+    await f.journal.save(key, {
+      baseline: f.baseline,
+      expectedRevision: basis.revision,
+      operations: [remote],
+    });
+    await f.session.synchronize();
+    expect(await f.session.apply(edit, basis)).toBe(true);
+    expect(await f.session.apply({ ...edit, value: "latest" }, basis)).toBe(true);
+    expect(f.session.state.value?.operations.at(-1)?.dependencies).toEqual(["operation-1"]);
+    expect(f.session.projection.value?.conflicts).toMatchObject([
+      { kind: "concurrent-writes", candidates: [{ id: "operation-2" }, { id: "remote" }] },
+    ]);
+  } finally {
+    f.close();
+  }
+});
+
+test.each(["success", "retry"] as const)(
+  "a delayed sync %s cannot restore permissions revoked by conflict history",
+  async (outcome) => {
+    const f = fixture();
+    let resume!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    try {
+      expect(await f.session.connect(credentials)).toBe(true);
+      await vi.waitFor(() => expect(f.session.remoteStatus.value).toBe("synced"));
+      f.session.select({ sheetId: edit.sheetId, ...edit.address });
+      f.synchronize.mockImplementationOnce(async ({ cursor }) => {
+        await hold;
+        if (outcome === "retry") throw new CollaborationTransportError("network");
+        return { state: f.session.state.value!, role: "writer", cursor };
+      });
+      const pending = f.session.synchronize();
+      f.transport.getConflictHistory.mockRejectedValueOnce(
+        new CollaborationTransportError("forbidden", 403),
+      );
+      await f.session.loadConflictHistory();
+      expect(f.session.canEdit.value).toBe(false);
+      resume();
+      await pending;
+      expect(f.session.remoteStatus.value).toBe("paused");
+      expect(f.session.issue.value).toBe("permission");
+      expect(f.session.presence.value).toEqual([]);
+      expect(f.transport.publishSelection).not.toHaveBeenCalled();
+      expect(f.session.canEdit.value).toBe(false);
+      expect(await f.session.apply(edit)).toBe(false);
+    } finally {
+      resume();
+      f.close();
+    }
+  },
+);
 
 test("keeps the rendered workbook stable on a presence-only poll", async () => {
   const { session, close } = fixture();

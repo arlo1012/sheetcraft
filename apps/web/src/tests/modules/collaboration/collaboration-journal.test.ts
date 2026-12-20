@@ -6,7 +6,7 @@ import {
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { createWorkbook, getActiveSheet, setCellValue } from "@sheetcraft/core/workbook";
 import { describe, expect, test } from "vitest";
-import { createIndexedDbCollaborationJournal } from "../../../modules/workbook-persistence/collaborationJournal";
+import { createIndexedDbCollaborationJournal } from "../../../modules/collaboration/collaborationJournal";
 import { createJournalDatabase } from "./collaboration-journal-fixture";
 
 const key = { documentId: "book", replicaId: "laptop" };

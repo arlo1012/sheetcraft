@@ -32,6 +32,7 @@ export function mountFileActions(options?: {
   flushPendingEdits?: () => boolean;
   hasPendingEdits?: () => boolean;
   isBlocked?: () => boolean;
+  ownsSaveShortcut?: () => boolean;
 }) {
   const workbook = options?.workbook ?? createWorkbook({ idFactory: createSequentialIdFactory() });
   const loading = ref(false);
@@ -66,6 +67,7 @@ export function mountFileActions(options?: {
           flushPendingEdits,
           hasPendingEdits,
           isBlocked: options?.isBlocked,
+          ownsSaveShortcut: options?.ownsSaveShortcut,
         });
         return () => h("div");
       },
