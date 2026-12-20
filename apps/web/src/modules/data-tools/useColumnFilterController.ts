@@ -105,7 +105,7 @@ export function useColumnFilterController(
       const format = address ? getCellStyle(sheet, address)?.numberFormat : undefined;
       if (key.kind === "number") {
         hasNumber = true;
-        hasDate ||= Boolean(calendarDateFormat(format));
+        hasDate ||= Boolean(calendarDateFormat(format, key.value));
       }
       return { key, count, label: formatCellNumberValue(key.value, format, formatOptions).text };
     });

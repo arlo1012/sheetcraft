@@ -308,6 +308,8 @@ describe("Reapply filter for the selected target", () => {
 
   test.each([
     ["yyyy-mm-dd hh:mm:ss", "date"],
+    ["[>=40000]yyyy-mm-dd;0.00", "number"],
+    ["[>=100]0.00;yyyy-mm-dd", "date"],
     ["[h]:mm:ss", "number"],
     ["0.00", "number"],
   ])("chooses the menu for custom format %s from a date-bearing value", (code, preferredKind) => {
