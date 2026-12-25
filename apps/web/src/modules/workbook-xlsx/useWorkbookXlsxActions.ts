@@ -21,7 +21,7 @@ import {
   type WorkbookLocalMetadata,
 } from "../workbook-persistence/workbookStore";
 import { prepareXlsxImages, assertXlsxPictureGeometrySupport } from "./prepareXlsxImages";
-import type { XlsxCompatibilityReport } from "./xlsxWorkerProtocol";
+import type { XlsxCompatibilityIssue, XlsxCompatibilityReport } from "./xlsxWorkerProtocol";
 import {
   createWorkbookXlsxWorker,
   createXlsxWorkerRunner,
@@ -44,6 +44,7 @@ export type XlsxFeedbackKey =
   | "chart.comboExportBlocked"
   | "chart.seriesFilterExportBlocked"
   | "xlsx.feedback.numericTableTotals"
+  | "xlsx.feedback.shapeExportBlocked"
   | "xlsx.feedback.exported"
   | "xlsx.feedback.failed"
   | "xlsx.feedback.finishEditing"
@@ -258,6 +259,26 @@ export function useWorkbookXlsxActions(options: {
     return true;
   }
 
+  function setShapeExportFailure(report?: XlsxCompatibilityReport): boolean {
+    const locations = report?.issues.flatMap((issue) =>
+      issue.code === "feature-omitted" && issue.severity === "block"
+        ? issue.locations.filter(
+            (location) =>
+              location.endsWith(".shapeFrame") ||
+              location.endsWith(".hidden") ||
+              location.endsWith(".shapeFlip"),
+          )
+        : [],
+    );
+    if (!locations?.length) return false;
+    feedback.value = {
+      key: "xlsx.feedback.shapeExportBlocked",
+      error: true,
+      locations: locations.join("; "),
+    };
+    return true;
+  }
+
   function setFailure(error: unknown): void {
     if (error instanceof XlsxWorkerAbortError || disposed) return;
     report.value =
@@ -297,7 +318,8 @@ export function useWorkbookXlsxActions(options: {
         setChartSeriesFilterFailure(error.report) ||
         setChartFormatFailure(error.report) ||
         setChartSourceFailure(error.report) ||
-        setChartElementFailure(error.report))
+        setChartElementFailure(error.report) ||
+        setShapeExportFailure(error.report))
     )
       return;
     if (error instanceof XlsxWorkerFailure && error.report && hasBlockingIssue(error.report)) {
@@ -471,6 +493,7 @@ export function useWorkbookXlsxActions(options: {
         })),
       ];
       let excelSnapshot = snapshot;
+      const dashboardWarnings: XlsxCompatibilityIssue[] = [];
       if (snapshot.sheets.some((sheet) => "dashboard" in sheet && !!sheet.dashboard)) {
         const { prepareDashboardXlsx } = await import("../dashboards/dashboard-xlsx");
         const result = await prepareDashboardXlsx(
@@ -484,6 +507,14 @@ export function useWorkbookXlsxActions(options: {
         );
         excelSnapshot = result.snapshot;
         images.push(...result.images);
+        if (result.omittedDashboards.length > 0) {
+          dashboardWarnings.push({
+            code: "feature-omitted",
+            severity: "warning",
+            count: result.omittedDashboards.length,
+            locations: result.omittedDashboards.slice(0, 10),
+          });
+        }
       }
       if (controller.signal.aborted) throw new XlsxWorkerAbortError();
       const response = await workerRunner.run(
@@ -499,8 +530,9 @@ export function useWorkbookXlsxActions(options: {
       );
       clearTimeout(timeout);
       if (disposed || response.type !== "encode") return;
-      report.value = sourceWarnings.length
-        ? { issues: [...response.report.issues, ...sourceWarnings] }
+      const extraWarnings = [...dashboardWarnings, ...sourceWarnings];
+      report.value = extraWarnings.length
+        ? { issues: [...response.report.issues, ...extraWarnings] }
         : response.report;
       if (hasBlockingIssue(response.report)) {
         if (
@@ -509,7 +541,8 @@ export function useWorkbookXlsxActions(options: {
           !setChartSeriesFilterFailure(response.report) &&
           !setChartFormatFailure(response.report) &&
           !setChartSourceFailure(response.report) &&
-          !setChartElementFailure(response.report)
+          !setChartElementFailure(response.report) &&
+          !setShapeExportFailure(response.report)
         )
           feedback.value = { key: "xlsx.feedback.blocked", error: true };
         return;

@@ -845,6 +845,8 @@ export const zhCN = {
       blocked: "无法处理此文件，请检查文件格式和大小。",
       numericTableTotals:
         "表格总计行包含数字常量，已停止 XLSX 导出：{locations}。Excel 可能修复这些单元格并改变表格公式。当前工作簿未被修改，仍可保存 JSON 工作簿备份。",
+      shapeExportBlocked:
+        "形状、艺术字、公式或组合图形暂不支持导出为 XLSX（{locations}），请移除后再导出或改用 JSON 保存。",
     },
     report: {
       title: "兼容性详情",

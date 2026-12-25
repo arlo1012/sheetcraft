@@ -16,6 +16,7 @@ export async function prepareDashboardXlsx(
   const needsWorkbook = snapshot.sheets.some((sheet) => sheet.dashboard?.snapshot);
   const workbook = needsWorkbook ? deserializeWorkbook(snapshot) : undefined;
   const images = [];
+  const omittedDashboards: string[] = [];
   const makeId = createBrowserIdFactory();
   const nextSheets: SheetSnapshot[] = [];
   for (const sheetSnapshot of snapshot.sheets) {
@@ -52,8 +53,9 @@ export async function prepareDashboardXlsx(
         floatingImages: [...sheetSnapshot.floatingImages, snapshotImage],
       });
     } else {
+      omittedDashboards.push(`${sheetSnapshot.name}.dashboard`);
       nextSheets.push(rest);
     }
   }
-  return { snapshot: { ...snapshot, sheets: nextSheets }, images };
+  return { snapshot: { ...snapshot, sheets: nextSheets }, images, omittedDashboards };
 }

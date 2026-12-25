@@ -1,4 +1,5 @@
 import { writeXlsxTextBoxes } from "./native-textboxes.js";
+import { reportOmittedXlsxDrawings } from "./drawing-omissions.js";
 import { reorderNativeDrawingAnchors } from "./drawing-parts.js";
 import type { SheetPivotTable } from "@sheetcraft/core/pivot-tables";
 import { writeXlsxPivotTables } from "./pivot-tables.js";
@@ -263,6 +264,7 @@ export function finalizeXlsxExport(
     writeXlsxPivotCharts(entries, workbook, nativePivots, filename, report);
     writeXlsxColumnCharts(entries, workbook, report);
     writeXlsxTextBoxes(entries, workbook, { freshExport: true, report });
+    reportOmittedXlsxDrawings(workbook, report);
     reorderNativeDrawingAnchors(entries, workbook);
   }
   return builder.toZipBytes((name, content) =>

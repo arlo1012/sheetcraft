@@ -778,4 +778,34 @@ describe("encrypted XLSX actions", () => {
     expect(fixture.download).toHaveBeenCalledWith(new Uint8Array([1]), "workbook-encrypted.xlsx");
     fixture.scope.stop();
   });
+  test("reports exact locations when shapeFrame drawings block XLSX export", async () => {
+    const report = {
+      issues: [
+        {
+          code: "feature-omitted",
+          severity: "block" as const,
+          count: 1,
+          locations: ['Sheet1.drawings["shape-1"].shapeFrame'],
+        },
+      ],
+    };
+    const fixture = mountActions(
+      createWorkerFactory((request, worker) =>
+        response(worker, {
+          id: request.id,
+          ok: false,
+          error: { message: "Unsupported shape", report },
+        }),
+      ),
+    );
+    await fixture.actions.exportXlsx();
+    expect(fixture.download).not.toHaveBeenCalled();
+    expect(fixture.actions.report.value).toEqual(report);
+    expect(fixture.actions.feedback.value).toEqual({
+      key: "xlsx.feedback.shapeExportBlocked",
+      error: true,
+      locations: 'Sheet1.drawings["shape-1"].shapeFrame',
+    });
+    fixture.scope.stop();
+  });
 });

@@ -879,6 +879,8 @@ export const enUS = {
       blocked: "This file could not be processed. Check its format and size.",
       numericTableTotals:
         "XLSX export was stopped because a table total row contains a numeric constant: {locations}. Excel may repair these cells and change table formulas. Your workbook is unchanged; you can still save a JSON workbook backup.",
+      shapeExportBlocked:
+        "Shapes, WordArt, equations, or grouped shapes cannot be exported to XLSX yet ({locations}). Remove them or save as JSON instead.",
     },
     report: {
       title: "Compatibility details",
