@@ -107,7 +107,13 @@ function shortLabel(text: string) {
 }
 let drag: { id: string; pointer: number; dx: number; dy: number; svg: SVGSVGElement } | undefined;
 function point(svg: SVGSVGElement, event: MouseEvent) {
-  return new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM()!.inverse());
+  const ctm = svg.getScreenCTM();
+  if (ctm) return new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse());
+  const rect = svg.getBoundingClientRect();
+  return new DOMPoint(
+    rect.width ? ((event.clientX - rect.left) * FLOWCHART_WIDTH) / rect.width : 0,
+    rect.height ? ((event.clientY - rect.top) * FLOWCHART_HEIGHT) / rect.height : 0,
+  );
 }
 function selectNode(targetId: string) {
   if (connecting.value && node.value && draft.value) {

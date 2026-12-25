@@ -4,6 +4,7 @@ export const dashboardZhCN = {
   "dashboard.createBtn": "创建",
   "dashboard.snapshot": "保存时生成仪表盘快照，用于 WPS 低版本、Excel 展示",
   "dashboard.skip": "不再提示",
+  "dashboard.skipCreateSetting": "创建仪表盘时跳过确认弹窗",
   "dashboard.add": "添加组件",
   "dashboard.heading": "添加一个组件，开始搭建你的仪表盘",
   "dashboard.column": "柱状图",

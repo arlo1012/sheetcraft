@@ -136,9 +136,13 @@ function browser() {
     },
   );
   const video = document.createElement("video");
+  let videoReadyState = 2;
+  let videoWidth = 1280;
+  let videoHeight = 720;
   Object.defineProperties(video, {
-    videoWidth: { value: 1280 },
-    videoHeight: { value: 720 },
+    readyState: { get: () => videoReadyState, configurable: true },
+    videoWidth: { get: () => videoWidth, configurable: true },
+    videoHeight: { get: () => videoHeight, configurable: true },
     srcObject: { value: null, writable: true },
   });
   const play = vi.spyOn(video, "play").mockResolvedValue();
@@ -185,6 +189,11 @@ function browser() {
     drawImage,
     setTime(value: number) {
       now = value;
+    },
+    setVideoState(state: { readyState?: number; width?: number; height?: number }) {
+      if (state.readyState !== undefined) videoReadyState = state.readyState;
+      if (state.width !== undefined) videoWidth = state.width;
+      if (state.height !== undefined) videoHeight = state.height;
     },
   };
 }
@@ -391,5 +400,65 @@ describe("screen recorder bounded lifecycle", () => {
     expect(f.recorders).toEqual([]);
     expect(f.createObjectURL).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("tracks recordedBytes live, resets on clear, and flags over-limit in the dock", async () => {
+    const f = browser();
+    const wrapper = mount(ScreenRecordingTool, {
+      attachTo: document.body,
+      props: { canInsert: true },
+      global: { plugins: [createAppI18n("en-US")] },
+    });
+    mounted.push(wrapper);
+    const start = wrapper
+      .findAllComponents(Button)
+      .find((button) => button.props("theme") === "primary")!;
+    await start.trigger("click");
+    await flushPromises();
+    const live = f.recorders[0]!;
+    const size = () => document.body.querySelector("[data-record-size]")!;
+    expect(size().textContent).toBe("0.0 / 10 MB");
+    expect(size().classList.contains("is-over-limit")).toBe(false);
+
+    live.data(new Blob([new Uint8Array(11 * 1024 * 1024)]));
+    await flushPromises();
+    expect(size().textContent).toBe("11.0 / 10 MB");
+    expect(size().classList.contains("is-over-limit")).toBe(true);
+  });
+
+  test("region mode waits for loadeddata before snapshotting and rejects empty frames", async () => {
+    const f = fixture();
+    f.setVideoState({ readyState: 0, width: 0, height: 0 });
+    const pending = f.actions.start(true, false, false);
+    await flushPromises();
+    expect(f.actions.stage.value).toBe("sharing");
+    f.setVideoState({ readyState: 2, width: 640, height: 480 });
+    f.video.dispatchEvent(new Event("loadeddata"));
+    await pending;
+    expect(f.actions.stage.value).toBe("region");
+    f.actions.reset();
+
+    f.setVideoState({ readyState: 2, width: 0, height: 0 });
+    await f.actions.start(true, false, false);
+    expect(f.actions.stage.value).toBe("setup");
+    expect(f.actions.error.value).toBe("failed");
+  });
+
+  test("region cropping falls back to requestAnimationFrame when requestVideoFrameCallback is absent", async () => {
+    const f = fixture();
+    Object.defineProperties(f.video, {
+      requestVideoFrameCallback: { value: undefined, configurable: true },
+      cancelVideoFrameCallback: { value: undefined, configurable: true },
+    });
+    const raf = vi.fn(() => 42);
+    const caf = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", raf);
+    vi.stubGlobal("cancelAnimationFrame", caf);
+
+    await f.actions.start(true, false, false);
+    f.actions.begin({ x: 0, y: 0, width: 200, height: 150 });
+    expect(raf).toHaveBeenCalledTimes(1);
+    f.actions.reset();
+    expect(caf).toHaveBeenCalledExactlyOnceWith(42);
   });
 });

@@ -13,10 +13,11 @@ import {
 import { emptyDashboard, newDashboardWidget } from "@sheetcraft/core/dashboard";
 import { useAppI18n } from "../../shared/i18n";
 import { dashboardSnapshotSvg } from "./dashboard-snapshot";
+import { readDashboardPreferences } from "./dashboard-preferences";
 defineProps<{ error: boolean }>();
 const emit = defineEmits<{ create: [snapshot: boolean, skip: boolean]; close: [] }>();
 const { t } = useAppI18n();
-const snapshot = ref(localStorage.getItem("sheetcraft.dashboard.snapshot") !== "0"),
+const snapshot = ref(readDashboardPreferences().defaultSnapshot),
   skip = ref(false);
 const example = computed(() => {
   const workbook = createWorkbook({ id: "dashboard-preview", sheetId: "data" });

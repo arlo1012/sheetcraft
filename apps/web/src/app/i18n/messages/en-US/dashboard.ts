@@ -4,6 +4,7 @@ export const dashboardEnUS = {
   "dashboard.createBtn": "Create",
   "dashboard.snapshot": "Save a dashboard snapshot for older WPS versions and Excel",
   "dashboard.skip": "Don’t show again",
+  "dashboard.skipCreateSetting": "Skip confirmation dialog when creating a dashboard",
   "dashboard.add": "Add widget",
   "dashboard.heading": "Add a widget to start your dashboard",
   "dashboard.column": "Column chart",

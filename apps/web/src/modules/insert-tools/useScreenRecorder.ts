@@ -15,6 +15,7 @@ export function useScreenRecorder() {
   const result = shallowRef<File>();
   const previewUrl = ref("");
   const elapsed = ref(0);
+  const recordedBytes = ref(0);
   const error = ref<"denied" | "failed">();
   const canRecord =
     typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
@@ -26,6 +27,7 @@ export function useScreenRecorder() {
   let player: HTMLVideoElement | undefined;
   let recorder: MediaRecorder | undefined;
   let frameRequest = 0;
+  let frameKind: "video" | "raf" | undefined;
   let clock: ReturnType<typeof setInterval> | undefined;
   let accumulated = 0;
   let startedAt = 0;
@@ -41,11 +43,16 @@ export function useScreenRecorder() {
   function release() {
     stopClock();
     if (player) {
-      if (frameRequest) player.cancelVideoFrameCallback(frameRequest);
+      if (frameRequest) {
+        if (frameKind === "video" && typeof player.cancelVideoFrameCallback === "function")
+          player.cancelVideoFrameCallback(frameRequest);
+        else if (frameKind === "raf") cancelAnimationFrame(frameRequest);
+      }
       player.pause();
       player.srcObject = null;
     }
     frameRequest = 0;
+    frameKind = undefined;
     player = undefined;
     if (recorder) {
       recorder.onstop = null;
@@ -77,6 +84,7 @@ export function useScreenRecorder() {
     error.value = undefined;
     stage.value = "setup";
     elapsed.value = 0;
+    recordedBytes.value = 0;
   }
   function preview(file: File) {
     reset();
@@ -136,7 +144,13 @@ export function useScreenRecorder() {
             canvas.width,
             canvas.height,
           );
-          frameRequest = video.requestVideoFrameCallback(draw);
+          if (typeof video.requestVideoFrameCallback === "function") {
+            frameKind = "video";
+            frameRequest = video.requestVideoFrameCallback(draw);
+          } else {
+            frameKind = "raf";
+            frameRequest = requestAnimationFrame(draw);
+          }
         };
         draw();
         cropped = canvas.captureStream(30);
@@ -163,8 +177,12 @@ export function useScreenRecorder() {
       });
       recorder = live;
       const chunks: Blob[] = [];
+      recordedBytes.value = 0;
       live.ondataavailable = (event) => {
-        if (event.data.size) chunks.push(event.data);
+        if (event.data.size) {
+          chunks.push(event.data);
+          recordedBytes.value += event.data.size;
+        }
       };
       live.onerror = () => failed(new Error("Recording failed."));
       live.onstop = () => {
@@ -238,8 +256,37 @@ export function useScreenRecorder() {
       video.playsInline = true;
       video.srcObject = display;
       player = video;
-      await video.play();
+      if (video.readyState < 2) {
+        await new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(() => {
+            cleanup();
+            reject(new Error("Region preview timed out."));
+          }, 15000);
+          const cleanup = () => {
+            clearTimeout(timeout);
+            video.removeEventListener("loadeddata", onLoaded);
+            video.removeEventListener("error", onError);
+          };
+          const onLoaded = () => {
+            cleanup();
+            resolve();
+          };
+          const onError = () => {
+            cleanup();
+            reject(new Error("Region preview failed."));
+          };
+          video.addEventListener("loadeddata", onLoaded, { once: true });
+          video.addEventListener("error", onError, { once: true });
+          void video.play().catch((playError) => {
+            cleanup();
+            reject(playError);
+          });
+        });
+      } else {
+        await video.play();
+      }
       if (token !== generation) return;
+      if (!video.videoWidth || !video.videoHeight) throw new Error("Empty capture.");
       const canvas = document.createElement("canvas");
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
@@ -263,6 +310,7 @@ export function useScreenRecorder() {
     result,
     previewUrl,
     elapsed,
+    recordedBytes,
     error,
     canRecord,
     docked,

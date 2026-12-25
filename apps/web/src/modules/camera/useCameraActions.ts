@@ -79,7 +79,7 @@ export function useCameraActions(options: {
         currentTarget.sheet.id,
       );
       const sourceSheet = reference && currentTarget.workbook.sheets.get(reference.sheetId);
-      if (!reference || !sourceSheet) {
+      if (!reference || !sourceSheet || sourceSheet.dashboard) {
         error.value = true;
         return;
       }

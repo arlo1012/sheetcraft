@@ -39,6 +39,7 @@ import { downloadBlob } from "../../shared/files/download";
 import ChartTypeIcon from "../charts/components/ChartTypeIcon.vue";
 import DashboardWidgetView from "./DashboardWidgetView.vue";
 import { dashboardLayout } from "./dashboard-layout";
+import { readDashboardPreferences, writeDashboardPreferences } from "./dashboard-preferences";
 const props = defineProps<{
   sheet: Sheet;
   workbook: Workbook;
@@ -68,6 +69,7 @@ const draft = shallowRef<{
   showTitle: boolean;
   theme: SheetDashboard["theme"];
   snapshot: boolean;
+  skipCreate: boolean;
 }>();
 const adding = ref(false),
   exporting = ref(false),
@@ -181,12 +183,16 @@ function settings(tab: "boardTitle" | "theme" | "settings") {
     showTitle: tab === "boardTitle" ? true : b.showTitle,
     theme: b.theme,
     snapshot: b.snapshot,
+    skipCreate: readDashboardPreferences().skipCreate,
   };
   failed.value = false;
 }
 function saveSettings() {
   if (!draft.value) return;
-  if (props.update({ ...board.value, ...draft.value })) {
+  const { title, showTitle, theme, snapshot, skipCreate } = draft.value;
+  if (props.update({ ...board.value, title, showTitle, theme, snapshot })) {
+    if (preference.value === "settings")
+      writeDashboardPreferences({ skipCreate, defaultSnapshot: snapshot });
     preference.value = undefined;
     draft.value = undefined;
   } else failed.value = true;
@@ -429,8 +435,14 @@ function choose(kind: DashboardKind) {
               }))
             "
         /></FormItem>
-        <FormItem v-else
-          ><Checkbox v-model="draft.snapshot">{{ t("dashboard.snapshot") }}</Checkbox></FormItem
+        <template v-else
+          ><FormItem
+            ><Checkbox v-model="draft.snapshot">{{ t("dashboard.snapshot") }}</Checkbox></FormItem
+          ><FormItem
+            ><Checkbox v-model="draft.skipCreate">{{
+              t("dashboard.skipCreateSetting")
+            }}</Checkbox></FormItem
+          ></template
         >
       </Form>
     </Dialog>

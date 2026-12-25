@@ -15,8 +15,8 @@ import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory"
 import { useRangeReferencePicker } from "../../shared/range-reference/useRangeReferencePicker";
 import { formatRangeReference } from "../../shared/range-reference/formatRangeReference";
 
-const skipKey = "sheetcraft.dashboard.skip-create",
-  snapshotKey = "sheetcraft.dashboard.snapshot";
+import { readDashboardPreferences, writeDashboardPreferences } from "./dashboard-preferences";
+
 export function useDashboardActions(options: {
   workbook: () => Workbook;
   sheet: () => Sheet;
@@ -42,8 +42,8 @@ export function useDashboardActions(options: {
     if (options.busy() || options.workbook().structureProtected || !options.flush()) return;
     error.value = false;
     creating.value = { workbook: options.workbook(), sheet: options.sheet() };
-    if (localStorage.getItem(skipKey) === "1")
-      create(localStorage.getItem(snapshotKey) !== "0", true);
+    const preferences = readDashboardPreferences();
+    if (preferences.skipCreate) create(preferences.defaultSnapshot, true);
   }
   function create(snapshot: boolean, skip: boolean) {
     const target = creating.value;
@@ -63,11 +63,11 @@ export function useDashboardActions(options: {
       )
         throw new Error();
       creating.value = undefined;
-      localStorage.setItem(skipKey, skip ? "1" : "0");
-      localStorage.setItem(snapshotKey, snapshot ? "1" : "0");
     } catch {
       error.value = true;
+      return;
     }
+    writeDashboardPreferences({ skipCreate: skip, defaultSnapshot: snapshot });
   }
   function update(board: SheetDashboard) {
     const owner = options.sheet();

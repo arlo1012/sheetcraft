@@ -48,6 +48,17 @@ function fixture() {
     addOtherSheet() {
       insertSheet(workbook, createSheet("Other", "other"));
     },
+    addDashboardSheet() {
+      const board = createSheet("Dashboard", "dash");
+      board.dashboard = {
+        title: "Board",
+        showTitle: true,
+        theme: "light",
+        snapshot: true,
+        widgets: [],
+      };
+      insertSheet(workbook, board);
+    },
     replaceSheet() {
       sheet = createSheet("Replaced", sheet.id);
       workbook.sheets.set(sheet.id, sheet);
@@ -195,6 +206,18 @@ describe("camera actions", () => {
       },
     });
     expect(f.actions.editing.value).toBeUndefined();
+  });
+
+  test("rejects a source range targeting a dashboard sheet", () => {
+    const f = fixture();
+    f.actions.open();
+    const draft = f.actions.editing.value!;
+    f.addDashboardSheet();
+    f.actions.confirm(draft, "Dashboard!A1:B3");
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.actions.error.value).toBe(true);
+    expect(f.actions.editing.value).toBeDefined();
+    expect(f.sheet.drawings ?? []).toEqual([]);
   });
 
   test.each(["switchSheet", "replaceWorkbook", "setBusy", "protection"] as const)(

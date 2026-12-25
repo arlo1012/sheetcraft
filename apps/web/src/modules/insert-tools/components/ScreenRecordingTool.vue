@@ -20,6 +20,7 @@ const {
   result,
   previewUrl,
   elapsed,
+  recordedBytes,
   error,
   canRecord,
   docked,
@@ -38,6 +39,11 @@ const time = computed(() =>
   [Math.floor(elapsed.value / 60), elapsed.value % 60]
     .map((n) => String(n).padStart(2, "0"))
     .join(":"),
+);
+const overAttachmentLimit = computed(() => recordedBytes.value > MAX_ATTACHMENT_BYTES);
+const sizeLabel = computed(
+  () =>
+    `${(recordedBytes.value / 1048576).toFixed(1)} / ${Math.round(MAX_ATTACHMENT_BYTES / 1048576)} MB`,
 );
 watch(docked, (value) => emit("modal", !value), { immediate: true });
 function openFile(event: Event) {
@@ -70,6 +76,17 @@ function openFile(event: Event) {
         fill="currentColor"
       />
       <span>{{ time }}</span>
+      <span
+        class="record-dock__size"
+        :class="{ 'is-over-limit': overAttachmentLimit }"
+        :title="
+          overAttachmentLimit
+            ? t('drawing.recordTooLarge', { size: MAX_ATTACHMENT_BYTES / 1048576 })
+            : undefined
+        "
+        data-record-size
+        >{{ sizeLabel }}</span
+      >
       <Button :disabled="stage === 'finishing'" variant="text" @click="togglePause">
         <template #icon
           ><Play v-if="stage === 'paused'" :size="16" /><Pause v-else :size="16"
@@ -212,6 +229,14 @@ function openFile(event: Event) {
   }
   &__dot.is-paused {
     color: var(--sheetcraft-text-muted);
+  }
+  &__size {
+    color: var(--sheetcraft-text-secondary);
+    font-size: var(--sheetcraft-font-size-body-small);
+  }
+  &__size.is-over-limit {
+    color: var(--sheetcraft-status-error);
+    font-weight: 600;
   }
 }
 </style>

@@ -67,6 +67,7 @@ export function useWorkspaceInsertCapture(options: WorkspaceInsertCaptureOptions
 
   function insertRecording(file: File) {
     if (options.insertRecordingAttachment(file)) closeRecorder();
+    else options.notify("warning", options.t("attachment.failed"));
   }
 
   const canCaptureScreen = !!navigator.mediaDevices?.getDisplayMedia;
@@ -84,6 +85,9 @@ export function useWorkspaceInsertCapture(options: WorkspaceInsertCaptureOptions
 
   watch([options.getWorkbookGeneration, () => options.getActiveSheet().id], () => {
     screenCapture.value = undefined;
+  });
+  watch(options.getWorkbookGeneration, () => {
+    closeRecorder();
   });
 
   function openSymbolDialog(): void {
