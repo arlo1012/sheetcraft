@@ -4,10 +4,95 @@ import { decodeAttachmentBytes } from "../../shared/attachments/attachment-bytes
 
 export type WordAttachmentPreview = { html: string; width: number };
 const previews = new WeakMap<SheetAttachment, Promise<WordAttachmentPreview | undefined>>();
+const printTexts = new WeakMap<SheetAttachment, string | null>();
 const wordMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const MAX_WORD_PRINT_TEXT_LENGTH = 20_000;
 
 export function isWordAttachment(attachment: SheetAttachment) {
   return attachment.mimeType === wordMime || /\.docx$/i.test(attachment.filename);
+}
+
+function assertSafeWordZip(bytes: Uint8Array): void {
+  // Read ZIP directory sizes without inflating entries before reading XML or rendering.
+  let expanded = 0;
+  let parts = 0;
+  unzipSync(bytes, {
+    filter(entry) {
+      expanded += entry.originalSize;
+      if (
+        ++parts > 4096 ||
+        expanded > 64 * 1024 * 1024 ||
+        (/\.(?:xml|rels)$/i.test(entry.name) && entry.originalSize > 8 * 1024 * 1024)
+      )
+        throw new RangeError("Document exceeds the embedded preview size.");
+      return false;
+    },
+  });
+}
+
+function decodeXmlEntities(text: string): string {
+  return text.replace(
+    /&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g,
+    (match, entity: string) => {
+      if (entity === "amp") return "&";
+      if (entity === "lt") return "<";
+      if (entity === "gt") return ">";
+      if (entity === "quot") return '"';
+      if (entity === "apos") return "'";
+      const codePoint = entity.startsWith("#x")
+        ? Number.parseInt(entity.slice(2), 16)
+        : Number.parseInt(entity.slice(1), 10);
+      if (
+        !Number.isInteger(codePoint) ||
+        codePoint < 0 ||
+        codePoint > 0x10ffff ||
+        (codePoint >= 0xd800 && codePoint <= 0xdfff)
+      )
+        return match;
+      return String.fromCodePoint(codePoint);
+    },
+  );
+}
+
+/** Extracts bounded plain text from word/document.xml for synchronous print and PDF output. */
+export function wordAttachmentPrintText(attachment: SheetAttachment): string | undefined {
+  if (!isWordAttachment(attachment)) return undefined;
+  const cached = printTexts.get(attachment);
+  if (cached !== undefined) return cached ?? undefined;
+  try {
+    const bytes = decodeAttachmentBytes(attachment.data);
+    assertSafeWordZip(bytes);
+    const extracted = unzipSync(bytes, {
+      filter: (entry) => entry.name === "word/document.xml",
+    });
+    const documentXml = extracted["word/document.xml"];
+    if (!documentXml) {
+      printTexts.set(attachment, null);
+      return undefined;
+    }
+    const xml = new TextDecoder("utf-8").decode(documentXml);
+    const paragraphs: string[] = [];
+    for (const rawParagraph of xml.split("</w:p>")) {
+      let line = "";
+      for (const token of rawParagraph.matchAll(
+        /<w:tab\b[^>]*\/?>|<w:(?:br|cr)\b[^>]*\/?>|<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g,
+      )) {
+        if (token[1] !== undefined) line += decodeXmlEntities(token[1]);
+        else if (token[0].startsWith("<w:tab")) line += "\t";
+        else line += "\n";
+      }
+      paragraphs.push(line);
+    }
+    while (paragraphs.length && !paragraphs[0]!.trim()) paragraphs.shift();
+    while (paragraphs.length && !paragraphs.at(-1)!.trim()) paragraphs.pop();
+    const text = paragraphs.join("\n").slice(0, MAX_WORD_PRINT_TEXT_LENGTH);
+    const result = text.trim() ? text : null;
+    printTexts.set(attachment, result);
+    return result ?? undefined;
+  } catch {
+    printTexts.set(attachment, null);
+    return undefined;
+  }
 }
 
 function pixels(length: string): number {
@@ -20,21 +105,7 @@ async function renderWordPreview(
 ): Promise<WordAttachmentPreview | undefined> {
   try {
     const bytes = decodeAttachmentBytes(attachment.data);
-    // Read ZIP directory sizes without inflating entries before handing the document to the renderer.
-    let expanded = 0,
-      parts = 0;
-    unzipSync(bytes, {
-      filter(entry) {
-        expanded += entry.originalSize;
-        if (
-          ++parts > 4096 ||
-          expanded > 64 * 1024 * 1024 ||
-          (/\.(?:xml|rels)$/i.test(entry.name) && entry.originalSize > 8 * 1024 * 1024)
-        )
-          throw new RangeError("Document exceeds the embedded preview size.");
-        return false;
-      },
-    });
+    assertSafeWordZip(bytes);
     const { renderAsync } = await import("docx-preview");
     const content = document.createElement("div"),
       styles = document.createElement("div");

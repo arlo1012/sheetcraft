@@ -8,7 +8,7 @@ import { Button as TButton } from "tdesign-vue-next/es/button";
 import { InputNumber } from "tdesign-vue-next/es/input-number";
 import { Radio, RadioGroup } from "tdesign-vue-next/es/radio";
 import { ChevronLeft, ChevronRight, FileDown, Printer } from "lucide-vue-next";
-import type { CellRange, Sheet, SheetEvaluator } from "@sheetcraft/core/workbook";
+import type { CellRange, Sheet, SheetEvaluator, Workbook } from "@sheetcraft/core/workbook";
 import {
   TextBoxReferenceUnavailableError,
   type TextBoxReferenceResolver,
@@ -46,6 +46,7 @@ const props = withDefaults(
     workbookRevision?: number;
     textBoxReferenceResolver?: TextBoxReferenceResolver;
     resolveChartSheet?: (id: string) => Sheet | undefined;
+    workbook?: Workbook;
     imageAssetUrls?: ReadonlyMap<string, string>;
     theme?: WorkbookTheme;
     selection?: CellRange;
@@ -181,6 +182,7 @@ const previewResult = computed<{
         nativeEquationConsumer: true,
         nativeChartConsumer: true,
         resolveChartSheet: props.resolveChartSheet,
+        workbook: props.workbook,
         isChartSourceCurrent: captureChartOwner(),
       }),
     );
@@ -336,6 +338,7 @@ function captureOutputSession(extraCheck?: () => boolean) {
     dateSystem: props.dateSystem,
     textBoxReferenceResolver: props.textBoxReferenceResolver,
     resolveChartSheet: props.resolveChartSheet,
+    workbook: props.workbook,
     from: pageFrom.value,
     to: pageTo.value,
   };
@@ -393,6 +396,7 @@ async function prepareFinalDocuments(
       nativeEquationConsumer: true,
       nativeChartConsumer: true,
       resolveChartSheet: snapshot.resolveChartSheet,
+      workbook: snapshot.workbook,
       isChartSourceCurrent: isCurrent,
     });
     await renderer.prepareChartFonts(document, { isCurrent });

@@ -2,20 +2,32 @@ import { iconPaths } from "@sheetcraft/core/sheet-icons";
 import { getFormControlItems, getFormControlValue } from "@sheetcraft/core/form-controls";
 import { getFormRadioGroups, selectedFormRadio } from "@sheetcraft/core/form-radio-groups";
 import {
+  getPivotSlicerState,
+  getTableSlicerState,
+  isPivotSlicerSource,
+  type SheetSlicerState,
+} from "@sheetcraft/core/table-slicers";
+import {
   normalizeSheetDrawing,
   isSheetDrawingVisible,
   type SheetLegacyDrawing,
   type SheetDrawing,
   type SheetControlDrawing,
+  type SheetSlicerDrawing,
 } from "@sheetcraft/core/sheet-drawings";
 import { resolvePictureLayout } from "@sheetcraft/core/picture-frame";
 import type { PictureSheetMetrics } from "@sheetcraft/core/picture-axis-metrics";
-import type { Sheet, SheetEvaluator } from "@sheetcraft/core/workbook";
+import type { Sheet, SheetEvaluator, Workbook } from "@sheetcraft/core/workbook";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import { tracePictureShapePath } from "../../shared/images/picture-shape-mask";
 import { getLegacyShapeGeometry } from "../sheet-drawings/legacy-shape-geometry";
 import { attachmentText } from "../attachments/attachment-file";
+import { wordAttachmentPrintText } from "../attachments/word-preview";
 import { paintCameraContent } from "../camera/camera-painter";
+import { decodeFlowchartAttachment } from "../flowcharts/flowchart-document";
+import { decodeMindMapAttachment } from "../mind-maps/mind-map-document";
+import { getTableSlicerStyle } from "../slicers/slicer-styles";
+import { paintFlowchartPrint, paintMindMapPrint } from "./page-print-diagrams";
 import type { CanvasImageCache } from "../../shared/images/canvas-image-cache";
 
 function isWidget(drawing: SheetDrawing): drawing is SheetLegacyDrawing {
@@ -24,14 +36,41 @@ function isWidget(drawing: SheetDrawing): drawing is SheetLegacyDrawing {
     drawing.kind === "wordArt" ||
     drawing.kind === "camera" ||
     drawing.kind === "attachment" ||
-    drawing.kind === "control"
+    drawing.kind === "control" ||
+    drawing.kind === "slicer"
   );
+}
+
+function captureSlicerState(
+  sheet: Sheet,
+  drawing: SheetSlicerDrawing,
+  evaluator: SheetEvaluator,
+  resolveSheet?: (sheetId: string) => Sheet | undefined,
+  workbook?: Workbook,
+): SheetSlicerState | undefined {
+  const sourceSheet = drawing.slicer.sourceSheetId
+    ? resolveSheet?.(drawing.slicer.sourceSheetId)
+    : sheet;
+  if (!sourceSheet) return undefined;
+  try {
+    if (isPivotSlicerSource(drawing.slicer)) {
+      return workbook ? getPivotSlicerState(workbook, sourceSheet, drawing.slicer) : undefined;
+    }
+    const sourceEvaluator =
+      sourceSheet === sheet ? evaluator : evaluator.forSheet?.(sourceSheet.id);
+    if (!sourceEvaluator) return undefined;
+    return getTableSlicerState(sourceSheet, drawing.slicer, sourceEvaluator);
+  } catch {
+    return undefined;
+  }
 }
 
 export function capturePrintWidgets(
   sheet: Sheet,
   evaluator: SheetEvaluator,
   metrics: PictureSheetMetrics,
+  resolveSheet?: (sheetId: string) => Sheet | undefined,
+  workbook?: Workbook,
 ) {
   const checkedOptions = new Set(
     [...getFormRadioGroups(sheet, sheet.drawings, metrics).values()].map((group) =>
@@ -63,6 +102,10 @@ export function capturePrintWidgets(
               ? checkedOptions.has(drawing.id)
               : getFormControlValue(drawing.control, evaluator),
         items: drawing.kind === "control" ? getFormControlItems(drawing.control, evaluator) : [],
+        slicerState:
+          drawing.kind === "slicer"
+            ? captureSlicerState(sheet, drawing, evaluator, resolveSheet, workbook)
+            : undefined,
       },
     ];
   });
@@ -212,6 +255,104 @@ function paintControl(
   }
 }
 
+function formatSlicerItemLabel(item: SheetSlicerState["items"][number], locale: string): string {
+  if (item.value.kind === "blank")
+    return locale.toLowerCase().startsWith("zh") ? "(空白)" : "(Blank)";
+  if (item.value.kind === "error") return item.value.code;
+  return String(item.value.value);
+}
+
+function paintSlicer(
+  context: CanvasRenderingContext2D,
+  drawing: SheetSlicerDrawing,
+  state: SheetSlicerState | undefined,
+  locale: string,
+): void {
+  const { width, height } = drawing;
+  const palette = getTableSlicerStyle(state?.styleId ?? drawing.slicer.styleId);
+  context.fillStyle = palette.background;
+  context.fillRect(0, 0, width, height);
+  context.strokeStyle = palette.border;
+  context.lineWidth = 1;
+  context.strokeRect(0.5, 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+
+  const showHeader = state ? state.showHeader : drawing.slicer.showHeader !== false;
+  const headerHeight = showHeader ? 28 : 6;
+  context.fillStyle = palette.headerBg;
+  context.fillRect(1, 1, Math.max(0, width - 2), Math.max(0, headerHeight - 1));
+  context.strokeStyle = palette.headerBorder;
+  context.beginPath();
+  context.moveTo(0, headerHeight + 0.5);
+  context.lineTo(width, headerHeight + 0.5);
+  context.stroke();
+
+  if (showHeader) {
+    const caption = state?.caption ?? drawing.slicer.caption ?? drawing.name;
+    context.fillStyle = palette.headerFg;
+    context.font = "600 12px sans-serif";
+    context.textAlign = "left";
+    context.fillText(caption, 8, 19, Math.max(1, width - (state?.filtered ? 30 : 16)));
+    if (state?.filtered) {
+      context.fillStyle = palette.selectedBorder;
+      context.beginPath();
+      context.arc(width - 14, headerHeight / 2, 3.5, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  const bodyTop = headerHeight + 6;
+  const bodyWidth = Math.max(1, width - 12);
+  if (!state) {
+    context.fillStyle = palette.noDataFg;
+    context.font = "12px sans-serif";
+    context.textAlign = "left";
+    const missing = locale.toLowerCase().startsWith("zh")
+      ? "切片器来源不可用"
+      : "Slicer source unavailable";
+    context.fillText(missing, 8, bodyTop + 16, Math.max(1, width - 16));
+    return;
+  }
+
+  const columns = Math.max(1, Math.min(8, Math.round(state.columns)));
+  const gap = 4;
+  const itemHeight = 24;
+  const cellWidth = Math.max(1, (bodyWidth - gap * (columns - 1)) / columns);
+  context.font = "12px sans-serif";
+  context.textAlign = "left";
+  state.items.forEach((item, index) => {
+    const row = Math.floor(index / columns);
+    const column = index % columns;
+    const x = 6 + column * (cellWidth + gap);
+    const y = bodyTop + row * (itemHeight + gap);
+    if (y >= height) return;
+    const selected = item.selected;
+    const unavailable = !item.available;
+    context.fillStyle = selected
+      ? palette.selectedBg
+      : unavailable
+        ? palette.noDataBg
+        : palette.itemBg;
+    context.strokeStyle = selected
+      ? palette.selectedBorder
+      : unavailable
+        ? palette.noDataBorder
+        : palette.itemBorder;
+    context.fillRect(x, y, cellWidth, itemHeight);
+    context.strokeRect(x + 0.5, y + 0.5, Math.max(0, cellWidth - 1), Math.max(0, itemHeight - 1));
+    context.fillStyle = selected
+      ? palette.selectedFg
+      : unavailable
+        ? palette.noDataFg
+        : palette.itemFg;
+    context.fillText(
+      formatSlicerItemLabel(item, locale),
+      x + 7,
+      y + 16,
+      Math.max(1, cellWidth - 14),
+    );
+  });
+}
+
 export function paintPrintWidget(
   context: CanvasRenderingContext2D,
   entry: PrintWidget,
@@ -253,6 +394,18 @@ export function paintPrintWidget(
       context.drawImage(canvas, 0, 0, rect.width, rect.height);
       canvas.width = canvas.height = 1;
     } else if (drawing.kind === "attachment") {
+      if (drawing.attachment.display === "document") {
+        const mindMap = decodeMindMapAttachment(drawing.attachment);
+        if (mindMap) {
+          paintMindMapPrint(context, mindMap, rect.width, rect.height);
+          return;
+        }
+        const flowchart = decodeFlowchartAttachment(drawing.attachment);
+        if (flowchart) {
+          paintFlowchartPrint(context, flowchart, rect.width, rect.height);
+          return;
+        }
+      }
       context.fillStyle = "#fff";
       context.fillRect(0, 0, rect.width, rect.height);
       context.strokeStyle = "#d1d5db";
@@ -269,7 +422,9 @@ export function paintPrintWidget(
       context.font = "12px sans-serif";
       context.fillText(drawing.attachment.filename, 46, 28, Math.max(1, rect.width - 56));
       const text =
-        drawing.attachment.display === "document" ? attachmentText(drawing.attachment) : undefined;
+        drawing.attachment.display === "document"
+          ? (attachmentText(drawing.attachment) ?? wordAttachmentPrintText(drawing.attachment))
+          : undefined;
       context.font = "12px monospace";
       lines(
         context,
@@ -281,6 +436,8 @@ export function paintPrintWidget(
         18,
       );
     } else if (drawing.kind === "control") paintControl(context, drawing, entry);
+    else if (drawing.kind === "slicer")
+      paintSlicer(context, drawing, entry.slicerState, options.locale);
     else if (drawing.kind === "icon" || drawing.kind === "wordArt") {
       if (drawing.kind === "icon" && drawing.iconId) {
         const side = Math.min(rect.width, rect.height);

@@ -486,6 +486,7 @@ export type { WorkbookFindDialogType };
     :sheet="activeSheet"
     :evaluator="activeSheetEvaluator"
     :resolve-chart-sheet="pageLayout.chartPrintSheetResolver"
+    :workbook="workbook"
     :text-box-reference-resolver="pageLayout.textBoxReferenceResolver"
     :setup="pageLayout.activePageSetup"
     :workbook-revision="workbookRevision"

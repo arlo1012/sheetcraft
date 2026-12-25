@@ -444,14 +444,16 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
 
   const workbookPrintSheets = computed(() => {
     void workbookRevision.value;
-    return [...session.workbook.sheets.values()].map((sheet) => ({
-      sheet,
-      evaluator:
-        controller.activeSheetEvaluator.value.forSheet?.(sheet.id) ??
-        createWorkbookEvaluator(session.workbook, sheet.id),
-      setup: sheet.pageSetup ?? DEFAULT_SHEET_PAGE_SETUP,
-      displayedNoteKeys: reviewActions.getDisplayedNoteKeys(sheet),
-    }));
+    return [...session.workbook.sheets.values()]
+      .filter((sheet) => !sheet.dashboard)
+      .map((sheet) => ({
+        sheet,
+        evaluator:
+          controller.activeSheetEvaluator.value.forSheet?.(sheet.id) ??
+          createWorkbookEvaluator(session.workbook, sheet.id),
+        setup: sheet.pageSetup ?? DEFAULT_SHEET_PAGE_SETUP,
+        displayedNoteKeys: reviewActions.getDisplayedNoteKeys(sheet),
+      }));
   });
 
   const chartPrintSheetResolver = computed(() => {

@@ -42,6 +42,7 @@ import {
   getDefaultColumnWidth,
   type Sheet,
   type SheetEvaluator,
+  type Workbook,
 } from "@sheetcraft/core/workbook";
 import type { WorkbookTheme } from "@sheetcraft/core/workbook-theme";
 import {
@@ -273,6 +274,7 @@ export function createPrintPreviewDocument(options: {
   nativeEquationConsumer?: boolean;
   nativeChartConsumer?: boolean;
   resolveChartSheet?: (id: string) => Sheet | undefined;
+  workbook?: Workbook;
   isChartSourceCurrent?: () => boolean;
 }): PrintPreviewDocument {
   assertChartPrintConsumer(options.sheet, options.nativeChartConsumer);
@@ -326,7 +328,13 @@ export function createPrintPreviewDocument(options: {
         })
       : [];
   const noteExtent = getPrintNoteBoxExtent(noteBoxes, shapeMetrics);
-  const widgets = capturePrintWidgets(options.sheet, options.evaluator, shapeMetrics);
+  const widgets = capturePrintWidgets(
+    options.sheet,
+    options.evaluator,
+    shapeMetrics,
+    options.resolveChartSheet,
+    options.workbook,
+  );
   const widgetExtent = getPrintWidgetExtent(widgets, shapeMetrics);
   // Capture the entire worksheet before filtering printObject. Connectors may
   // attach to a nonprinting target or a leaf owned by a different group.
