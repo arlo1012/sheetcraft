@@ -49,9 +49,6 @@ import type { CellSparkline } from "@sheetcraft/core/sparklines";
 
 export interface InsertToolbarActions extends ChartInsertActions {
   insertPivot(chart: boolean): void;
-  refreshPivot(): void;
-  editPivot(): void;
-  removePivot(): void;
   insertMindMap(start: MindMapStart): void;
   insertFlowchart(start: FlowchartStart): void;
   insertAttachment(display: "icon" | "document"): void;
@@ -77,7 +74,6 @@ const props = defineProps<{
   dashboardDisabled?: boolean;
   pivotDisabled: boolean;
   pivotChartDisabled?: boolean;
-  pivotManageDisabled: boolean;
   hasPivot: boolean;
   imageDisabled: boolean;
   symbolDisabled: boolean;
@@ -109,12 +105,7 @@ const drawingTool = computed(() => ({
     <PivotInsertTools
       :disabled="pivotDisabled || hasPivot"
       :chart-disabled="pivotChartDisabled ?? pivotDisabled"
-      :manage-disabled="pivotManageDisabled"
-      :has-pivot="hasPivot"
       @insert="actions.insertPivot"
-      @refresh="actions.refreshPivot"
-      @edit="actions.editPivot"
-      @remove="actions.removePivot"
     />
     <section
       class="insert-toolbar__group"

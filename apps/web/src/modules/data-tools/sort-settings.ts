@@ -1,4 +1,5 @@
 import { isConditionalFormatIcon } from "@sheetcraft/core/conditional-formatting";
+import { getLocalStorage } from "../../shared/storage/localStorage";
 import type { DataToolRangeSnapshot, SortInitial, SortLevel } from "./data-tools-types";
 
 type SortTarget = Pick<DataToolRangeSnapshot, "sheetId" | "range">;
@@ -62,10 +63,10 @@ function isLevel(value: unknown, target: SortTarget): value is SortLevel {
 
 /** Browser preferences are scoped to a stable document identity, sheet, and exact range. */
 export function readSortSettings(workbookId: string, target: SortTarget): SortInitial | undefined {
+  const storage = getLocalStorage();
+  if (!storage) return undefined;
   try {
-    const record: unknown = JSON.parse(
-      globalThis.localStorage.getItem(storageKey(workbookId, target)) ?? "null",
-    );
+    const record: unknown = JSON.parse(storage.getItem(storageKey(workbookId, target)) ?? "null");
     if (!isRecord(record) || record.version !== STORAGE_VERSION || !isRecord(record.settings))
       return undefined;
     const settings = record.settings;
@@ -100,10 +101,12 @@ export function writeSortSettings(
   target: SortTarget,
   settings: SortInitial,
 ): boolean {
+  const storage = getLocalStorage();
+  if (!storage) return false;
   try {
     // Header locking is determined from the current filter when the dialog opens.
     const { hasHeader, caseSensitive, sortMethod, column, direction, levels } = settings;
-    globalThis.localStorage.setItem(
+    storage.setItem(
       storageKey(workbookId, target),
       JSON.stringify({
         version: STORAGE_VERSION,

@@ -8,6 +8,7 @@ import MenuSurface from "../../../shared/menu/MenuSurface.vue";
 import MenuItem from "../../../shared/menu/MenuItem.vue";
 import { useMenu } from "../../../shared/menu/useMenu";
 import RibbonMenuButton from "../../../shared/ribbon/RibbonMenuButton.vue";
+import { getLocalStorage } from "../../../shared/storage/localStorage";
 import IconLibraryPane from "./IconLibraryPane.vue";
 import type { IconFilter } from "../icon-catalog";
 
@@ -31,8 +32,13 @@ const favorites = ref<SheetIconId[]>([]),
 const favoritesKey = "sheetcraft.icon-favorites";
 function loadFavorites() {
   if (storageFailed.value) return;
+  const storage = getLocalStorage();
+  if (!storage) {
+    storageFailed.value = true;
+    return;
+  }
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(favoritesKey) ?? "[]");
+    const stored: unknown = JSON.parse(storage.getItem(favoritesKey) ?? "[]");
     favorites.value = Array.isArray(stored) ? [...new Set(stored.filter(isSheetIconId))] : [];
   } catch {
     storageFailed.value = true;
@@ -42,8 +48,13 @@ function toggleFavorite(id: SheetIconId) {
   favorites.value = favorites.value.includes(id)
     ? favorites.value.filter((item) => item !== id)
     : [...favorites.value, id];
+  const storage = getLocalStorage();
+  if (!storage) {
+    storageFailed.value = true;
+    return;
+  }
   try {
-    localStorage.setItem(favoritesKey, JSON.stringify(favorites.value));
+    storage.setItem(favoritesKey, JSON.stringify(favorites.value));
     storageFailed.value = false;
   } catch {
     storageFailed.value = true;

@@ -1,5 +1,6 @@
 import { createI18n, useI18n } from "vue-i18n";
 import { invalidateCellTextFontMetrics } from "../cell-text/text-metrics";
+import { getLocalStorage } from "../storage/localStorage";
 import type {
   AppLocale,
   BootMessageSchema,
@@ -53,9 +54,9 @@ export function resolveInitialLocale(options?: {
   browserLocales?: readonly string[];
 }): AppLocale {
   let storedLocale = options?.storedLocale;
-  if (storedLocale === undefined && typeof localStorage !== "undefined") {
+  if (storedLocale === undefined) {
     try {
-      storedLocale = localStorage.getItem(APP_LOCALE_STORAGE_KEY);
+      storedLocale = getLocalStorage()?.getItem(APP_LOCALE_STORAGE_KEY) ?? null;
     } catch {
       storedLocale = null;
     }
@@ -288,12 +289,10 @@ export function useAppI18n() {
     }
     composer.locale.value = locale;
     syncDocumentLocale(locale);
-    if (typeof localStorage !== "undefined") {
-      try {
-        localStorage.setItem(APP_LOCALE_STORAGE_KEY, locale);
-      } catch {
-        // Storage can be unavailable in embedded or privacy-restricted hosts.
-      }
+    try {
+      getLocalStorage()?.setItem(APP_LOCALE_STORAGE_KEY, locale);
+    } catch {
+      // Storage can be unavailable in embedded or privacy-restricted hosts.
     }
   };
   return { locale: composer.locale, setLocale, t };

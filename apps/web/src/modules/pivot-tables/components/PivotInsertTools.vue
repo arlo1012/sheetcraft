@@ -5,10 +5,8 @@ import { useAppI18n } from "../../../shared/i18n";
 defineProps<{
   disabled: boolean;
   chartDisabled?: boolean;
-  hasPivot?: boolean;
-  manageDisabled?: boolean;
 }>();
-const emit = defineEmits<{ insert: [chart: boolean]; refresh: []; edit: []; remove: [] }>();
+const emit = defineEmits<{ insert: [chart: boolean] }>();
 const { t } = useAppI18n();
 </script>
 <template>

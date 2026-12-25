@@ -1,5 +1,9 @@
 import { shallowRef } from "vue";
-import { createStorageRevision, withLocalStorageLock } from "../shared/storage/localStorage";
+import {
+  createStorageRevision,
+  getLocalStorage,
+  withLocalStorageLock,
+} from "../shared/storage/localStorage";
 import type { createWorkspaceExtensions } from "./workspace-extensions";
 import {
   parseSelectionPluginManifest,
@@ -51,12 +55,18 @@ function decode(raw: string | null): Installed[] {
   });
 }
 
+function requireStorage(): Storage {
+  const storage = getLocalStorage();
+  if (!storage) throw new Error("unavailable");
+  return storage;
+}
+
 /** No code or run grants are persisted. A candidate is staged by the dialog before replacing its predecessor. */
 export function openSelectionPluginLibrary() {
-  let original = localStorage.getItem(storageKey);
+  let original = requireStorage().getItem(storageKey);
   const installed = shallowRef<readonly Installed[]>(decode(original));
   function assertCurrent() {
-    if (localStorage.getItem(storageKey) !== original) throw new Error("unavailable");
+    if (requireStorage().getItem(storageKey) !== original) throw new Error("unavailable");
   }
   function write(next: Installed[], signal?: AbortSignal) {
     const expected = original;
@@ -72,7 +82,7 @@ export function openSelectionPluginLibrary() {
     return withLocalStorageLock(storageKey, signal, () => {
       if (original !== expected) throw new Error("unavailable");
       assertCurrent();
-      localStorage.setItem(storageKey, raw);
+      requireStorage().setItem(storageKey, raw);
       original = raw;
       installed.value = next;
     });

@@ -1,11 +1,14 @@
 import { validateCellNumberFormatCode } from "@sheetcraft/core/number-format";
+import { getLocalStorage } from "../../../shared/storage/localStorage";
 
 const STORAGE_KEY = "sheetcraft.custom-number-formats";
 const MAX_CUSTOM_FORMATS = 100;
 
 export function readCustomNumberFormats(): string[] {
+  const storage = getLocalStorage();
+  if (!storage) return [];
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
+    const stored: unknown = JSON.parse(storage.getItem(STORAGE_KEY) ?? "null");
     if (
       !stored ||
       typeof stored !== "object" ||
@@ -28,8 +31,10 @@ export function readCustomNumberFormats(): string[] {
 }
 
 function writeCustomNumberFormats(codes: readonly string[]): void {
+  const storage = getLocalStorage();
+  if (!storage) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, codes }));
+    storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, codes }));
   } catch {
     // A format still applies to the document when browser preferences cannot be saved.
   }

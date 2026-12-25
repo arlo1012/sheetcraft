@@ -203,9 +203,6 @@ export function useWorkspaceRibbonActions(options: WorkspaceRibbonActionsOptions
 
   const insertToolbarActions: InsertToolbarActions = {
     insertPivot,
-    editPivot: () => pivotAndObjects.openPivotFields(),
-    refreshPivot: pivotAndObjects.pivotActions.refresh,
-    removePivot: pivotAndObjects.pivotActions.remove,
     insertControl: pivotAndObjects.controlActions.insert,
     insertMindMap: pivotAndObjects.mindMaps.open,
     insertFlowchart: pivotAndObjects.flowcharts.open,

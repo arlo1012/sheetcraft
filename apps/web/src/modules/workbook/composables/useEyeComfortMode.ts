@@ -1,10 +1,13 @@
 import { ref, watch, type Ref } from "vue";
+import { getLocalStorage } from "../../../shared/storage/localStorage";
 
 const STORAGE_KEY = "sheetcraft.eye-comfort.enabled";
 
 function readEnabled(): boolean {
+  const storage = getLocalStorage();
+  if (!storage) return false;
   try {
-    return typeof localStorage !== "undefined" && localStorage.getItem(STORAGE_KEY) === "true";
+    return storage.getItem(STORAGE_KEY) === "true";
   } catch {
     return false;
   }
@@ -13,10 +16,10 @@ function readEnabled(): boolean {
 export function useEyeComfortMode(): Ref<boolean> {
   const enabled = ref(readEnabled());
   watch(enabled, (value) => {
+    const storage = getLocalStorage();
+    if (!storage) return;
     try {
-      if (typeof localStorage !== "undefined") {
-        localStorage.setItem(STORAGE_KEY, String(value));
-      }
+      storage.setItem(STORAGE_KEY, String(value));
     } catch {
       // Keep the toggle usable when browser storage is unavailable.
     }

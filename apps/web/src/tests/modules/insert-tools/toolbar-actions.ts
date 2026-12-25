@@ -3,9 +3,6 @@ import { vi } from "vitest";
 export function createToolbarActions() {
   return {
     insertPivot: vi.fn(),
-    refreshPivot: vi.fn(),
-    editPivot: vi.fn(),
-    removePivot: vi.fn(),
     insertDashboard: vi.fn(),
     insertChart: vi.fn(),
     insertMindMap: vi.fn(),

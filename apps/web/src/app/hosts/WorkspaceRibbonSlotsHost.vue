@@ -695,9 +695,6 @@ const ribbonStyle = computed(() => {
           inertState.workspaceBusy.value ||
           (!!pivotAndObjects.activePivot.value && !inertState.activeSheetCanEditObjects.value)
         "
-        :pivot-manage-disabled="
-          inertState.workspaceBusy.value || !inertState.activeSheetCanPivotTables.value
-        "
         :has-pivot="!!pivotAndObjects.activePivot.value"
         :insert-icon-handler="shapeFormat.drawingActions.insertIcon"
         :insert-shape-handler="shapeClipboard.shapeInsertHandler.value"

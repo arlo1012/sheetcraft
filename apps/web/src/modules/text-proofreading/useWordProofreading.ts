@@ -1,6 +1,7 @@
 import { ref, shallowRef, watch } from "vue";
 import type { CellAddress } from "@sheetcraft/core/workbook";
 import { useAppI18n } from "../../shared/i18n";
+import { getLocalStorage } from "../../shared/storage/localStorage";
 import {
   collectReviewText,
   createReviewTextCommand,
@@ -29,11 +30,14 @@ export function useWordProofreading(
   const scanning = ref(false);
   const dictionary = ref(emptyDictionary());
   const error = ref("");
-  try {
-    const saved = localStorage.getItem(storageKey);
-    if (saved) dictionary.value = parseDictionary(JSON.parse(saved));
-  } catch {
-    error.value = t("wordProof.storageRead");
+  const storage = getLocalStorage();
+  if (storage) {
+    try {
+      const saved = storage.getItem(storageKey);
+      if (saved) dictionary.value = parseDictionary(JSON.parse(saved));
+    } catch {
+      error.value = t("wordProof.storageRead");
+    }
   }
   const panel = ref<
     "review" | "accepted" | "mistake" | "sensitive" | "term" | "person" | "dictionary" | "settings"
@@ -127,9 +131,14 @@ export function useWordProofreading(
     if (saved && origin === "review") scan();
   }
   function save(value: unknown) {
+    const storage = getLocalStorage();
+    if (!storage) {
+      error.value = t("wordProof.storageWrite");
+      return false;
+    }
     try {
       const parsed = parseDictionary(value);
-      localStorage.setItem(storageKey, JSON.stringify(parsed));
+      storage.setItem(storageKey, JSON.stringify(parsed));
       dictionary.value = parsed;
       error.value = "";
       invalidate();

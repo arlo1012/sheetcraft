@@ -1,4 +1,5 @@
 import { ref, watch, type Ref } from "vue";
+import { getLocalStorage } from "../../../shared/storage/localStorage";
 
 export type StatusBarNumberFormat = "chinese-unit" | "thousands" | "ten-thousands" | "none";
 
@@ -31,9 +32,10 @@ function isSettings(value: unknown): value is Partial<StatusBarSettings> {
 }
 
 function resolveStoredSettings(): StatusBarSettings {
-  if (typeof localStorage === "undefined") return { ...DEFAULT_SETTINGS };
+  const storage = getLocalStorage();
+  if (!storage) return { ...DEFAULT_SETTINGS };
   try {
-    const stored = JSON.parse(localStorage.getItem(STATUS_BAR_SETTINGS_STORAGE_KEY) ?? "null");
+    const stored = JSON.parse(storage.getItem(STATUS_BAR_SETTINGS_STORAGE_KEY) ?? "null");
     if (!isSettings(stored)) return { ...DEFAULT_SETTINGS };
     return {
       compact: stored.compact === true,
@@ -64,9 +66,10 @@ export function useStatusBarSettings(): Ref<StatusBarSettings> {
   watch(
     settings,
     (value) => {
-      if (typeof localStorage === "undefined") return;
+      const storage = getLocalStorage();
+      if (!storage) return;
       try {
-        localStorage.setItem(STATUS_BAR_SETTINGS_STORAGE_KEY, JSON.stringify(value));
+        storage.setItem(STATUS_BAR_SETTINGS_STORAGE_KEY, JSON.stringify(value));
       } catch {
         // Storage can be unavailable in embedded or privacy-restricted hosts.
       }

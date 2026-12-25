@@ -18,7 +18,6 @@ function mountToolbar(sparklineDisabled = false) {
       insertSymbolTextHandler: vi.fn(() => true),
       disabled: false,
       pivotDisabled: false,
-      pivotManageDisabled: false,
       hasPivot: false,
       imageDisabled: false,
       symbolDisabled: false,
