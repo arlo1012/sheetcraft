@@ -7,7 +7,7 @@ import {
 import type { Cell, CellAddress, CellRange } from "@sheetcraft/core/workbook";
 import type { CellTextFontRun } from "@sheetcraft/core/formula";
 import type { ExcelDateSystem, FormulaValue } from "@sheetcraft/core/formula";
-import type { CellStyle } from "@sheetcraft/core/style";
+import { areCellStylesEqual, type CellStyle } from "@sheetcraft/core/style";
 import type { ConditionalFormatVisual } from "@sheetcraft/core/conditional-formatting";
 import type { FrozenPaneId } from "@sheetcraft/sheet-engine/frozen-layout";
 import type { Rect } from "@sheetcraft/sheet-engine/geometry";
@@ -78,6 +78,7 @@ type CachedContent = {
   width: number;
   height: number;
   display?: SheetDisplaySnapshot;
+  displayStyle: Readonly<CellStyle> | undefined;
   theme: WorkbookTheme;
   spillRoot?: CellAddress;
   spillValue?: FormulaValue;
@@ -174,8 +175,9 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
       cached.source === source &&
       cached.width === rect.width &&
       cached.height === rect.height &&
-      // Plain cells can inherit a different theme font without a stored style change.
-      cached.content.style?.fontFamily === displayStyle?.fontFamily &&
+      // Plain cells can inherit a different theme font or axis/default style without a stored cell change.
+      (cached.displayStyle === displayStyle ||
+        areCellStylesEqual(cached.displayStyle, displayStyle)) &&
       (!usesThemeReference || cached.theme === options.display.theme) &&
       cached.display === formulaEvaluator &&
       cached.spillRoot?.row === spill?.root.row &&
@@ -264,6 +266,7 @@ export function createCellPresentationCache(measurer: TextMeasurer) {
       height: rect.height,
       theme: options.display.theme,
       display: formulaEvaluator,
+      displayStyle,
       ...(spill ? { spillRoot: { ...spill.root }, spillValue: spill.value } : {}),
       content,
     });

@@ -23,6 +23,7 @@ import {
   type SheetSubtotalMetadata,
   type SheetTable,
 } from "../workbook.js";
+import { normalizeCellStyle, type CellStyle } from "../style.js";
 import { parseCell } from "./cells.js";
 import { parseDrawingsSnapshot, parseFloatingImage } from "./objects.js";
 import {
@@ -159,6 +160,32 @@ function parseSheetProperties(value: unknown, path: string): SheetProperties {
   };
 }
 
+function parseAxisStyle(value: unknown, path: string): CellStyle {
+  const record = asRecord(value, path);
+  try {
+    const style = normalizeCellStyle(record as CellStyle);
+    if (!style) {
+      return failSnapshot(path, "Expected at least one supported style property.");
+    }
+    return style;
+  } catch (error) {
+    return failSnapshot(path, error instanceof Error ? error.message : "Invalid style.");
+  }
+}
+
+function parseAxisStyles(
+  value: unknown,
+  path: string,
+): Array<{ index: number; style: CellStyle }> {
+  return asArray(value, path).map((entry, position) => {
+    const record = asRecord(entry, `${path}[${position}]`);
+    return {
+      index: asInteger(record.index, `${path}[${position}].index`),
+      style: parseAxisStyle(record.style, `${path}[${position}].style`),
+    };
+  });
+}
+
 function parseSparseState(record: UnknownRecord, path: string): SheetSparseState {
   const rawDrawings = Object.hasOwn(record, "drawings")
     ? asArray(record.drawings, `${path}.drawings`)
@@ -173,6 +200,15 @@ function parseSparseState(record: UnknownRecord, path: string): SheetSparseState
     columnWidths: asArray(record.columnWidths, `${path}.columnWidths`).map((dimension, index) =>
       parseDimension(dimension, `${path}.columnWidths[${index}]`),
     ),
+    ...(Object.hasOwn(record, "rowStyles")
+      ? { rowStyles: parseAxisStyles(record.rowStyles, `${path}.rowStyles`) }
+      : {}),
+    ...(Object.hasOwn(record, "columnStyles")
+      ? { columnStyles: parseAxisStyles(record.columnStyles, `${path}.columnStyles`) }
+      : {}),
+    ...(Object.hasOwn(record, "defaultStyle")
+      ? { defaultStyle: parseAxisStyle(record.defaultStyle, `${path}.defaultStyle`) }
+      : {}),
     ...(Object.hasOwn(record, "hiddenRows")
       ? {
           hiddenRows: asArray(record.hiddenRows, `${path}.hiddenRows`).map((index, position) =>

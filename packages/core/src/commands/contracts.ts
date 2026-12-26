@@ -404,10 +404,14 @@ export type RestoreCellStylesCommand = {
   changes: Array<{
     address: CellAddress;
     style: CellStyle | null;
+    styleReset?: boolean;
     namedStyle?: CellNamedStyleBinding | null;
     /** Non-history restores may change only font runs; history restores exact content. */
     content?: CellContent | null;
   }>;
+  rowStyles?: Array<{ index: number; style: CellStyle | null }>;
+  columnStyles?: Array<{ index: number; style: CellStyle | null }>;
+  defaultStyle?: CellStyle | null;
 };
 
 export type ResizeSheetDimensionCommand = {
@@ -1019,6 +1023,8 @@ export type SheetAxisSparseSlice = {
   pivotTables?: PivotTablesSnapshot;
   cells: SheetSparseCell[];
   dimensions: SheetSparseDimension[];
+  /** Axis-level styles removed by the structural operation. */
+  axisStyles?: Array<{ index: number; style: import("../style.js").CellStyle }>;
   /** Hidden indexes removed by the structural operation. */
   hiddenIndexes?: number[];
   /** Images removed from the structural operation, preserving their sheet order. */

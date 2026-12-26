@@ -103,8 +103,16 @@ function parseDefinedNames(value: unknown, sheetIds: Set<string>): Map<string, D
 }
 
 export function serializeSheet(sheet: Sheet): SheetSnapshot {
-  const { drawings, pivotTables, defaultRowHeight, cells, ...state } =
-    createSheetSparseState(sheet);
+  const {
+    drawings,
+    pivotTables,
+    defaultRowHeight,
+    rowStyles,
+    columnStyles,
+    defaultStyle,
+    cells,
+    ...state
+  } = createSheetSparseState(sheet);
   return {
     ...(sheet.dashboard ? { dashboard: normalizeDashboard(sheet.dashboard) } : {}),
     ...(drawings?.length ? { drawings } : {}),
@@ -114,6 +122,9 @@ export function serializeSheet(sheet: Sheet): SheetSnapshot {
     properties: { ...sheet.properties },
     cells,
     ...state,
+    ...(rowStyles?.length ? { rowStyles } : {}),
+    ...(columnStyles?.length ? { columnStyles } : {}),
+    ...(defaultStyle ? { defaultStyle } : {}),
     ...(defaultRowHeight !== undefined && defaultRowHeight !== DEFAULT_ROW_HEIGHT
       ? { defaultRowHeight }
       : {}),

@@ -11,7 +11,7 @@ describe("selection cell style state", () => {
       end: { row: 0, column: 0 },
     });
     expect(defaultState.horizontalAlign).toEqual({ value: "general", mixed: false });
-    expect(defaultState.verticalAlign).toEqual({ value: "bottom", mixed: false });
+    expect(defaultState.verticalAlign).toEqual({ value: "middle", mixed: false });
     expect(defaultState.indent).toEqual({ value: 0, mixed: false });
     expect(defaultState.shrinkToFit).toBe("off");
     expect(defaultState.textDirection).toEqual({ value: "context", mixed: false });

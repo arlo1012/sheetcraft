@@ -354,16 +354,29 @@ function sheetXml(
   const format = `<sheetFormatPr defaultRowHeight="${sheet.properties.defaultRowHeight ?? 15}"${sheet.properties.defaultRowHeight !== undefined ? ' customHeight="1"' : ""}${sheet.properties.defaultColWidth !== undefined ? ` defaultColWidth="${sheet.properties.defaultColWidth}"` : ""}/>`;
   const columns = [...sheet.columns.values()]
     .sort((a, b) => a.number - b.number)
-    .filter((column) => column.width !== undefined || column.hidden !== undefined);
+    .filter(
+      (column) =>
+        column.width !== undefined || column.hidden !== undefined || column.style !== undefined,
+    );
   const cols = columns.length
-    ? `<cols>${columns.map((column) => `<col min="${column.number}" max="${column.number}"${column.width !== undefined ? ` width="${column.width}"` : ""}${column.hidden ? ' hidden="1"' : ""}${column.width !== undefined ? ' customWidth="1"' : ""}/>`).join("")}</cols>`
+    ? `<cols>${columns
+        .map((column) => {
+          const styleId = column.style ? styles.styleId(column.style, column.numFmt) : 0;
+          const width = column.width ?? (styleId ? sheet.properties.defaultColWidth : undefined);
+          return `<col min="${column.number}" max="${column.number}"${width !== undefined ? ` width="${width}"` : ""}${column.hidden ? ' hidden="1"' : ""}${styleId ? ` style="${styleId}"` : ""}${column.width !== undefined ? ' customWidth="1"' : ""}/>`;
+        })
+        .join("")}</cols>`
     : "";
   const rows = [...sheet.rows.values()]
     .sort((a, b) => a.number - b.number)
-    .filter((row) => row.cells.size || row.height !== undefined || row.hidden);
+    .filter(
+      (row) =>
+        row.cells.size || row.height !== undefined || row.hidden || row.style !== undefined,
+    );
   const data = rows
     .map((row) => {
-      const attrs = ` r="${row.number}"${row.height !== undefined ? ` ht="${row.height}" customHeight="1"` : ""}${row.hidden ? ' hidden="1"' : ""}`;
+      const rowStyleId = row.style ? styles.styleId(row.style, row.numFmt) : 0;
+      const attrs = ` r="${row.number}"${rowStyleId ? ` s="${rowStyleId}" customFormat="1"` : ""}${row.height !== undefined ? ` ht="${row.height}" customHeight="1"` : ""}${row.hidden ? ' hidden="1"' : ""}`;
       const cells = [...row.cells.entries()]
         .sort(([a], [b]) => a - b)
         .map(([, cell]) => {

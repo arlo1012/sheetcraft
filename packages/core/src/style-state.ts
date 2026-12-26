@@ -23,7 +23,30 @@ import {
   type VerticalCellAlignment,
 } from "./style.js";
 import { MergedCellRangeResolver } from "./merged-cells.js";
-import { getCellStyle, isCellAddressInBounds, type CellRange, type Sheet } from "./workbook.js";
+import {
+  MAX_SHEET_COLUMNS,
+  MAX_SHEET_ROWS,
+  getAxisBaseStyle,
+  getEffectiveCellStyle,
+  isCellAddressInBounds,
+  type CellRange,
+  type Sheet,
+} from "./workbook.js";
+
+export type StyleRangeKind = "sheet" | "rows" | "columns" | "cells";
+
+/** Classifies a normalized or unnormalized range into sheet, whole-row, whole-column, or cell rectangle. */
+export function classifyStyleRange(range: CellRange): StyleRangeKind {
+  const normalized = normalizeCellRange(range);
+  const wholeRows =
+    normalized.start.column === 0 && normalized.end.column === MAX_SHEET_COLUMNS - 1;
+  const wholeColumns =
+    normalized.start.row === 0 && normalized.end.row === MAX_SHEET_ROWS - 1;
+  if (wholeRows && wholeColumns) return "sheet";
+  if (wholeRows) return "rows";
+  if (wholeColumns) return "columns";
+  return "cells";
+}
 
 export type ToggleStyleState = "on" | "off" | "mixed";
 
@@ -152,14 +175,16 @@ export function getCellRangeSize(range: CellRange): number {
 }
 
 export function isCellStyleRangeSupported(range: CellRange): boolean {
-  return getCellRangeSize(range) <= MAX_CELL_STYLE_PATCH_CELLS;
+  const normalized = normalizeCellRange(range);
+  const kind = classifyStyleRange(normalized);
+  if (kind === "sheet") return true;
+  if (kind === "rows") return normalized.end.row - normalized.start.row + 1 <= MAX_CELL_STYLE_PATCH_CELLS;
+  if (kind === "columns")
+    return normalized.end.column - normalized.start.column + 1 <= MAX_CELL_STYLE_PATCH_CELLS;
+  return getCellRangeSize(normalized) <= MAX_CELL_STYLE_PATCH_CELLS;
 }
 
-export function getSelectionCellStyleState(
-  sheet: Sheet,
-  range: CellRange,
-): SelectionCellStyleState {
-  const normalized = normalizeCellRange(range);
+function createStyleStateCollector() {
   const fontFamily = createAccumulator<string>();
   const fontSize = createAccumulator<number>();
   const bold = createAccumulator<true>();
@@ -181,9 +206,8 @@ export function getSelectionCellStyleState(
   const textRotation = createAccumulator<CellTextRotation>();
   const wrapText = createAccumulator<true>();
   const numberFormat = createAccumulator<CellNumberFormat>();
-  let materializedCellCount = 0;
 
-  const addStyle = (style: CellStyle | undefined) => {
+  const addStyle = (style: Readonly<CellStyle> | undefined) => {
     addValue(fontFamily, style?.fontFamily);
     addValue(fontSize, style?.fontSize);
     addValue(bold, style?.bold);
@@ -207,34 +231,7 @@ export function getSelectionCellStyleState(
     addValue(numberFormat, cloneCellNumberFormat(style?.numberFormat), areCellNumberFormatsEqual);
   };
 
-  const rangeSize = getCellRangeSize(normalized);
-  if (rangeSize <= sheet.cells.size) {
-    for (let row = normalized.start.row; row <= normalized.end.row; row += 1) {
-      for (let column = normalized.start.column; column <= normalized.end.column; column += 1) {
-        addStyle(getCellStyle(sheet, { row, column }) as CellStyle | undefined);
-      }
-    }
-  } else {
-    for (const [key, cell] of sheet.cells) {
-      const address = parseCellKey(key);
-      if (
-        address.row < normalized.start.row ||
-        address.row > normalized.end.row ||
-        address.column < normalized.start.column ||
-        address.column > normalized.end.column
-      ) {
-        continue;
-      }
-      materializedCellCount += 1;
-      addStyle(cell.style);
-    }
-
-    if (materializedCellCount < rangeSize) {
-      addStyle(undefined);
-    }
-  }
-
-  return {
+  const build = (): SelectionCellStyleState => ({
     fontFamily: toValueState(fontFamily),
     fontSize: toValueState(fontSize),
     bold: toToggleState(bold),
@@ -256,11 +253,253 @@ export function getSelectionCellStyleState(
     textRotation: toValueState(textRotation),
     wrapText: toToggleState(wrapText),
     numberFormat: toValueState(numberFormat),
-  };
+  });
+
+  return { addStyle, build };
+}
+
+function collectRangeCellStyles(
+  sheet: Sheet,
+  range: CellRange,
+  addStyle: (style: Readonly<CellStyle> | undefined) => void,
+): void {
+  const normalized = normalizeCellRange(range);
+  const kind = classifyStyleRange(normalized);
+  const hasAxisOrDefault = Boolean(
+    sheet.defaultStyle || sheet.rowStyles?.size || sheet.columnStyles?.size,
+  );
+
+  if (kind === "cells") {
+    const rangeSize = getCellRangeSize(normalized);
+    if (rangeSize <= sheet.cells.size && !hasAxisOrDefault) {
+      for (let row = normalized.start.row; row <= normalized.end.row; row += 1) {
+        for (let column = normalized.start.column; column <= normalized.end.column; column += 1) {
+          addStyle(getEffectiveCellStyle(sheet, { row, column }));
+        }
+      }
+      return;
+    }
+    if (rangeSize <= 256) {
+      for (let row = normalized.start.row; row <= normalized.end.row; row += 1) {
+        for (let column = normalized.start.column; column <= normalized.end.column; column += 1) {
+          addStyle(getEffectiveCellStyle(sheet, { row, column }));
+        }
+      }
+      return;
+    }
+    let materializedCellCount = 0;
+    for (const [key, cell] of sheet.cells) {
+      const address = parseCellKey(key);
+      if (
+        address.row < normalized.start.row ||
+        address.row > normalized.end.row ||
+        address.column < normalized.start.column ||
+        address.column > normalized.end.column
+      ) {
+        continue;
+      }
+      materializedCellCount += 1;
+      addStyle(
+        cell.style !== undefined
+          ? cell.style
+          : cell.styleReset
+            ? undefined
+            : getAxisBaseStyle(sheet, address),
+      );
+    }
+    if (materializedCellCount < rangeSize) {
+      if (!hasAxisOrDefault) {
+        addStyle(undefined);
+        return;
+      }
+      let unstyledRowPresent = false;
+      let unstyledColPresent = false;
+      if (sheet.rowStyles?.size) {
+        for (const [row, rowStyle] of sheet.rowStyles) {
+          if (row < normalized.start.row || row > normalized.end.row) continue;
+          addStyle(sheet.defaultStyle ? { ...sheet.defaultStyle, ...rowStyle } : rowStyle);
+        }
+        const rowSpan = normalized.end.row - normalized.start.row + 1;
+        unstyledRowPresent =
+          rowSpan > sheet.rowStyles.size ||
+          [...sheet.rowStyles.keys()].filter(
+            (r) => r >= normalized.start.row && r <= normalized.end.row,
+          ).length < rowSpan;
+      } else {
+        unstyledRowPresent = true;
+      }
+      if (unstyledRowPresent && sheet.columnStyles?.size) {
+        let styledColsInRange = 0;
+        for (const [col, colStyle] of sheet.columnStyles) {
+          if (col < normalized.start.column || col > normalized.end.column) continue;
+          styledColsInRange += 1;
+          addStyle(sheet.defaultStyle ? { ...sheet.defaultStyle, ...colStyle } : colStyle);
+        }
+        unstyledColPresent = styledColsInRange < normalized.end.column - normalized.start.column + 1;
+      } else {
+        unstyledColPresent = unstyledRowPresent;
+      }
+      if (unstyledRowPresent && unstyledColPresent) {
+        addStyle(sheet.defaultStyle);
+      }
+    }
+    return;
+  }
+
+  // Axis or whole-sheet ranges: visit materialized cells in range + sample unmaterialized layers sparsely.
+  const materializedRowCounts = kind === "rows" ? new Map<number, number>() : undefined;
+  const materializedColCounts = kind === "columns" ? new Map<number, number>() : undefined;
+  let materializedCount = 0;
+  for (const [key, cell] of sheet.cells) {
+    const address = parseCellKey(key);
+    if (
+      address.row < normalized.start.row ||
+      address.row > normalized.end.row ||
+      address.column < normalized.start.column ||
+      address.column > normalized.end.column
+    ) {
+      continue;
+    }
+    materializedCount += 1;
+    if (materializedRowCounts) {
+      materializedRowCounts.set(address.row, (materializedRowCounts.get(address.row) ?? 0) + 1);
+    }
+    if (materializedColCounts) {
+      materializedColCounts.set(
+        address.column,
+        (materializedColCounts.get(address.column) ?? 0) + 1,
+      );
+    }
+    addStyle(
+      cell.style !== undefined
+        ? cell.style
+        : cell.styleReset
+          ? undefined
+          : getAxisBaseStyle(sheet, address),
+    );
+  }
+
+  if (!hasAxisOrDefault) {
+    const total = getCellRangeSize(normalized);
+    if (materializedCount < total) addStyle(undefined);
+    return;
+  }
+
+  if (kind === "sheet") {
+    const rowStyleCount = sheet.rowStyles?.size ?? 0;
+    const colStyleCount = sheet.columnStyles?.size ?? 0;
+    if (sheet.rowStyles) {
+      for (const rowStyle of sheet.rowStyles.values()) {
+        addStyle(sheet.defaultStyle ? { ...sheet.defaultStyle, ...rowStyle } : rowStyle);
+      }
+    }
+    if (rowStyleCount < MAX_SHEET_ROWS) {
+      if (sheet.columnStyles) {
+        for (const colStyle of sheet.columnStyles.values()) {
+          addStyle(sheet.defaultStyle ? { ...sheet.defaultStyle, ...colStyle } : colStyle);
+        }
+      }
+      if (colStyleCount < MAX_SHEET_COLUMNS) {
+        addStyle(sheet.defaultStyle);
+      }
+    }
+    return;
+  }
+
+  if (kind === "rows") {
+    const rowSpan = normalized.end.row - normalized.start.row + 1;
+    let styledRowCount = 0;
+    const styledRowsInRange: Array<[number, CellStyle]> = [];
+    if (sheet.rowStyles) {
+      for (const [row, rowStyle] of sheet.rowStyles) {
+        if (row < normalized.start.row || row > normalized.end.row) continue;
+        styledRowCount += 1;
+        styledRowsInRange.push([row, rowStyle]);
+        if ((materializedRowCounts?.get(row) ?? 0) < MAX_SHEET_COLUMNS) {
+          addStyle(sheet.defaultStyle ? { ...sheet.defaultStyle, ...rowStyle } : rowStyle);
+        }
+      }
+    }
+    const anyUnstyledRow = styledRowCount < rowSpan;
+    if (anyUnstyledRow) {
+      if (sheet.columnStyles) {
+        for (const colStyle of sheet.columnStyles.values()) {
+          addStyle(sheet.defaultStyle ? { ...sheet.defaultStyle, ...colStyle } : colStyle);
+        }
+      }
+      if ((sheet.columnStyles?.size ?? 0) < MAX_SHEET_COLUMNS) {
+        addStyle(sheet.defaultStyle);
+      }
+    } else if (sheet.columnStyles?.size) {
+      for (const [row, rowStyle] of styledRowsInRange) {
+        for (const [col, colStyle] of sheet.columnStyles) {
+          if (sheet.cells.has(`${row}:${col}`)) continue;
+          addStyle({ ...sheet.defaultStyle, ...colStyle, ...rowStyle });
+        }
+      }
+    }
+    return;
+  }
+
+  // kind === "columns"
+  const colSpan = normalized.end.column - normalized.start.column + 1;
+  let styledColCount = 0;
+  const styledColsInRange: Array<[number, CellStyle]> = [];
+  if (sheet.columnStyles) {
+    for (const [col, colStyle] of sheet.columnStyles) {
+      if (col < normalized.start.column || col > normalized.end.column) continue;
+      styledColCount += 1;
+      styledColsInRange.push([col, colStyle]);
+      if ((materializedColCounts?.get(col) ?? 0) < MAX_SHEET_ROWS) {
+        addStyle(sheet.defaultStyle ? { ...sheet.defaultStyle, ...colStyle } : colStyle);
+      }
+    }
+  }
+  const anyUnstyledCol = styledColCount < colSpan;
+  if (anyUnstyledCol) {
+    if (sheet.rowStyles) {
+      for (const rowStyle of sheet.rowStyles.values()) {
+        addStyle(sheet.defaultStyle ? { ...sheet.defaultStyle, ...rowStyle } : rowStyle);
+      }
+    }
+    if ((sheet.rowStyles?.size ?? 0) < MAX_SHEET_ROWS) {
+      addStyle(sheet.defaultStyle);
+    }
+  } else if (sheet.rowStyles?.size) {
+    for (const [col, colStyle] of styledColsInRange) {
+      for (const [row, rowStyle] of sheet.rowStyles) {
+        if (sheet.cells.has(`${row}:${col}`)) continue;
+        addStyle({ ...sheet.defaultStyle, ...colStyle, ...rowStyle });
+      }
+    }
+  }
+}
+
+export function getSelectionCellStyleState(
+  sheet: Sheet,
+  range: CellRange,
+): SelectionCellStyleState {
+  const collector = createStyleStateCollector();
+  collectRangeCellStyles(sheet, range, collector.addStyle);
+  return collector.build();
+}
+
+export function getMultiRangeSelectionCellStyleState(
+  sheet: Sheet,
+  ranges: readonly CellRange[],
+): SelectionCellStyleState {
+  if (ranges.length === 0) return createDefaultSelectionCellStyleState();
+  if (ranges.length === 1) return getSelectionCellStyleState(sheet, ranges[0]!);
+  const collector = createStyleStateCollector();
+  for (const range of ranges) {
+    collectRangeCellStyles(sheet, range, collector.addStyle);
+  }
+  return collector.build();
 }
 
 export function getSelectionBorderState(sheet: Sheet, range: CellRange): SelectionBorderState {
   const normalized = normalizeCellRange(range);
+  const kind = classifyStyleRange(normalized);
   const mergeResolver = new MergedCellRangeResolver(sheet.mergedCells);
   const top = createAccumulator<CellBorder>();
   const right = createAccumulator<CellBorder>();
@@ -270,10 +509,84 @@ export function getSelectionBorderState(sheet: Sheet, range: CellRange): Selecti
   const innerVertical = createAccumulator<CellBorder>();
   const diagonalUp = createAccumulator<CellBorder>();
   const diagonalDown = createAccumulator<CellBorder>();
+  const add = (accumulator: ValueAccumulator<CellBorder>, border: CellBorder | undefined) =>
+    addValue(accumulator, cloneBorder(border), areBordersEqual);
+
+  if (kind !== "cells") {
+    // Sparse border sampling for whole-row, whole-column, and whole-sheet selections.
+    const rowStyles = sheet.rowStyles;
+    const colStyles = sheet.columnStyles;
+    const def = sheet.defaultStyle;
+    const sampleAxisStyle = (row: number, col: number): Readonly<CellStyle> | undefined => {
+      const rStyle = rowStyles?.get(row);
+      const cStyle = colStyles?.get(col);
+      if (!def && !cStyle && !rStyle) return undefined;
+      return { ...def, ...cStyle, ...rStyle };
+    };
+    const r0 = normalized.start.row;
+    const r1 = normalized.end.row;
+    const c0 = normalized.start.column;
+    const c1 = normalized.end.column;
+    const rowSpan = r1 - r0 + 1;
+    const colSpan = c1 - c0 + 1;
+    if (kind === "rows") {
+      add(top, sampleAxisStyle(r0, c0)?.borderTop ?? (r0 > 0 ? sampleAxisStyle(r0 - 1, c0)?.borderBottom : undefined));
+      add(bottom, sampleAxisStyle(r1, c0)?.borderBottom ?? (r1 < MAX_SHEET_ROWS - 1 ? sampleAxisStyle(r1 + 1, c0)?.borderTop : undefined));
+      if (rowSpan > 1) {
+        for (let r = r0; r < r1; r += 1) {
+          add(innerHorizontal, sampleAxisStyle(r, c0)?.borderBottom ?? sampleAxisStyle(r + 1, c0)?.borderTop);
+        }
+      }
+      for (let r = r0; r <= r1; r += 1) {
+        const s = sampleAxisStyle(r, c0);
+        add(innerVertical, s?.borderRight ?? s?.borderLeft);
+        add(left, s?.borderLeft);
+        add(right, s?.borderRight);
+        add(diagonalUp, s?.borderDiagonalUp);
+        add(diagonalDown, s?.borderDiagonalDown);
+      }
+    } else if (kind === "columns") {
+      add(left, sampleAxisStyle(r0, c0)?.borderLeft ?? (c0 > 0 ? sampleAxisStyle(r0, c0 - 1)?.borderRight : undefined));
+      add(right, sampleAxisStyle(r0, c1)?.borderRight ?? (c1 < MAX_SHEET_COLUMNS - 1 ? sampleAxisStyle(r0, c1 + 1)?.borderLeft : undefined));
+      if (colSpan > 1) {
+        for (let c = c0; c < c1; c += 1) {
+          add(innerVertical, sampleAxisStyle(r0, c)?.borderRight ?? sampleAxisStyle(r0, c + 1)?.borderLeft);
+        }
+      }
+      for (let c = c0; c <= c1; c += 1) {
+        const s = sampleAxisStyle(r0, c);
+        add(innerHorizontal, s?.borderBottom ?? s?.borderTop);
+        add(top, s?.borderTop);
+        add(bottom, s?.borderBottom);
+        add(diagonalUp, s?.borderDiagonalUp);
+        add(diagonalDown, s?.borderDiagonalDown);
+      }
+    } else {
+      add(top, def?.borderTop);
+      add(right, def?.borderRight);
+      add(bottom, def?.borderBottom);
+      add(left, def?.borderLeft);
+      add(innerHorizontal, def?.borderBottom ?? def?.borderTop);
+      add(innerVertical, def?.borderRight ?? def?.borderLeft);
+      add(diagonalUp, def?.borderDiagonalUp);
+      add(diagonalDown, def?.borderDiagonalDown);
+    }
+    return {
+      top: toValueState(top),
+      right: toValueState(right),
+      bottom: toValueState(bottom),
+      left: toValueState(left),
+      innerHorizontal: toValueState(innerHorizontal),
+      innerVertical: toValueState(innerVertical),
+      diagonalUp: toValueState(diagonalUp),
+      diagonalDown: toValueState(diagonalDown),
+    };
+  }
+
   const styleAt = (row: number, column: number) => {
     const address = { row, column };
     if (!isCellAddressInBounds(address)) return undefined;
-    return getCellStyle(sheet, mergeResolver.getAnchor(address) ?? address);
+    return getEffectiveCellStyle(sheet, mergeResolver.getAnchor(address) ?? address);
   };
   const horizontal = (rowEdge: number, column: number) => {
     const upperAddress = { row: rowEdge - 1, column };
@@ -309,8 +622,6 @@ export function getSelectionBorderState(sheet: Sheet, range: CellRange): Selecti
         : undefined;
     return left ?? right;
   };
-  const add = (accumulator: ValueAccumulator<CellBorder>, border: CellBorder | undefined) =>
-    addValue(accumulator, cloneBorder(border), areBordersEqual);
 
   for (let column = normalized.start.column; column <= normalized.end.column; column += 1) {
     add(top, horizontal(normalized.start.row, column));

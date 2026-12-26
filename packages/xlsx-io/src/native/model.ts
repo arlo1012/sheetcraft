@@ -19,9 +19,19 @@ export type NativeRow = {
   number: number;
   height?: number;
   hidden?: boolean;
+  style?: NativeStyle;
+  styleId?: number;
+  numFmt?: string;
   cells: Map<number, NativeCell>;
 };
-export type NativeColumn = { number: number; width?: number; hidden?: boolean };
+export type NativeColumn = {
+  number: number;
+  width?: number;
+  hidden?: boolean;
+  style?: NativeStyle;
+  styleId?: number;
+  numFmt?: string;
+};
 export type NativeImage = { buffer: Uint8Array; extension: "png" | "jpeg" | "gif" };
 export type NativeImageAnchor = {
   tl: { nativeCol: number; nativeColOff: number; nativeRow: number; nativeRowOff: number };

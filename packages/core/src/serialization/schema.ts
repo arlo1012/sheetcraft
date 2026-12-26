@@ -44,6 +44,7 @@ export type CellSnapshot = {
   address: CellAddress;
   content?: CellContent;
   style?: CellStyle;
+  styleReset?: true;
   namedStyle?: CellNamedStyleBinding;
   hyperlink?: CellHyperlink;
   note?: CellNote;
@@ -60,6 +61,9 @@ export type SheetSnapshot = {
   cells: CellSnapshot[];
   rowHeights: SheetSparseDimension[];
   columnWidths: SheetSparseDimension[];
+  rowStyles?: Array<{ index: number; style: CellStyle }>;
+  columnStyles?: Array<{ index: number; style: CellStyle }>;
+  defaultStyle?: CellStyle;
   hiddenRows?: number[];
   hiddenColumns?: number[];
   defaultRowHeight?: number;

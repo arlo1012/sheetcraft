@@ -198,12 +198,15 @@ function readWorksheet(
     if (min < 1 || max < min || max > 16_384 || (expandedColumns += max - min + 1) > MAX_CELLS)
       throw new Error("Invalid XLSX column range.");
     const width = numberAttribute(node, "width");
-    const style = node["@_style"] === undefined ? undefined : styleAt(styles, attr(node, "style"));
+    const colStyleId = node["@_style"] === undefined ? undefined : integer(attr(node, "style"), 0);
+    const style = colStyleId === undefined ? undefined : styleAt(styles, colStyleId);
     for (let index = min; index <= max; index++) {
       sheet.columns.set(index, {
         number: index,
         ...(width === undefined ? {} : { width }),
         ...(flag(node, "hidden") ? { hidden: true } : {}),
+        ...(style ? { style, styleId: colStyleId } : {}),
+        ...(typeof style?.numFmt === "string" ? { numFmt: style.numFmt } : {}),
       });
       if (style) columnStyles.set(index, style);
     }
@@ -221,7 +224,13 @@ function readWorksheet(
     const height = numberAttribute(node, "ht");
     if (height !== undefined) row.height = height;
     if (flag(node, "hidden")) row.hidden = true;
-    const rowStyle = node["@_s"] === undefined ? undefined : styleAt(styles, attr(node, "s"));
+    const rowStyleId = node["@_s"] === undefined ? undefined : integer(attr(node, "s"), 0);
+    const rowStyle = rowStyleId === undefined ? undefined : styleAt(styles, rowStyleId);
+    if (rowStyle) {
+      row.style = rowStyle;
+      row.styleId = rowStyleId;
+      if (typeof rowStyle.numFmt === "string") row.numFmt = rowStyle.numFmt;
+    }
     let nextColumn = 1;
     for (const source of nodes(node.c)) {
       if (++budget.cells > MAX_CELLS)

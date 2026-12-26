@@ -35,6 +35,8 @@ import {
   areCellStylesEqual,
   normalizeCellStyle,
   normalizeCellStylePatch,
+  normalizeDirectCellStyle,
+  type CellStyle,
   type CellStylePatch,
 } from "./style.js";
 import {
@@ -912,6 +914,7 @@ function normalizeSparseCell(address: CellAddress, cell: Cell): SheetSparseCell 
   const content = normalizeCellContent(cell.content);
   const namedStyle = cloneCellNamedStyleBinding(cell.namedStyle);
   const style = normalizeCellStyleForBinding(cell.style, namedStyle);
+  const styleReset = !style && cell.styleReset ? (true as const) : undefined;
   const hyperlink = cloneCellHyperlink(cell.hyperlink);
   const note = cloneCellNote(cell.note);
   const sparkline = cloneCellSparkline(cell.sparkline);
@@ -919,6 +922,7 @@ function normalizeSparseCell(address: CellAddress, cell: Cell): SheetSparseCell 
   const empty =
     content === undefined &&
     !style &&
+    !styleReset &&
     !namedStyle &&
     !hyperlink &&
     !note &&
@@ -932,12 +936,21 @@ function normalizeSparseCell(address: CellAddress, cell: Cell): SheetSparseCell 
   }
   if (empty) return;
   const entry: SheetSparseCell = content === undefined ? { address } : { address, content };
-  attachCellMetadata(entry, { style, namedStyle, hyperlink, note, sparkline, threadedComments });
+  attachCellMetadata(entry, {
+    style,
+    styleReset,
+    namedStyle,
+    hyperlink,
+    note,
+    sparkline,
+    threadedComments,
+  });
   return entry;
 }
 
 function attachCellMetadata(target: Cell, source: Cell): void {
   if (source.style) target.style = source.style;
+  if (source.styleReset && !source.style) target.styleReset = true;
   if (source.namedStyle) target.namedStyle = source.namedStyle;
   if (source.hyperlink) target.hyperlink = source.hyperlink;
   if (source.note) target.note = source.note;
@@ -1015,6 +1028,29 @@ function normalizeSparseMetadata(
     MAX_COLUMN_WIDTH,
     "Default column width",
   );
+  const normalizeAxisStyles = (
+    entries: readonly { index: number; style: CellStyle }[] | undefined,
+    maximum: number,
+    axis: string,
+  ) => {
+    if (!entries?.length) return [];
+    const seen = new Set<number>();
+    const result: Array<{ index: number; style: CellStyle }> = [];
+    for (const entry of entries) {
+      assertDimensionIndex(entry.index, maximum, axis);
+      if (seen.has(entry.index)) {
+        throw new Error(`Sparse state contains duplicate ${axis.toLowerCase()} style ${entry.index}.`);
+      }
+      const normalized = normalizeDirectCellStyle(entry.style);
+      if (!normalized) continue;
+      seen.add(entry.index);
+      result.push({ index: entry.index, style: normalized });
+    }
+    return result.sort((left, right) => left.index - right.index);
+  };
+  const rowStyles = normalizeAxisStyles(state.rowStyles, MAX_SHEET_ROWS, "Row");
+  const columnStyles = normalizeAxisStyles(state.columnStyles, MAX_SHEET_COLUMNS, "Column");
+  const defaultStyle = normalizeDirectCellStyle(state.defaultStyle);
   const hiddenRows = normalizeHiddenIndexes(state.hiddenRows, MAX_SHEET_ROWS, "Row");
   const hiddenColumns = normalizeHiddenIndexes(state.hiddenColumns, MAX_SHEET_COLUMNS, "Column");
 
@@ -1048,6 +1084,9 @@ function normalizeSparseMetadata(
     cells,
     rowHeights,
     columnWidths,
+    ...(rowStyles.length ? { rowStyles } : {}),
+    ...(columnStyles.length ? { columnStyles } : {}),
+    ...(defaultStyle ? { defaultStyle } : {}),
     hiddenRows,
     hiddenColumns,
     ...(defaultRowHeight === DEFAULT_ROW_HEIGHT ? {} : { defaultRowHeight }),
@@ -1085,6 +1124,9 @@ function areSheetSparseStatesEqual(left: SheetSparseState, right: SheetSparseSta
     left.cells.length !== right.cells.length ||
     left.rowHeights.length !== right.rowHeights.length ||
     left.columnWidths.length !== right.columnWidths.length ||
+    (left.rowStyles?.length ?? 0) !== (right.rowStyles?.length ?? 0) ||
+    (left.columnStyles?.length ?? 0) !== (right.columnStyles?.length ?? 0) ||
+    !areCellStylesEqual(left.defaultStyle, right.defaultStyle) ||
     left.hiddenRows?.length !== right.hiddenRows?.length ||
     left.hiddenColumns?.length !== right.hiddenColumns?.length ||
     left.defaultRowHeight !== right.defaultRowHeight ||
@@ -1106,6 +1148,7 @@ function areSheetSparseStatesEqual(left: SheetSparseState, right: SheetSparseSta
         cell.address.column === right.cells[index]?.address.column &&
         areCellContentsEqual(cell.content, right.cells[index]?.content) &&
         areCellStylesEqual(cell.style, right.cells[index]?.style) &&
+        Boolean(cell.styleReset) === Boolean(right.cells[index]?.styleReset) &&
         JSON.stringify(cell.namedStyle) === JSON.stringify(right.cells[index]?.namedStyle) &&
         JSON.stringify(cell.hyperlink) === JSON.stringify(right.cells[index]?.hyperlink) &&
         JSON.stringify(cell.note) === JSON.stringify(right.cells[index]?.note) &&
@@ -1125,6 +1168,16 @@ function areSheetSparseStatesEqual(left: SheetSparseState, right: SheetSparseSta
       (dimension, index) =>
         dimension.index === right.columnWidths[index]?.index &&
         dimension.size === right.columnWidths[index]?.size,
+    ) &&
+    (left.rowStyles ?? []).every(
+      (entry, index) =>
+        entry.index === right.rowStyles?.[index]?.index &&
+        areCellStylesEqual(entry.style, right.rowStyles?.[index]?.style),
+    ) &&
+    (left.columnStyles ?? []).every(
+      (entry, index) =>
+        entry.index === right.columnStyles?.[index]?.index &&
+        areCellStylesEqual(entry.style, right.columnStyles?.[index]?.style),
     ) &&
     left.hiddenRows!.every((index, position) => index === right.hiddenRows?.[position]) &&
     left.hiddenColumns!.every((index, position) => index === right.hiddenColumns?.[position]) &&
@@ -1154,6 +1207,13 @@ export function createSheetSparseState(sheet: Sheet): SheetSparseState {
         index,
         size,
       })),
+      ...(sheet.rowStyles?.size
+        ? { rowStyles: [...sheet.rowStyles].map(([index, style]) => ({ index, style })) }
+        : {}),
+      ...(sheet.columnStyles?.size
+        ? { columnStyles: [...sheet.columnStyles].map(([index, style]) => ({ index, style })) }
+        : {}),
+      ...(sheet.defaultStyle ? { defaultStyle: sheet.defaultStyle } : {}),
       hiddenRows: [...(sheet.hiddenRows ?? [])],
       hiddenColumns: [...(sheet.hiddenColumns ?? [])],
       defaultRowHeight: getDefaultRowHeight(sheet),
@@ -1199,6 +1259,9 @@ function populateSheetFromNormalizedState(sheet: Sheet, nextState: SheetSparseSt
   sheet.cells.clear();
   sheet.rowHeights.clear();
   sheet.columnWidths.clear();
+  sheet.rowStyles?.clear();
+  sheet.columnStyles?.clear();
+  delete sheet.defaultStyle;
   sheet.hiddenRows?.clear();
   sheet.hiddenColumns?.clear();
   // Object rest reserves extra space on every plain cell. Normalization already
@@ -1214,6 +1277,17 @@ function populateSheetFromNormalizedState(sheet: Sheet, nextState: SheetSparseSt
   for (const dimension of nextState.columnWidths) {
     sheet.columnWidths.set(dimension.index, dimension.size);
   }
+  if (nextState.rowStyles?.length) {
+    sheet.rowStyles = new Map(nextState.rowStyles.map((entry) => [entry.index, entry.style]));
+  } else {
+    delete sheet.rowStyles;
+  }
+  if (nextState.columnStyles?.length) {
+    sheet.columnStyles = new Map(nextState.columnStyles.map((entry) => [entry.index, entry.style]));
+  } else {
+    delete sheet.columnStyles;
+  }
+  if (nextState.defaultStyle) sheet.defaultStyle = nextState.defaultStyle;
   sheet.hiddenRows = new Set(nextState.hiddenRows);
   sheet.hiddenColumns = new Set(nextState.hiddenColumns);
   sheet.defaultRowHeight = nextState.defaultRowHeight;

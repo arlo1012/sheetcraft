@@ -16,8 +16,8 @@ import { getTableAtAddress, resolveTableCellStyle } from "@sheetcraft/core/table
 import type { ExcelDateSystem } from "@sheetcraft/core/formula";
 import { computed, toRaw, type ComputedRef } from "vue";
 import {
-  DEFAULT_ROW_HEIGHT,
   getDefaultRowHeight,
+  getEffectiveCellStyle,
   type Cell,
   type CellAddress,
   type Sheet,
@@ -82,12 +82,42 @@ export function conditionalFormatsAffectRowHeight(sheet: Sheet): boolean {
   );
 }
 
+function styleAffectsRowHeight(style: Readonly<CellStyle> | undefined): boolean {
+  if (!style) return false;
+  return Object.keys(style).some(
+    (key) =>
+      !key.startsWith("fill") &&
+      !key.startsWith("border") &&
+      key !== "textColor" &&
+      key !== "textColorTheme" &&
+      key !== "horizontalAlign" &&
+      key !== "verticalAlign" &&
+      key !== "unlocked",
+  );
+}
+
+function axisStylesAffectRowHeight(sheet: Sheet): boolean {
+  if (styleAffectsRowHeight(sheet.defaultStyle)) return true;
+  if (sheet.rowStyles) {
+    for (const style of sheet.rowStyles.values()) {
+      if (styleAffectsRowHeight(style)) return true;
+    }
+  }
+  if (sheet.columnStyles) {
+    for (const style of sheet.columnStyles.values()) {
+      if (styleAffectsRowHeight(style)) return true;
+    }
+  }
+  return false;
+}
+
 export function plainSingleLinesFitDefaultHeight(sheet: Sheet): boolean {
   return (
     !sheet.tables?.length &&
     !sheet.duplicateRules?.length &&
+    !axisStylesAffectRowHeight(sheet) &&
     !conditionalFormatsAffectRowHeight(sheet) &&
-    getDefaultRowHeight(sheet) >= DEFAULT_ROW_HEIGHT
+    getDefaultRowHeight(sheet) >= 20
   );
 }
 
@@ -283,9 +313,9 @@ function buildDisplay(
     const cached = styles.get(key);
     if (cached !== undefined || styles.has(key)) return cached;
     const direct =
-      options.sheet.cells.get(key)?.style ??
+      getEffectiveCellStyle(options.sheet, address) ??
       (spills.size && spills.has(key)
-        ? options.sheet.cells.get(addressKey(spills.get(key)!.root))?.style
+        ? getEffectiveCellStyle(options.sheet, spills.get(key)!.root)
         : undefined);
     const table = hasTables ? getTableAtAddress(options.sheet, address) : undefined;
     if (!direct && !table && !hasDuplicates && !hasConditionalFormats) {
@@ -404,6 +434,15 @@ function trackSheetDisplayDocument(sheet: Sheet): void {
   }
   void sheet.defaultColumnWidth;
   void sheet.defaultRowHeight;
+  void sheet.defaultStyle;
+  for (const [index, style] of sheet.rowStyles ?? []) {
+    void index;
+    void style;
+  }
+  for (const [index, style] of sheet.columnStyles ?? []) {
+    void index;
+    void style;
+  }
   for (const row of sheet.hiddenRows ?? []) void row;
   for (const column of sheet.hiddenColumns ?? []) void column;
   void sheet.mergedCells;

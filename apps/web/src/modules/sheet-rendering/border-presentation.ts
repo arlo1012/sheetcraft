@@ -1,7 +1,7 @@
 import { MergedCellRangeResolver } from "@sheetcraft/core/merged-cells";
 import type { CellBorder, CellStyle } from "@sheetcraft/core/style";
 import {
-  getCellStyle,
+  getEffectiveCellStyle,
   type CellAddress,
   type CellRange,
   type Sheet,
@@ -159,7 +159,7 @@ export function resolveVisibleBorderSegments(
   visibleRows?: readonly number[],
   visibleColumns?: readonly number[],
   getMergedRangeAt: MergedRangeLookup = createMergedRangeLookup(sheet),
-  getStyle: CellStyleLookup = (address) => getCellStyle(sheet, address),
+  getStyle: CellStyleLookup = (address) => getEffectiveCellStyle(sheet, address),
 ): SheetBorderSegment[] {
   const segments: SheetBorderSegment[] = [];
   const rowIndexes =
@@ -314,7 +314,7 @@ export function resolveVisibleDiagonalBorderSegments(
   visibleRows?: readonly number[],
   visibleColumns?: readonly number[],
   getMergedRangeAt: MergedRangeLookup = createMergedRangeLookup(sheet),
-  getStyle: CellStyleLookup = (address) => getCellStyle(sheet, address),
+  getStyle: CellStyleLookup = (address) => getEffectiveCellStyle(sheet, address),
 ): SheetDiagonalBorderSegment[] {
   const segments: SheetDiagonalBorderSegment[] = [];
   const visitedAnchors = new Set<string>();

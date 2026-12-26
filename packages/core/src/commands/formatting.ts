@@ -12,6 +12,7 @@ import {
   MAX_NUMBER_FORMAT_FRACTION_DIGITS,
   MIN_CELL_INDENT,
   MIN_NUMBER_FORMAT_FRACTION_DIGITS,
+  areCellStylesEqual,
   cloneCellStyle,
   normalizeCellBorderFormatPatch,
   mergeCellStyle,
@@ -26,6 +27,7 @@ import {
   type CellStylePatch,
   type CellNumberFormat,
 } from "../style.js";
+import { classifyStyleRange, isCellStyleRangeSupported } from "../style-state.js";
 import {
   applyCellStyleIncludes,
   getCellStyleDefinitionPatch,
@@ -41,11 +43,17 @@ import {
   cloneCellNote,
   cloneCellThreadedComments,
   createCellKey,
+  getAxisBaseStyle,
   getCellStyle,
+  getCellStyleReset,
   getCellContent,
+  getEffectiveCellStyle,
   setCellContent,
   getCellNamedStyle,
   setCellNamedStyle,
+  setColumnStyle,
+  setDefaultSheetStyle,
+  setRowStyle,
   type CellAddress,
   type CellRange,
   type Workbook,
@@ -86,6 +94,18 @@ import {
 } from "./helpers.js";
 
 function assertSupportedRange(range: CellRange): void {
+  if (!isCellStyleRangeSupported(range)) {
+    const rowCount = range.end.row - range.start.row + 1;
+    const columnCount = range.end.column - range.start.column + 1;
+    throw invalidCommandPayload(
+      "range",
+      rowCount * columnCount,
+      `Cell style changes are limited to ${MAX_CELL_STYLE_PATCH_CELLS} cells per command.`,
+    );
+  }
+}
+
+function assertBoundedCellRange(range: CellRange): void {
   const rowCount = range.end.row - range.start.row + 1;
   const columnCount = range.end.column - range.start.column + 1;
   if (rowCount * columnCount > MAX_CELL_STYLE_PATCH_CELLS) {
@@ -224,7 +244,13 @@ export function createAdjustCellIndentCommand(
 export function createRestoreCellStylesCommand(
   sheetId: string,
   changes: readonly RestoreCellStylesCommand["changes"][number][],
-  options?: { reconcileBorders?: boolean },
+  options?: {
+    reconcileBorders?: boolean;
+    rowStyles?: Array<{ index: number; style: CellStyle | null }>;
+    columnStyles?: Array<{ index: number; style: CellStyle | null }>;
+    hasDefaultStyle?: boolean;
+    defaultStyle?: CellStyle | null;
+  },
 ): RestoreCellStylesCommand {
   return {
     type: "restoreCellStyles",
@@ -239,6 +265,7 @@ export function createRestoreCellStylesCommand(
           validateCommandPayload("changes.style", change.style, () =>
             cloneCellStyle(change.style ?? undefined),
           ) ?? null,
+        ...(change.styleReset ? { styleReset: true } : {}),
         ...("namedStyle" in change
           ? {
               namedStyle:
@@ -250,6 +277,25 @@ export function createRestoreCellStylesCommand(
       })),
     ),
     ...(options?.reconcileBorders ? { reconcileBorders: true } : {}),
+    ...(options?.rowStyles?.length
+      ? {
+          rowStyles: options.rowStyles.map((entry) => ({
+            index: entry.index,
+            style: cloneCellStyle(entry.style ?? undefined) ?? null,
+          })),
+        }
+      : {}),
+    ...(options?.columnStyles?.length
+      ? {
+          columnStyles: options.columnStyles.map((entry) => ({
+            index: entry.index,
+            style: cloneCellStyle(entry.style ?? undefined) ?? null,
+          })),
+        }
+      : {}),
+    ...(options?.hasDefaultStyle
+      ? { defaultStyle: cloneCellStyle(options.defaultStyle ?? undefined) ?? null }
+      : {}),
   };
 }
 
@@ -259,7 +305,13 @@ function rollbackStyleChanges(
 ): void {
   for (let index = changes.length - 1; index >= 0; index -= 1) {
     const change = changes[index]!;
-    setCellNamedStyle(sheet, change.address, change.style, change.namedStyle ?? null);
+    setCellNamedStyle(
+      sheet,
+      change.address,
+      change.style,
+      change.namedStyle ?? null,
+      change.styleReset,
+    );
     if ("content" in change) {
       setCellContent(sheet, change.address, change.content ?? null);
     }
@@ -322,6 +374,369 @@ function stripCellContentFontRunKeys(
   };
 }
 
+function parseCellKeyLocal(key: string): CellAddress {
+  const sep = key.indexOf(":");
+  return { row: Number(key.slice(0, sep)), column: Number(key.slice(sep + 1)) };
+}
+
+function hasClearingKey(patch: CellStylePatch): boolean {
+  for (const key of Object.keys(patch) as Array<keyof CellStyle>) {
+    const value = patch[key];
+    if (value === null || value === false || value === undefined) return true;
+  }
+  return false;
+}
+
+function createAxisStyleSnapshotter(sheet: Sheet) {
+  let hasDefaultStyle = false;
+  let previousDefaultStyle: CellStyle | null = null;
+  const previousRowStyles = new Map<number, CellStyle | null>();
+  const previousColumnStyles = new Map<number, CellStyle | null>();
+  const reverseChanges: RestoreCellStylesCommand["changes"] = [];
+  const seenCells = new Set<string>();
+
+  return {
+    patchDefault(patch: CellStylePatch): void {
+      if (!hasDefaultStyle) {
+        hasDefaultStyle = true;
+        previousDefaultStyle = cloneCellStyle(sheet.defaultStyle) ?? null;
+      }
+      const next = mergeCellStyle(sheet.defaultStyle, patch);
+      setDefaultSheetStyle(sheet, next);
+    },
+    patchRow(row: number, patch: CellStylePatch): void {
+      if (!previousRowStyles.has(row)) {
+        previousRowStyles.set(row, cloneCellStyle(sheet.rowStyles?.get(row)) ?? null);
+      }
+      const current = sheet.rowStyles?.get(row) ?? sheet.defaultStyle;
+      const next = mergeCellStyle(current, patch);
+      setRowStyle(
+        sheet,
+        row,
+        next && areCellStylesEqual(next, sheet.defaultStyle) ? undefined : next,
+      );
+    },
+    patchColumn(column: number, patch: CellStylePatch): void {
+      if (!previousColumnStyles.has(column)) {
+        previousColumnStyles.set(column, cloneCellStyle(sheet.columnStyles?.get(column)) ?? null);
+      }
+      const current = sheet.columnStyles?.get(column) ?? sheet.defaultStyle;
+      const next = mergeCellStyle(current, patch);
+      setColumnStyle(
+        sheet,
+        column,
+        next && areCellStylesEqual(next, sheet.defaultStyle) ? undefined : next,
+      );
+    },
+    captureCellBeforeAxisMutation(address: CellAddress): {
+      key: string;
+      previousStyle: CellStyle | undefined;
+      previousReset: boolean;
+      previousNamedStyle: ReturnType<typeof cloneCellNamedStyleBinding>;
+      previousContent: CellContent | null;
+      effectiveBefore: Readonly<CellStyle> | undefined;
+    } {
+      const key = createCellKey(address);
+      const previousStyle = cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined);
+      const previousReset = getCellStyleReset(sheet, address);
+      const previousNamedStyle = cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address));
+      const rawPreviousContent = getCellContent(sheet, address);
+      const previousContent = rawPreviousContent ? cloneCellContent(rawPreviousContent) : null;
+      const effectiveBefore = previousStyle ?? (previousReset ? undefined : getAxisBaseStyle(sheet, address));
+      return {
+        key,
+        previousStyle,
+        previousReset,
+        previousNamedStyle,
+        previousContent,
+        effectiveBefore,
+      };
+    },
+    applyCapturedCellPatch(
+      address: CellAddress,
+      snapshot: {
+        key: string;
+        previousStyle: CellStyle | undefined;
+        previousReset: boolean;
+        previousNamedStyle: ReturnType<typeof cloneCellNamedStyleBinding>;
+        previousContent: CellContent | null;
+        effectiveBefore: Readonly<CellStyle> | undefined;
+      },
+      patch: CellStylePatch,
+    ): void {
+      const nextNamedStyle = snapshot.previousNamedStyle
+        ? {
+            ...snapshot.previousNamedStyle,
+            overrides: [
+              ...new Set([
+                ...(snapshot.previousNamedStyle.overrides ?? []),
+                ...(Object.keys(patch) as Array<keyof CellStyle>),
+              ]),
+            ],
+          }
+        : undefined;
+      const strippedContent = stripCellContentFontRunKeys(
+        snapshot.previousContent,
+        getStrippedFontRunStyleKeys(patch),
+      );
+      const nextStyle = normalizeCellStyle(
+        mergeCellStyle(snapshot.effectiveBefore as CellStyle | undefined, patch),
+      );
+      const axisBase = getAxisBaseStyle(sheet, address);
+      const collapsesToBase =
+        !nextNamedStyle && areCellStylesEqual(nextStyle, axisBase);
+      const targetStyle = collapsesToBase ? null : (nextStyle ?? null);
+      const targetReset = !collapsesToBase && !nextStyle && Boolean(axisBase);
+      const styleChanged = setCellNamedStyle(
+        sheet,
+        address,
+        targetStyle,
+        nextNamedStyle,
+        targetReset,
+      );
+      if (strippedContent) {
+        setCellContent(sheet, address, strippedContent);
+      }
+      if ((styleChanged || strippedContent) && !seenCells.has(snapshot.key)) {
+        seenCells.add(snapshot.key);
+        reverseChanges.push({
+          address: { ...address },
+          style: snapshot.previousStyle ?? null,
+          ...(snapshot.previousReset ? { styleReset: true } : {}),
+          namedStyle: snapshot.previousNamedStyle ?? null,
+          ...(strippedContent ? { content: snapshot.previousContent } : {}),
+        });
+      }
+    },
+    buildInverse(sheetId: string): RestoreCellStylesCommand | null {
+      const rowStyles = [...previousRowStyles].flatMap(([index, style]) =>
+        areCellStylesEqual(sheet.rowStyles?.get(index), style ?? undefined)
+          ? []
+          : [{ index, style }],
+      );
+      const columnStyles = [...previousColumnStyles].flatMap(([index, style]) =>
+        areCellStylesEqual(sheet.columnStyles?.get(index), style ?? undefined)
+          ? []
+          : [{ index, style }],
+      );
+      const defaultChanged =
+        hasDefaultStyle &&
+        !areCellStylesEqual(sheet.defaultStyle, previousDefaultStyle ?? undefined);
+      if (!reverseChanges.length && !rowStyles.length && !columnStyles.length && !defaultChanged) {
+        return null;
+      }
+      return createRestoreCellStylesCommand(sheetId, reverseChanges, {
+        ...(rowStyles.length ? { rowStyles } : {}),
+        ...(columnStyles.length ? { columnStyles } : {}),
+        ...(defaultChanged
+          ? { hasDefaultStyle: true, defaultStyle: previousDefaultStyle }
+          : {}),
+      });
+    },
+  };
+}
+
+function applyAxisStylePatch(
+  sheet: Sheet,
+  range: CellRange,
+  kind: "sheet" | "rows" | "columns",
+  patch: CellStylePatch,
+  tracker: ReturnType<typeof createAxisStyleSnapshotter>,
+): void {
+  const clearing = hasClearingKey(patch);
+  const effectivePatch: CellStylePatch = { ...patch };
+  // Pre-capture all affected materialized cells BEFORE mutating axis/default layers
+  // so cells without explicit direct styles still compute their prior effective style accurately.
+  const cellSnapshots: Array<{
+    address: CellAddress;
+    snapshot: ReturnType<typeof tracker.captureCellBeforeAxisMutation>;
+  }> = [];
+  const seenKeys = new Set<string>();
+  const recordCell = (address: CellAddress) => {
+    const key = createCellKey(address);
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    cellSnapshots.push({ address, snapshot: tracker.captureCellBeforeAxisMutation(address) });
+  };
+  for (const key of sheet.cells.keys()) {
+    const address = parseCellKeyLocal(key);
+    if (
+      kind === "sheet" ||
+      (kind === "rows" && address.row >= range.start.row && address.row <= range.end.row) ||
+      (kind === "columns" &&
+        address.column >= range.start.column &&
+        address.column <= range.end.column)
+    ) {
+      recordCell(address);
+    }
+  }
+  if (kind === "rows" && clearing && sheet.columnStyles?.size) {
+    for (let row = range.start.row; row <= range.end.row; row += 1) {
+      for (const col of sheet.columnStyles.keys()) {
+        recordCell({ row, column: col });
+      }
+    }
+  } else if (kind === "columns" && sheet.rowStyles?.size) {
+    for (const row of sheet.rowStyles.keys()) {
+      for (let col = range.start.column; col <= range.end.column; col += 1) {
+        recordCell({ row, column: col });
+      }
+    }
+  }
+
+  // Mutate axis / default layers.
+  if (kind === "sheet") {
+    tracker.patchDefault(effectivePatch);
+    if (sheet.rowStyles) {
+      for (const row of sheet.rowStyles.keys()) {
+        tracker.patchRow(row, effectivePatch);
+      }
+    }
+    if (sheet.columnStyles) {
+      for (const col of sheet.columnStyles.keys()) {
+        tracker.patchColumn(col, effectivePatch);
+      }
+    }
+  } else if (kind === "rows") {
+    for (let row = range.start.row; row <= range.end.row; row += 1) {
+      tracker.patchRow(row, effectivePatch);
+    }
+  } else {
+    for (let col = range.start.column; col <= range.end.column; col += 1) {
+      tracker.patchColumn(col, effectivePatch);
+    }
+  }
+
+  // Reconcile materialized cells and intersection cells against their updated axis bases.
+  for (const { address, snapshot } of cellSnapshots) {
+    tracker.applyCapturedCellPatch(address, snapshot, effectivePatch);
+  }
+}
+
+function getAxisBorderPatchForIndex(
+  range: CellRange,
+  kind: "sheet" | "rows" | "columns",
+  action: CellBorderAction,
+  index: number,
+): CellStylePatch {
+  if (action.preset === "none") {
+    return {
+      borderTop: null,
+      borderRight: null,
+      borderBottom: null,
+      borderLeft: null,
+      borderDiagonalUp: null,
+      borderDiagonalDown: null,
+    };
+  }
+  const border = action.border ?? null;
+  const patch: CellStylePatch = {};
+  const apply = (side: CellBorderSide) => Object.assign(patch, { [side]: border });
+  if (kind === "sheet") {
+    if (action.preset === "all") {
+      apply("borderTop");
+      apply("borderRight");
+      apply("borderBottom");
+      apply("borderLeft");
+    } else if (action.preset === "innerHorizontal") {
+      apply("borderBottom");
+    } else if (action.preset === "innerVertical") {
+      apply("borderRight");
+    } else if (action.preset === "inner") {
+      apply("borderRight");
+      apply("borderBottom");
+    } else if (action.preset === "diagonalUp") {
+      patch.borderDiagonalUp = border;
+    } else if (action.preset === "diagonalDown") {
+      patch.borderDiagonalDown = border;
+    }
+    return patch;
+  }
+  if (kind === "rows") {
+    const isTop = index === range.start.row;
+    const isBottom = index === range.end.row;
+    if (action.preset === "all") {
+      apply("borderTop");
+      apply("borderRight");
+      apply("borderBottom");
+      apply("borderLeft");
+    } else if (action.preset === "outer") {
+      if (isTop) apply("borderTop");
+      if (isBottom) apply("borderBottom");
+    } else if (action.preset === "inner") {
+      apply("borderRight");
+      if (!isBottom) apply("borderBottom");
+    } else if (action.preset === "top" && isTop) apply("borderTop");
+    else if (action.preset === "bottom" && isBottom) apply("borderBottom");
+    else if (action.preset === "innerHorizontal" && !isBottom) apply("borderBottom");
+    else if (action.preset === "innerVertical") apply("borderRight");
+    else if (action.preset === "diagonalUp") patch.borderDiagonalUp = border;
+    else if (action.preset === "diagonalDown") patch.borderDiagonalDown = border;
+    return patch;
+  }
+  const isLeft = index === range.start.column;
+  const isRight = index === range.end.column;
+  if (action.preset === "all") {
+    apply("borderTop");
+    apply("borderRight");
+    apply("borderBottom");
+    apply("borderLeft");
+  } else if (action.preset === "outer") {
+    if (isLeft) apply("borderLeft");
+    if (isRight) apply("borderRight");
+  } else if (action.preset === "inner") {
+    if (!isRight) apply("borderRight");
+    apply("borderBottom");
+  } else if (action.preset === "left" && isLeft) apply("borderLeft");
+  else if (action.preset === "right" && isRight) apply("borderRight");
+  else if (action.preset === "innerVertical" && !isRight) apply("borderRight");
+  else if (action.preset === "innerHorizontal") apply("borderBottom");
+  else if (action.preset === "diagonalUp") patch.borderDiagonalUp = border;
+  else if (action.preset === "diagonalDown") patch.borderDiagonalDown = border;
+  return patch;
+}
+
+function applyAxisBorderAction(
+  sheet: Sheet,
+  range: CellRange,
+  kind: "sheet" | "rows" | "columns",
+  action: CellBorderAction,
+  tracker: ReturnType<typeof createAxisStyleSnapshotter>,
+): void {
+  if (kind === "sheet") {
+    const patch = getAxisBorderPatchForIndex(range, "sheet", action, 0);
+    if (Object.keys(patch).length > 0) {
+      applyAxisStylePatch(sheet, range, "sheet", patch, tracker);
+    }
+    return;
+  }
+  if (kind === "rows") {
+    for (let row = range.start.row; row <= range.end.row; row += 1) {
+      const patch = getAxisBorderPatchForIndex(range, "rows", action, row);
+      if (Object.keys(patch).length === 0) continue;
+      applyAxisStylePatch(
+        sheet,
+        { start: { row, column: range.start.column }, end: { row, column: range.end.column } },
+        "rows",
+        patch,
+        tracker,
+      );
+    }
+    return;
+  }
+  for (let col = range.start.column; col <= range.end.column; col += 1) {
+    const patch = getAxisBorderPatchForIndex(range, "columns", action, col);
+    if (Object.keys(patch).length === 0) continue;
+    applyAxisStylePatch(
+      sheet,
+      { start: { row: range.start.row, column: col }, end: { row: range.end.row, column: col } },
+      "columns",
+      patch,
+      tracker,
+    );
+  }
+}
+
 function applyStylePatches(
   workbook: Workbook,
   sheetId: string,
@@ -332,7 +747,10 @@ function applyStylePatches(
   try {
     for (const { address, patch } of patches.values()) {
       const previousStyle = cloneCellStyle(getCellStyle(sheet, address) as CellStyle | undefined);
+      const previousReset = getCellStyleReset(sheet, address);
       const previousNamedStyle = cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address));
+      const effectiveStyle =
+        previousStyle ?? (previousReset ? undefined : getAxisBaseStyle(sheet, address));
       const nextNamedStyle = previousNamedStyle
         ? {
             ...previousNamedStyle,
@@ -350,14 +768,30 @@ function applyStylePatches(
         previousContent,
         getStrippedFontRunStyleKeys(patch),
       );
-      const nextStyle = normalizeCellStyle(mergeCellStyle(previousStyle, patch));
-      const styleChanged = setCellNamedStyle(sheet, address, nextStyle, nextNamedStyle);
+      const nextStyle = normalizeCellStyle(mergeCellStyle(effectiveStyle, patch));
+      const axisBase = getAxisBaseStyle(sheet, address);
+      const collapsesToBase = !nextNamedStyle && areCellStylesEqual(nextStyle, axisBase);
+      const targetStyle = collapsesToBase ? null : (nextStyle ?? null);
+      const targetReset = !collapsesToBase && !nextStyle && Boolean(axisBase);
+      const styleChanged = setCellNamedStyle(
+        sheet,
+        address,
+        targetStyle,
+        nextNamedStyle,
+        targetReset,
+      );
       if (strippedContent) {
         try {
           setCellContent(sheet, address, strippedContent);
         } catch (error) {
           if (styleChanged) {
-            setCellNamedStyle(sheet, address, previousStyle ?? null, previousNamedStyle ?? null);
+            setCellNamedStyle(
+              sheet,
+              address,
+              previousStyle ?? null,
+              previousNamedStyle ?? null,
+              previousReset,
+            );
           }
           throw error;
         }
@@ -366,6 +800,7 @@ function applyStylePatches(
       reverseChanges.push({
         address: { ...address },
         style: previousStyle ?? null,
+        ...(previousReset ? { styleReset: true } : {}),
         namedStyle: previousNamedStyle ?? null,
         ...(strippedContent ? { content: previousContent } : {}),
       });
@@ -438,6 +873,15 @@ export function applyCellStyleCommand(
       ? normalizeCellStylePatch(command.patch)
       : normalizeDirectCellStylePatch(command.patch),
   );
+  const rangeKind = classifyStyleRange(range);
+  if (rangeKind !== "cells" && (!command.styleId || !command.includes)) {
+    const tracker = createAxisStyleSnapshotter(sheet);
+    applyAxisStylePatch(sheet, range, rangeKind, normalizedPatch, tracker);
+    return tracker.buildInverse(command.sheetId);
+  }
+  if (rangeKind !== "cells") {
+    assertBoundedCellRange(range);
+  }
   const patches: StylePatchMap = new Map();
   const targets: BorderPatchMap = new Map();
   for (let row = range.start.row; row <= range.end.row; row += 1) {
@@ -546,12 +990,66 @@ export function applyAdjustCellNumberFormatDecimalsCommand(
     );
   }
   const sheet = getSheetOrThrow(workbook, command.sheetId);
+  const rangeKind = classifyStyleRange(range);
+  if (rangeKind !== "cells") {
+    const tracker = createAxisStyleSnapshotter(sheet);
+    const adjustStyle = (style: Readonly<CellStyle> | undefined) => {
+      const current = style?.numberFormat;
+      const adjusted = adjustNumberFormat(current, command.delta);
+      return adjusted !== current ? ({ numberFormat: adjusted ?? null } as CellStylePatch) : null;
+    };
+    const affectedCells: Array<{
+      address: CellAddress;
+      snapshot: ReturnType<typeof tracker.captureCellBeforeAxisMutation>;
+      patch: CellStylePatch;
+    }> = [];
+    for (const key of sheet.cells.keys()) {
+      const address = parseCellKeyLocal(key);
+      if (
+        rangeKind === "sheet" ||
+        (rangeKind === "rows" && address.row >= range.start.row && address.row <= range.end.row) ||
+        (rangeKind === "columns" &&
+          address.column >= range.start.column &&
+          address.column <= range.end.column)
+      ) {
+        const snapshot = tracker.captureCellBeforeAxisMutation(address);
+        const patch = adjustStyle(snapshot.effectiveBefore);
+        if (patch) affectedCells.push({ address, snapshot, patch });
+      }
+    }
+    if (rangeKind === "sheet") {
+      const defPatch = adjustStyle(sheet.defaultStyle);
+      if (defPatch) tracker.patchDefault(defPatch);
+      for (const [row, style] of sheet.rowStyles ?? []) {
+        const patch = adjustStyle(style);
+        if (patch) tracker.patchRow(row, patch);
+      }
+      for (const [col, style] of sheet.columnStyles ?? []) {
+        const patch = adjustStyle(style);
+        if (patch) tracker.patchColumn(col, patch);
+      }
+    } else if (rangeKind === "rows") {
+      for (let row = range.start.row; row <= range.end.row; row += 1) {
+        const patch = adjustStyle(sheet.rowStyles?.get(row) ?? sheet.defaultStyle);
+        if (patch) tracker.patchRow(row, patch);
+      }
+    } else {
+      for (let col = range.start.column; col <= range.end.column; col += 1) {
+        const patch = adjustStyle(sheet.columnStyles?.get(col) ?? sheet.defaultStyle);
+        if (patch) tracker.patchColumn(col, patch);
+      }
+    }
+    for (const entry of affectedCells) {
+      tracker.applyCapturedCellPatch(entry.address, entry.snapshot, entry.patch);
+    }
+    return tracker.buildInverse(command.sheetId);
+  }
   const mergeResolver = new MergedCellRangeResolver(sheet.mergedCells);
   const patches = new Map<string, { address: CellAddress; patch: CellStylePatch }>();
   for (let row = range.start.row; row <= range.end.row; row += 1) {
     for (let column = range.start.column; column <= range.end.column; column += 1) {
       const address = getMergeAwareAddress(mergeResolver, { row, column });
-      const current = getCellStyle(sheet, address)?.numberFormat;
+      const current = getEffectiveCellStyle(sheet, address)?.numberFormat;
       const adjusted = adjustNumberFormat(current, command.delta);
       if (adjusted !== current) {
         addPatch(patches, address, { numberFormat: adjusted ?? null });
@@ -572,12 +1070,69 @@ export function applyAdjustCellIndentCommand(
     throw invalidCommandPayload("delta", command.delta, "Cell indent delta must be -1 or 1.");
   }
   const sheet = getSheetOrThrow(workbook, command.sheetId);
+  const rangeKind = classifyStyleRange(range);
+  if (rangeKind !== "cells") {
+    const tracker = createAxisStyleSnapshotter(sheet);
+    const adjustStyle = (style: Readonly<CellStyle> | undefined) => {
+      const current = style?.indent ?? MIN_CELL_INDENT;
+      const adjusted = Math.max(
+        MIN_CELL_INDENT,
+        Math.min(MAX_CELL_INDENT, current + command.delta),
+      );
+      return adjusted !== current ? ({ indent: adjusted || null } as CellStylePatch) : null;
+    };
+    const affectedCells: Array<{
+      address: CellAddress;
+      snapshot: ReturnType<typeof tracker.captureCellBeforeAxisMutation>;
+      patch: CellStylePatch;
+    }> = [];
+    for (const key of sheet.cells.keys()) {
+      const address = parseCellKeyLocal(key);
+      if (
+        rangeKind === "sheet" ||
+        (rangeKind === "rows" && address.row >= range.start.row && address.row <= range.end.row) ||
+        (rangeKind === "columns" &&
+          address.column >= range.start.column &&
+          address.column <= range.end.column)
+      ) {
+        const snapshot = tracker.captureCellBeforeAxisMutation(address);
+        const patch = adjustStyle(snapshot.effectiveBefore);
+        if (patch) affectedCells.push({ address, snapshot, patch });
+      }
+    }
+    if (rangeKind === "sheet") {
+      const defPatch = adjustStyle(sheet.defaultStyle);
+      if (defPatch) tracker.patchDefault(defPatch);
+      for (const [row, style] of sheet.rowStyles ?? []) {
+        const patch = adjustStyle(style);
+        if (patch) tracker.patchRow(row, patch);
+      }
+      for (const [col, style] of sheet.columnStyles ?? []) {
+        const patch = adjustStyle(style);
+        if (patch) tracker.patchColumn(col, patch);
+      }
+    } else if (rangeKind === "rows") {
+      for (let row = range.start.row; row <= range.end.row; row += 1) {
+        const patch = adjustStyle(sheet.rowStyles?.get(row) ?? sheet.defaultStyle);
+        if (patch) tracker.patchRow(row, patch);
+      }
+    } else {
+      for (let col = range.start.column; col <= range.end.column; col += 1) {
+        const patch = adjustStyle(sheet.columnStyles?.get(col) ?? sheet.defaultStyle);
+        if (patch) tracker.patchColumn(col, patch);
+      }
+    }
+    for (const entry of affectedCells) {
+      tracker.applyCapturedCellPatch(entry.address, entry.snapshot, entry.patch);
+    }
+    return tracker.buildInverse(command.sheetId);
+  }
   const mergeResolver = new MergedCellRangeResolver(sheet.mergedCells);
   const patches = new Map<string, { address: CellAddress; patch: CellStylePatch }>();
   for (let row = range.start.row; row <= range.end.row; row += 1) {
     for (let column = range.start.column; column <= range.end.column; column += 1) {
       const address = getMergeAwareAddress(mergeResolver, { row, column });
-      const current = getCellStyle(sheet, address)?.indent ?? MIN_CELL_INDENT;
+      const current = getEffectiveCellStyle(sheet, address)?.indent ?? MIN_CELL_INDENT;
       const adjusted = Math.max(
         MIN_CELL_INDENT,
         Math.min(MAX_CELL_INDENT, current + command.delta),
@@ -857,6 +1412,77 @@ export function applyCellFormatCommand(
     normalizeCellFormatChange(command.change),
   );
   const sheet = getSheetOrThrow(workbook, command.sheetId);
+  const rangeKind = classifyStyleRange(range);
+  if (rangeKind !== "cells" && change.merge === undefined) {
+    const tracker = createAxisStyleSnapshotter(sheet);
+    if (change.style) {
+      applyAxisStylePatch(sheet, range, rangeKind, change.style, tracker);
+    }
+    for (const action of change.borders ?? []) {
+      applyAxisBorderAction(sheet, range, rangeKind, action, tracker);
+    }
+    if (change.borderFormat) {
+      const format = change.borderFormat;
+      const updateExistingBorders = (style: Readonly<CellStyle> | undefined) => {
+        if (!style) return null;
+        const patch: CellStylePatch = {};
+        for (const side of [
+          "borderTop",
+          "borderRight",
+          "borderBottom",
+          "borderLeft",
+          "borderDiagonalUp",
+          "borderDiagonalDown",
+        ] as const) {
+          const border = style[side];
+          if (border) patch[side] = updateBorder(border, format);
+        }
+        return Object.keys(patch).length ? patch : null;
+      };
+      if (rangeKind === "sheet") {
+        const defPatch = updateExistingBorders(sheet.defaultStyle);
+        if (defPatch) tracker.patchDefault(defPatch);
+        for (const [row, style] of sheet.rowStyles ?? []) {
+          const p = updateExistingBorders(style);
+          if (p) tracker.patchRow(row, p);
+        }
+        for (const [col, style] of sheet.columnStyles ?? []) {
+          const p = updateExistingBorders(style);
+          if (p) tracker.patchColumn(col, p);
+        }
+      } else if (rangeKind === "rows") {
+        for (const [row, style] of sheet.rowStyles ?? []) {
+          if (row < range.start.row || row > range.end.row) continue;
+          const p = updateExistingBorders(style);
+          if (p) tracker.patchRow(row, p);
+        }
+      } else {
+        for (const [col, style] of sheet.columnStyles ?? []) {
+          if (col < range.start.column || col > range.end.column) continue;
+          const p = updateExistingBorders(style);
+          if (p) tracker.patchColumn(col, p);
+        }
+      }
+      for (const key of sheet.cells.keys()) {
+        const address = parseCellKeyLocal(key);
+        if (
+          rangeKind === "sheet" ||
+          (rangeKind === "rows" && address.row >= range.start.row && address.row <= range.end.row) ||
+          (rangeKind === "columns" &&
+            address.column >= range.start.column &&
+            address.column <= range.end.column)
+        ) {
+          const snapshot = tracker.captureCellBeforeAxisMutation(address);
+          const p = updateExistingBorders(snapshot.previousStyle);
+          if (p) tracker.applyCapturedCellPatch(address, snapshot, p);
+        }
+      }
+    }
+    return tracker.buildInverse(command.sheetId);
+  }
+  if (rangeKind !== "cells") {
+    assertBoundedCellRange(range);
+  }
   const mergeInverse =
     change.merge === undefined
       ? null
@@ -965,6 +1591,12 @@ export function applyCellBordersCommand(
     normalizeCellBorderAction(command.action),
   );
   const sheet = getSheetOrThrow(workbook, command.sheetId);
+  const rangeKind = classifyStyleRange(range);
+  if (rangeKind !== "cells") {
+    const tracker = createAxisStyleSnapshotter(sheet);
+    applyAxisBorderAction(sheet, range, rangeKind, action, tracker);
+    return tracker.buildInverse(command.sheetId);
+  }
   const resolver = new MergedCellRangeResolver(sheet.mergedCells);
   const patches: StylePatchMap = new Map();
   const targets: BorderPatchMap = new Map();
@@ -1037,6 +1669,7 @@ export function applyRestoreCellStylesCommand(
             validateCommandPayload("changes.style", change.style, () =>
               normalizeCellStyle(change.style),
             ) ?? null,
+          ...(change.styleReset ? { styleReset: true } : {}),
           ...("namedStyle" in change
             ? {
                 namedStyle:
@@ -1113,18 +1746,48 @@ export function applyRestoreCellStylesCommand(
       }
     });
   }
+  const reverseRowStyles: Array<{ index: number; style: CellStyle | null }> = [];
+  for (const entry of command.rowStyles ?? []) {
+    const prev = cloneCellStyle(sheet.rowStyles?.get(entry.index)) ?? null;
+    if (setRowStyle(sheet, entry.index, entry.style)) {
+      reverseRowStyles.push({ index: entry.index, style: prev });
+    }
+  }
+  const reverseColumnStyles: Array<{ index: number; style: CellStyle | null }> = [];
+  for (const entry of command.columnStyles ?? []) {
+    const prev = cloneCellStyle(sheet.columnStyles?.get(entry.index)) ?? null;
+    if (setColumnStyle(sheet, entry.index, entry.style)) {
+      reverseColumnStyles.push({ index: entry.index, style: prev });
+    }
+  }
+  let hasReverseDefault = false;
+  let reverseDefaultStyle: CellStyle | null = null;
+  if ("defaultStyle" in command) {
+    const prev = cloneCellStyle(sheet.defaultStyle) ?? null;
+    if (setDefaultSheetStyle(sheet, command.defaultStyle)) {
+      hasReverseDefault = true;
+      reverseDefaultStyle = prev;
+    }
+  }
   const reverseChanges: RestoreCellStylesCommand["changes"] = [];
   for (const change of normalizedChanges) {
     const previousStyle = cloneCellStyle(
       getCellStyle(sheet, change.address) as CellStyle | undefined,
     );
+    const previousReset = getCellStyleReset(sheet, change.address);
     const previousNamedStyle = cloneCellNamedStyleBinding(getCellNamedStyle(sheet, change.address));
     const restoredNamedStyle: import("../workbook.js").CellNamedStyleBinding | null | undefined =
       "namedStyle" in change
         ? ((change as RestoreCellStylesCommand["changes"][number]).namedStyle ?? null)
         : getCellNamedStyle(sheet, change.address);
     const previousContent = getCellContent(sheet, change.address);
-    const styleChanged = setCellNamedStyle(sheet, change.address, change.style, restoredNamedStyle);
+    const styleChanged = setCellNamedStyle(
+      sheet,
+      change.address,
+      change.style,
+      restoredNamedStyle,
+      change.styleReset,
+    );
     const contentChanged =
       "content" in change ? setCellContent(sheet, change.address, change.content ?? null) : false;
     if (styleChanged || contentChanged) {
@@ -1132,11 +1795,21 @@ export function applyRestoreCellStylesCommand(
         address: { ...change.address },
         ...("content" in change ? { content: previousContent } : {}),
         style: previousStyle ?? null,
+        ...(previousReset ? { styleReset: true } : {}),
         namedStyle: previousNamedStyle ?? null,
       });
     }
   }
-  return reverseChanges.length > 0
-    ? createRestoreCellStylesCommand(command.sheetId, reverseChanges)
+  return reverseChanges.length > 0 ||
+    reverseRowStyles.length > 0 ||
+    reverseColumnStyles.length > 0 ||
+    hasReverseDefault
+    ? createRestoreCellStylesCommand(command.sheetId, reverseChanges, {
+        ...(reverseRowStyles.length ? { rowStyles: reverseRowStyles } : {}),
+        ...(reverseColumnStyles.length ? { columnStyles: reverseColumnStyles } : {}),
+        ...(hasReverseDefault
+          ? { hasDefaultStyle: true, defaultStyle: reverseDefaultStyle }
+          : {}),
+      })
     : null;
 }

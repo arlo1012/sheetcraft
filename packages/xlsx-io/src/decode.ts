@@ -406,6 +406,8 @@ export async function decodeWithNativeXlsx(
     }> = [];
     const rowHeights: Array<{ index: number; size: number }> = [];
     const columnWidths: Array<{ index: number; size: number }> = [];
+    const rowStyles: Array<{ index: number; style: CellStyle }> = [];
+    const columnStyles: Array<{ index: number; style: CellStyle }> = [];
     const hiddenRows: number[] = [];
     const hiddenColumns: number[] = [];
     const importedCellAddresses = new Set<string>();
@@ -470,6 +472,23 @@ export async function decodeWithNativeXlsx(
         if (size !== defaultRowHeight) rowHeights.push({ index: rowIndex, size });
         if (!Number.isInteger(coreHeight) || size !== roundedHeight)
           addWarning(report, "dimension-approximated", `${sourceSheet.name}!${rowNumber}`);
+      }
+      if (row.style && rowIndex >= 0 && rowIndex < MAX_SHEET_ROWS) {
+        let rowDecodedStyle = readStyle(
+          row.style,
+          row.numFmt,
+          `${sourceSheet.name}!row:${rowNumber}`,
+          report,
+        );
+        const rowThemeStyle = themeStyleBindings.get(row.styleId ?? -1);
+        if (rowThemeStyle) rowDecodedStyle = { ...rowDecodedStyle, ...rowThemeStyle };
+        if (rowDecodedStyle && projectedDefaultFontColors.has(row.styleId ?? 0)) {
+          delete rowDecodedStyle.textColor;
+          delete rowDecodedStyle.textColorTheme;
+        }
+        if (rowDecodedStyle && Object.keys(rowDecodedStyle).length > 0) {
+          rowStyles.push({ index: rowIndex, style: rowDecodedStyle });
+        }
       }
       for (const [columnNumber, cell] of row.cells) {
         const columnIndex = columnNumber - 1;
@@ -672,6 +691,23 @@ export async function decodeWithNativeXlsx(
         )
       )
         hiddenColumns.push(columnIndex - 1);
+      if (column.style && columnIndex - 1 >= 0 && columnIndex - 1 < MAX_SHEET_COLUMNS) {
+        let colDecodedStyle = readStyle(
+          column.style,
+          column.numFmt,
+          `${sourceSheet.name}!col:${columnIndex}`,
+          report,
+        );
+        const colThemeStyle = themeStyleBindings.get(column.styleId ?? -1);
+        if (colThemeStyle) colDecodedStyle = { ...colDecodedStyle, ...colThemeStyle };
+        if (colDecodedStyle && projectedDefaultFontColors.has(column.styleId ?? 0)) {
+          delete colDecodedStyle.textColor;
+          delete colDecodedStyle.textColorTheme;
+        }
+        if (colDecodedStyle && Object.keys(colDecodedStyle).length > 0) {
+          columnStyles.push({ index: columnIndex - 1, style: colDecodedStyle });
+        }
+      }
       if (width === undefined) continue;
       const pixels = excelColumnWidthToPixels(width);
       const size = Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, pixels));
@@ -743,6 +779,8 @@ export async function decodeWithNativeXlsx(
       cells,
       rowHeights,
       columnWidths,
+      ...(rowStyles.length ? { rowStyles } : {}),
+      ...(columnStyles.length ? { columnStyles } : {}),
       hiddenRows,
       hiddenColumns,
       defaultColumnWidth,

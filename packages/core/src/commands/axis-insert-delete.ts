@@ -176,6 +176,14 @@ function cloneAxisSlice(slice: SheetAxisSparseSlice): SheetAxisSparseSlice {
       ...(cell.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
     })),
     dimensions: slice.dimensions.map((dimension) => ({ ...dimension })),
+    ...(slice.axisStyles?.length
+      ? {
+          axisStyles: slice.axisStyles.map((entry) => ({
+            index: entry.index,
+            style: cloneCellStyle(entry.style)!,
+          })),
+        }
+      : {}),
     ...(slice.hiddenIndexes ? { hiddenIndexes: [...slice.hiddenIndexes] } : {}),
     floatingImages: slice.floatingImages.map(({ image, index }) => ({
       image: cloneFloatingImage(image),
@@ -339,9 +347,13 @@ function transformSheetAxis(
     return sourceIndex >= index ? [{ key, cell, address, index: sourceIndex }] : [];
   });
   const dimensions = axis === "row" ? sheet.rowHeights : sheet.columnWidths;
+  const axisStyles = axis === "row" ? sheet.rowStyles : sheet.columnStyles;
   const hiddenIndexes = axis === "row" ? sheet.hiddenRows : sheet.hiddenColumns;
   const dimensionEntries = [...dimensions].flatMap(([dimensionIndex, size]) =>
     dimensionIndex >= index ? [{ index: dimensionIndex, size }] : [],
+  );
+  const styleEntries = [...(axisStyles ?? [])].flatMap(([styleIndex, style]) =>
+    styleIndex >= index ? [{ index: styleIndex, style }] : [],
   );
   const hiddenEntries = [...(hiddenIndexes ?? [])].filter((hiddenIndex) => hiddenIndex >= index);
 
@@ -358,6 +370,12 @@ function transformSheetAxis(
     for (const entry of dimensionEntries) {
       if (entry.index < index + count) {
         dimensions.delete(entry.index);
+        changed = true;
+      }
+    }
+    for (const entry of styleEntries) {
+      if (entry.index < index + count) {
+        axisStyles?.delete(entry.index);
         changed = true;
       }
     }
@@ -399,6 +417,24 @@ function transformSheetAxis(
       dimensions.delete(entry.index);
       changed = true;
     }
+  }
+  styleEntries.sort((left, right) => compareAxisEntries(left, right, operation));
+  for (const entry of styleEntries) {
+    const targetIndex = transformAxisIndex(entry.index, index, count, maximum, operation);
+    if (targetIndex === null) {
+      axisStyles?.delete(entry.index);
+      changed = true;
+      continue;
+    }
+    if (targetIndex !== entry.index) {
+      axisStyles?.set(targetIndex, entry.style);
+      axisStyles?.delete(entry.index);
+      changed = true;
+    }
+  }
+  if (axisStyles && axisStyles.size === 0) {
+    if (axis === "row") delete sheet.rowStyles;
+    else delete sheet.columnStyles;
   }
   hiddenEntries.sort((left, right) => (operation === "insert" ? right - left : left - right));
   for (const hiddenIndex of hiddenEntries) {
@@ -460,6 +496,7 @@ function captureSheetAxisSlice(
             address,
             ...(cell.content === undefined ? {} : { content: cloneCellContent(cell.content) }),
             ...(cell.style ? { style: cloneCellStyle(cell.style) } : {}),
+            ...(cell.styleReset ? { styleReset: true as const } : {}),
             ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
             ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
             ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
@@ -472,9 +509,15 @@ function captureSheetAxisSlice(
       : [];
   });
   const dimensions = axis === "row" ? sheet.rowHeights : sheet.columnWidths;
+  const axisStyles = axis === "row" ? sheet.rowStyles : sheet.columnStyles;
   const hiddenIndexes = axis === "row" ? sheet.hiddenRows : sheet.hiddenColumns;
   const capturedDimensions = [...dimensions].flatMap(([dimensionIndex, size]) =>
     dimensionIndex >= start && dimensionIndex < end ? [{ index: dimensionIndex, size }] : [],
+  );
+  const capturedAxisStyles = [...(axisStyles ?? [])].flatMap(([styleIndex, style]) =>
+    styleIndex >= start && styleIndex < end
+      ? [{ index: styleIndex, style: cloneCellStyle(style)! }]
+      : [],
   );
   const capturedHiddenIndexes = [...(hiddenIndexes ?? [])].filter(
     (hiddenIndex) => hiddenIndex >= start && hiddenIndex < end,
@@ -487,6 +530,7 @@ function captureSheetAxisSlice(
         : left.address.row - right.address.row),
   );
   capturedDimensions.sort((left, right) => left.index - right.index);
+  capturedAxisStyles.sort((left, right) => left.index - right.index);
   const formulaSources = [...sheet.cells].flatMap(([key, cell]) => {
     if (cell.content?.kind !== "formula") return [];
     return [{ address: parseCellKey(key), source: cell.content.formula.source }];
@@ -505,6 +549,7 @@ function captureSheetAxisSlice(
   return {
     cells,
     dimensions: capturedDimensions,
+    ...(capturedAxisStyles.length ? { axisStyles: capturedAxisStyles } : {}),
     hiddenIndexes: capturedHiddenIndexes,
     floatingImages,
     floatingImageState: sheet.floatingImages.map(cloneFloatingImage),
@@ -530,6 +575,7 @@ function restoreSheetAxisSlice(
     if (
       JSON.stringify(current?.content) === JSON.stringify(cell.content) &&
       JSON.stringify(current?.style) === JSON.stringify(cell.style) &&
+      Boolean(current?.styleReset) === Boolean(cell.styleReset) &&
       JSON.stringify(current?.namedStyle) === JSON.stringify(cell.namedStyle) &&
       JSON.stringify(current?.hyperlink) === JSON.stringify(cell.hyperlink) &&
       JSON.stringify(current?.note) === JSON.stringify(cell.note) &&
@@ -541,6 +587,7 @@ function restoreSheetAxisSlice(
     sheet.cells.set(key, {
       ...(cell.content === undefined ? {} : { content: cloneCellContent(cell.content) }),
       ...(cell.style ? { style: cloneCellStyle(cell.style) } : {}),
+      ...(cell.styleReset ? { styleReset: true as const } : {}),
       ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
@@ -559,6 +606,15 @@ function restoreSheetAxisSlice(
     }
     dimensions.set(dimension.index, dimension.size);
     changed = true;
+  }
+  if (slice.axisStyles?.length) {
+    const property = axis === "row" ? "rowStyles" : "columnStyles";
+    const axisStyles = sheet[property] ?? (sheet[property] = new Map());
+    for (const entry of slice.axisStyles) {
+      if (JSON.stringify(axisStyles.get(entry.index)) === JSON.stringify(entry.style)) continue;
+      axisStyles.set(entry.index, cloneCellStyle(entry.style)!);
+      changed = true;
+    }
   }
   for (const hiddenIndex of slice.hiddenIndexes ?? []) {
     if (hiddenIndexes?.has(hiddenIndex)) continue;

@@ -113,6 +113,7 @@ export function cloneSparseState(state: SheetSparseState): SheetSparseState {
       address: { ...cell.address },
       ...(cell.content === undefined ? {} : { content: cloneCellContent(cell.content) }),
       ...(cell.style ? { style: cloneCellStyle(cell.style) } : {}),
+      ...(cell.styleReset ? { styleReset: true as const } : {}),
       ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
@@ -123,6 +124,23 @@ export function cloneSparseState(state: SheetSparseState): SheetSparseState {
     })),
     rowHeights: state.rowHeights.map((dimension) => ({ ...dimension })),
     columnWidths: state.columnWidths.map((dimension) => ({ ...dimension })),
+    ...(state.rowStyles?.length
+      ? {
+          rowStyles: state.rowStyles.map((entry) => ({
+            index: entry.index,
+            style: cloneCellStyle(entry.style)!,
+          })),
+        }
+      : {}),
+    ...(state.columnStyles?.length
+      ? {
+          columnStyles: state.columnStyles.map((entry) => ({
+            index: entry.index,
+            style: cloneCellStyle(entry.style)!,
+          })),
+        }
+      : {}),
+    ...(state.defaultStyle ? { defaultStyle: cloneCellStyle(state.defaultStyle) } : {}),
     ...(state.hiddenRows ? { hiddenRows: [...state.hiddenRows] } : {}),
     ...(state.hiddenColumns ? { hiddenColumns: [...state.hiddenColumns] } : {}),
     ...(state.defaultRowHeight === undefined ? {} : { defaultRowHeight: state.defaultRowHeight }),

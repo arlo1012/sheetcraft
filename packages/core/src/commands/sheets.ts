@@ -153,6 +153,8 @@ export function createAddSheetCommand(
     name?: string;
     index?: number;
     idFactory?: IdFactory;
+    defaultRowHeight?: number;
+    defaultColumnWidth?: number;
   },
 ): AddSheetCommand {
   const name =
@@ -166,6 +168,12 @@ export function createAddSheetCommand(
   }
   const sheetId = resolveSheetId(workbook, options);
   const sheet = createSheet(name, sheetId);
+  if (options?.defaultRowHeight !== undefined) {
+    sheet.defaultRowHeight = options.defaultRowHeight;
+  }
+  if (options?.defaultColumnWidth !== undefined) {
+    sheet.defaultColumnWidth = options.defaultColumnWidth;
+  }
   return {
     type: "addSheet",
     sheet: serializeSheet(sheet),
@@ -195,7 +203,7 @@ function getDuplicateTableName(used: Set<string>, sourceName: string): string {
 export function createDuplicateSheetCommand(
   workbook: Workbook,
   sourceSheetId: string,
-  options?: { id?: string; name?: string; idFactory?: IdFactory },
+  options?: { id?: string; name?: string; index?: number; idFactory?: IdFactory },
 ): AddSheetCommand {
   const source = workbook.sheets.get(sourceSheetId);
   if (!source) throw sheetNotFound(sourceSheetId);
@@ -315,10 +323,14 @@ export function createDuplicateSheetCommand(
     protected: false,
   };
 
+  const insertIndex = options?.index ?? getSheetIndex(workbook, sourceSheetId) + 1;
+  if (!Number.isInteger(insertIndex) || insertIndex < 0 || insertIndex > workbook.sheets.size) {
+    throw invalidCommandPayload("index", insertIndex);
+  }
   return {
     type: "addSheet",
     sheet,
-    index: getSheetIndex(workbook, sourceSheetId) + 1,
+    index: insertIndex,
     activeSheetId: sheetId,
   };
 }

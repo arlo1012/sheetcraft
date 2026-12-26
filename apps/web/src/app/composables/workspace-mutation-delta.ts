@@ -1,4 +1,5 @@
 import { getMergedCellAnchor } from "@sheetcraft/core";
+import { classifyStyleRange } from "@sheetcraft/core/style-state";
 import type { WorkbookCommand, WorkbookCommandMutation } from "@sheetcraft/core/commands";
 import type {
   CellAddress,
@@ -324,6 +325,10 @@ function collectCommandDeltas(
     }
 
     case "applyCellStyle": {
+      if (classifyStyleRange(command.range) !== "cells") {
+        markSheetFull(deltas, command.sheetId);
+        return;
+      }
       const delta = getOrCreateDelta(deltas, command.sheetId);
       const sheet = workbook.sheets.get(command.sheetId);
       const touchesBorders =
@@ -336,6 +341,10 @@ function collectCommandDeltas(
     }
 
     case "applyCellBorders": {
+      if (classifyStyleRange(command.range) !== "cells") {
+        markSheetFull(deltas, command.sheetId);
+        return;
+      }
       const delta = getOrCreateDelta(deltas, command.sheetId);
       const sheet = workbook.sheets.get(command.sheetId);
       addRangeCells(delta, command.range, true, sheet);
@@ -344,6 +353,10 @@ function collectCommandDeltas(
 
     case "adjustCellNumberFormatDecimals":
     case "adjustCellIndent": {
+      if (classifyStyleRange(command.range) !== "cells") {
+        markSheetFull(deltas, command.sheetId);
+        return;
+      }
       const delta = getOrCreateDelta(deltas, command.sheetId);
       const sheet = workbook.sheets.get(command.sheetId);
       addRangeCells(delta, command.range, false, sheet);
@@ -351,7 +364,7 @@ function collectCommandDeltas(
     }
 
     case "applyCellFormat": {
-      if (command.change.merge !== undefined) {
+      if (command.change.merge !== undefined || classifyStyleRange(command.range) !== "cells") {
         markSheetFull(deltas, command.sheetId);
         return;
       }
@@ -380,6 +393,14 @@ function collectCommandDeltas(
     }
 
     case "restoreCellStyles": {
+      if (
+        command.rowStyles?.length ||
+        command.columnStyles?.length ||
+        "defaultStyle" in command
+      ) {
+        markSheetFull(deltas, command.sheetId);
+        return;
+      }
       const delta = getOrCreateDelta(deltas, command.sheetId);
       const sheet = workbook.sheets.get(command.sheetId);
       for (const change of command.changes) {

@@ -143,14 +143,19 @@ export function parseCell(value: unknown, path: string): CellSnapshot {
   }
   const hasContent = Object.hasOwn(record, "content");
   const hasStyle = Object.hasOwn(record, "style");
+  const hasStyleReset = Object.hasOwn(record, "styleReset");
   const hasNamedStyle = Object.hasOwn(record, "namedStyle");
   const hasHyperlink = Object.hasOwn(record, "hyperlink");
   const hasSparkline = Object.hasOwn(record, "sparkline");
   const hasNote = Object.hasOwn(record, "note");
   const hasThreadedComments = Object.hasOwn(record, "threadedComments");
+  if (hasStyleReset && record.styleReset !== true) {
+    return failSnapshot(`${path}.styleReset`, "Expected true when present.");
+  }
   if (
     !hasContent &&
     !hasStyle &&
+    !hasStyleReset &&
     !hasNamedStyle &&
     !hasHyperlink &&
     !hasNote &&
@@ -174,6 +179,7 @@ export function parseCell(value: unknown, path: string): CellSnapshot {
     address: parseAddress(record.address, `${path}.address`),
     ...(hasContent ? { content: parseCellContent(record.content, `${path}.content`) } : {}),
     ...(hasStyle ? { style: parseStyle(record.style, `${path}.style`) } : {}),
+    ...(hasStyleReset ? { styleReset: true as const } : {}),
     ...(hasNamedStyle
       ? { namedStyle: normalizeCellNamedStyleBinding(record.namedStyle as CellNamedStyleBinding) }
       : {}),

@@ -125,13 +125,13 @@ function assertFormulaRangesCanMove(
   }
 }
 
-function permuteDimensionMapInBand(
-  map: Map<number, number>,
+function permuteDimensionMapInBand<T>(
+  map: Map<number, T>,
   bandStart: number,
   bandEnd: number,
   mapIndex: (value: number) => number,
 ): boolean {
-  const moved: Array<{ oldIndex: number; nextIndex: number; size: number }> = [];
+  const moved: Array<{ oldIndex: number; nextIndex: number; size: T }> = [];
   for (const [index, size] of map) {
     if (index < bandStart || index > bandEnd) continue;
     const nextIndex = mapIndex(index);
@@ -275,12 +275,22 @@ export function applyMoveSheetAxisCommand(
   // Build next dimension maps in memory ONLY if drawings need connector preflight against them.
   const preflightRowHeights = new Map(sheet.rowHeights);
   const preflightColumnWidths = new Map(sheet.columnWidths);
+  const preflightRowStyles = sheet.rowStyles ? new Map(sheet.rowStyles) : undefined;
+  const preflightColumnStyles = sheet.columnStyles ? new Map(sheet.columnStyles) : undefined;
   const preflightHiddenRows = new Set(sheet.hiddenRows ?? []);
   const preflightHiddenColumns = new Set(sheet.hiddenColumns ?? []);
   const heightsChanged =
     command.axis === "row"
       ? permuteDimensionMapInBand(preflightRowHeights, bandStart, bandEnd, mapIndex)
       : permuteDimensionMapInBand(preflightColumnWidths, bandStart, bandEnd, mapIndex);
+  const stylesChanged =
+    command.axis === "row"
+      ? preflightRowStyles
+        ? permuteDimensionMapInBand(preflightRowStyles, bandStart, bandEnd, mapIndex)
+        : false
+      : preflightColumnStyles
+        ? permuteDimensionMapInBand(preflightColumnStyles, bandStart, bandEnd, mapIndex)
+        : false;
   const hiddenChanged =
     command.axis === "row"
       ? permuteHiddenSetInBand(preflightHiddenRows, bandStart, bandEnd, mapIndex)
@@ -395,7 +405,7 @@ export function applyMoveSheetAxisCommand(
     JSON.stringify(previousTables) !== JSON.stringify(nextMetadata.tables ?? []);
   const drawingsChanged = JSON.stringify(previousDrawings) !== JSON.stringify(nextDrawings);
 
-  const dimsChanged = heightsChanged || hiddenChanged;
+  const dimsChanged = heightsChanged || stylesChanged || hiddenChanged;
 
   const anySheetChange =
     movedCells.length > 0 ||
@@ -418,9 +428,11 @@ export function applyMoveSheetAxisCommand(
   if (command.axis === "row") {
     sheet.rowHeights = preflightRowHeights;
     sheet.hiddenRows = preflightHiddenRows;
+    if (preflightRowStyles) sheet.rowStyles = preflightRowStyles;
   } else {
     sheet.columnWidths = preflightColumnWidths;
     sheet.hiddenColumns = preflightHiddenColumns;
+    if (preflightColumnStyles) sheet.columnStyles = preflightColumnStyles;
   }
 
   if (metadataChanged || tablesChanged || drawingsChanged) {
@@ -606,17 +618,27 @@ export function applyRestoreMoveSheetAxisCommand(
 
   const nextRowHeights = new Map(sheet.rowHeights);
   const nextColumnWidths = new Map(sheet.columnWidths);
+  const nextRowStyles = sheet.rowStyles ? new Map(sheet.rowStyles) : undefined;
+  const nextColumnStyles = sheet.columnStyles ? new Map(sheet.columnStyles) : undefined;
   const nextHiddenRows = new Set(sheet.hiddenRows ?? []);
   const nextHiddenColumns = new Set(sheet.hiddenColumns ?? []);
   const heightsChanged =
     command.axis === "row"
       ? permuteDimensionMapInBand(nextRowHeights, bandStart, bandEnd, mapIndex)
       : permuteDimensionMapInBand(nextColumnWidths, bandStart, bandEnd, mapIndex);
+  const stylesChanged =
+    command.axis === "row"
+      ? nextRowStyles
+        ? permuteDimensionMapInBand(nextRowStyles, bandStart, bandEnd, mapIndex)
+        : false
+      : nextColumnStyles
+        ? permuteDimensionMapInBand(nextColumnStyles, bandStart, bandEnd, mapIndex)
+        : false;
   const hiddenChanged =
     command.axis === "row"
       ? permuteHiddenSetInBand(nextHiddenRows, bandStart, bandEnd, mapIndex)
       : permuteHiddenSetInBand(nextHiddenColumns, bandStart, bandEnd, mapIndex);
-  const dimsChanged = heightsChanged || hiddenChanged;
+  const dimsChanged = heightsChanged || stylesChanged || hiddenChanged;
 
   const normalizedDrawings =
     command.drawings !== undefined ? normalizeSheetDrawings(command.drawings) : undefined;
@@ -738,9 +760,11 @@ export function applyRestoreMoveSheetAxisCommand(
   if (command.axis === "row") {
     sheet.rowHeights = nextRowHeights;
     sheet.hiddenRows = nextHiddenRows;
+    if (nextRowStyles) sheet.rowStyles = nextRowStyles;
   } else {
     sheet.columnWidths = nextColumnWidths;
     sheet.hiddenColumns = nextHiddenColumns;
+    if (nextColumnStyles) sheet.columnStyles = nextColumnStyles;
   }
 
   if (metadataChanged || tablesChanged || drawingsChanged) {

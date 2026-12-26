@@ -25,6 +25,7 @@ import {
   createWorkbookEvaluator,
   getDefaultColumnWidth,
   getDefaultRowHeight,
+  getEffectiveCellStyle,
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
   normalizeCellStyleForBinding,
@@ -537,6 +538,15 @@ export async function encodeWithNativeXlsx(
     for (const [index, size] of sheet.rowHeights) {
       ensureRow(output, index + 1).height = (size * 3) / 4;
     }
+    for (const [index, style] of sheet.rowStyles ?? []) {
+      const targetRow = ensureRow(output, index + 1);
+      const container: { style: Record<string, unknown>; numFmt?: string } = { style: {} };
+      writeStyle(container, style, `${sheet.name}!row:${index + 1}`, report);
+      if (Object.keys(container.style).length || container.numFmt) {
+        targetRow.style = container.style;
+        if (container.numFmt) targetRow.numFmt = container.numFmt;
+      }
+    }
     const filteredRows = filterHiddenRows(sheet, evaluator);
     const filters = [sheet.filter, ...(sheet.tables ?? []).map((table) => table.filter)];
     let filterLoss = filters.some((filter) =>
@@ -562,6 +572,15 @@ export async function encodeWithNativeXlsx(
     }
     for (const [index, size] of sheet.columnWidths) {
       ensureColumn(output, index + 1).width = pixelsToExcelColumnWidth(size);
+    }
+    for (const [index, style] of sheet.columnStyles ?? []) {
+      const targetColumn = ensureColumn(output, index + 1);
+      const container: { style: Record<string, unknown>; numFmt?: string } = { style: {} };
+      writeStyle(container, style, `${sheet.name}!col:${index + 1}`, report);
+      if (Object.keys(container.style).length || container.numFmt) {
+        targetColumn.style = container.style;
+        if (container.numFmt) targetColumn.numFmt = container.numFmt;
+      }
     }
     for (const index of sheet.hiddenColumns ?? []) {
       ensureColumn(output, index + 1).hidden = true;
@@ -621,7 +640,12 @@ export async function encodeWithNativeXlsx(
       const cellRef = cellAddressLabel(row, column);
       const issueLocation = `${sheet.name}!${cellRef}`;
       const outputCell = ensureCell(output, row, column, cellRef);
-      const resolvedStyle = normalizeCellStyleForBinding(cell.style, cell.namedStyle);
+      const effectiveStyle = cell.style
+        ? normalizeCellStyleForBinding(cell.style, cell.namedStyle)
+        : cell.styleReset
+          ? undefined
+          : getEffectiveCellStyle(sheet, { row, column });
+      const resolvedStyle = effectiveStyle;
       if (cell.content?.kind === "literal") {
         outputCell.value = cell.content.fontRuns?.length
           ? buildRichTextNativeValue(

@@ -397,6 +397,8 @@ export type FloatingImage = PictureObject;
 export type Cell = {
   content?: CellContent;
   style?: CellStyle;
+  /** Marks a cell as explicitly cleared back to plain inside a styled row/column/sheet. */
+  styleReset?: true;
   /** A named style remains a reference so future style edits can update this cell. */
   namedStyle?: CellNamedStyleBinding;
   hyperlink?: CellHyperlink;
@@ -448,6 +450,12 @@ export type Sheet = {
   cells: Map<string, Cell>;
   rowHeights: Map<number, number>;
   columnWidths: Map<number, number>;
+  /** Sparse row-level styles (precedence: defaultStyle < columnStyles < rowStyles < cell.style). */
+  rowStyles?: Map<number, CellStyle>;
+  /** Sparse column-level styles. */
+  columnStyles?: Map<number, CellStyle>;
+  /** Sheet-level default style for unmaterialized cells without row/column overrides. */
+  defaultStyle?: CellStyle;
   /** Hidden axes retain their manual dimensions so unhiding is lossless. */
   hiddenRows?: Set<number>;
   hiddenColumns?: Set<number>;
@@ -478,6 +486,7 @@ export type SheetSparseCell = {
   address: CellAddress;
   content?: CellContent;
   style?: CellStyle;
+  styleReset?: true;
   namedStyle?: CellNamedStyleBinding;
   hyperlink?: CellHyperlink;
   note?: CellNote;
@@ -490,10 +499,18 @@ export type SheetSparseDimension = {
   size: number;
 };
 
+export type SheetSparseAxisStyle = {
+  index: number;
+  style: CellStyle;
+};
+
 export type SheetSparseState = {
   cells: SheetSparseCell[];
   rowHeights: SheetSparseDimension[];
   columnWidths: SheetSparseDimension[];
+  rowStyles?: SheetSparseAxisStyle[];
+  columnStyles?: SheetSparseAxisStyle[];
+  defaultStyle?: CellStyle;
   hiddenRows?: number[];
   hiddenColumns?: number[];
   /** Default nominal row height in CSS pixels; absent preserves the 24px baseline. */
@@ -901,6 +918,136 @@ export function getCellStyle(sheet: Sheet, address: CellAddress): Readonly<CellS
   return getCell(sheet, address)?.style;
 }
 
+/** Merges sheet default, column, and row styles in precedence order (default < column < row). */
+export function getAxisBaseStyle(sheet: Sheet, address: CellAddress): CellStyle | undefined {
+  const defaultStyle = sheet.defaultStyle;
+  const columnStyle = sheet.columnStyles?.get(address.column);
+  const rowStyle = sheet.rowStyles?.get(address.row);
+  if (!defaultStyle && !columnStyle && !rowStyle) return undefined;
+  if (defaultStyle && !columnStyle && !rowStyle) return { ...defaultStyle };
+  if (!defaultStyle && columnStyle && !rowStyle) return { ...columnStyle };
+  if (!defaultStyle && !columnStyle && rowStyle) return { ...rowStyle };
+  return { ...defaultStyle, ...columnStyle, ...rowStyle };
+}
+
+/** Returns a cell's effective style including inherited row, column, and default sheet styles. */
+export function getEffectiveCellStyle(
+  sheet: Sheet,
+  address: CellAddress,
+): Readonly<CellStyle> | undefined {
+  const cell = getCell(sheet, address);
+  if (cell?.style !== undefined) return cell.style;
+  if (cell?.styleReset) return undefined;
+  return getAxisBaseStyle(sheet, address);
+}
+
+export function getRowStyle(sheet: Sheet, row: number): Readonly<CellStyle> | undefined {
+  assertDimensionIndex(row, MAX_SHEET_ROWS, "Row");
+  return sheet.rowStyles?.get(row);
+}
+
+export function setRowStyle(
+  sheet: Sheet,
+  row: number,
+  style: CellStyle | null | undefined,
+): boolean {
+  assertDimensionIndex(row, MAX_SHEET_ROWS, "Row");
+  const normalized = normalizeDirectCellStyle(style);
+  const current = sheet.rowStyles?.get(row);
+  if (areCellStylesEqual(current, normalized)) return false;
+  if (normalized) {
+    (sheet.rowStyles ?? (sheet.rowStyles = new Map<number, CellStyle>())).set(row, normalized);
+  } else {
+    sheet.rowStyles?.delete(row);
+    if (sheet.rowStyles?.size === 0) delete sheet.rowStyles;
+  }
+  return true;
+}
+
+export function getColumnStyle(sheet: Sheet, column: number): Readonly<CellStyle> | undefined {
+  assertDimensionIndex(column, MAX_SHEET_COLUMNS, "Column");
+  return sheet.columnStyles?.get(column);
+}
+
+export function setColumnStyle(
+  sheet: Sheet,
+  column: number,
+  style: CellStyle | null | undefined,
+): boolean {
+  assertDimensionIndex(column, MAX_SHEET_COLUMNS, "Column");
+  const normalized = normalizeDirectCellStyle(style);
+  const current = sheet.columnStyles?.get(column);
+  if (areCellStylesEqual(current, normalized)) return false;
+  if (normalized) {
+    (sheet.columnStyles ?? (sheet.columnStyles = new Map<number, CellStyle>())).set(
+      column,
+      normalized,
+    );
+  } else {
+    sheet.columnStyles?.delete(column);
+    if (sheet.columnStyles?.size === 0) delete sheet.columnStyles;
+  }
+  return true;
+}
+
+export function getDefaultSheetStyle(sheet: Sheet): Readonly<CellStyle> | undefined {
+  return sheet.defaultStyle;
+}
+
+export function setDefaultSheetStyle(
+  sheet: Sheet,
+  style: CellStyle | null | undefined,
+): boolean {
+  const normalized = normalizeDirectCellStyle(style);
+  if (areCellStylesEqual(sheet.defaultStyle, normalized)) return false;
+  if (normalized) sheet.defaultStyle = normalized;
+  else delete sheet.defaultStyle;
+  return true;
+}
+
+export function getCellStyleReset(sheet: Sheet, address: CellAddress): boolean {
+  return Boolean(getCell(sheet, address)?.styleReset);
+}
+
+export function setCellStyleReset(
+  sheet: Sheet,
+  address: CellAddress,
+  reset: boolean,
+): boolean {
+  if (!isCellAddressInBounds(address)) throw new RangeError("Cell address is outside the sheet.");
+  const key = createCellKey(address);
+  const cell = sheet.cells.get(key);
+  const nextReset = reset ? (true as const) : undefined;
+  if (cell?.styleReset === nextReset) return false;
+  if (nextReset && cell?.style) return false;
+  if (
+    cell?.content !== undefined ||
+    cell?.style ||
+    nextReset ||
+    cell?.namedStyle ||
+    cell?.hyperlink ||
+    cell?.note ||
+    cell?.threadedComments ||
+    cell?.sparkline
+  ) {
+    sheet.cells.set(key, {
+      ...(cell?.content !== undefined ? { content: cell.content } : {}),
+      ...(cell?.style ? { style: cell.style } : {}),
+      ...(nextReset ? { styleReset: nextReset } : {}),
+      ...(cell?.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
+      ...(cell?.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
+      ...(cell?.note ? { note: cloneCellNote(cell.note) } : {}),
+      ...(cell?.threadedComments
+        ? { threadedComments: cloneCellThreadedComments(cell.threadedComments) }
+        : {}),
+      ...(cell?.sparkline ? { sparkline: cloneCellSparkline(cell.sparkline) } : {}),
+    });
+  } else {
+    sheet.cells.delete(key);
+  }
+  return true;
+}
+
 export function getCellNamedStyle(
   sheet: Sheet,
   address: CellAddress,
@@ -1132,6 +1279,7 @@ export function setCellContent(
   if (!normalizedContent) {
     if (
       cell?.style ||
+      cell?.styleReset ||
       cell?.namedStyle ||
       cell?.hyperlink ||
       cell?.note ||
@@ -1140,6 +1288,7 @@ export function setCellContent(
     )
       sheet.cells.set(key, {
         ...(cell.style ? { style: cell.style } : {}),
+        ...(cell.styleReset ? { styleReset: true } : {}),
         ...(cell.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
         ...(cell.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
         ...(cell.note ? { note: cloneCellNote(cell.note) } : {}),
@@ -1153,6 +1302,7 @@ export function setCellContent(
     sheet.cells.set(key, {
       content: normalizedContent,
       ...(cell?.style ? { style: cell.style } : {}),
+      ...(cell?.styleReset ? { styleReset: true } : {}),
       ...(cell?.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(cell?.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell?.note ? { note: cloneCellNote(cell.note) } : {}),
@@ -1173,7 +1323,7 @@ export function setCellStyle(
   const normalizedStyle = normalizeDirectCellStyle(style);
   const key = createCellKey(address);
   const cell = sheet.cells.get(key);
-  if (areCellStylesEqual(cell?.style, normalizedStyle) && !cell?.namedStyle) {
+  if (areCellStylesEqual(cell?.style, normalizedStyle) && !cell?.namedStyle && !cell?.styleReset) {
     return false;
   }
 
@@ -1215,19 +1365,23 @@ export function setCellNamedStyle(
   address: CellAddress,
   style: CellStyle | null | undefined,
   namedStyle: CellNamedStyleBinding | null | undefined,
+  styleReset?: boolean,
 ): boolean {
   const normalizedBinding = normalizeCellNamedStyleBinding(namedStyle);
   const normalizedStyle = normalizeCellStyleForBinding(style, normalizedBinding);
+  const nextReset = normalizedStyle || !styleReset ? undefined : (true as const);
   const key = createCellKey(address);
   const cell = sheet.cells.get(key);
   if (
     areCellStylesEqual(cell?.style, normalizedStyle) &&
+    cell?.styleReset === nextReset &&
     JSON.stringify(cell?.namedStyle) === JSON.stringify(normalizedBinding)
   )
     return false;
   if (
     cell?.content !== undefined ||
     normalizedStyle ||
+    nextReset ||
     normalizedBinding ||
     cell?.hyperlink ||
     cell?.note ||
@@ -1237,6 +1391,7 @@ export function setCellNamedStyle(
     sheet.cells.set(key, {
       ...(cell?.content !== undefined ? { content: cell.content } : {}),
       ...(normalizedStyle ? { style: normalizedStyle } : {}),
+      ...(nextReset ? { styleReset: nextReset } : {}),
       ...(normalizedBinding ? { namedStyle: normalizedBinding } : {}),
       ...(cell?.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell?.note ? { note: cloneCellNote(cell.note) } : {}),
@@ -1271,6 +1426,7 @@ export function setCellHyperlink(
   if (
     cell?.content !== undefined ||
     cell?.style ||
+    cell?.styleReset ||
     cell?.namedStyle ||
     normalized ||
     cell?.note ||
@@ -1280,6 +1436,7 @@ export function setCellHyperlink(
     sheet.cells.set(key, {
       ...(cell?.content !== undefined ? { content: cell.content } : {}),
       ...(cell?.style ? { style: cloneCellStyle(cell.style) } : {}),
+      ...(cell?.styleReset ? { styleReset: true } : {}),
       ...(cell?.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(normalized ? { hyperlink: normalized } : {}),
       ...(cell?.note ? { note: cloneCellNote(cell.note) } : {}),
@@ -1305,6 +1462,7 @@ export function setCellNote(
   if (
     cell?.content !== undefined ||
     cell?.style ||
+    cell?.styleReset ||
     cell?.namedStyle ||
     cell?.hyperlink ||
     cell?.threadedComments ||
@@ -1314,6 +1472,7 @@ export function setCellNote(
     sheet.cells.set(key, {
       ...(cell?.content !== undefined ? { content: cloneCellContent(cell.content) } : {}),
       ...(cell?.style ? { style: cloneCellStyle(cell.style) } : {}),
+      ...(cell?.styleReset ? { styleReset: true } : {}),
       ...(cell?.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(cell?.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(normalized ? { note: normalized } : {}),
@@ -1339,6 +1498,7 @@ export function setCellThreadedComments(
   if (
     cell?.content !== undefined ||
     cell?.style ||
+    cell?.styleReset ||
     cell?.namedStyle ||
     cell?.hyperlink ||
     cell?.note ||
@@ -1348,6 +1508,7 @@ export function setCellThreadedComments(
     sheet.cells.set(key, {
       ...(cell?.content !== undefined ? { content: cloneCellContent(cell.content) } : {}),
       ...(cell?.style ? { style: cloneCellStyle(cell.style) } : {}),
+      ...(cell?.styleReset ? { styleReset: true } : {}),
       ...(cell?.namedStyle ? { namedStyle: cloneCellNamedStyleBinding(cell.namedStyle) } : {}),
       ...(cell?.hyperlink ? { hyperlink: cloneCellHyperlink(cell.hyperlink) } : {}),
       ...(cell?.note ? { note: cloneCellNote(cell.note) } : {}),
