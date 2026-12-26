@@ -1,16 +1,46 @@
 <script setup lang="ts">
-import { computed, watchEffect, ref } from "vue";
+import { computed, ref, shallowRef, watch, watchEffect } from "vue";
+import { isStoredSheetAttachment } from "@sheetcraft/core/sheet-attachments";
 import { Dialog } from "tdesign-vue-next/es/dialog";
 import type { SheetAttachmentDrawing } from "@sheetcraft/core/sheet-drawings";
 import { useAppI18n } from "../../../shared/i18n";
 import WordAttachmentPreview from "./WordAttachmentPreview.vue";
 import { isWordAttachment } from "../word-preview";
-import { attachmentBlob } from "../../../shared/attachments/attachment-bytes";
-import { attachmentText, ATTACHMENT_TEXT_PREVIEW_BYTES } from "../attachment-file";
+import { useAttachmentAssetStore } from "../../../shared/attachments/attachmentAssetStore";
+import {
+  resolveAttachmentBlob,
+  resolveAttachmentBytes,
+} from "../../../shared/attachments/attachment-bytes";
+import {
+  attachmentText,
+  ATTACHMENT_TEXT_PREVIEW_BYTES,
+  isTextAttachment,
+} from "../attachment-file";
 const props = defineProps<{ drawing: SheetAttachmentDrawing }>();
 const emit = defineEmits<{ download: []; close: [] }>();
 const { t } = useAppI18n();
-const text = computed(() => attachmentText(props.drawing.attachment));
+const attachmentAssetStore = useAttachmentAssetStore();
+const inlineText = computed(() => attachmentText(props.drawing.attachment));
+const storedText = shallowRef<string>();
+watch(
+  () => [props.drawing.attachment, attachmentAssetStore] as const,
+  async ([attachment, store], _prev, onCleanup) => {
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    storedText.value = undefined;
+    if (!isStoredSheetAttachment(attachment) || !isTextAttachment(attachment) || !store) return;
+    try {
+      const bytes = await resolveAttachmentBytes(attachment, store);
+      if (active) storedText.value = attachmentText(attachment, bytes);
+    } catch {
+      if (active) storedText.value = undefined;
+    }
+  },
+  { immediate: true },
+);
+const text = computed(() => inlineText.value ?? storedText.value);
 const videoUrl = ref("");
 watchEffect((onCleanup) => {
   const attachment = props.drawing.attachment;
@@ -18,9 +48,25 @@ watchEffect((onCleanup) => {
     videoUrl.value = "";
     return;
   }
-  const url = URL.createObjectURL(attachmentBlob(attachment));
-  videoUrl.value = url;
-  onCleanup(() => URL.revokeObjectURL(url));
+  let active = true;
+  let url = "";
+  onCleanup(() => {
+    active = false;
+    if (url) URL.revokeObjectURL(url);
+  });
+  void resolveAttachmentBlob(attachment, attachmentAssetStore)
+    .then((blob) => {
+      const nextUrl = URL.createObjectURL(blob);
+      if (!active) {
+        URL.revokeObjectURL(nextUrl);
+        return;
+      }
+      url = nextUrl;
+      videoUrl.value = nextUrl;
+    })
+    .catch(() => {
+      if (active) videoUrl.value = "";
+    });
 });
 </script>
 <template>

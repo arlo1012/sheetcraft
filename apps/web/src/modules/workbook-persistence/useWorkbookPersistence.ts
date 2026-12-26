@@ -1,4 +1,12 @@
 import {
+  isStoredSheetAttachment,
+  type SheetStoredAttachment,
+} from "@sheetcraft/core/sheet-attachments";
+import {
+  readStoredAttachmentBytes,
+  type AttachmentAssetStore,
+} from "../../shared/attachments/attachmentAssetStore";
+import {
   assertWorkbookShapeSupport,
   UnsupportedShapeFrameDocumentError,
 } from "../sheet-drawings/shape-document-support";
@@ -48,6 +56,7 @@ export type WorkbookPersistenceStatus =
 export type UseWorkbookPersistenceOptions = {
   store: WorkbookStore;
   assetStore?: ImageAssetStore;
+  attachmentAssetStore?: AttachmentAssetStore;
   getWorkbook: () => Workbook;
   getRevision: () => number;
   replaceWorkbook: (workbook: Workbook) => void;
@@ -67,7 +76,13 @@ type WorkbookReplacementOptions = {
 };
 
 type LoadResult = "loaded" | "empty" | "failed";
-export type RestoreResult = "restored" | "failed" | "conflict" | "missing-image" | "unsaved";
+export type RestoreResult =
+  | "restored"
+  | "failed"
+  | "conflict"
+  | "missing-image"
+  | "missing-attachment"
+  | "unsaved";
 
 function readSupportedWorkbook(record: PersistedWorkbook): Workbook {
   const workbook = deserializeWorkbook(record.snapshot);
@@ -474,6 +489,28 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
             await readStoredImageSource(assetId, asset, { verifyContentId: true });
           } catch {
             return "missing-image";
+          }
+          if (disposed) return "failed";
+        }
+        const checkedAttachments = new Set<string>();
+        const storedAttachments: SheetStoredAttachment[] = [];
+        for (const sheet of workbook.sheets.values()) {
+          for (const drawing of sheet.drawings ?? []) {
+            if (drawing.kind !== "attachment" || !isStoredSheetAttachment(drawing.attachment))
+              continue;
+            if (checkedAttachments.has(drawing.attachment.assetId)) continue;
+            checkedAttachments.add(drawing.attachment.assetId);
+            storedAttachments.push(drawing.attachment);
+          }
+        }
+        for (const attachment of storedAttachments) {
+          if (!options.attachmentAssetStore) return "missing-attachment";
+          try {
+            await readStoredAttachmentBytes(attachment, options.attachmentAssetStore, {
+              verifyHash: true,
+            });
+          } catch {
+            return "missing-attachment";
           }
           if (disposed) return "failed";
         }

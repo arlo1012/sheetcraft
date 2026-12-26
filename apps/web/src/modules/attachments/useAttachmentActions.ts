@@ -1,6 +1,11 @@
-import { wordAttachmentDimensions } from "./word-preview";
+import { isWordAttachment, wordAttachmentDimensionsFromBytes } from "./word-preview";
 import { createAttachmentDrawing } from "../../shared/attachments/create-attachment-drawing";
-import { attachmentBlob } from "../../shared/attachments/attachment-bytes";
+import {
+  prepareStoredAttachmentAsset,
+  type AttachmentAssetStore,
+} from "../../shared/attachments/attachmentAssetStore";
+import { isInlineSheetAttachment } from "@sheetcraft/core/sheet-attachments";
+import { attachmentBlob, resolveAttachmentBlob } from "../../shared/attachments/attachment-bytes";
 import { ref, shallowRef } from "vue";
 import { canEditCell, canUseSheetPermission } from "@sheetcraft/core/protection";
 import { createSetSheetDrawingsCommand, type WorkbookCommand } from "@sheetcraft/core/commands";
@@ -9,6 +14,7 @@ import type { Workbook, Sheet, CellAddress } from "@sheetcraft/core/workbook";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import { downloadBlob } from "../../shared/files/download";
 import { prepareAttachment } from "./attachment-file";
+import { wordAttachmentDimensions } from "./word-preview";
 type AttachmentInsertion = {
   id: number;
   workbook: Workbook;
@@ -24,6 +30,7 @@ export function useAttachmentActions(options: {
   isBusy: () => boolean;
   flush: () => boolean;
   execute: (command: WorkbookCommand) => unknown;
+  attachmentAssetStore?: AttachmentAssetStore;
   onInserted?: (drawingId: string) => void;
   onError: () => void;
 }) {
@@ -111,11 +118,30 @@ export function useAttachmentActions(options: {
     busy.value = true;
     insertError.value = false;
     try {
-      const attachment = await prepareAttachment(pending.file, display);
-      if (!isCurrent(pending)) return;
+      const store = options.attachmentAssetStore;
+      let attachment;
+      let dimensions;
+      if (store) {
+        const prepared = await prepareStoredAttachmentAsset(pending.file, {
+          filename: pending.file.name,
+          mimeType: pending.file.type,
+          display,
+        });
+        if (!isCurrent(pending)) return;
+        attachment = prepared.attachment;
+        dimensions = isWordAttachment(attachment)
+          ? await wordAttachmentDimensionsFromBytes(prepared.bytes, display)
+          : undefined;
+        if (!isCurrent(pending)) return;
+        await store.put(prepared.asset);
+        if (!isCurrent(pending)) return;
+      } else {
+        attachment = await prepareAttachment(pending.file, display);
+        if (!isCurrent(pending)) return;
+        dimensions = await wordAttachmentDimensions(attachment);
+        if (!isCurrent(pending)) return;
+      }
       const id = idFactory("attachment");
-      const dimensions = await wordAttachmentDimensions(attachment);
-      if (!isCurrent(pending)) return;
       const currentDrawings = options.getSheet().drawings ?? [];
       const drawing = createAttachmentDrawing(id, pending.address, attachment, currentDrawings);
       if (dimensions) Object.assign(drawing, dimensions);
@@ -132,12 +158,22 @@ export function useAttachmentActions(options: {
       busy.value = false;
     }
   }
-  function download(drawing: SheetAttachmentDrawing) {
-    try {
-      downloadBlob(attachmentBlob(drawing.attachment), drawing.attachment.filename);
-    } catch {
-      options.onError();
+  function download(drawing: SheetAttachmentDrawing): Promise<void> | void {
+    if (isInlineSheetAttachment(drawing.attachment)) {
+      try {
+        downloadBlob(attachmentBlob(drawing.attachment), drawing.attachment.filename);
+      } catch {
+        options.onError();
+      }
+      return;
     }
+    return resolveAttachmentBlob(drawing.attachment, options.attachmentAssetStore)
+      .then((blob) => {
+        downloadBlob(blob, drawing.attachment.filename);
+      })
+      .catch(() => {
+        options.onError();
+      });
   }
   function close() {
     viewing.value = undefined;

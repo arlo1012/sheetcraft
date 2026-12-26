@@ -1,6 +1,10 @@
 import { unzipSync } from "fflate";
-import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
-import { decodeAttachmentBytes } from "../../shared/attachments/attachment-bytes";
+import { isInlineSheetAttachment, type SheetAttachment } from "@sheetcraft/core/sheet-attachments";
+import type { AttachmentAssetStore } from "../../shared/attachments/attachmentAssetStore";
+import {
+  decodeAttachmentBytes,
+  resolveAttachmentBytes,
+} from "../../shared/attachments/attachment-bytes";
 
 export type WordAttachmentPreview = { html: string; width: number };
 const previews = new WeakMap<SheetAttachment, Promise<WordAttachmentPreview | undefined>>();
@@ -54,22 +58,15 @@ function decodeXmlEntities(text: string): string {
   );
 }
 
-/** Extracts bounded plain text from word/document.xml for synchronous print and PDF output. */
-export function wordAttachmentPrintText(attachment: SheetAttachment): string | undefined {
-  if (!isWordAttachment(attachment)) return undefined;
-  const cached = printTexts.get(attachment);
-  if (cached !== undefined) return cached ?? undefined;
+/** Extracts bounded plain text from word/document.xml bytes for synchronous print and PDF output. */
+export function wordAttachmentPrintTextFromBytes(bytes: Uint8Array): string | undefined {
   try {
-    const bytes = decodeAttachmentBytes(attachment.data);
     assertSafeWordZip(bytes);
     const extracted = unzipSync(bytes, {
       filter: (entry) => entry.name === "word/document.xml",
     });
     const documentXml = extracted["word/document.xml"];
-    if (!documentXml) {
-      printTexts.set(attachment, null);
-      return undefined;
-    }
+    if (!documentXml) return undefined;
     const xml = new TextDecoder("utf-8").decode(documentXml);
     const paragraphs: string[] = [];
     for (const rawParagraph of xml.split("</w:p>")) {
@@ -86,13 +83,31 @@ export function wordAttachmentPrintText(attachment: SheetAttachment): string | u
     while (paragraphs.length && !paragraphs[0]!.trim()) paragraphs.shift();
     while (paragraphs.length && !paragraphs.at(-1)!.trim()) paragraphs.pop();
     const text = paragraphs.join("\n").slice(0, MAX_WORD_PRINT_TEXT_LENGTH);
-    const result = text.trim() ? text : null;
-    printTexts.set(attachment, result);
-    return result ?? undefined;
+    return text.trim() ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Extracts bounded plain text from word/document.xml for synchronous print and PDF output. */
+export function wordAttachmentPrintText(
+  attachment: SheetAttachment,
+  resolvedBytes?: Uint8Array,
+): string | undefined {
+  if (!isWordAttachment(attachment)) return undefined;
+  const cached = printTexts.get(attachment);
+  if (cached !== undefined) return cached ?? undefined;
+  if (resolvedBytes === undefined && !isInlineSheetAttachment(attachment)) return undefined;
+  let bytes: Uint8Array;
+  try {
+    bytes = resolvedBytes ?? decodeAttachmentBytes((attachment as { data: string }).data);
   } catch {
     printTexts.set(attachment, null);
     return undefined;
   }
+  const result = wordAttachmentPrintTextFromBytes(bytes) ?? null;
+  printTexts.set(attachment, result);
+  return result ?? undefined;
 }
 
 function pixels(length: string): number {
@@ -100,11 +115,10 @@ function pixels(length: string): number {
   return Number.isFinite(value) ? value * (length.endsWith("pt") ? 4 / 3 : 1) : 0;
 }
 
-async function renderWordPreview(
-  attachment: SheetAttachment,
+async function renderWordPreviewFromBytes(
+  bytes: Uint8Array,
 ): Promise<WordAttachmentPreview | undefined> {
   try {
-    const bytes = decodeAttachmentBytes(attachment.data);
     assertSafeWordZip(bytes);
     const { renderAsync } = await import("docx-preview");
     const content = document.createElement("div"),
@@ -149,21 +163,34 @@ async function renderWordPreview(
   }
 }
 
+async function renderWordPreview(
+  attachment: SheetAttachment,
+  store?: AttachmentAssetStore,
+): Promise<WordAttachmentPreview | undefined> {
+  try {
+    const bytes = await resolveAttachmentBytes(attachment, store);
+    return await renderWordPreviewFromBytes(bytes);
+  } catch {
+    // An encrypted, damaged, missing or unsupported package remains a downloadable attachment.
+    return undefined;
+  }
+}
+
 export function readWordAttachmentPreview(
   attachment: SheetAttachment,
+  store?: AttachmentAssetStore,
 ): Promise<WordAttachmentPreview | undefined> {
   if (!isWordAttachment(attachment)) return Promise.resolve(undefined);
+  if (!isInlineSheetAttachment(attachment) && !store) return Promise.resolve(undefined);
   let result = previews.get(attachment);
   if (!result) {
-    result = renderWordPreview(attachment);
+    result = renderWordPreview(attachment, store);
     previews.set(attachment, result);
   }
   return result;
 }
 
-export async function wordAttachmentDimensions(attachment: SheetAttachment) {
-  if (attachment.display !== "document") return;
-  const preview = await readWordAttachmentPreview(attachment);
+async function measureWordPreview(preview: WordAttachmentPreview | undefined) {
   if (!preview) return;
   const frame = document.createElement("iframe");
   frame.tabIndex = -1;
@@ -187,4 +214,20 @@ export async function wordAttachmentDimensions(attachment: SheetAttachment) {
   } finally {
     frame.remove();
   }
+}
+
+export async function wordAttachmentDimensionsFromBytes(
+  bytes: Uint8Array,
+  display: SheetAttachment["display"],
+) {
+  if (display !== "document") return;
+  return measureWordPreview(await renderWordPreviewFromBytes(bytes));
+}
+
+export async function wordAttachmentDimensions(
+  attachment: SheetAttachment,
+  store?: AttachmentAssetStore,
+) {
+  if (attachment.display !== "document") return;
+  return measureWordPreview(await readWordAttachmentPreview(attachment, store));
 }

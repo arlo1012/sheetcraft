@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, readonly, ref, shallowRef, watch 
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
 import { markImportedImagesReferenced } from "../image-assets/storeImageAssetBatch";
+import type { AttachmentAssetStore } from "../../shared/attachments/attachmentAssetStore";
 import type { MessageKey } from "../../shared/i18n";
 import type { RestoreResult, useWorkbookPersistence } from "./useWorkbookPersistence";
 import { isWorkbookStoreConflict, type WorkbookHistoryEntry } from "./workbookStore";
@@ -12,7 +13,9 @@ import {
   downloadWorkbookBundle,
   downloadWorkbookJson,
   downloadRecoverySnapshot,
+  markImportedAttachmentsReferenced,
   prepareWorkbookBundleFile,
+  stageWorkbookBundleAttachments,
   stageWorkbookBundleImages,
   WorkbookFileError,
   type PreparedWorkbookBundle,
@@ -25,6 +28,7 @@ const restoreErrors = {
   conflict: "persistence.historyConflict",
   failed: "persistence.historyFailed",
   "missing-image": "persistence.historyMissingImage",
+  "missing-attachment": "persistence.historyMissingAttachment",
   unsaved: "persistence.historyUnsaved",
 } as const satisfies Record<Exclude<RestoreResult, "restored">, MessageKey>;
 export type HistoryErrorKey = (typeof restoreErrors)[keyof typeof restoreErrors];
@@ -47,6 +51,12 @@ function exportFailureKey(error: unknown): MessageKey {
         return "persistence.exportImageStorageFailed";
       case "image-read-failed":
         return "persistence.exportImageReadFailed";
+      case "missing-attachment":
+        return "persistence.exportMissingAttachment";
+      case "attachment-storage-unavailable":
+        return "persistence.exportAttachmentStorageFailed";
+      case "attachment-read-failed":
+        return "persistence.exportAttachmentReadFailed";
       case "download-failed":
         return "persistence.exportDownloadFailed";
       case "invalid-snapshot":
@@ -68,6 +78,7 @@ export function useWorkbookFileActions(options: {
   isBlocked?: () => boolean;
   ownsSaveShortcut?: () => boolean;
   assetStore?: ImageAssetStore;
+  attachmentAssetStore?: AttachmentAssetStore;
 }) {
   const { persistence } = options;
   const busy = ref(false);
@@ -135,7 +146,8 @@ export function useWorkbookFileActions(options: {
     try {
       const workbook = options.getWorkbook();
       const sourceWarnings = persistence.getLocalMetadata(workbook);
-      if (options.assetStore) await downloadWorkbookBundle(workbook, options.assetStore);
+      if (options.assetStore || options.attachmentAssetStore)
+        await downloadWorkbookBundle(workbook, options.assetStore, options.attachmentAssetStore);
       else downloadWorkbookJson(workbook);
       feedback.value = {
         key: sourceWarnings ? "persistence.jsonSourceWarningsOmitted" : "persistence.exportStarted",
@@ -270,11 +282,17 @@ export function useWorkbookFileActions(options: {
     busy.value = true;
     try {
       if (confirmation.value === "import" && pendingImport.value) {
-        const { workbook, assets } = pendingImport.value;
+        const { workbook, assets, attachmentAssets = [] } = pendingImport.value;
         try {
           await persistence.replaceDocument(workbook, {
-            prepare: () =>
-              stageWorkbookBundleImages(assets, options.assetStore, importController.signal),
+            prepare: async () => {
+              await stageWorkbookBundleImages(assets, options.assetStore, importController.signal);
+              await stageWorkbookBundleAttachments(
+                attachmentAssets,
+                options.attachmentAssetStore,
+                importController.signal,
+              );
+            },
           });
         } catch (cause) {
           if (!disposed) {
@@ -288,6 +306,7 @@ export function useWorkbookFileActions(options: {
           return;
         }
         await markImportedImagesReferenced(assets, options.assetStore);
+        await markImportedAttachmentsReferenced(attachmentAssets, options.attachmentAssetStore);
         if (!disposed) feedback.value = { key: "persistence.imported", error: false };
       } else if (confirmation.value === "reset") {
         if (!canReset.value) return;

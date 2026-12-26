@@ -1,7 +1,7 @@
 import { shallowRef, ref } from "vue";
 import { canUseSheetPermission } from "@sheetcraft/core/protection";
 import { createSetSheetDrawingsCommand, type WorkbookCommand } from "@sheetcraft/core/commands";
-import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
+import { isInlineSheetAttachment, type SheetAttachment } from "@sheetcraft/core/sheet-attachments";
 import type { SheetAttachmentDrawing } from "@sheetcraft/core/sheet-drawings";
 import type { Sheet, CellAddress } from "@sheetcraft/core/workbook";
 import { createBrowserIdFactory } from "../runtime/browser-id-factory";
@@ -72,11 +72,25 @@ export function useDiagramActions<T extends { title: string }, S extends string>
     const drawings = sheet.drawings ?? [];
     const existing = original && drawings.find((item) => item.id === original.id);
     if (existing && existing.kind !== "attachment") return;
-    if (original && (!existing || existing.attachment.data !== original.attachment.data)) return;
+    if (
+      original &&
+      (!existing ||
+        !isInlineSheetAttachment(existing.attachment) ||
+        !isInlineSheetAttachment(original.attachment) ||
+        existing.attachment.data !== original.attachment.data)
+    )
+      return;
     try {
       const attachment = config.encode(document);
       const name = document.title.trim();
-      if (existing?.attachment.data === attachment.data && existing.name === name) return close();
+      if (
+        existing &&
+        isInlineSheetAttachment(existing.attachment) &&
+        isInlineSheetAttachment(attachment) &&
+        existing.attachment.data === attachment.data &&
+        existing.name === name
+      )
+        return close();
       const drawing = existing
         ? { ...existing, name, attachment }
         : {

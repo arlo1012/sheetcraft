@@ -1,3 +1,4 @@
+import { isStoredSheetAttachment } from "@sheetcraft/core/sheet-attachments";
 import { iconPaths } from "@sheetcraft/core/sheet-icons";
 import { getFormControlItems, getFormControlValue } from "@sheetcraft/core/form-controls";
 import { getFormRadioGroups, selectedFormRadio } from "@sheetcraft/core/form-radio-groups";
@@ -71,6 +72,7 @@ export function capturePrintWidgets(
   metrics: PictureSheetMetrics,
   resolveSheet?: (sheetId: string) => Sheet | undefined,
   workbook?: Workbook,
+  resolvedAttachments?: ReadonlyMap<string, Uint8Array>,
 ) {
   const checkedOptions = new Set(
     [...getFormRadioGroups(sheet, sheet.drawings, metrics).values()].map((group) =>
@@ -105,6 +107,10 @@ export function capturePrintWidgets(
         slicerState:
           drawing.kind === "slicer"
             ? captureSlicerState(sheet, drawing, evaluator, resolveSheet, workbook)
+            : undefined,
+        attachmentBytes:
+          drawing.kind === "attachment" && isStoredSheetAttachment(drawing.attachment)
+            ? resolvedAttachments?.get(drawing.attachment.assetId)
             : undefined,
       },
     ];
@@ -423,7 +429,8 @@ export function paintPrintWidget(
       context.fillText(drawing.attachment.filename, 46, 28, Math.max(1, rect.width - 56));
       const text =
         drawing.attachment.display === "document"
-          ? (attachmentText(drawing.attachment) ?? wordAttachmentPrintText(drawing.attachment))
+          ? (attachmentText(drawing.attachment, entry.attachmentBytes) ??
+            wordAttachmentPrintText(drawing.attachment, entry.attachmentBytes))
           : undefined;
       context.font = "12px monospace";
       lines(

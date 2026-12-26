@@ -130,4 +130,83 @@ describe("Word attachment print & PDF text extraction", () => {
     expect(iconCtx.fillText).toContain("report.docx");
     expect(iconCtx.fillText.join("\n")).toContain("KB");
   });
+
+  test("renders stored Word and text attachments when resolvedAttachments supplies bytes and falls back to size when missing", () => {
+    const docxBytes = zipSync({ "word/document.xml": strToU8(sampleXml) });
+    const txtBytes = new TextEncoder().encode("External text line");
+    const workbook = createWorkbook({ id: "print-stored-att", sheetId: "sheet-1" });
+    const sheet = getActiveSheet(workbook);
+    const docxDrawing = createAttachmentDrawing(
+      "stored-docx",
+      { row: 0, column: 0 },
+      {
+        filename: "stored.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        size: docxBytes.length,
+        assetId: "attachment-docx-1",
+        display: "document",
+      },
+    );
+    const txtDrawing = createAttachmentDrawing(
+      "stored-txt",
+      { row: 4, column: 0 },
+      {
+        filename: "stored.txt",
+        mimeType: "text/plain",
+        size: txtBytes.length,
+        assetId: "attachment-txt-1",
+        display: "document",
+      },
+    );
+    sheet.drawings = [docxDrawing, txtDrawing];
+
+    const evaluator = createWorkbookEvaluator(workbook, sheet.id);
+    const metrics = createPrintShapeMetrics(sheet, evaluator);
+
+    // Without resolved bytes -> falls back to filename + KB.
+    const unresolvedWidgets = capturePrintWidgets(sheet, evaluator, metrics);
+    const fallbackCtx = createMockContext();
+    paintPrintWidget(fallbackCtx.context, unresolvedWidgets[0]!, {
+      viewport: { x: 0, y: 0, width: 1000, height: 1000 },
+      sheet,
+      evaluator,
+      revision: 1,
+      images: createCanvasImageCache(() => {}),
+      locale: "en-US",
+      dateSystem: "1900",
+    });
+    expect(fallbackCtx.fillText).toContain("stored.docx");
+    expect(fallbackCtx.fillText.join("\n")).toContain("KB");
+
+    // With resolved bytes -> renders extracted Word and plain text.
+    const resolved = new Map<string, Uint8Array>([
+      ["attachment-docx-1", docxBytes],
+      ["attachment-txt-1", txtBytes],
+    ]);
+    const widgets = capturePrintWidgets(sheet, evaluator, metrics, undefined, undefined, resolved);
+    const docxCtx = createMockContext();
+    paintPrintWidget(docxCtx.context, widgets[0]!, {
+      viewport: { x: 0, y: 0, width: 1000, height: 1000 },
+      sheet,
+      evaluator,
+      revision: 1,
+      images: createCanvasImageCache(() => {}),
+      locale: "en-US",
+      dateSystem: "1900",
+    });
+    expect(docxCtx.fillText.join("\n")).toContain("Hello & Welcome");
+    expect(docxCtx.fillText.join("\n")).toContain("<Col2> — ok");
+
+    const txtCtx = createMockContext();
+    paintPrintWidget(txtCtx.context, widgets[1]!, {
+      viewport: { x: 0, y: 0, width: 1000, height: 1000 },
+      sheet,
+      evaluator,
+      revision: 1,
+      images: createCanvasImageCache(() => {}),
+      locale: "en-US",
+      dateSystem: "1900",
+    });
+    expect(txtCtx.fillText.join("\n")).toContain("External text line");
+  });
 });

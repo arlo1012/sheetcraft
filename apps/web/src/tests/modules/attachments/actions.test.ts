@@ -6,7 +6,7 @@ import {
   getActiveSheet,
   insertSheet,
 } from "@sheetcraft/core/workbook";
-import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
+import type { SheetInlineAttachment } from "@sheetcraft/core/sheet-attachments";
 import type { SheetAttachmentDrawing } from "@sheetcraft/core/sheet-drawings";
 import { useAttachmentActions } from "../../../modules/attachments/useAttachmentActions";
 import * as files from "../../../modules/attachments/attachment-file";
@@ -60,7 +60,7 @@ function fixture() {
     },
   };
 }
-const attachment: SheetAttachment = {
+const attachment: SheetInlineAttachment = {
   filename: "report.txt",
   mimeType: "text/plain",
   size: 3,
@@ -187,7 +187,7 @@ describe("attachment actions", () => {
     "rejects a prepared file after %s",
     async (change) => {
       const f = fixture();
-      let resolve!: (value: SheetAttachment) => void;
+      let resolve!: (value: SheetInlineAttachment) => void;
       vi.spyOn(files, "prepareAttachment").mockReturnValue(
         new Promise((done) => {
           resolve = done;
@@ -249,7 +249,7 @@ describe("attachment actions", () => {
 
   test("ignores duplicate confirmation while a selected file is being prepared", async () => {
     const f = fixture();
-    let resolve!: (value: SheetAttachment) => void;
+    let resolve!: (value: SheetInlineAttachment) => void;
     const prepare = vi.spyOn(files, "prepareAttachment").mockReturnValue(
       new Promise((done) => {
         resolve = done;

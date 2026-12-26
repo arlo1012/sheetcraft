@@ -5,11 +5,15 @@ import MindMapCanvas from "../../mind-maps/MindMapCanvas.vue";
 import FlowchartCanvas from "../../flowcharts/FlowchartCanvas.vue";
 import WordAttachmentPreview from "./WordAttachmentPreview.vue";
 import { isWordAttachment } from "../word-preview";
-import { computed } from "vue";
+import { computed, shallowRef, watch } from "vue";
+import { isStoredSheetAttachment } from "@sheetcraft/core/sheet-attachments";
 import { FileText, Paperclip } from "lucide-vue-next";
 import type { SheetAttachmentDrawing } from "@sheetcraft/core/sheet-drawings";
-import { attachmentText } from "../attachment-file";
+import { useAttachmentAssetStore } from "../../../shared/attachments/attachmentAssetStore";
+import { resolveAttachmentBytes } from "../../../shared/attachments/attachment-bytes";
+import { attachmentText, isTextAttachment } from "../attachment-file";
 const props = defineProps<{ drawing: SheetAttachmentDrawing }>();
+const attachmentAssetStore = useAttachmentAssetStore();
 const chart = computed(
   () =>
     props.drawing.attachment.display === "document" &&
@@ -20,13 +24,41 @@ const map = computed(
     props.drawing.attachment.display === "document" &&
     decodeMindMapAttachment(props.drawing.attachment),
 );
-const text = computed(() =>
+const inlineText = computed(() =>
   props.drawing.attachment.display === "document" &&
   props.drawing.attachment.mimeType !== FLOWCHART_MIME &&
   props.drawing.attachment.mimeType !== MIND_MAP_MIME
     ? attachmentText(props.drawing.attachment)
     : undefined,
 );
+const storedText = shallowRef<string>();
+watch(
+  () => [props.drawing.attachment, attachmentAssetStore] as const,
+  async ([attachment, store], _prev, onCleanup) => {
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    storedText.value = undefined;
+    if (
+      attachment.display !== "document" ||
+      attachment.mimeType === FLOWCHART_MIME ||
+      attachment.mimeType === MIND_MAP_MIME ||
+      !isStoredSheetAttachment(attachment) ||
+      !isTextAttachment(attachment) ||
+      !store
+    )
+      return;
+    try {
+      const bytes = await resolveAttachmentBytes(attachment, store);
+      if (active) storedText.value = attachmentText(attachment, bytes);
+    } catch {
+      if (active) storedText.value = undefined;
+    }
+  },
+  { immediate: true },
+);
+const text = computed(() => inlineText.value ?? storedText.value);
 </script>
 <template>
   <FlowchartCanvas v-if="chart" :document="chart" />

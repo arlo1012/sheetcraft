@@ -1,3 +1,23 @@
+import {
+  collectWorkbookAttachmentAssetIds,
+  isStoredSheetAttachment,
+  MAX_ATTACHMENT_BYTES,
+  normalizeSheetAttachment,
+  type SheetStoredAttachment,
+} from "@sheetcraft/core/sheet-attachments";
+import {
+  AttachmentAssetError,
+  markImportedAttachmentsReferenced,
+  prepareStoredAttachmentAsset,
+  readStoredAttachmentBytes,
+  stageAttachmentAssetImport,
+  type AttachmentAsset,
+  type AttachmentAssetStore,
+} from "../../shared/attachments/attachmentAssetStore";
+import {
+  decodeAttachmentBytes,
+  encodeAttachmentBytes,
+} from "../../shared/attachments/attachment-bytes";
 import { isPictureGroup, traversePictureGroup } from "@sheetcraft/core/picture-group";
 import { ImageAssetBatchError, stageImageAssetImport } from "../image-assets/storeImageAssetBatch";
 import type { PictureDetailedStyle } from "@sheetcraft/core/picture-detailed-style";
@@ -28,6 +48,10 @@ export type WorkbookFileErrorCode =
   | "missing-image"
   | "image-storage-unavailable"
   | "image-read-failed"
+  | "invalid-attachments"
+  | "missing-attachment"
+  | "attachment-storage-unavailable"
+  | "attachment-read-failed"
   | "download-failed";
 
 export class WorkbookFileError extends Error {
@@ -88,11 +112,20 @@ type PortableImage = {
   height: number;
   data: string;
 };
+type PortableAttachment = {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  contentSha256?: string;
+  data: string;
+};
 type PortableEnvelope = {
   format: "sheetcraft-workbook";
   version: 1;
   snapshot: unknown;
   images: PortableImage[];
+  attachments?: PortableAttachment[];
 };
 
 function toBase64(bytes: Uint8Array): string {
@@ -177,9 +210,29 @@ function rewriteImageReferences(workbook: Workbook, ids: ReadonlyMap<string, str
   }
 }
 
+function rewriteAttachmentReferences(
+  workbook: Workbook,
+  ids: ReadonlyMap<string, { id: string; contentSha256?: string }>,
+): void {
+  for (const sheet of workbook.sheets.values()) {
+    for (const drawing of sheet.drawings ?? []) {
+      if (drawing.kind !== "attachment" || !isStoredSheetAttachment(drawing.attachment)) continue;
+      const replacement = ids.get(drawing.attachment.assetId);
+      if (!replacement) continue;
+      drawing.attachment.assetId = replacement.id;
+      if (replacement.contentSha256 !== undefined) {
+        drawing.attachment.contentSha256 = replacement.contentSha256;
+      } else {
+        delete drawing.attachment.contentSha256;
+      }
+    }
+  }
+}
+
 export type PreparedWorkbookBundle = {
   workbook: Workbook;
   assets: readonly ImageAsset[];
+  attachmentAssets?: readonly AttachmentAsset[];
 };
 
 export async function prepareWorkbookBundleFile(
@@ -192,12 +245,17 @@ export async function prepareWorkbookBundleFile(
   if (!isEnvelope(value)) {
     const workbook = deserializeSupportedWorkbook(value);
     if (collectWorkbookImageAssetIds(workbook).size) throw new WorkbookFileError("missing-image");
-    return { workbook, assets: [] };
+    if (collectWorkbookAttachmentAssetIds(workbook).size)
+      throw new WorkbookFileError("missing-attachment");
+    return { workbook, assets: [], attachmentAssets: [] };
   }
   if (value.version !== 1 || !Array.isArray(value.images))
     throw new WorkbookFileError("invalid-images");
+  if (value.attachments !== undefined && !Array.isArray(value.attachments))
+    throw new WorkbookFileError("invalid-attachments");
   const workbook = deserializeSupportedWorkbook(value.snapshot);
   const referencedIds = collectWorkbookImageAssetIds(workbook);
+  const referencedAttachmentIds = collectWorkbookAttachmentAssetIds(workbook);
   const provided = new Map<string, PortableImage>();
   for (const image of value.images) {
     if (
@@ -217,6 +275,29 @@ export async function prepareWorkbookBundleFile(
   }
   if ([...referencedIds].some((id) => !provided.has(id)))
     throw new WorkbookFileError("missing-image");
+  const providedAttachments = new Map<string, PortableAttachment>();
+  const maxAttachmentBase64 = Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4;
+  for (const item of value.attachments ?? []) {
+    if (
+      !item ||
+      typeof item.id !== "string" ||
+      !item.id ||
+      typeof item.filename !== "string" ||
+      typeof item.mimeType !== "string" ||
+      !Number.isSafeInteger(item.size) ||
+      item.size < 0 ||
+      item.size > MAX_ATTACHMENT_BYTES ||
+      (item.contentSha256 !== undefined &&
+        (typeof item.contentSha256 !== "string" || !/^[0-9a-f]{64}$/.test(item.contentSha256))) ||
+      typeof item.data !== "string" ||
+      item.data.length > maxAttachmentBase64 ||
+      providedAttachments.has(item.id)
+    )
+      throw new WorkbookFileError("invalid-attachments");
+    providedAttachments.set(item.id, item);
+  }
+  if ([...referencedAttachmentIds].some((id) => !providedAttachments.has(id)))
+    throw new WorkbookFileError("missing-attachment");
   const assets = new Map<string, ImageAsset>();
   try {
     // Bound peak decoder memory while retaining the original encoded bytes.
@@ -233,15 +314,49 @@ export async function prepareWorkbookBundleFile(
     if (error instanceof WorkbookFileError) throw error;
     throw new WorkbookFileError("invalid-images", { cause: error });
   }
+  const attachmentAssets = new Map<string, AttachmentAsset>();
+  const attachmentReplacements = new Map<string, { id: string; contentSha256?: string }>();
+  try {
+    for (const id of referencedAttachmentIds) {
+      const item = providedAttachments.get(id)!;
+      const bytes = decodeAttachmentBytes(item.data);
+      if (bytes.length !== item.size) throw new WorkbookFileError("invalid-attachments");
+      const prepared = await prepareStoredAttachmentAsset(
+        new Blob([bytes], { type: item.mimeType }),
+        { filename: item.filename, mimeType: item.mimeType, display: "icon" },
+        signal,
+      );
+      if (
+        item.contentSha256 !== undefined &&
+        prepared.asset.contentSha256 !== undefined &&
+        item.contentSha256 !== prepared.asset.contentSha256
+      )
+        throw new WorkbookFileError("invalid-attachments");
+      attachmentAssets.set(prepared.asset.id, prepared.asset);
+      attachmentReplacements.set(id, {
+        id: prepared.asset.id,
+        contentSha256: prepared.asset.contentSha256,
+      });
+    }
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof WorkbookFileError) throw error;
+    throw new WorkbookFileError("invalid-attachments", { cause: error });
+  }
   const replacements = new Map(Array.from(assets, ([sourceId, asset]) => [sourceId, asset.id]));
   rewriteImageReferences(workbook, replacements);
+  rewriteAttachmentReferences(workbook, attachmentReplacements);
   assertWorkbookShapeSupport(workbook);
   assertExternalPictureGroupSupport(workbook);
   const bundleAssets = Array.from(assets.values());
   const importedIds = new Set(bundleAssets.map((asset) => asset.id));
   if ([...collectWorkbookImageAssetIds(workbook)].some((id) => !importedIds.has(id)))
     throw new WorkbookFileError("missing-image");
-  return { workbook, assets: bundleAssets };
+  const bundleAttachments = Array.from(attachmentAssets.values());
+  const importedAttachmentIds = new Set(bundleAttachments.map((asset) => asset.id));
+  if ([...collectWorkbookAttachmentAssetIds(workbook)].some((id) => !importedAttachmentIds.has(id)))
+    throw new WorkbookFileError("missing-attachment");
+  return { workbook, assets: bundleAssets, attachmentAssets: bundleAttachments };
 }
 
 export async function stageWorkbookBundleImages(
@@ -261,6 +376,27 @@ export async function stageWorkbookBundleImages(
     );
   }
 }
+
+export async function stageWorkbookBundleAttachments(
+  assets: readonly AttachmentAsset[],
+  attachmentAssetStore?: AttachmentAssetStore,
+  signal?: AbortSignal,
+): Promise<void> {
+  try {
+    await stageAttachmentAssetImport(assets, attachmentAssetStore, signal);
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw new WorkbookFileError(
+      error instanceof AttachmentAssetError &&
+        (error.code === "invalid" || error.code === "too-large" || error.code === "corrupted")
+        ? "invalid-attachments"
+        : "attachment-storage-unavailable",
+      { cause: error },
+    );
+  }
+}
+
+export { markImportedAttachmentsReferenced };
 
 function downloadJsonBlob(blob: Blob, name = "sheetcraft-workbook.json"): void {
   let url: string | undefined;
@@ -309,40 +445,95 @@ export function downloadWorkbookJson(workbook: Workbook): void {
 
 export async function downloadWorkbookBundle(
   workbook: Workbook,
-  assetStore: ImageAssetStore,
+  assetStore?: ImageAssetStore,
+  attachmentAssetStore?: AttachmentAssetStore,
 ): Promise<void> {
   assertWorkbookShapeSupport(workbook);
   assertExternalPictureGroupSupport(workbook);
-  // Snapshot first so async asset reads cannot combine a later document with earlier image IDs.
+  // Snapshot first so async asset reads cannot combine a later document with earlier asset IDs.
   const snapshot = serializeWorkbook(workbook);
-  const ids = collectWorkbookImageAssetIds(deserializeWorkbook(snapshot));
-  if (ids.size === 0) return downloadWorkbookJson(workbook);
-  const images: PortableImage[] = [];
-  for (const id of ids) {
-    let asset: ImageAsset | undefined;
-    try {
-      asset = await assetStore.get(id);
-    } catch (error) {
-      throw new WorkbookFileError("image-storage-unavailable", { cause: error });
+  const parsed = deserializeWorkbook(snapshot);
+  const ids = collectWorkbookImageAssetIds(parsed);
+  const storedAttachments = new Map<string, SheetStoredAttachment>();
+  for (const sheet of parsed.sheets.values()) {
+    for (const drawing of sheet.drawings ?? []) {
+      if (drawing.kind !== "attachment" || !isStoredSheetAttachment(drawing.attachment)) continue;
+      if (!storedAttachments.has(drawing.attachment.assetId)) {
+        storedAttachments.set(
+          drawing.attachment.assetId,
+          normalizeSheetAttachment(drawing.attachment) as SheetStoredAttachment,
+        );
+      }
     }
-    if (!asset) throw new WorkbookFileError("missing-image");
-    let source: Awaited<ReturnType<typeof readStoredImageSource>>;
-    try {
-      source = await readStoredImageSource(id, asset, { verifyContentId: true });
-    } catch (error) {
-      throw new WorkbookFileError("image-read-failed", { cause: error });
-    }
-    images.push({
-      id,
-      mimeType: source.header.mimeType,
-      width: asset.width,
-      height: asset.height,
-      data: toBase64(source.originalBytes),
-    });
   }
-  const blob = new Blob(
-    [JSON.stringify({ format: "sheetcraft-workbook", version: 1, snapshot, images }, null, 2)],
-    { type: "application/json" },
-  );
+  if (ids.size === 0 && storedAttachments.size === 0) return downloadWorkbookJson(workbook);
+  const images: PortableImage[] = [];
+  if (ids.size > 0) {
+    if (!assetStore) throw new WorkbookFileError("image-storage-unavailable");
+    for (const id of ids) {
+      let asset: ImageAsset | undefined;
+      try {
+        asset = await assetStore.get(id);
+      } catch (error) {
+        throw new WorkbookFileError("image-storage-unavailable", { cause: error });
+      }
+      if (!asset) throw new WorkbookFileError("missing-image");
+      let source: Awaited<ReturnType<typeof readStoredImageSource>>;
+      try {
+        source = await readStoredImageSource(id, asset, { verifyContentId: true });
+      } catch (error) {
+        throw new WorkbookFileError("image-read-failed", { cause: error });
+      }
+      images.push({
+        id,
+        mimeType: source.header.mimeType,
+        width: asset.width,
+        height: asset.height,
+        data: toBase64(source.originalBytes),
+      });
+    }
+  }
+  const attachments: PortableAttachment[] = [];
+  if (storedAttachments.size > 0) {
+    if (!attachmentAssetStore) throw new WorkbookFileError("attachment-storage-unavailable");
+    for (const [id, attachment] of storedAttachments) {
+      let bytes: Uint8Array<ArrayBuffer>;
+      try {
+        bytes = await readStoredAttachmentBytes(attachment, attachmentAssetStore, {
+          verifyHash: true,
+        });
+      } catch (error) {
+        if (error instanceof AttachmentAssetError) {
+          throw new WorkbookFileError(
+            error.code === "missing"
+              ? "missing-attachment"
+              : error.code === "storage-unavailable"
+                ? "attachment-storage-unavailable"
+                : "attachment-read-failed",
+            { cause: error },
+          );
+        }
+        throw new WorkbookFileError("attachment-storage-unavailable", { cause: error });
+      }
+      attachments.push({
+        id,
+        filename: attachment.filename,
+        mimeType: attachment.mimeType,
+        size: attachment.size,
+        ...(attachment.contentSha256 !== undefined
+          ? { contentSha256: attachment.contentSha256 }
+          : {}),
+        data: encodeAttachmentBytes(bytes),
+      });
+    }
+  }
+  const envelope: PortableEnvelope = {
+    format: "sheetcraft-workbook",
+    version: 1,
+    snapshot,
+    images,
+    ...(attachments.length ? { attachments } : {}),
+  };
+  const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: "application/json" });
   downloadJsonBlob(blob);
 }

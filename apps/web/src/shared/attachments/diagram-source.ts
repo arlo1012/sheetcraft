@@ -1,4 +1,9 @@
-import { normalizeSheetAttachment, type SheetAttachment } from "@sheetcraft/core/sheet-attachments";
+import {
+  isInlineSheetAttachment,
+  normalizeSheetAttachment,
+  type SheetAttachment,
+  type SheetInlineAttachment,
+} from "@sheetcraft/core/sheet-attachments";
 import { decodeAttachmentBytes, encodeAttachmentBytes } from "./attachment-bytes";
 
 export const MAX_DIAGRAM_SOURCE_BYTES = 1024 * 1024;
@@ -6,7 +11,7 @@ export function encodeDiagramSource(
   document: { title: string },
   mimeType: string,
   suffix: string,
-): SheetAttachment {
+): SheetInlineAttachment {
   const bytes = new TextEncoder().encode(JSON.stringify(document));
   if (bytes.length > MAX_DIAGRAM_SOURCE_BYTES) throw new RangeError("Diagram file is too large.");
   const name = Array.from(document.title, (char) =>
@@ -26,6 +31,7 @@ export function decodeDiagramSource<T>(
   parse: (source: unknown) => T,
 ): T | undefined {
   if (
+    !isInlineSheetAttachment(attachment) ||
     attachment.mimeType !== mimeType ||
     attachment.size > MAX_DIAGRAM_SOURCE_BYTES ||
     attachment.data.length > Math.ceil(MAX_DIAGRAM_SOURCE_BYTES / 3) * 4

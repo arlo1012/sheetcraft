@@ -20,6 +20,7 @@ import { formatCellAddress } from "@sheetcraft/core/coordinates";
 import type { WorkspaceNotifier } from "../shared/runtime/workspace-runtime";
 import { notifyWithTDesign } from "../shared/tdesign/feedback";
 import { useAppI18n } from "../shared/i18n";
+import type { AttachmentAssetStore } from "../shared/attachments/attachmentAssetStore";
 import type { ImageAssetStore } from "../shared/image-assets/imageAssetStore";
 import { useImageAssetUrls } from "../shared/image-assets/useImageAssetUrls";
 import { SUPPORTED_IMAGE_FILE_ACCEPT } from "../shared/image-assets/supportedImageTypes";
@@ -92,6 +93,7 @@ const props = defineProps<{
   notify?: WorkspaceNotifier;
   workbookStore?: WorkbookStore;
   imageAssetStore?: ImageAssetStore;
+  attachmentAssetStore?: AttachmentAssetStore;
 }>();
 
 const {
@@ -99,11 +101,13 @@ const {
   runtime: workspaceRuntime,
   viewState,
   assetStore,
+  attachmentAssetStore,
   persistence,
   cellEditSession,
 } = useWorkspaceSession({
   workbookStore: props.workbookStore,
   imageAssetStore: props.imageAssetStore,
+  attachmentAssetStore: props.attachmentAssetStore,
   isFileBusy: () => fileBusy.value || xlsxBusy.value || csvBusy.value,
   notify: (level, message) => (props.notify ?? notifyWithTDesign)(level, message),
 });
@@ -430,6 +434,7 @@ const pivotAndObjectsController = useWorkspacePivotAndObjects({
   selectShapeObjects: (paths) => {
     sheetGridRef.value?.selectShapeObjects(paths);
   },
+  attachmentAssetStore,
   t,
 });
 
@@ -498,6 +503,7 @@ const fileActions = useWorkbookFileActions({
   ownsSaveShortcut: () => !workspaceTool.value,
   persistence,
   assetStore,
+  attachmentAssetStore,
   getWorkbook: () => session.workbook,
   flushPendingEdits,
   hasPendingEdits,

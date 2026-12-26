@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { UnsupportedPictureDocumentError } from "../../sheet-images/picture-document-support";
 import { getPrintPictureAssetIds } from "../page-print-pictures";
-import { computed, nextTick, onBeforeUnmount, ref, toRaw, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, watch } from "vue";
+import { isStoredSheetAttachment } from "@sheetcraft/core/sheet-attachments";
+import { useAttachmentAssetStore } from "../../../shared/attachments/attachmentAssetStore";
+import { resolveAttachmentBytes } from "../../../shared/attachments/attachment-bytes";
+import { isTextAttachment } from "../../attachments/attachment-file";
+import { isWordAttachment } from "../../attachments/word-preview";
 import { Dialog as TDialog } from "tdesign-vue-next/es/dialog";
 import { useWorkspaceNotifier } from "../../../shared/tdesign/feedback";
 import { Button as TButton } from "tdesign-vue-next/es/button";
@@ -59,6 +64,8 @@ const props = withDefaults(
 const emit = defineEmits<{ "update:visible": [value: boolean]; pageSetup: [] }>();
 const { t } = useAppI18n();
 const notify = useWorkspaceNotifier();
+const attachmentAssetStore = useAttachmentAssetStore();
+const resolvedAttachments = shallowRef<ReadonlyMap<string, Uint8Array>>(new Map());
 const selected = ref(0);
 const scope = ref<"sheet" | "selection" | "workbook">("sheet");
 const zoom = ref(60);
@@ -135,6 +142,45 @@ watch(printSources, (sources) => {
   }
 });
 
+watch(
+  [() => props.visible, printSources],
+  async ([visible, sources], _prev, onCleanup) => {
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    if (!visible || !attachmentAssetStore) {
+      if (resolvedAttachments.value.size) {
+        resolvedAttachments.value = new Map();
+        repaint.value++;
+      }
+      return;
+    }
+    const next = new Map<string, Uint8Array>();
+    const pending = new Set<string>();
+    for (const source of sources) {
+      for (const drawing of source.sheet.drawings ?? []) {
+        if (drawing.kind !== "attachment" || drawing.attachment.display !== "document") continue;
+        const attachment = drawing.attachment;
+        if (!isStoredSheetAttachment(attachment) || pending.has(attachment.assetId)) continue;
+        if (!isTextAttachment(attachment) && !isWordAttachment(attachment)) continue;
+        pending.add(attachment.assetId);
+        try {
+          const bytes = await resolveAttachmentBytes(attachment, attachmentAssetStore);
+          if (!active) return;
+          next.set(attachment.assetId, bytes);
+        } catch {
+          // Missing or corrupted attachment falls back to its size label during print.
+        }
+      }
+    }
+    if (!active) return;
+    resolvedAttachments.value = next;
+    if (next.size || pending.size) repaint.value++;
+  },
+  { immediate: true },
+);
+
 function captureChartOwner() {
   const sheet = props.sheet,
     evaluator = props.evaluator,
@@ -183,6 +229,7 @@ const previewResult = computed<{
         nativeChartConsumer: true,
         resolveChartSheet: props.resolveChartSheet,
         workbook: props.workbook,
+        resolvedAttachments: resolvedAttachments.value,
         isChartSourceCurrent: captureChartOwner(),
       }),
     );

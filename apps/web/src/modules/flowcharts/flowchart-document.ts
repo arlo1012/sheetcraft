@@ -1,4 +1,4 @@
-import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
+import type { SheetAttachment, SheetInlineAttachment } from "@sheetcraft/core/sheet-attachments";
 import type { ShapePresetName } from "@sheetcraft/core/shape-presets";
 import { SHAPE_PRESET_GALLERY } from "../../shared/shape-presets/shape-gallery-data";
 import {
@@ -147,7 +147,7 @@ export function parseFlowchartDocument(value: unknown): FlowchartDocument {
   return { format: "sheetcraft-flowchart", version: 1, title, nodes, edges };
 }
 
-export function encodeFlowchartAttachment(document: FlowchartDocument): SheetAttachment {
+export function encodeFlowchartAttachment(document: FlowchartDocument): SheetInlineAttachment {
   const source = parseFlowchartDocument(document);
   if (!source.nodes.length) return invalid();
   return encodeDiagramSource(source, FLOWCHART_MIME, ".flowchart.json");

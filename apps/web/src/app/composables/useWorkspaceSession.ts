@@ -1,3 +1,8 @@
+import {
+  createIndexedDbAttachmentAssetStore,
+  provideAttachmentAssetStore,
+  type AttachmentAssetStore,
+} from "../../shared/attachments/attachmentAssetStore";
 import { useCellEditSession } from "../../shared/cell-editing/useCellEditSession";
 import {
   createIndexedDbImageAssetStore,
@@ -21,12 +26,15 @@ import { useWorkspaceViewState } from "./useWorkspaceViewState";
 export function useWorkspaceSession(options: {
   workbookStore?: WorkbookStore;
   imageAssetStore?: ImageAssetStore;
+  attachmentAssetStore?: AttachmentAssetStore;
   isFileBusy: () => boolean;
   notify: WorkspaceNotifier;
 }) {
   const events = createTypedEventBus<WorkspaceEvents>();
   const controller = useSpreadsheetWorkspaceController({ events });
   const assetStore = options.imageAssetStore ?? createIndexedDbImageAssetStore();
+  const attachmentAssetStore =
+    options.attachmentAssetStore ?? createIndexedDbAttachmentAssetStore();
   const getWorkbook = () => controller.session.workbook;
   const getRevision = () => controller.workbookRevision.value;
   const getActiveSheet = () => controller.activeSheet.value;
@@ -34,6 +42,7 @@ export function useWorkspaceSession(options: {
   const persistence = useWorkbookPersistence({
     store: options.workbookStore ?? createIndexedDbWorkbookStore(),
     assetStore,
+    attachmentAssetStore,
     getWorkbook,
     getRevision,
     replaceWorkbook: controller.replaceWorkbook,
@@ -57,6 +66,7 @@ export function useWorkspaceSession(options: {
     notify: options.notify,
   });
   provideWorkspaceRuntime(runtime);
+  provideAttachmentAssetStore(attachmentAssetStore);
   const cellEditSession = useCellEditSession({ onCommit: controller.commitCell });
   runtime.coordinator.registerEditParticipant({
     id: "cell",
@@ -80,5 +90,13 @@ export function useWorkspaceSession(options: {
     notify: runtime.notify,
     t: controller.t,
   });
-  return { controller, runtime, cellEditSession, viewState, persistence, assetStore } as const;
+  return {
+    controller,
+    runtime,
+    cellEditSession,
+    viewState,
+    persistence,
+    assetStore,
+    attachmentAssetStore,
+  } as const;
 }

@@ -1,23 +1,28 @@
 <script setup lang="ts">
 import { shallowRef, watch } from "vue";
 import { FileText } from "lucide-vue-next";
-import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
+import { isStoredSheetAttachment, type SheetAttachment } from "@sheetcraft/core/sheet-attachments";
+import { useAttachmentAssetStore } from "../../../shared/attachments/attachmentAssetStore";
 import { useAppI18n } from "../../../shared/i18n";
 import { readWordAttachmentPreview, type WordAttachmentPreview } from "../word-preview";
 const props = defineProps<{ attachment: SheetAttachment; inline?: boolean }>();
 const { t } = useAppI18n();
+const attachmentAssetStore = useAttachmentAssetStore();
 const preview = shallowRef<WordAttachmentPreview>();
 const loaded = shallowRef(false);
 watch(
-  () => props.attachment.data,
-  async (_data, _previous, onCleanup) => {
+  () => [
+    isStoredSheetAttachment(props.attachment) ? props.attachment.assetId : props.attachment.data,
+    attachmentAssetStore,
+  ],
+  async (_source, _previous, onCleanup) => {
     let current = true;
     onCleanup(() => {
       current = false;
     });
     loaded.value = false;
     preview.value = undefined;
-    const result = await readWordAttachmentPreview(props.attachment);
+    const result = await readWordAttachmentPreview(props.attachment, attachmentAssetStore);
     if (current) {
       preview.value = result;
       loaded.value = true;

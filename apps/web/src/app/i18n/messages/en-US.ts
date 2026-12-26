@@ -1016,6 +1016,8 @@ export const enUS = {
       "Could not restore this version. Check available browser storage or choose another version.",
     historyMissingImage:
       "Some images in this version are missing or unreadable. The current workbook is unchanged. Choose another version.",
+    historyMissingAttachment:
+      "Some attachments in this version are missing or unreadable. The current workbook is unchanged. Choose another version.",
     historyUnsaved:
       "Restore stopped because your changes could not be saved. Save or export a backup first.",
     importNotSaved:
@@ -1064,6 +1066,12 @@ export const enUS = {
       "Export failed because browser image storage could not be read. Try again; your workbook is still here.",
     exportImageReadFailed:
       "Export failed because image data could not be read. Your workbook is still here.",
+    exportMissingAttachment:
+      "Export failed because a referenced attachment is missing. Your workbook is still here.",
+    exportAttachmentStorageFailed:
+      "Export failed because browser attachment storage could not be read. Try again; your workbook is still here.",
+    exportAttachmentReadFailed:
+      "Export failed because attachment data could not be read or failed integrity verification. Your workbook is still here.",
     exportDownloadFailed:
       "The file download could not be started. Check browser download settings and retry; your workbook is still here.",
     exportInvalidSnapshot:

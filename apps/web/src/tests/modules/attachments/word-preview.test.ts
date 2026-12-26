@@ -1,7 +1,7 @@
 // 仅检查 DOCX 解析与独立 HTML 文档；分页、缩放和绘制由真实界面验收覆盖。
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { strToU8, zipSync } from "fflate";
-import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
+import type { SheetInlineAttachment } from "@sheetcraft/core/sheet-attachments";
 import {
   decodeAttachmentBytes,
   encodeAttachmentBytes,
@@ -72,7 +72,7 @@ function attachment(
   bytes: Uint8Array,
   filename = "preview.docx",
   mimeType = docxMime,
-): SheetAttachment {
+): SheetInlineAttachment {
   return {
     filename,
     mimeType,

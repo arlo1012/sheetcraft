@@ -12,6 +12,7 @@ import type {
   SheetTable,
   Workbook,
 } from "@sheetcraft/core/workbook";
+import type { AttachmentAssetStore } from "../../shared/attachments/attachmentAssetStore";
 import { useAttachmentActions } from "../../modules/attachments/useAttachmentActions";
 import type { DiagramWorkspace } from "../../shared/attachments/useDiagramActions";
 import { useCameraActions } from "../../modules/camera/useCameraActions";
@@ -53,6 +54,7 @@ type WorkspacePivotAndObjectsOptions = {
   navigateToCell: (address: CellAddress) => void;
   selectDrawing: (id: string) => void;
   selectShapeObjects: (paths: readonly ShapeGroupPath[]) => void;
+  attachmentAssetStore?: AttachmentAssetStore;
   t: (key: MessageKey, params?: MessageParams) => string;
 };
 
@@ -280,6 +282,7 @@ export function useWorkspacePivotAndObjects(options: WorkspacePivotAndObjectsOpt
     isBusy: options.isBusy,
     flush: options.flushCellEdit,
     execute: options.executeCommand,
+    attachmentAssetStore: options.attachmentAssetStore,
     onInserted: options.selectDrawing,
     onError: () => {
       options.runtime.notify("error", t("attachment.failed"));

@@ -275,6 +275,7 @@ export function createPrintPreviewDocument(options: {
   nativeChartConsumer?: boolean;
   resolveChartSheet?: (id: string) => Sheet | undefined;
   workbook?: Workbook;
+  resolvedAttachments?: ReadonlyMap<string, Uint8Array>;
   isChartSourceCurrent?: () => boolean;
 }): PrintPreviewDocument {
   assertChartPrintConsumer(options.sheet, options.nativeChartConsumer);
@@ -334,6 +335,7 @@ export function createPrintPreviewDocument(options: {
     shapeMetrics,
     options.resolveChartSheet,
     options.workbook,
+    options.resolvedAttachments,
   );
   const widgetExtent = getPrintWidgetExtent(widgets, shapeMetrics);
   // Capture the entire worksheet before filtering printObject. Connectors may

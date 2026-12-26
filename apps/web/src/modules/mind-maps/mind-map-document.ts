@@ -1,4 +1,4 @@
-import type { SheetAttachment } from "@sheetcraft/core/sheet-attachments";
+import type { SheetAttachment, SheetInlineAttachment } from "@sheetcraft/core/sheet-attachments";
 import { encodeDiagramSource, decodeDiagramSource } from "../../shared/attachments/diagram-source";
 
 export const MIND_MAP_MIME = "application/vnd.sheetcraft.mindmap+json";
@@ -127,7 +127,7 @@ export function createMindMap(
     root: { id: "root", text: center, collapsed: false, children: [] },
   };
 }
-export function encodeMindMapAttachment(document: MindMapDocument): SheetAttachment {
+export function encodeMindMapAttachment(document: MindMapDocument): SheetInlineAttachment {
   return encodeDiagramSource(parseMindMapDocument(document), MIND_MAP_MIME, ".mindmap.json");
 }
 export function decodeMindMapAttachment(attachment: SheetAttachment) {

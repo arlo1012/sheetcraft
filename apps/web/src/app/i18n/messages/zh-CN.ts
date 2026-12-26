@@ -971,6 +971,7 @@ export const zhCN = {
     historyConflict: "文档或历史版本已变化。请先导出当前内容，再重新加载本地副本。",
     historyFailed: "无法恢复所选版本。请检查本地存储空间，或选择其他版本。",
     historyMissingImage: "此版本的图片缺失或无法读取，未替换当前工作簿。请选择其他版本。",
+    historyMissingAttachment: "此版本的附件缺失或无法读取，未替换当前工作簿。请选择其他版本。",
     historyUnsaved: "当前更改尚未保存，已停止恢复。请先保存或导出备份。",
     importNotSaved: "无法保存本地副本，已停止导入。请检查存储空间并导出当前工作簿备份。",
     recoveryActions: "处理本地文档",
@@ -1012,6 +1013,10 @@ export const zhCN = {
     exportImageStorageFailed:
       "无法导出：无法读取浏览器中的图片存储。请稍后重试，当前工作簿仍保留在页面中。",
     exportImageReadFailed: "无法导出：无法读取图片数据。当前工作簿仍保留在页面中。",
+    exportMissingAttachment: "无法导出：工作簿引用的附件资源缺失。当前工作簿仍保留在页面中。",
+    exportAttachmentStorageFailed:
+      "无法导出：无法读取浏览器中的附件存储。请稍后重试，当前工作簿仍保留在页面中。",
+    exportAttachmentReadFailed: "无法导出：无法读取附件数据或校验失败。当前工作簿仍保留在页面中。",
     exportDownloadFailed:
       "无法开始下载文件。请检查浏览器下载设置后重试，当前工作簿仍保留在页面中。",
     exportInvalidSnapshot:
