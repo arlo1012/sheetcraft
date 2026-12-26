@@ -5,12 +5,13 @@ import { InputNumber as TInputNumber } from "tdesign-vue-next/es/input-number";
 import { Select as TSelect } from "tdesign-vue-next/es/select";
 import type { InputNumberValue } from "tdesign-vue-next/es/input-number/type";
 import type { SelectValue } from "tdesign-vue-next/es/select/type";
-import type {
-  CellStylePatch,
-  CellTextDirection,
-  CellTextRotation,
-  HorizontalCellAlignment,
-  VerticalCellAlignment,
+import {
+  DEFAULT_CELL_VERTICAL_ALIGNMENT,
+  type CellStylePatch,
+  type CellTextDirection,
+  type CellTextRotation,
+  type HorizontalCellAlignment,
+  type VerticalCellAlignment,
 } from "@sheetcraft/core/style";
 import type { SelectionCellStyleState, ToggleStyleState } from "@sheetcraft/core/style-state";
 import { useRovingButtonGroup } from "../../../shared/focus/useRovingButtonGroup";
@@ -90,7 +91,7 @@ const vertical = computed<VerticalCellAlignment | undefined>(() => {
   return typeof current === "string"
     ? (current as VerticalCellAlignment)
     : hasPatch("verticalAlign") || !props.state.verticalAlign.mixed
-      ? "bottom"
+      ? DEFAULT_CELL_VERTICAL_ALIGNMENT
       : undefined;
 });
 const direction = computed<CellTextDirection | undefined>(() => {
@@ -140,7 +141,8 @@ function setHorizontal(next: SelectValue): void {
 function setVertical(next: SelectValue): void {
   if (typeof next === "string")
     emit("update:patch", {
-      verticalAlign: next === "bottom" ? null : (next as VerticalCellAlignment),
+      verticalAlign:
+        next === DEFAULT_CELL_VERTICAL_ALIGNMENT ? null : (next as VerticalCellAlignment),
     });
 }
 function setDirection(next: SelectValue): void {

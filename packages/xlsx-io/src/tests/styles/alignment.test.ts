@@ -65,19 +65,19 @@ describe("XLSX alignment", () => {
     const { workbook } = workbookWithStyle({ verticalAlign });
     const encoded = await encodeXlsx(workbook);
     const format = cellFormat(encoded.bytes, "A1");
-    if (verticalAlign === "bottom") expect(format).not.toContain("vertical=");
+    if (verticalAlign === "middle") expect(format).not.toContain("vertical=");
     else expect(format).toContain(`vertical="${xlsxValue}"`);
 
     const restored = getActiveSheet((await decodeXlsx(encoded.bytes)).workbook);
     expect(getCellStyle(restored, { row: 0, column: 0 })?.verticalAlign).toBe(
-      verticalAlign === "bottom" ? undefined : verticalAlign,
+      verticalAlign === "middle" ? undefined : verticalAlign,
     );
   });
 
-  test("keeps general, bottom, context, zero indent, and zero rotation implicit", async () => {
+  test("keeps general, middle, context, zero indent, and zero rotation implicit", async () => {
     const { workbook } = workbookWithStyle({
       horizontalAlign: "general",
-      verticalAlign: "bottom",
+      verticalAlign: "middle",
       textDirection: "context",
       indent: 0,
       textRotation: 0,

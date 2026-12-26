@@ -1,5 +1,6 @@
 import { onScopeDispose, readonly, ref, shallowRef } from "vue";
 import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/serialization";
+import { applySheetDefaultsToWorkbook } from "../../shared/workbook/sheet-defaults";
 import { createWorkbook, type Workbook } from "@sheetcraft/core/workbook";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
@@ -238,7 +239,7 @@ export function useLocalWorkbookDocuments(options: {
         return;
       }
       if (action.kind === "blank") {
-        const workbook = createWorkbook({ idFactory: nextId });
+        const workbook = applySheetDefaultsToWorkbook(createWorkbook({ idFactory: nextId }));
         if (await replaceWorkingCopy(workbook, options.getWorkbook())) visible.value = false;
         return;
       }

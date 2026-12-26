@@ -76,18 +76,18 @@ describe("alignment ribbon controls", () => {
     ).toEqual(["false", "false", "false", "false", "false"]);
   });
 
-  test("uses bottom's sparse default and clears active state for a mixed vertical selection", async () => {
+  test("uses middle's sparse default and clears active state for a mixed vertical selection", async () => {
     const wrapper = mount(VerticalAlignmentControls, {
       global,
-      props: { state: { value: "bottom", mixed: false }, disabled: false },
+      props: { state: { value: "middle", mixed: false }, disabled: false },
     });
 
     expect(wrapper.findAll("[data-vertical-alignment-action]")).toHaveLength(3);
     expect(
-      wrapper.get('[data-vertical-alignment-action="bottom"]').attributes("aria-pressed"),
+      wrapper.get('[data-vertical-alignment-action="middle"]').attributes("aria-pressed"),
     ).toBe("true");
     await wrapper.get('[data-vertical-alignment-action="top"]').trigger("click");
-    await wrapper.get('[data-vertical-alignment-action="bottom"]').trigger("click");
+    await wrapper.get('[data-vertical-alignment-action="middle"]').trigger("click");
     expect(wrapper.emitted("applyStyle")).toEqual([
       [{ verticalAlign: "top" }],
       [{ verticalAlign: null }],

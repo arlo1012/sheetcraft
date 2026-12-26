@@ -60,7 +60,7 @@ describe("cell style model", () => {
         fontScript: "superscript",
         textColor: "#ABCDEF",
         horizontalAlign: "center",
-        verticalAlign: "middle",
+        verticalAlign: "bottom",
         indent: 3,
         shrinkToFit: true,
         textDirection: "rtl",
@@ -77,7 +77,7 @@ describe("cell style model", () => {
       fontScript: "superscript",
       textColor: "#abcdef",
       horizontalAlign: "center",
-      verticalAlign: "middle",
+      verticalAlign: "bottom",
       indent: 3,
       shrinkToFit: true,
       textDirection: "rtl",
@@ -89,9 +89,12 @@ describe("cell style model", () => {
     expect(normalizeCellStylePatch({ horizontalAlign: "general" })).toEqual({
       horizontalAlign: null,
     });
-    expect(normalizeCellStyle({ verticalAlign: "bottom" })).toBeUndefined();
-    expect(normalizeCellStylePatch({ verticalAlign: "bottom" })).toEqual({
+    expect(normalizeCellStyle({ verticalAlign: "middle" })).toBeUndefined();
+    expect(normalizeCellStylePatch({ verticalAlign: "middle" })).toEqual({
       verticalAlign: null,
+    });
+    expect(normalizeCellStyle({ verticalAlign: "bottom" })).toEqual({
+      verticalAlign: "bottom",
     });
     expect(normalizeCellStyle({ textDirection: "context" })).toBeUndefined();
     expect(normalizeCellStylePatch({ textDirection: "context" })).toEqual({ textDirection: null });

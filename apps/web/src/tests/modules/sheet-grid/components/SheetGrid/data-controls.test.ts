@@ -167,7 +167,7 @@ describe("SheetGrid data controls", () => {
     const levels = wrapper.findAll(".sheet-data-controls__outline-levels--rows button");
     expect(levels.map((level) => level.text())).toEqual(["1", "2", "3"]);
     expect(wrapper.get(".sheet-grid").attributes("style")).toContain(
-      "--sheet-row-header-width: 112px",
+      "--sheet-row-header-width: 100px",
     );
     await levels[0]!.trigger("click");
     await levels[1]!.trigger("click");
@@ -195,23 +195,23 @@ describe("SheetGrid data controls", () => {
     await nextTick();
 
     expect(wrapper.get(".sheet-grid").attributes("style")).toContain(
-      "--sheet-row-header-width: 132px",
+      "--sheet-row-header-width: 120px",
     );
     expect(wrapper.get(".sheet-grid").attributes("style")).toContain(
-      "--sheet-column-header-height: 112px",
+      "--sheet-column-header-height: 108px",
     );
     expect(
       wrapper.get(".sheet-data-controls__outline-levels--rows").element.getAttribute("style"),
     ).toContain("left: 22px");
     expect(
       wrapper.get(".sheet-data-controls__outline-levels--rows").element.getAttribute("style"),
-    ).toContain("top: 94px");
+    ).toContain("top: 90px");
     expect(
       wrapper.get(".sheet-data-controls__outline-levels--columns").element.getAttribute("style"),
     ).toContain("top: 22px");
     const frame = wrapper.getComponent(SheetSurface).props("frame") as SheetRenderFrame;
-    expect(frame.headerSize).toEqual({ width: 132, height: 112 });
-    expect(frame.body).toMatchObject({ x: 132, y: 112 });
+    expect(frame.headerSize).toEqual({ width: 120, height: 108 });
+    expect(frame.body).toMatchObject({ x: 120, y: 108 });
     expect(frame.layout.freeze).toEqual({ rows: 1, columns: 1 });
     const columnControls = wrapper.findAll(".sheet-data-controls__outline--column");
     expect(columnControls).toHaveLength(2);

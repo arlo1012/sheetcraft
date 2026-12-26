@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { CellStylePatch, VerticalCellAlignment } from "@sheetcraft/core/style";
+import {
+  DEFAULT_CELL_VERTICAL_ALIGNMENT,
+  type CellStylePatch,
+  type VerticalCellAlignment,
+} from "@sheetcraft/core/style";
 import type { SelectionCellStyleState } from "@sheetcraft/core/style-state";
 import { useAppI18n } from "../../../shared/i18n";
 import TextAlignmentToggleGroup, {
@@ -25,7 +29,8 @@ const options = computed<readonly TextAlignmentOption<VerticalCellAlignment>[]>(
 
 function align(alignment: string): void {
   emit("applyStyle", {
-    verticalAlign: alignment === "bottom" ? null : (alignment as "top" | "middle"),
+    verticalAlign:
+      alignment === DEFAULT_CELL_VERTICAL_ALIGNMENT ? null : (alignment as VerticalCellAlignment),
   });
 }
 </script>
@@ -35,7 +40,7 @@ function align(alignment: string): void {
     class="vertical-alignment-controls"
     variant="ribbon"
     :options="options"
-    :model-value="state.value ?? 'bottom'"
+    :model-value="state.value ?? DEFAULT_CELL_VERTICAL_ALIGNMENT"
     :mixed="state.mixed"
     :disabled="disabled"
     :label="t('format.verticalAlignment')"

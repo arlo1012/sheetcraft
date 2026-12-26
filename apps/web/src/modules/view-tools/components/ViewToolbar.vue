@@ -13,6 +13,7 @@ import SheetHighlightControl from "../../../shared/sheet-view/SheetHighlightCont
 import SheetZoomMenu from "../../../shared/sheet-view/SheetZoomMenu.vue";
 
 import type { SheetViewMode } from "@sheetcraft/sheet-engine/page-layout";
+import type { SheetDefaultsPresetId } from "../../../shared/workbook/sheet-defaults";
 
 export interface ViewToolbarActions {
   setViewMode(mode: SheetViewMode): void;
@@ -21,6 +22,7 @@ export interface ViewToolbarActions {
   freeze(mode: "panes" | "rows" | "columns" | "top-row" | "first-column"): void;
   unfreeze(): void;
   toggleSplit?: () => void;
+  setSheetDefaultsPreset?: (preset: SheetDefaultsPresetId) => void;
 }
 
 const props = defineProps<{
@@ -33,6 +35,7 @@ const props = defineProps<{
   activeCell: { row: number; column: number };
   freezePanes: { rows: number; columns: number };
   splitActive?: boolean;
+  sheetDefaultsPreset?: SheetDefaultsPresetId;
 }>();
 const showFormulaBar = defineModel<boolean>("showFormulaBar", { required: true });
 const showHeaders = defineModel<boolean>("showHeaders", { required: true });
@@ -50,10 +53,16 @@ function tr(key: string, params?: MessageParams): string {
   return t(key as unknown as MessageKey, params);
 }
 const rulerUnitSelectId = `view-ruler-unit-${useId()}`;
+const presetSelectId = `view-grid-preset-${useId()}`;
 const pageRulerUnitOptions = computed(() => [
   { label: t("pageLayout.unitMillimetres"), value: "mm" },
   { label: t("pageLayout.unitCentimetres"), value: "cm" },
   { label: t("pageLayout.unitInches"), value: "in" },
+]);
+const gridPresetOptions = computed(() => [
+  { label: t("viewTools.gridPresetWps"), value: "wps" },
+  { label: t("viewTools.gridPresetExcel"), value: "excel" },
+  { label: t("viewTools.gridPresetComfortable"), value: "comfortable" },
 ]);
 </script>
 
@@ -224,6 +233,33 @@ const pageRulerUnitOptions = computed(() => [
         ><Grid2x2 aria-hidden="true"
       /></RibbonButton>
     </section>
+    <section
+      v-if="actions.setSheetDefaultsPreset && sheetDefaultsPreset"
+      class="view-toolbar__group view-toolbar__group--preset"
+      data-ribbon-group="view-grid-preset"
+      role="group"
+      :aria-label="tr('viewTools.gridPreset')"
+    >
+      <label class="view-toolbar__preset-field" :for="presetSelectId">
+        <span class="view-toolbar__preset-label">{{ tr("viewTools.gridPreset") }}</span>
+        <TSelect
+          v-native-control="{
+            attributes: {
+              id: presetSelectId,
+              name: presetSelectId,
+              'aria-label': tr('viewTools.gridPreset'),
+            },
+          }"
+          :model-value="sheetDefaultsPreset"
+          :options="gridPresetOptions"
+          data-view-option="grid-preset"
+          size="small"
+          @update:model-value="
+            (value) => actions.setSheetDefaultsPreset?.(value as SheetDefaultsPresetId)
+          "
+        />
+      </label>
+    </section>
   </RibbonToolbar>
 </template>
 
@@ -232,6 +268,17 @@ const pageRulerUnitOptions = computed(() => [
 .view-toolbar {
   &__group {
     @include ribbon.columns;
+  }
+  &__preset-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sheetcraft-space-1);
+    min-width: 132px;
+    padding: 0 var(--sheetcraft-space-2);
+    font-size: var(--sheetcraft-font-size-body-small);
+  }
+  &__preset-label {
+    color: var(--sheetcraft-text-secondary);
   }
   &__checks {
     @include ribbon.two-rows;

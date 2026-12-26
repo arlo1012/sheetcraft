@@ -1,3 +1,4 @@
+import { DEFAULT_CELL_FONT_FAMILY } from "@sheetcraft/core/style";
 import { ref } from "vue";
 import {
   createApproximateTextMeasurer,
@@ -5,6 +6,15 @@ import {
   type TextMeasurer,
 } from "@sheetcraft/sheet-engine/row-height";
 import type { TextMeasurementMetrics } from "@sheetcraft/sheet-engine/text-layout";
+
+export const DEFAULT_CANVAS_FONT_FALLBACK = '"Inter", "Microsoft YaHei", "PingFang SC", sans-serif';
+
+/** Builds a Canvas font-family list with crisp CJK fallbacks without mutating stored styles. */
+export function formatCanvasFontFamily(family: string): string {
+  if (family.includes(",")) return family;
+  if (family === DEFAULT_CELL_FONT_FAMILY) return DEFAULT_CANVAS_FONT_FALLBACK;
+  return JSON.stringify(family);
+}
 
 const approximate = createApproximateTextMeasurer();
 const MAX_TEXT_METRICS_CACHE_SIZE = 16384;
@@ -34,7 +44,7 @@ function measure(text: string, font: AutoRowHeightFont): TextMeasurementMetrics 
   }
   let metrics: TextMeasurementMetrics;
   if (context) {
-    const family = font.family.includes(",") ? font.family : JSON.stringify(font.family);
+    const family = formatCanvasFontFamily(font.family);
     const fontSpec = `${font.italic ? "italic " : ""}${font.weight} ${font.size}px ${family}`;
     if (fontSpec !== lastFontSpec) {
       context.font = fontSpec;

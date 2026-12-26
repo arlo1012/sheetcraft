@@ -25,6 +25,11 @@ import { browserCellTextMeasurer } from "../../../shared/cell-text/text-metrics"
 import type { FormulaReferenceEditor } from "../../../shared/formula-editing/formula-editor-contract";
 import { clientPointToElementSurface } from "../../../shared/sheet-input/surface-coordinates";
 import { normalizeSheetZoom } from "../../../shared/sheet-view/zoom";
+import {
+  getDynamicRowHeaderWidth,
+  SHEET_DEFAULTS_PRESETS,
+  useSheetDefaults,
+} from "../../../shared/workbook/sheet-defaults";
 import { PAGE_LAYOUT_RULER_SIZE } from "../../page-layout/page-layout-ruler";
 import { usePageBreakDrag } from "../../page-layout/usePageBreakDrag";
 import { usePageMarginDrag } from "../../page-layout/usePageMarginDrag";
@@ -50,12 +55,17 @@ import { useDimensionResize } from "./useDimensionResize";
 import { useSheetSplitPanes } from "./useSheetSplitPanes";
 import { useSheetViewport } from "./useSheetViewport";
 
-export const ROW_HEADER_WIDTH = 48;
-const COLUMN_HEADER_HEIGHT = 28;
+export const ROW_HEADER_WIDTH = SHEET_DEFAULTS_PRESETS.wps.rowHeaderBaseWidth;
+const COLUMN_HEADER_HEIGHT = SHEET_DEFAULTS_PRESETS.wps.columnHeaderHeight;
 const PAGE_LAYOUT_ROW_HEADER_WIDTH = 36;
 const PAGE_LAYOUT_COLUMN_HEADER_HEIGHT = 22;
 const PAGE_LAYOUT_RULER_GAP = 10;
 const AXIS_TOOL_GUTTER = 20;
+
+/** Widens the row header by the configured step per digit beyond 3 digits (default: 36, 43, 50, ...). */
+export function getRowHeaderWidthForRowCount(maxRowNumber: number): number {
+  return getDynamicRowHeaderWidth(maxRowNumber);
+}
 
 export type SheetGridLayoutProps = {
   readonly actions: SheetGridActions;
@@ -263,36 +273,6 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
       (props.viewMode === "page-layout" ? pageUiScale.value : 1),
   );
 
-  const rulerInset = computed(() =>
-    props.viewMode === "page-layout" && props.showPageRulers
-      ? (PAGE_LAYOUT_RULER_SIZE + PAGE_LAYOUT_RULER_GAP) / pageUiScale.value
-      : 0,
-  );
-  const headingSize = computed(() => ({
-    width: props.showHeaders
-      ? ((props.viewMode === "page-layout" ? PAGE_LAYOUT_ROW_HEADER_WIDTH : ROW_HEADER_WIDTH) +
-          quickToolsGutter.value +
-          rowOutlineGutter.value) /
-        pageUiScale.value
-      : 0,
-    height: props.showHeaders
-      ? ((props.viewMode === "page-layout"
-          ? PAGE_LAYOUT_COLUMN_HEADER_HEIGHT
-          : COLUMN_HEADER_HEIGHT) +
-          quickToolsGutter.value +
-          columnOutlineHeaderHeight.value) /
-        pageUiScale.value
-      : 0,
-  }));
-  const headingOrigin = computed(() => ({
-    x: rulerInset.value,
-    y: rulerInset.value,
-  }));
-  const headerSize = computed(() => ({
-    width: headingSize.value.width + rulerInset.value,
-    height: headingSize.value.height + rulerInset.value,
-  }));
-
   const effectiveFreeze = computed<{ rows: number; columns: number }>((previous) => {
     void props.workbookRevision;
     const next = props.viewMode === "normal" ? props.sheet.freezePanes : { rows: 0, columns: 0 };
@@ -407,6 +387,48 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
       ? (pagination.value?.printScale ?? pageSetup.value.scale / 100)
       : 1,
   );
+
+  const { config: sheetDefaults } = useSheetDefaults();
+
+  const rowHeaderWidth = computed(() => {
+    let maxVisibleRow = 1;
+    for (const id of ["topLeft", "left"] as const) {
+      const rows = layout.value.panes[id].rows;
+      const last = rows[rows.length - 1];
+      if (last && last.index + 1 > maxVisibleRow) maxVisibleRow = last.index + 1;
+    }
+    const dynamicWidth = getDynamicRowHeaderWidth(maxVisibleRow, sheetDefaults.value);
+    return props.viewMode === "page-layout"
+      ? Math.max(PAGE_LAYOUT_ROW_HEADER_WIDTH, dynamicWidth)
+      : dynamicWidth;
+  });
+
+  const rulerInset = computed(() =>
+    props.viewMode === "page-layout" && props.showPageRulers
+      ? (PAGE_LAYOUT_RULER_SIZE + PAGE_LAYOUT_RULER_GAP) / pageUiScale.value
+      : 0,
+  );
+  const headingSize = computed(() => ({
+    width: props.showHeaders
+      ? (rowHeaderWidth.value + quickToolsGutter.value + rowOutlineGutter.value) / pageUiScale.value
+      : 0,
+    height: props.showHeaders
+      ? ((props.viewMode === "page-layout"
+          ? PAGE_LAYOUT_COLUMN_HEADER_HEIGHT
+          : (sheetDefaults.value.columnHeaderHeight ?? COLUMN_HEADER_HEIGHT)) +
+          quickToolsGutter.value +
+          columnOutlineHeaderHeight.value) /
+        pageUiScale.value
+      : 0,
+  }));
+  const headingOrigin = computed(() => ({
+    x: rulerInset.value,
+    y: rulerInset.value,
+  }));
+  const headerSize = computed(() => ({
+    width: headingSize.value.width + rulerInset.value,
+    height: headingSize.value.height + rulerInset.value,
+  }));
 
   const effectiveColumnWidths = computed<Map<number, number>>((previous) => {
     void props.workbookRevision;
@@ -757,6 +779,7 @@ export function useSheetGridLayoutMetrics(options: UseSheetGridLayoutMetricsOpti
     pageUiScale,
     scale,
     rulerInset,
+    rowHeaderWidth,
     headingSize,
     headingOrigin,
     headerSize,

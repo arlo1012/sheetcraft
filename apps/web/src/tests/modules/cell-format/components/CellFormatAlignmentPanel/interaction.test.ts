@@ -17,7 +17,7 @@ describe("CellFormatAlignmentPanel", () => {
     wrapper
       .get("[data-cell-format-vertical]")
       .findComponent({ name: "TSelect" })
-      .vm.$emit("change", "middle");
+      .vm.$emit("change", "bottom");
     wrapper
       .get("[data-cell-format-wrap]")
       .findComponent({ name: "TCheckbox" })
@@ -25,7 +25,7 @@ describe("CellFormatAlignmentPanel", () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.emitted("update:patch")).toEqual([
       [{ horizontalAlign: "center" }],
-      [{ verticalAlign: "middle" }],
+      [{ verticalAlign: "bottom" }],
       [{ wrapText: true }],
     ]);
   });
@@ -41,7 +41,7 @@ describe("CellFormatAlignmentPanel", () => {
       const vertical = () =>
         wrapper.get("[data-cell-format-vertical]").findComponent({ name: "TSelect" });
       expect(horizontal().props("modelValue")).toBe("general");
-      expect(vertical().props("modelValue")).toBe("bottom");
+      expect(vertical().props("modelValue")).toBe("middle");
       await wrapper.setProps({
         state: {
           ...state,
@@ -62,7 +62,7 @@ describe("CellFormatAlignmentPanel", () => {
         patch: { horizontalAlign: null, verticalAlign: null, wrapText: true },
       });
       expect(horizontal().props("modelValue")).toBe("general");
-      expect(vertical().props("modelValue")).toBe("bottom");
+      expect(vertical().props("modelValue")).toBe("middle");
       expect(
         wrapper
           .get("[data-cell-format-wrap]")

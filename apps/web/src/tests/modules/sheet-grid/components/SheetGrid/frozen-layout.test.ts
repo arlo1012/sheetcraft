@@ -61,17 +61,17 @@ describe("SheetGrid frozen viewport", () => {
 
     const frame = getSheetRenderFrame(wrapper);
     expect(frame.rowHeaders.map((pane) => pane.clip)).toEqual([
-      { x: 0, y: 28, width: 48, height: 72 },
-      { x: 0, y: 100, width: 48, height: 528 },
+      { x: 0, y: 24, width: 36, height: 72 },
+      { x: 0, y: 96, width: 36, height: 528 },
     ]);
     expect(frame.columnHeaders.map((pane) => pane.clip)).toEqual([
-      { x: 48, y: 0, width: 96, height: 28 },
-      { x: 144, y: 0, width: 864, height: 28 },
+      { x: 36, y: 0, width: 96, height: 24 },
+      { x: 132, y: 0, width: 864, height: 24 },
     ]);
-    expect(frame.rowHeaders[0]?.items[0]?.offset).toBe(28);
-    expect(frame.columnHeaders[0]?.items[0]?.offset).toBe(48);
-    expect(frame.rowHeaders[1]?.items.some((item) => item.offset < 100)).toBe(true);
-    expect(frame.columnHeaders[1]?.items.some((item) => item.offset < 144)).toBe(true);
+    expect(frame.rowHeaders[0]?.items[0]?.offset).toBe(24);
+    expect(frame.columnHeaders[0]?.items[0]?.offset).toBe(36);
+    expect(frame.rowHeaders[1]?.items.some((item) => item.offset < 96)).toBe(true);
+    expect(frame.columnHeaders[1]?.items.some((item) => item.offset < 132)).toBe(true);
   });
 
   test("keeps the canvas event and border surfaces fixed while viewport panes virtualize", () => {

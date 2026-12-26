@@ -163,11 +163,8 @@ describe("XLSX typography", () => {
       setCellStyle(sheet, { row: 0, column: 0 }, style);
       const result = await encodeXlsx(workbook);
       const { format } = cellFormat(result.bytes, "A1");
-      if (verticalAlign === "bottom") expect(format).not.toContain("vertical=");
-      else
-        expect(format).toContain(
-          `vertical="${verticalAlign === "middle" ? "center" : verticalAlign}"`,
-        );
+      if (verticalAlign === "middle") expect(format).not.toContain("vertical=");
+      else expect(format).toContain(`vertical="${verticalAlign}"`);
       expect(format).toContain('horizontal="center"');
       expect(format).toContain('wrapText="1"');
       const restored = getActiveSheet((await decodeXlsx(result.bytes)).workbook);

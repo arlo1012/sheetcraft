@@ -105,8 +105,8 @@ function alignmentXml(value: unknown): string {
   let attrs = "";
   if (alignment.horizontal && alignment.horizontal !== "general")
     attrs += attribute("horizontal", alignment.horizontal);
-  if (alignment.vertical && alignment.vertical !== "bottom")
-    attrs += attribute("vertical", alignment.vertical === "middle" ? "center" : alignment.vertical);
+  if (alignment.vertical && alignment.vertical !== "middle")
+    attrs += attribute("vertical", alignment.vertical);
   for (const key of ["wrapText", "shrinkToFit", "justifyLastLine"])
     if (alignment[key]) attrs += attribute(key, 1);
   for (const key of ["indent", "relativeIndent"])
@@ -185,15 +185,11 @@ export class NativeStyleWriter {
     return id;
   }
 
-  cellStyle(cell: NativeCell): number {
-    const style: NativeStyle = cell.style;
+  styleId(style: NativeStyle, numFmt?: string): number {
     const fontId = style.font ? this.fonts.add(fontXml(style.font)) : 0;
     const fillId = style.fill ? this.fills.add(fillXml(style.fill)) : 0;
     const borderId = style.border ? this.borders.add(borderXml(style.border)) : 0;
-    const format =
-      cell.numFmt ??
-      (typeof style.numFmt === "string" ? style.numFmt : undefined) ??
-      (cell.value instanceof Date ? "mm-dd-yy" : undefined);
+    const format = numFmt ?? (typeof style.numFmt === "string" ? style.numFmt : undefined);
     const numFmtId = this.formatId(format);
     const alignment = alignmentXml(style.alignment);
     const protection = protectionXml(style.protection);
@@ -207,6 +203,15 @@ export class NativeStyleWriter {
     return this.xfs.add(
       `<xf${attrs}${alignment || protection ? `>${alignment}${protection}</xf>` : "/>"}`,
     );
+  }
+
+  cellStyle(cell: NativeCell): number {
+    const style: NativeStyle = cell.style;
+    const format =
+      cell.numFmt ??
+      (typeof style.numFmt === "string" ? style.numFmt : undefined) ??
+      (cell.value instanceof Date ? "mm-dd-yy" : undefined);
+    return this.styleId(style, format);
   }
 
   xml(): string {

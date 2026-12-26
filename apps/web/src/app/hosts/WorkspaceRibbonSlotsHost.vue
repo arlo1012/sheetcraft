@@ -865,6 +865,7 @@ const ribbonStyle = computed(() => {
         :active-cell="activeAddress"
         :freeze-panes="inertState.activeSheetFreezePanes.value"
         :split-active="viewState.splitActive.value"
+        :sheet-defaults-preset="controller.sheetDefaultsPreset.value"
       />
     </template>
     <template #data-tools>

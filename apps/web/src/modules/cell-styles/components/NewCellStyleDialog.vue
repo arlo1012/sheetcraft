@@ -16,6 +16,7 @@ import type { CellFormatChange } from "@sheetcraft/core/commands";
 import {
   DEFAULT_CELL_FONT_FAMILY,
   DEFAULT_CELL_FONT_SIZE,
+  DEFAULT_CELL_VERTICAL_ALIGNMENT,
   type CellBorder,
   type CellStylePatch,
 } from "@sheetcraft/core/style";
@@ -153,7 +154,7 @@ function numberSummary(style: CellStylePatch): string {
 function alignmentSummary(style: CellStylePatch): string {
   const values = [
     t(alignmentKey("horizontal", style.horizontalAlign || "general")),
-    t(alignmentKey("vertical", style.verticalAlign || "bottom")),
+    t(alignmentKey("vertical", style.verticalAlign || DEFAULT_CELL_VERTICAL_ALIGNMENT)),
   ];
   if (style.wrapText) values.push(t("cellFormat.wrapText"));
   if (style.shrinkToFit) values.push(t("cellFormat.shrinkToFit"));

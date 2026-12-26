@@ -1,6 +1,7 @@
 import {
   DEFAULT_CELL_FONT_FAMILY,
   DEFAULT_CELL_FONT_SIZE,
+  DEFAULT_CELL_VERTICAL_ALIGNMENT,
   type CellStyle,
   type CellTextDirection,
   type HorizontalCellAlignment,
@@ -331,7 +332,7 @@ export function layoutCellText(options: {
   let lines: CellTextLine[] = [];
   let width: number;
   let naturalHeight: number;
-  const vertical = style?.verticalAlign ?? "bottom";
+  const vertical = style?.verticalAlign ?? DEFAULT_CELL_VERTICAL_ALIGNMENT;
   if (stacked && attributed) {
     const paragraphs = splitAttributedTextLines(
       renderedDocument,

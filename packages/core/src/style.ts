@@ -36,7 +36,7 @@ export const MAX_NUMBER_FORMAT_CURRENCY_SYMBOL_LENGTH = 32;
 /** The effective alignment when no horizontal alignment is stored. */
 export const DEFAULT_CELL_HORIZONTAL_ALIGNMENT = "general";
 /** The effective alignment when no vertical alignment is stored. */
-export const DEFAULT_CELL_VERTICAL_ALIGNMENT = "bottom";
+export const DEFAULT_CELL_VERTICAL_ALIGNMENT = "middle";
 /** The effective text direction when no direction is stored. */
 export const DEFAULT_CELL_TEXT_DIRECTION = "context";
 export const DEFAULT_CELL_INDENT = 0;

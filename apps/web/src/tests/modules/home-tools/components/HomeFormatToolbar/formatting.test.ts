@@ -209,7 +209,7 @@ describe("HomeFormatToolbar", () => {
     fontFamily.vm.$emit("change", "Arial");
     fontSize.vm.$emit("change", 18);
     await wrapper.get('[aria-label="Align center"]').trigger("click");
-    await wrapper.get('[data-vertical-alignment-action="bottom"]').trigger("click");
+    await wrapper.get('[data-vertical-alignment-action="middle"]').trigger("click");
 
     expect(appliedPatches(wrapper)).toEqual([
       { fontFamily: "Arial" },

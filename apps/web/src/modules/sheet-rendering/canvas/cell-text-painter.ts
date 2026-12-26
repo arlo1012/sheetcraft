@@ -2,6 +2,7 @@ import type { CellFontScript, CellStyle, CellUnderlineStyle } from "@sheetcraft/
 import type { MeasuredAttributedTextSegment } from "@sheetcraft/sheet-engine/attributed-text-layout";
 import { type AutoRowHeightFont, getCellTextGraphemes } from "@sheetcraft/sheet-engine/text-layout";
 import type { CellTextLayout, CellTextLine } from "../../../shared/cell-text/text-presentation";
+import { formatCanvasFontFamily } from "../../../shared/cell-text/text-metrics";
 
 type FontMetrics = Readonly<{ ascent: number; descent: number }>;
 
@@ -14,7 +15,7 @@ export function clearCanvasTextMetrics(): void {
 }
 
 function font(value: AutoRowHeightFont): string {
-  const family = value.family.includes(",") ? value.family : JSON.stringify(value.family);
+  const family = formatCanvasFontFamily(value.family);
   return `${value.italic ? "italic " : ""}${value.weight} ${value.size}px ${family}`;
 }
 

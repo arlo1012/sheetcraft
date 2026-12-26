@@ -1164,6 +1164,10 @@ export const zhCN = {
     splitTooltip: "将当前工作表窗口拆分为最多四个窗格",
     pageBreakPreview: "分页预览",
     customViews: "自定义视图",
+    gridPreset: "默认网格",
+    gridPresetWps: "WPS (72×22)",
+    gridPresetExcel: "Excel (64×20)",
+    gridPresetComfortable: "宽松 (96×24)",
     unavailable: "暂不可用",
   },
   pageLayout: {

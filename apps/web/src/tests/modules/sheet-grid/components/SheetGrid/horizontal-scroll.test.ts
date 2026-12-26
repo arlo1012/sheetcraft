@@ -37,7 +37,7 @@ describe("SheetGrid external horizontal scrolling", () => {
       viewportSize: 768,
       contentSize: 4608,
     });
-    expect(getSheetRenderFrame(wrapper).columnHeaders[0]?.items[0]?.offset).toBe(48);
+    expect(getSheetRenderFrame(wrapper).columnHeaders[0]?.items[0]?.offset).toBe(36);
     expect(getCanvasLayout(wrapper).getCellViewportRect({ row: 2, column: 7 })).not.toBeNull();
     wrapper.unmount();
   });

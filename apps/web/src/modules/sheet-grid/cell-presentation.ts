@@ -1,5 +1,5 @@
 import type { CSSProperties } from "vue";
-import type { CellStyle } from "@sheetcraft/core/style";
+import { DEFAULT_CELL_VERTICAL_ALIGNMENT, type CellStyle } from "@sheetcraft/core/style";
 import type { FormulaValue } from "@sheetcraft/core/formula";
 import {
   resolveCellHorizontalAlignment,
@@ -60,6 +60,6 @@ export function getCellEditorStyle(
 export function getCellEditorFrameStyle(style: Readonly<CellStyle> | undefined): CSSProperties {
   return {
     ...getCellFillStyle(style),
-    alignItems: VERTICAL_ALIGNMENT[style?.verticalAlign ?? "bottom"],
+    alignItems: VERTICAL_ALIGNMENT[style?.verticalAlign ?? DEFAULT_CELL_VERTICAL_ALIGNMENT],
   };
 }

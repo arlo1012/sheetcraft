@@ -7,6 +7,7 @@ import { mount } from "@vue/test-utils";
 import { describe, expect, test, vi } from "vitest";
 import {
   DEFAULT_ROW_HEIGHT,
+  getDefaultRowHeight,
   setCellContent,
   setCellStyle,
   setCellValue,
@@ -108,7 +109,7 @@ describe("SheetGrid automatic row height", () => {
         ];
     });
     try {
-      expect(height()).toBe(DEFAULT_ROW_HEIGHT);
+      expect(height()).toBe(getDefaultRowHeight(controller.activeSheet.value));
       expect(controller.commitCell({ address: source, input })).toBe(true);
       const read = vi.spyOn(controller.activeSheetEvaluator.value, "getComputedValue");
       await nextTick();
@@ -116,7 +117,7 @@ describe("SheetGrid automatic row height", () => {
       expect(read.mock.calls.some(([cell]) => cell.row === 599)).toBe(false);
       controller.undo();
       await nextTick();
-      expect(height()).toBe(DEFAULT_ROW_HEIGHT);
+      expect(height()).toBe(getDefaultRowHeight(controller.activeSheet.value));
     } finally {
       wrapper.unmount();
     }
@@ -179,7 +180,7 @@ describe("SheetGrid automatic row height", () => {
       }
     });
     try {
-      expect(height()).toBe(DEFAULT_ROW_HEIGHT);
+      expect(height()).toBe(getDefaultRowHeight(controller.activeSheet.value));
       const before = controller.workbookRevision.value;
       for (const row of [0, 1]) {
         expect(
@@ -217,7 +218,7 @@ describe("SheetGrid automatic row height", () => {
     try {
       const read = () => controller.activeSheetEvaluator.value.getComputedValue(address);
       expect(read()).toBe(1);
-      expect(height()).toBe(DEFAULT_ROW_HEIGHT);
+      expect(height()).toBe(getDefaultRowHeight(controller.activeSheet.value));
       random.mockReturnValue(0.9);
       expect(
         controller.executeCommand(
@@ -384,7 +385,7 @@ describe("SheetGrid automatic row height", () => {
       Object.defineProperty(up, "pointerId", { value: 11 });
       window.dispatchEvent(up);
       await nextTick();
-      expect(getRow0Height()).toBe(DEFAULT_ROW_HEIGHT);
+      expect(getRow0Height()).toBe(getDefaultRowHeight(ctrl.activeSheet.value));
     } finally {
       gridWrapper.unmount();
     }

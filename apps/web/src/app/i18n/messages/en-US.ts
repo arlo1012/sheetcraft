@@ -1219,6 +1219,10 @@ export const enUS = {
     splitTooltip: "Split the worksheet window into up to four panes",
     pageBreakPreview: "Page break preview",
     customViews: "Custom views",
+    gridPreset: "Grid preset",
+    gridPresetWps: "WPS (72×22)",
+    gridPresetExcel: "Excel (64×20)",
+    gridPresetComfortable: "Comfortable (96×24)",
     unavailable: "Unavailable",
   },
   pageLayout: {

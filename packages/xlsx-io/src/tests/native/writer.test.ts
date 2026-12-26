@@ -148,7 +148,7 @@ describe("first-party XLSX writer", () => {
       '<gradientFill type="path" left="0.2" right="0.8" top="0.3" bottom="0.7">',
     );
     expect(xml).toContain('<border diagonalUp="1" diagonalDown="1">');
-    expect(xml).toContain('vertical="center" wrapText="1" textRotation="132" readingOrder="2"');
+    expect(xml).toContain('wrapText="1" textRotation="132" readingOrder="2"');
     expect(xml).toContain('<protection locked="0" hidden="1"/>');
     expect(text(entries, "xl/worksheets/sheet1.xml")).toContain('<c r="B1" s="1"><v>2</v></c>');
   });
