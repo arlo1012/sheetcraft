@@ -19,15 +19,28 @@ import {
   assertWorkbookPictureSupport,
   UnsupportedPictureDocumentError,
 } from "../sheet-images/picture-document-support";
-import { UnsupportedPicturePaintError } from "../sheet-images/picture-paint-effects";
+import { UnsupportedPicturePaintError } from "../sheet-images/picture-paint-errors";
 import { computed, onScopeDispose, ref, watch, type ComputedRef, type Ref } from "vue";
 import { WorkbookDomainError } from "@sheetcraft/core/errors";
-import { deserializeWorkbook, serializeWorkbook } from "@sheetcraft/core/serialization";
+import {
+  deserializeWorkbook,
+  serializeWorkbook,
+  serializeWorkbookAsync,
+} from "@sheetcraft/core/serialization";
 import { createWorkbook, type Workbook } from "@sheetcraft/core/workbook";
 import { createBrowserIdFactory } from "../../shared/runtime/browser-id-factory";
 import type { ImageAssetStore } from "../image-assets/imageAssetStore";
 import { readStoredImageSource } from "../image-assets/readEncodedImageSource";
 import { collectWorkbookImageAssetIds } from "../image-assets/useImageAssetUrls";
+import {
+  canScheduleIdleCallback,
+  countWorkbookCells,
+  DEFAULT_IDLE_SAVE_TIMEOUT_MS,
+  DEFAULT_LARGE_WORKBOOK_CELL_THRESHOLD,
+  DEFAULT_LARGE_WORKBOOK_DEBOUNCE_MS,
+  DEFAULT_SERIALIZATION_YIELD_BUDGET_MS,
+  scheduleIdleCallback,
+} from "./asyncWorkbookSerialization";
 import type { LocalWorkbookDirectory } from "./localWorkbookDirectory";
 import type { inspectPendingWorkbookImages } from "./pendingWorkbookImageReport";
 import {
@@ -66,6 +79,14 @@ export type UseWorkbookPersistenceOptions = {
   getRevision: () => number;
   replaceWorkbook: (workbook: Workbook) => void;
   debounceMs?: number;
+  /** Minimum populated cell count before using longer debounce, idle scheduling, and async serialization. */
+  largeWorkbookCellThreshold?: number;
+  /** Debounce delay (ms) applied to background saves for large workbooks. */
+  largeWorkbookDebounceMs?: number;
+  /** Maximum idle wait timeout (ms) passed to requestIdleCallback for large workbooks. */
+  idleTimeoutMs?: number;
+  /** Time budget (ms) before yielding between sheets during async serialization. */
+  yieldBudgetMs?: number;
   /** Optional BroadcastChannel name for multi-tab conflict detection; pass null to disable. */
   channelName?: string | null;
 };
@@ -165,6 +186,12 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   const savedAt = ref<number>();
   const history = options.store.history;
   const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
+  const largeWorkbookCellThreshold =
+    options.largeWorkbookCellThreshold ?? DEFAULT_LARGE_WORKBOOK_CELL_THRESHOLD;
+  const largeWorkbookDebounceMs =
+    options.largeWorkbookDebounceMs ?? DEFAULT_LARGE_WORKBOOK_DEBOUNCE_MS;
+  const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_SAVE_TIMEOUT_MS;
+  const yieldBudgetMs = options.yieldBudgetMs ?? DEFAULT_SERIALIZATION_YIELD_BUDGET_MS;
   const status = computed<WorkbookPersistenceStatus>(() => {
     if (loading.value) return "loading";
     if (savingRevision.value !== undefined) return "saving";
@@ -184,7 +211,10 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   let localDocument: { workbook: Workbook; metadata: WorkbookLocalMetadata } | undefined;
   let saveRequest: SaveRequest | undefined;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let cancelIdleSave: (() => void) | undefined;
   let drainPromise: Promise<boolean> | undefined;
+  let backgroundPreparing: Promise<boolean> | undefined;
+  let backgroundGeneration = 0;
   let suppressRevisionWatch = false;
   let automaticSavingBlocked = false;
   let disposed = false;
@@ -238,6 +268,14 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       clearTimeout(saveTimer);
       saveTimer = undefined;
     }
+    if (cancelIdleSave !== undefined) {
+      cancelIdleSave();
+      cancelIdleSave = undefined;
+    }
+  }
+
+  function isLargeWorkbook(): boolean {
+    return countWorkbookCells(options.getWorkbook()) >= largeWorkbookCellThreshold;
   }
 
   function cancelQueuedSave(): void {
@@ -273,56 +311,159 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   }
 
   function scheduleSave(): void {
-    if (disposed || loading.value || automaticSavingBlocked || savingRevision.value !== undefined) {
+    if (
+      disposed ||
+      loading.value ||
+      automaticSavingBlocked ||
+      savingRevision.value !== undefined ||
+      backgroundPreparing !== undefined
+    ) {
       return;
     }
     clearSaveTimer();
+    const large = isLargeWorkbook();
+    const delay = large ? Math.max(debounceMs, largeWorkbookDebounceMs) : debounceMs;
     saveTimer = setTimeout(() => {
       saveTimer = undefined;
-      if (!dirty.value) {
+      if (!dirty.value || disposed || automaticSavingBlocked) {
         return;
       }
-      void drainSaveQueue();
-    }, debounceMs);
+      if (isLargeWorkbook() && canScheduleIdleCallback()) {
+        cancelIdleSave = scheduleIdleCallback(() => {
+          cancelIdleSave = undefined;
+          if (!dirty.value || disposed || automaticSavingBlocked) {
+            return;
+          }
+          void drainSaveQueue("background");
+        }, idleTimeoutMs);
+        return;
+      }
+      void drainSaveQueue("background");
+    }, delay);
   }
 
-  async function drainSaveQueue(): Promise<boolean> {
+  async function drainSaveQueue(mode: "immediate" | "background" = "immediate"): Promise<boolean> {
     if (savingRevision.value !== undefined && drainPromise) {
+      if (mode === "immediate") {
+        backgroundGeneration += 1;
+      }
       return drainPromise;
     }
+    if (mode === "background" && backgroundPreparing) {
+      return backgroundPreparing;
+    }
 
-    queueCurrentSnapshot();
-    const current = (async () => {
-      while (saveRequest && !automaticSavingBlocked) {
-        const request = saveRequest;
-        saveRequest = undefined;
-        savingRevision.value = request.revision;
-        try {
-          const receipt = request.localMetadata
-            ? await options.store.save(request.snapshot, expectedRevision, request.localMetadata)
-            : await options.store.save(request.snapshot, expectedRevision);
-          expectedRevision = receipt.revision;
-          notifyOtherTabsSaved(request.snapshot.id, receipt.revision);
-          // After disposal only the already captured final snapshot may follow this receipt.
-          if (disposed) continue;
-          savedAt.value = receipt.savedAt;
-          error.value = undefined;
-          automaticSavingBlocked = false;
-          dirty.value = options.getRevision() !== request.revision;
-          if (dirty.value) queueCurrentSnapshot();
-        } catch (cause) {
-          saveRequest = undefined;
-          if (!disposed) {
-            blockAutomaticSaving(toPersistenceError(cause, "unavailable"));
+    const useAsyncLargeSave = mode === "background" && isLargeWorkbook();
+    if (mode === "immediate") {
+      backgroundGeneration += 1;
+    }
+    const myGen = backgroundGeneration;
+
+    if (!useAsyncLargeSave) {
+      queueCurrentSnapshot();
+    }
+
+    let current: Promise<boolean> | undefined;
+    current = (async () => {
+      try {
+        while (!automaticSavingBlocked) {
+          if (useAsyncLargeSave && !saveRequest) {
+            if (disposed || !dirty.value || myGen !== backgroundGeneration) {
+              break;
+            }
+            const startRevision = options.getRevision();
+            const workbook = options.getWorkbook();
+            let snapshot: SaveRequest["snapshot"] | null;
+            try {
+              snapshot = await serializeWorkbookAsync(workbook, {
+                yieldBudgetMs,
+                shouldAbort: () =>
+                  disposed ||
+                  automaticSavingBlocked ||
+                  myGen !== backgroundGeneration ||
+                  options.getRevision() !== startRevision,
+              });
+            } catch (cause) {
+              if (!disposed && myGen === backgroundGeneration) {
+                blockAutomaticSaving(toPersistenceError(cause, "unavailable"));
+              }
+              return false;
+            }
+            if (disposed || automaticSavingBlocked || myGen !== backgroundGeneration) {
+              return drainPromise && drainPromise !== current ? drainPromise : false;
+            }
+            if (snapshot === null) {
+              continue;
+            }
+            saveRequest = {
+              revision: startRevision,
+              snapshot,
+              localMetadata: getLocalMetadata(workbook),
+            };
           }
-          return false;
-        } finally {
-          savingRevision.value = undefined;
+
+          if (!saveRequest) {
+            break;
+          }
+
+          while (saveRequest && !automaticSavingBlocked) {
+            const request = saveRequest;
+            saveRequest = undefined;
+            if (current !== undefined && backgroundPreparing === current) {
+              backgroundPreparing = undefined;
+            }
+            savingRevision.value = request.revision;
+            try {
+              const receipt = request.localMetadata
+                ? await options.store.save(
+                    request.snapshot,
+                    expectedRevision,
+                    request.localMetadata,
+                  )
+                : await options.store.save(request.snapshot, expectedRevision);
+              expectedRevision = receipt.revision;
+              notifyOtherTabsSaved(request.snapshot.id, receipt.revision);
+              // After disposal only the already captured final snapshot may follow this receipt.
+              if (disposed) continue;
+              savedAt.value = receipt.savedAt;
+              error.value = undefined;
+              automaticSavingBlocked = false;
+              dirty.value = options.getRevision() !== request.revision;
+              if (dirty.value) {
+                if (useAsyncLargeSave && myGen === backgroundGeneration && isLargeWorkbook()) {
+                  break;
+                }
+                queueCurrentSnapshot();
+              }
+            } catch (cause) {
+              saveRequest = undefined;
+              if (!disposed) {
+                blockAutomaticSaving(toPersistenceError(cause, "unavailable"));
+              }
+              return false;
+            } finally {
+              savingRevision.value = undefined;
+            }
+          }
+
+          if (!useAsyncLargeSave || myGen !== backgroundGeneration) {
+            break;
+          }
+          if (dirty.value && !disposed && !automaticSavingBlocked) {
+            backgroundPreparing = current;
+          }
+        }
+        return !disposed && !dirty.value && error.value === undefined;
+      } finally {
+        if (current !== undefined && backgroundPreparing === current) {
+          backgroundPreparing = undefined;
         }
       }
-      return !disposed && !dirty.value && error.value === undefined;
     })();
 
+    if (useAsyncLargeSave) {
+      backgroundPreparing = current;
+    }
     drainPromise = current;
     try {
       return await current;
@@ -332,7 +473,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   }
 
   async function waitForActiveSave(): Promise<void> {
-    if (drainPromise) {
+    while (drainPromise) {
       await drainPromise;
     }
   }
@@ -713,8 +854,9 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     }
     broadcastChannel = undefined;
     if (!loading.value && dirty.value && !automaticSavingBlocked) {
+      backgroundGeneration += 1;
       if (savingRevision.value !== undefined) queueCurrentSnapshot();
-      else void drainSaveQueue();
+      else void drainSaveQueue("immediate");
     }
     disposed = true;
   });

@@ -51,9 +51,31 @@ export default defineConfig({
               priority: 35,
             },
             {
+              // Split async-dialog-only heavy TDesign widgets out of the eager tdesign chunk
+              // without pulling shared TDesign internals out of the base tdesign chunk.
+              name: "tdesign-table",
+              test: /node_modules[\\/](?:tdesign-vue-next[\\/]es[\\/](?:table|pagination|skeleton)|sortablejs)[\\/]/,
+              priority: 34,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: "tdesign-date-picker",
+              test: /node_modules[\\/](?:tdesign-vue-next[\\/]es[\\/](?:date-picker|time-picker)|dayjs)[\\/]/,
+              priority: 34,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: "tdesign-secondary",
+              test: /node_modules[\\/]tdesign-vue-next[\\/]es[\\/](?:steps|statistic|collapse|slider)[\\/]/,
+              priority: 34,
+              includeDependenciesRecursively: false,
+            },
+            {
               // TDesign shares internal modules across components, including eager constants.
+              // Exclude es/_chunks and async-only widget trees so table/date-picker-only
+              // pre-bundled chunks stay lazy while eager components still pull their own _chunks.
               name: "tdesign",
-              test: /node_modules[\\/](?:lodash(?:-es)?|@popperjs|dayjs|clipboard|tdesign-icons-vue-next|@tdesign-vue-next|tdesign-vue-next|sortablejs)[\\/]/,
+              test: /node_modules[\\/](?:lodash(?:-es)?|@popperjs|clipboard|tdesign-icons-vue-next|@tdesign-vue-next|tdesign-vue-next[\\/]es[\\/](?!(?:_chunks|table|pagination|skeleton|date-picker|time-picker|steps|statistic|collapse|slider)[\\/]))/,
               priority: 32,
             },
             {
@@ -62,9 +84,15 @@ export default defineConfig({
               priority: 20,
             },
             {
+              name: "sheet-shape-definitions",
+              test: /packages[\\/]core[\\/]dist[\\/](?:shape-presets|text-warps)[\\/]definitions\.js$/,
+              priority: 19,
+              includeDependenciesRecursively: false,
+            },
+            {
               name: "sheet-core",
-              // Optional collaboration and script entrypoints follow their own consumers.
-              test: /packages[\\/]core[\\/]dist[\\/](?!(?:collaboration|automation)[\\/])/,
+              // Optional collaboration, automation, solver, icon and step-evaluator entrypoints follow their own consumers.
+              test: /packages[\\/]core[\\/]dist[\\/](?!(?:collaboration|automation)[\\/]|(?:planning-solver|sheet-icons)\.js$|formula[\\/]evaluate-step\.js$)/,
               priority: 18,
             },
             {

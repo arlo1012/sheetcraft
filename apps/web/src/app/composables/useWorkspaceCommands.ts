@@ -7,7 +7,7 @@ import {
   assertWorkbookPictureSupport,
   assertPictureCommandSupport,
 } from "../../modules/sheet-images/picture-document-support";
-import { UnsupportedPicturePaintError } from "../../modules/sheet-images/picture-paint-effects";
+import { UnsupportedPicturePaintError } from "../../modules/sheet-images/picture-paint-errors";
 import { ref, toRaw } from "vue";
 import { canEditCell } from "@sheetcraft/core";
 import {

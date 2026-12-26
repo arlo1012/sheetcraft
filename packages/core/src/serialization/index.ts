@@ -16,4 +16,6 @@ export {
   deserializeWorkbook,
   serializeSheet,
   serializeWorkbook,
+  serializeWorkbookAsync,
+  type SerializeWorkbookAsyncOptions,
 } from "./workbook.js";

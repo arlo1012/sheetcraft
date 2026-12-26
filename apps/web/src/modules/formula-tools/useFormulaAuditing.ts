@@ -19,8 +19,7 @@ import {
 import { useAppI18n } from "../../shared/i18n";
 import { resolveRangeReference } from "../../shared/range-reference/formatRangeReference";
 import type { FormulaAuditingMessageKey } from "./formula-tools-messages";
-import { formulaAuditingEnUS } from "./formula-tools-messages.en-US";
-import { formulaAuditingZhCN } from "./formula-tools-messages.zh-CN";
+import { formulaAuditingEnUS, formulaAuditingZhCN } from "./formula-auditing-messages";
 
 export type FormulaAuditDirection = "precedents" | "dependents";
 

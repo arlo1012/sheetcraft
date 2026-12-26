@@ -23,15 +23,9 @@ import {
 import { planPictureDetailedPaint } from "../../shared/images/picture-detailed-render";
 import type { Rect } from "@sheetcraft/sheet-engine/geometry";
 import { resolvePictureThemeEffects, type DrawingThemeEffects } from "./drawing-theme-effects";
+import { UnsupportedPicturePaintError } from "./picture-paint-errors";
 
-/** A known appearance/layout mismatch that live actions can report explicitly. */
-export class UnsupportedPicturePaintError extends Error {
-  readonly code = "unsupported-picture-reflection";
-  constructor() {
-    super("Framed picture reflection is not supported by this prepared painter.");
-    this.name = "UnsupportedPicturePaintError";
-  }
-}
+export { UnsupportedPicturePaintError };
 
 /** Reject unsupported content before commands, save, cache access or source preparation. */
 export function assertPicturePaintSupport(

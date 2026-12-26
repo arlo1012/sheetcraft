@@ -138,8 +138,37 @@ export function deserializeSheet(value: unknown): Sheet {
   return parseSheetSnapshot(value, "$");
 }
 
-export function serializeWorkbook(workbook: Workbook): WorkbookSnapshot {
-  const sheets = getWorkbookSheets(workbook).map(serializeSheet);
+export type SerializeWorkbookAsyncOptions = {
+  /** Time budget in ms before yielding between sheets (default 8). */
+  yieldBudgetMs?: number;
+  /** Optional callback returning true to abort serialization early when a newer edit supersedes it. */
+  shouldAbort?: () => boolean;
+  /** Optional custom yield function (defaults to `setTimeout(0)`). */
+  yieldToMain?: () => Promise<void>;
+};
+
+const DEFAULT_SERIALIZATION_YIELD_BUDGET_MS = 8;
+
+function defaultYieldToMain(): Promise<void> {
+  const host = globalThis as unknown as {
+    setTimeout?: (callback: () => void, ms: number) => unknown;
+  };
+  if (typeof host.setTimeout === "function") {
+    return new Promise<void>((resolve) => {
+      host.setTimeout!(resolve, 0);
+    });
+  }
+  return Promise.resolve();
+}
+
+function getMonotonicNow(): number {
+  const host = globalThis as unknown as {
+    performance?: { now?: () => number };
+  };
+  return typeof host.performance?.now === "function" ? host.performance.now() : Date.now();
+}
+
+function buildWorkbookSnapshot(workbook: Workbook, sheets: SheetSnapshot[]): WorkbookSnapshot {
   return {
     version: CURRENT_SNAPSHOT_VERSION,
     ...(workbook.structureProtected ? { structureProtected: true } : {}),
@@ -170,6 +199,47 @@ export function serializeWorkbook(workbook: Workbook): WorkbookSnapshot {
     watermarkPresets: cloneWatermarkPresets(workbook.watermarkPresets),
     ...(workbook.persons?.length ? { persons: cloneWorkbookPersons(workbook.persons) } : {}),
   };
+}
+
+export function serializeWorkbook(workbook: Workbook): WorkbookSnapshot {
+  const sheets = getWorkbookSheets(workbook).map(serializeSheet);
+  return buildWorkbookSnapshot(workbook, sheets);
+}
+
+/**
+ * Cooperatively serializes a workbook sheet-by-sheet, yielding back to the event
+ * loop once `yieldBudgetMs` elapses so large workbooks do not block input frames.
+ * Returns `null` if `shouldAbort` reports that a newer edit superseded this snapshot.
+ */
+export async function serializeWorkbookAsync(
+  workbook: Workbook,
+  options?: SerializeWorkbookAsyncOptions,
+): Promise<WorkbookSnapshot | null> {
+  const shouldAbort = options?.shouldAbort;
+  if (shouldAbort?.()) {
+    return null;
+  }
+  const yieldBudgetMs = options?.yieldBudgetMs ?? DEFAULT_SERIALIZATION_YIELD_BUDGET_MS;
+  const yieldToMain = options?.yieldToMain ?? defaultYieldToMain;
+  const sourceSheets = getWorkbookSheets(workbook);
+  const sheets: SheetSnapshot[] = [];
+  let sliceStart = getMonotonicNow();
+
+  for (let index = 0; index < sourceSheets.length; index += 1) {
+    if (index > 0 && getMonotonicNow() - sliceStart >= yieldBudgetMs) {
+      await yieldToMain();
+      if (shouldAbort?.()) {
+        return null;
+      }
+      sliceStart = getMonotonicNow();
+    }
+    sheets.push(serializeSheet(sourceSheets[index]!));
+  }
+
+  if (shouldAbort?.()) {
+    return null;
+  }
+  return buildWorkbookSnapshot(workbook, sheets);
 }
 
 export function deserializeWorkbook(value: unknown): Workbook {

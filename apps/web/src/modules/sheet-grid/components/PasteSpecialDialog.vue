@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import {
-  Alert as TAlert,
-  Button as TButton,
-  Checkbox as TCheckbox,
-  Dialog as TDialog,
-  Radio as TRadio,
-  RadioGroup as TRadioGroup,
-} from "tdesign-vue-next";
+import { Alert as TAlert } from "tdesign-vue-next/es/alert";
+import { Button as TButton } from "tdesign-vue-next/es/button";
+import { Checkbox as TCheckbox } from "tdesign-vue-next/es/checkbox";
+import { Dialog as TDialog } from "tdesign-vue-next/es/dialog";
+import { Radio as TRadio, RadioGroup as TRadioGroup } from "tdesign-vue-next/es/radio";
 import type {
   GridPasteSpecialOptions,
   PasteSpecialOperation,
