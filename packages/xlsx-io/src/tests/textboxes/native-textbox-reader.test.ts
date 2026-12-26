@@ -169,8 +169,32 @@ test("shade50 materializes linear light to WPS-observed RGB188", () => {
 });
 
 describe("closed textbox format boundary", () => {
+  test("ordinary shape (txBox=0) with preset geometry is read as a native shape", () => {
+    const result = inspect(
+      fixture().replace('txBox="1"', 'txBox="0"').replace('prst="rect"', 'prst="ellipse"'),
+    );
+    expect(result.drawing.kind).toBe("shape");
+    expect(result.drawing.shape).toBe("ellipse");
+    expect(result.drawing.shapeGeometry).toEqual({ preset: "ellipse" });
+  });
+  test("ordinary shape (txBox=0) with unknown preset rejects at prstGeom.prst", () => {
+    let caught: unknown;
+    try {
+      inspect(
+        fixture().replace('txBox="1"', 'txBox="0"').replace('prst="rect"', 'prst="notARealPreset"'),
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({
+      report: {
+        issues: [
+          { code: "drawing-or-media", severity: "block", locations: [`${path}.prstGeom.prst`] },
+        ],
+      },
+    });
+  });
   test.each([
-    ["ordinary shape", 'txBox="1"', 'txBox="0"', "cNvSpPr.txBox"],
     ["nonrect geometry", 'prst="rect"', 'prst="ellipse"', "prstGeom.prst"],
     ["field", run("test"), '<a:fld id="1"><a:t>test</a:t></a:fld>', "txBody.p[0].fld"],
     ["break", run("test"), `${run("a")}<a:br/>${run("b")}`, "txBody.p[0].br"],

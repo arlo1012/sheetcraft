@@ -3,7 +3,7 @@ import { createWorkbook, getActiveSheet } from "@sheetcraft/core/workbook";
 import { normalizeSheetDrawing } from "@sheetcraft/core/sheet-drawings";
 import { serializeWorkbook } from "@sheetcraft/core/serialization";
 import { encodeXlsx } from "../../index.js";
-test("canonical shape placement explicitly blocks XLSX before resources and leaves internal state untouched", async () => {
+test("unsupported canonical shape features explicitly block XLSX before resources and leave internal state untouched", async () => {
   const workbook = createWorkbook({ id: "w", sheetId: "s", sheetName: "Synthetic" });
   getActiveSheet(workbook).drawings = [
     normalizeSheetDrawing({
@@ -12,6 +12,11 @@ test("canonical shape placement explicitly blocks XLSX before resources and leav
       name: "Shape",
       text: "",
       shape: "rectangle",
+      shapePath: {
+        tool: "freeform",
+        viewBox: { width: 240, height: 120 },
+        commands: [["M", 0, 0], ["L", 240, 0], ["L", 120, 120], ["Z"]],
+      },
       fill: "transparent",
       stroke: "#000000",
       strokeWidth: 1,
@@ -37,7 +42,7 @@ test("canonical shape placement explicitly blocks XLSX before resources and leav
         {
           code: "feature-omitted",
           severity: "block",
-          locations: ['Synthetic.drawings["shape"].shapeFrame'],
+          locations: ['Synthetic.drawings["shape"].shapePath'],
         },
       ],
     },

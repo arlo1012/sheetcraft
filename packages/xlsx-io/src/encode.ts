@@ -78,6 +78,7 @@ import { CompatibilityReportBuilder } from "./report.js";
 import { qualifyXlsxStructuredReferences } from "./structured-reference-export.js";
 import { writeStyle } from "./style-mapper.js";
 import { assertSupportedXlsxTableTotals } from "./table-totals.js";
+import { assertSupportedNativeShape } from "./shape-capabilities.js";
 import { assertSupportedNativeTextBox } from "./textbox-capabilities.js";
 import {
   buildThreadedCommentFallbackText,
@@ -380,6 +381,29 @@ export async function encodeWithNativeXlsx(
     for (const drawing of sheet.drawings ?? []) {
       if (drawing.kind === "textBox" && hasShapeObjectFrame(drawing)) {
         assertSupportedNativeTextBox(
+          drawing,
+          sheet,
+          `${sheet.name}.drawings[${JSON.stringify(drawing.id)}]`,
+        );
+        const anchor = drawing.shapeFrame.anchor;
+        if (
+          anchor.mode === "fixed" &&
+          anchor.exportEncoding &&
+          !canReuseFixedDrawingExportEncoding(
+            anchor.exportEncoding,
+            { x: anchor.x, y: anchor.y, ...anchor.size },
+            createPictureSheetMetrics(sheet),
+          )
+        )
+          report.add(
+            "dimension-approximated",
+            "warning",
+            `${sheet.name}.drawings[${JSON.stringify(drawing.id)}].shapeFrame.anchor.exportEncoding`,
+          );
+        continue;
+      }
+      if (drawing.kind === "shape" && hasShapeObjectFrame(drawing)) {
+        assertSupportedNativeShape(
           drawing,
           sheet,
           `${sheet.name}.drawings[${JSON.stringify(drawing.id)}]`,

@@ -1,3 +1,4 @@
+import { writeXlsxShapes } from "./native-shapes.js";
 import { writeXlsxTextBoxes } from "./native-textboxes.js";
 import { reportOmittedXlsxDrawings } from "./drawing-omissions.js";
 import { reorderNativeDrawingAnchors } from "./drawing-parts.js";
@@ -264,6 +265,7 @@ export function finalizeXlsxExport(
     writeXlsxPivotCharts(entries, workbook, nativePivots, filename, report);
     writeXlsxColumnCharts(entries, workbook, report);
     writeXlsxTextBoxes(entries, workbook, { freshExport: true, report });
+    writeXlsxShapes(entries, workbook, { freshExport: true, report });
     reportOmittedXlsxDrawings(workbook, report);
     reorderNativeDrawingAnchors(entries, workbook);
   }

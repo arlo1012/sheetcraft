@@ -19,7 +19,10 @@ const pt = (value: number) => Math.round(value * 12700);
 function solid(color: string): string {
   return `<a:solidFill><a:srgbClr val="${color.slice(1).toUpperCase()}"/></a:solidFill>`;
 }
-function fill(choice: ShapeChoice<ShapePaint> | undefined, fallback: string): string {
+export function shapeFillXml(
+  choice: ShapeChoice<ShapePaint> | undefined,
+  fallback: string,
+): string {
   if (choice?.kind === "none" || (!choice && fallback === "transparent")) return "<a:noFill/>";
   if (!choice) return solid(fallback);
   const paint = choice.value;
@@ -27,7 +30,10 @@ function fill(choice: ShapeChoice<ShapePaint> | undefined, fallback: string): st
     throw new Error("Unsupported text box fill.");
   return solid(paint.color.rgb);
 }
-function line(d: SheetFramedGraphicDrawing): string {
+export function shapeLineXml(
+  d: SheetFramedGraphicDrawing,
+  options?: { dash?: string; endsXml?: string },
+): string {
   const choice = d.shapeStyle?.line;
   if (choice?.kind === "none" || (!choice && (d.stroke === "transparent" || d.strokeWidth === 0)))
     return "<a:ln><a:noFill/></a:ln>";
@@ -39,7 +45,9 @@ function line(d: SheetFramedGraphicDrawing): string {
       : l?.join === "bevel"
         ? "<a:bevel/>"
         : "<a:round/>";
-  return `<a:ln w="${l ? pt(l.widthPt) : px(d.strokeWidth)}" cap="${cap}" cmpd="sng" algn="ctr">${l ? fill({ kind: "value", value: l.paint }, d.stroke) : solid(d.stroke)}<a:prstDash val="solid"/>${join}</a:ln>`;
+  const dash = options?.dash ?? "solid";
+  const ends = options?.endsXml ?? "";
+  return `<a:ln w="${l ? pt(l.widthPt) : px(d.strokeWidth)}" cap="${cap}" cmpd="sng" algn="ctr">${l ? shapeFillXml({ kind: "value", value: l.paint }, d.stroke) : solid(d.stroke)}<a:prstDash val="${dash}"/>${join}${ends}</a:ln>`;
 }
 function typography(format: ShapeTextCharacterFormat): string {
   return `sz="${Math.round(format.fontSize! * 75)}" b="${Number(format.bold)}" i="${Number(format.italic)}"`;
@@ -50,7 +58,10 @@ function fontBody(format: ShapeTextCharacterFormat, profile?: TextBoxExportProfi
   const face = xml(format.fontFamily!);
   return `${profile ? "" : "<a:ln><a:noFill/></a:ln>"}${solid(format.color!)}<a:effectLst/><a:latin typeface="${face}"/><a:ea typeface="${face}"/><a:cs typeface="${face}"/>`;
 }
-function textBody(d: SheetFramedGraphicDrawing, profile?: TextBoxExportProfile): string {
+export function writeShapeTextBody(
+  d: SheetFramedGraphicDrawing,
+  profile?: TextBoxExportProfile,
+): string {
   const text = d.shapeText!,
     layout = text.layout,
     m = layout.marginsPt;
@@ -104,27 +115,23 @@ function textBody(d: SheetFramedGraphicDrawing, profile?: TextBoxExportProfile):
 function marker(tag: "from" | "to", p: PictureCellPoint): string {
   return `<xdr:${tag}><xdr:col>${p.column.index}</xdr:col><xdr:colOff>${px(p.column.offset)}</xdr:colOff><xdr:row>${p.row.index}</xdr:row><xdr:rowOff>${px(p.row.offset)}</xdr:rowOff></xdr:${tag}>`;
 }
-/** A complete anchor only. Its caller owns drawing parts, namespaces, relations and object IDs. */
-export function nativeTextBoxAnchorXml(
+export function shapeAnchorEnvelope(
   drawing: SheetFramedGraphicDrawing,
   sheet: Sheet,
-  objectId: number,
-  profile?: TextBoxExportProfile,
-): string {
-  assertSupportedNativeTextBox(
-    drawing,
-    sheet,
-    `${sheet.name}.drawings[${JSON.stringify(drawing.id)}]`,
-  );
-  if (!Number.isSafeInteger(objectId) || objectId < 1)
-    throw new RangeError("Invalid native drawing object ID.");
-  const { rect } = resolveShapeFrame(drawing.shapeFrame, createPictureSheetMetrics(sheet), 0);
-  const a = drawing.shapeFrame.anchor,
-    ext = `<xdr:ext cx="${px(rect.width)}" cy="${px(rect.height)}"/>`;
+): {
+  tag: "twoCellAnchor" | "oneCellAnchor" | "absoluteAnchor";
+  attrs: string;
+  position: string;
+  rect: { x: number; y: number; width: number; height: number };
+} {
+  const metrics = createPictureSheetMetrics(sheet);
+  const { rect } = resolveShapeFrame(drawing.shapeFrame, metrics, 0);
+  const a = drawing.shapeFrame.anchor;
+  const ext = `<xdr:ext cx="${px(rect.width)}" cy="${px(rect.height)}"/>`;
   const encoding =
     a.mode === "fixed" &&
     drawing.rotation === 0 &&
-    canReuseFixedDrawingExportEncoding(a.exportEncoding, rect, createPictureSheetMetrics(sheet))
+    canReuseFixedDrawingExportEncoding(a.exportEncoding, rect, metrics)
       ? a.exportEncoding
       : undefined;
   const tag = encoding
@@ -141,5 +148,22 @@ export function nativeTextBoxAnchorXml(
       : a.mode === "move-only"
         ? `${marker("from", a.origin)}${ext}`
         : `${marker("from", a.start)}${marker("to", a.end)}`;
-  return `<xdr:${tag}${encoding ? ' editAs="absolute"' : ""}>${position}<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="${objectId}" name="${xml(drawing.name)}"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${px(rect.x)}" y="${px(rect.y)}"/><a:ext cx="${px(rect.width)}" cy="${px(rect.height)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill(drawing.shapeStyle?.fill, drawing.fill)}${line(drawing)}<a:effectLst/></xdr:spPr>${textBody(drawing, profile)}</xdr:sp><xdr:clientData/></xdr:${tag}>`;
+  return { tag, attrs: encoding ? ' editAs="absolute"' : "", position, rect };
+}
+/** A complete anchor only. Its caller owns drawing parts, namespaces, relations and object IDs. */
+export function nativeTextBoxAnchorXml(
+  drawing: SheetFramedGraphicDrawing,
+  sheet: Sheet,
+  objectId: number,
+  profile?: TextBoxExportProfile,
+): string {
+  assertSupportedNativeTextBox(
+    drawing,
+    sheet,
+    `${sheet.name}.drawings[${JSON.stringify(drawing.id)}]`,
+  );
+  if (!Number.isSafeInteger(objectId) || objectId < 1)
+    throw new RangeError("Invalid native drawing object ID.");
+  const { tag, attrs, position, rect } = shapeAnchorEnvelope(drawing, sheet);
+  return `<xdr:${tag}${attrs}>${position}<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="${objectId}" name="${xml(drawing.name)}"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${px(rect.x)}" y="${px(rect.y)}"/><a:ext cx="${px(rect.width)}" cy="${px(rect.height)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${shapeFillXml(drawing.shapeStyle?.fill, drawing.fill)}${shapeLineXml(drawing)}<a:effectLst/></xdr:spPr>${writeShapeTextBody(drawing, profile)}</xdr:sp><xdr:clientData/></xdr:${tag}>`;
 }

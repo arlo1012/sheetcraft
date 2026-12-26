@@ -16,7 +16,24 @@ import type {
   ShapeTextCharacterFormat,
   ShapeTextCharacterRun,
 } from "@sheetcraft/core/shape-text-character-runs";
+import {
+  isShapeLinePreset,
+  type ShapeLineEnd,
+  type ShapeLineEnds,
+} from "@sheetcraft/core/shape-line-ends";
+import {
+  isShapePresetName,
+  normalizeShapePresetParameters,
+  type ShapePresetName,
+  type ShapePresetParameters,
+} from "@sheetcraft/core/shape-presets";
 import type { ShapeChoice, ShapePaint, ShapeLine } from "@sheetcraft/core/shape-style";
+import {
+  OOXML_TO_LINE_END_DIM,
+  OOXML_TO_LINE_END_KIND,
+  OOXML_TO_SHAPE_DASH,
+  ooxmlPresetToLegacyShape,
+} from "./shape-capabilities.js";
 import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS, type Workbook } from "@sheetcraft/core/workbook";
 import { EMU_PER_PIXEL } from "./drawing-geometry.js";
 import type { PictureAnchorKind } from "./picture-reader.js";
@@ -112,15 +129,37 @@ function paint(
     },
   };
 }
+function readLineEnd(node: XmlNode | undefined, path: string): ShapeLineEnd | undefined {
+  if (!node) return undefined;
+  only(node, [], ["type", "w", "len"], path);
+  const rawType = attr(node, "type", "none");
+  if (rawType === "none") return undefined;
+  const kind = OOXML_TO_LINE_END_KIND[rawType];
+  if (!kind) reject(`${path}.type`);
+  const rawW = node["@_w"] !== undefined ? attr(node, "w") : undefined;
+  const rawLen = node["@_len"] !== undefined ? attr(node, "len") : undefined;
+  const width = rawW !== undefined ? OOXML_TO_LINE_END_DIM[rawW] : undefined;
+  const length = rawLen !== undefined ? OOXML_TO_LINE_END_DIM[rawLen] : undefined;
+  if (rawW !== undefined && !width) reject(`${path}.w`);
+  if (rawLen !== undefined && !length) reject(`${path}.len`);
+  return {
+    kind,
+    ...(width && width !== "medium" ? { width } : {}),
+    ...(length && length !== "medium" ? { length } : {}),
+  };
+}
 function line(
   node: XmlNode,
   path: string,
   theme: NativeTextBoxTheme | undefined,
   materialized: string[],
-): ShapeChoice<ShapeLine> {
+  allowShapeExtensions = false,
+): { choice: ShapeChoice<ShapeLine>; lineEnds?: ShapeLineEnds } {
   only(
     node,
-    ["solidFill", "noFill", "prstDash", "round", "bevel", "miter"],
+    allowShapeExtensions
+      ? ["solidFill", "noFill", "prstDash", "round", "bevel", "miter", "headEnd", "tailEnd"]
+      : ["solidFill", "noFill", "prstDash", "round", "bevel", "miter"],
     ["w", "cmpd", "cap", "algn"],
     path,
   );
@@ -130,9 +169,17 @@ function line(
   enumValue(attr(node, "cmpd", "sng"), ["sng"], `${path}.cmpd`);
   const cap = enumValue(attr(node, "cap", "flat"), ["flat", "rnd", "sq"], `${path}.cap`);
   const dash = element(node, "prstDash", path, true);
+  let dashId: ShapeLine["dash"] = "solid";
   if (dash) {
     only(dash, [], ["val"], `${path}.prstDash`);
-    if (attr(dash, "val") !== "solid") reject(`${path}.prstDash.val`);
+    const rawDash = attr(dash, "val");
+    if (!allowShapeExtensions) {
+      if (rawDash !== "solid") reject(`${path}.prstDash.val`);
+    } else {
+      const mapped = OOXML_TO_SHAPE_DASH[rawDash];
+      if (!mapped) reject(`${path}.prstDash.val`);
+      dashId = mapped;
+    }
   }
   const joins = ["round", "bevel", "miter"].filter((key) => node[key] !== undefined);
   if (joins.length > 1) reject(`${path}.join`);
@@ -143,18 +190,29 @@ function line(
     join === "miter"
       ? integer(attr(joinNode!, "lim", "800000"), 100000000, `${path}.miter.lim`, 1) / 100000
       : 8;
-  if (p.kind === "none") return NONE;
+  const begin = allowShapeExtensions
+    ? readLineEnd(element(node, "headEnd", path, true), `${path}.headEnd`)
+    : undefined;
+  const end = allowShapeExtensions
+    ? readLineEnd(element(node, "tailEnd", path, true), `${path}.tailEnd`)
+    : undefined;
+  const lineEnds =
+    begin || end ? { ...(begin ? { begin } : {}), ...(end ? { end } : {}) } : undefined;
+  if (p.kind === "none") return { choice: NONE, ...(lineEnds ? { lineEnds } : {}) };
   return {
-    kind: "value",
-    value: {
-      paint: p.value,
-      widthPt,
-      compound: "single",
-      dash: "solid",
-      cap: cap === "flat" ? "butt" : cap === "rnd" ? "round" : "square",
-      join,
-      miterLimit,
+    choice: {
+      kind: "value",
+      value: {
+        paint: p.value,
+        widthPt,
+        compound: "single",
+        dash: dashId,
+        cap: cap === "flat" ? "butt" : cap === "rnd" ? "round" : "square",
+        join,
+        miterLimit,
+      },
     },
+    ...(lineEnds ? { lineEnds } : {}),
   };
 }
 function validateFontDescriptor(node: XmlNode, path: string, materialized: string[]) {
@@ -499,8 +557,7 @@ export function inspectNativeTextBox(
   const objectId = integer(attr(props, "id"), Number.MAX_SAFE_INTEGER, `${location}.cNvPr.id`, 1);
   const nonvisual = element(nv, "cNvSpPr", location)!;
   only(nonvisual, ["spLocks"], ["txBox"], `${location}.cNvSpPr`);
-  if (!boolean(nonvisual, "txBox", false, `${location}.cNvSpPr`))
-    reject(`${location}.cNvSpPr.txBox`);
+  const isTextBox = boolean(nonvisual, "txBox", false, `${location}.cNvSpPr`);
   const locks = element(nonvisual, "spLocks", location, true) ?? {};
   only(locks, [], ["noChangeAspect"], `${location}.spLocks`);
   const lockAspectRatio = boolean(locks, "noChangeAspect", false, `${location}.spLocks`);
@@ -515,18 +572,59 @@ export function inspectNativeTextBox(
   if (effects) only(effects, [], [], `${location}.spPr.effectLst`);
   const geometry = element(body, "prstGeom", location)!;
   only(geometry, ["avLst"], ["prst"], `${location}.prstGeom`);
-  if (attr(geometry, "prst") !== "rect") reject(`${location}.prstGeom.prst`);
-  only(element(geometry, "avLst", location)!, [], [], `${location}.prstGeom.avLst`);
+  const rawPreset = attr(geometry, "prst");
+  let shapeGeometry: ShapePresetParameters | undefined;
+  let presetName: ShapePresetName = "rect";
+  if (isTextBox) {
+    if (rawPreset !== "rect") reject(`${location}.prstGeom.prst`);
+    only(element(geometry, "avLst", location)!, [], [], `${location}.prstGeom.avLst`);
+  } else {
+    if (!isShapePresetName(rawPreset)) reject(`${location}.prstGeom.prst`);
+    presetName = rawPreset;
+    const avLst = element(geometry, "avLst", location)!;
+    only(avLst, ["gd"], [], `${location}.prstGeom.avLst`);
+    const adjustments: Record<string, number> = {};
+    for (const [gdIndex, rawGd] of values(avLst.gd).entries()) {
+      const gdPath = `${location}.prstGeom.avLst.gd[${gdIndex}]`;
+      const gd = nodeOf(rawGd, gdPath);
+      only(gd, [], ["name", "fmla"], gdPath);
+      const gdName = attr(gd, "name");
+      const fmlaMatch = /^val\s+(-?\d+)$/.exec(attr(gd, "fmla"));
+      if (!gdName || !fmlaMatch) reject(`${gdPath}.fmla`);
+      const value = Number(fmlaMatch[1]);
+      if (!Number.isSafeInteger(value)) reject(`${gdPath}.fmla`);
+      adjustments[gdName] = value;
+    }
+    try {
+      shapeGeometry = normalizeShapePresetParameters({
+        preset: presetName,
+        ...(Object.keys(adjustments).length ? { adjustments } : {}),
+      });
+    } catch {
+      reject(`${location}.prstGeom.avLst`);
+    }
+  }
   const xfrm = element(body, "xfrm", location, true);
   let transform: NativeTextBox["transform"];
+  let rotation = 0;
+  let flipH = false;
+  let flipV = false;
   if (xfrm) {
     only(xfrm, ["off", "ext"], ["rot", "flipH", "flipV"], `${location}.xfrm`);
-    if (
-      attr(xfrm, "rot", "0") !== "0" ||
-      boolean(xfrm, "flipH", false, location) ||
-      boolean(xfrm, "flipV", false, location)
-    )
-      reject(`${location}.xfrm.transform`);
+    if (isTextBox) {
+      if (
+        attr(xfrm, "rot", "0") !== "0" ||
+        boolean(xfrm, "flipH", false, location) ||
+        boolean(xfrm, "flipV", false, location)
+      )
+        reject(`${location}.xfrm.transform`);
+    } else {
+      const rawRot = attr(xfrm, "rot", "0");
+      const rotVal = integer(rawRot, 21600000, `${location}.xfrm.rot`);
+      rotation = (rotVal % 21600000) / 60000;
+      flipH = boolean(xfrm, "flipH", false, location);
+      flipV = boolean(xfrm, "flipV", false, location);
+    }
     transform = {
       ...position(element(xfrm, "off", location)!, `${location}.xfrm.off`),
       ...extent(element(xfrm, "ext", location)!, `${location}.xfrm.ext`),
@@ -534,7 +632,14 @@ export function inspectNativeTextBox(
   }
   const materialized: string[] = [];
   const fill = paint(body, `${location}.spPr`, theme, materialized);
-  const stroke = line(element(body, "ln", location)!, `${location}.spPr.ln`, theme, materialized);
+  const { choice: stroke, lineEnds } = line(
+    element(body, "ln", location)!,
+    `${location}.spPr.ln`,
+    theme,
+    materialized,
+    !isTextBox,
+  );
+  if (lineEnds && !isShapeLinePreset(presetName)) reject(`${location}.spPr.ln.headEnd`);
   let base: ShapeTextCharacterFormat = {
     bold: false,
     italic: false,
@@ -565,13 +670,10 @@ export function inspectNativeTextBox(
     };
     materialized.push(`${location}.style.fontRef.themeMaterialization`);
   }
-  const text = readBody(
-    element(sp, "txBody", location)!,
-    `${location}.txBody`,
-    base,
-    theme,
-    materialized,
-  );
+  const txBodyNode = element(sp, "txBody", location, !isTextBox);
+  const text = txBodyNode
+    ? readBody(txBodyNode, `${location}.txBody`, base, theme, materialized)
+    : undefined;
   const anchor: ShapeFrameAnchor =
     kind === "absoluteAnchor"
       ? {
@@ -608,18 +710,22 @@ export function inspectNativeTextBox(
     location,
     themeMaterializations: [...new Set(materialized)],
     drawing: {
-      kind: "textBox",
+      kind: isTextBox ? "textBox" : "shape",
       name: attr(props, "name"),
-      text: text.text,
-      shape: "rectangle",
+      text: text?.text ?? "",
+      shape: isTextBox ? "rectangle" : ooxmlPresetToLegacyShape(presetName),
+      ...(shapeGeometry ? { shapeGeometry } : {}),
+      ...(lineEnds ? { shapeLineEnds: lineEnds } : {}),
+      ...(flipH ? { shapeFlipX: true as const } : {}),
+      ...(flipV ? { shapeFlipY: true as const } : {}),
       fill: fillRgb,
       stroke: lineRgb,
       strokeWidth: stroke.kind === "value" ? (stroke.value.widthPt * 4) / 3 : 0,
-      color: text.font.color!,
-      fontSize: text.font.fontSize!,
-      bold: text.font.bold ?? false,
-      italic: text.font.italic ?? false,
-      rotation: 0,
+      color: text?.font.color ?? "#000000",
+      fontSize: text?.font.fontSize ?? 12,
+      bold: text?.font.bold ?? false,
+      italic: text?.font.italic ?? false,
+      rotation,
       ...(boolean(props, "hidden", false, location) ? { hidden: true } : {}),
       shapeProperties: {
         ...(lockAspectRatio ? { lockAspectRatio: true } : {}),
@@ -629,7 +735,7 @@ export function inspectNativeTextBox(
         ...(attr(props, "descr") ? { altDescription: attr(props, "descr") } : {}),
       },
       shapeStyle: { fill, line: stroke, ...NO_EFFECTS },
-      shapeText: text.shapeText,
+      ...(text ? { shapeText: text.shapeText } : {}),
     },
   };
 }
@@ -712,7 +818,8 @@ export function readXlsxTextBoxes(
         };
       const rect = resolveShapeAnchorRect(anchor, metrics);
       if (rect.width < 1 || rect.height < 1) reject(`${source.location}.anchor`);
-      let id = `xlsx-textbox-${source.sheetIndex + 1}-${source.objectId}`;
+      const prefix = source.drawing.kind === "shape" ? "xlsx-shape" : "xlsx-textbox";
+      let id = `${prefix}-${source.sheetIndex + 1}-${source.objectId}`;
       while (
         sheet.drawings?.some((drawing) => drawing.id === id) ||
         pending.some((p) => p.sheetIndex === source.sheetIndex && p.drawing.id === id)

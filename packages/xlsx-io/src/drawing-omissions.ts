@@ -1,6 +1,7 @@
 import { hasShapeObjectFrame } from "@sheetcraft/core/sheet-drawings";
 import type { Workbook } from "@sheetcraft/core/workbook";
 import type { CompatibilityReportBuilder } from "./report.js";
+import { getNativeShapeUnsupportedPath } from "./shape-capabilities.js";
 import { getNativeTextBoxUnsupportedPath } from "./textbox-capabilities.js";
 
 /** Reports every drawing kind that is not exported as a native chart or supported text box. */
@@ -15,6 +16,12 @@ export function reportOmittedXlsxDrawings(
         drawing.kind === "textBox" &&
         hasShapeObjectFrame(drawing) &&
         getNativeTextBoxUnsupportedPath(drawing, sheet) === undefined
+      )
+        continue;
+      if (
+        drawing.kind === "shape" &&
+        hasShapeObjectFrame(drawing) &&
+        getNativeShapeUnsupportedPath(drawing, sheet) === undefined
       )
         continue;
       report?.add(
