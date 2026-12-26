@@ -604,8 +604,7 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
           createApplyCellStyleCommand(sheetId, range, styleToReplacePatch(sampleStyles[0])),
         );
       }
-      const command =
-        commands.length === 1 ? commands[0]! : createBatchCommandsCommand(commands);
+      const command = commands.length === 1 ? commands[0]! : createBatchCommandsCommand(commands);
       options.execute(command, "format.cells");
       if (!options.formatPainterSticky?.value) {
         formatPainterSource.value = undefined;

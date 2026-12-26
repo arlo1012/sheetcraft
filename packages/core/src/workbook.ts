@@ -994,10 +994,7 @@ export function getDefaultSheetStyle(sheet: Sheet): Readonly<CellStyle> | undefi
   return sheet.defaultStyle;
 }
 
-export function setDefaultSheetStyle(
-  sheet: Sheet,
-  style: CellStyle | null | undefined,
-): boolean {
+export function setDefaultSheetStyle(sheet: Sheet, style: CellStyle | null | undefined): boolean {
   const normalized = normalizeDirectCellStyle(style);
   if (areCellStylesEqual(sheet.defaultStyle, normalized)) return false;
   if (normalized) sheet.defaultStyle = normalized;
@@ -1009,11 +1006,7 @@ export function getCellStyleReset(sheet: Sheet, address: CellAddress): boolean {
   return Boolean(getCell(sheet, address)?.styleReset);
 }
 
-export function setCellStyleReset(
-  sheet: Sheet,
-  address: CellAddress,
-  reset: boolean,
-): boolean {
+export function setCellStyleReset(sheet: Sheet, address: CellAddress, reset: boolean): boolean {
   if (!isCellAddressInBounds(address)) throw new RangeError("Cell address is outside the sheet.");
   const key = createCellKey(address);
   const cell = sheet.cells.get(key);

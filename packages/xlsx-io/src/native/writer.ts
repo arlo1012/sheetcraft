@@ -370,8 +370,7 @@ function sheetXml(
   const rows = [...sheet.rows.values()]
     .sort((a, b) => a.number - b.number)
     .filter(
-      (row) =>
-        row.cells.size || row.height !== undefined || row.hidden || row.style !== undefined,
+      (row) => row.cells.size || row.height !== undefined || row.hidden || row.style !== undefined,
     );
   const data = rows
     .map((row) => {

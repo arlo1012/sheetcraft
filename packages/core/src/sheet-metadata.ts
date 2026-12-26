@@ -1039,7 +1039,9 @@ function normalizeSparseMetadata(
     for (const entry of entries) {
       assertDimensionIndex(entry.index, maximum, axis);
       if (seen.has(entry.index)) {
-        throw new Error(`Sparse state contains duplicate ${axis.toLowerCase()} style ${entry.index}.`);
+        throw new Error(
+          `Sparse state contains duplicate ${axis.toLowerCase()} style ${entry.index}.`,
+        );
       }
       const normalized = normalizeDirectCellStyle(entry.style);
       if (!normalized) continue;

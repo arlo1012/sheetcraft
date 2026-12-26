@@ -218,7 +218,10 @@ function buildDestinationMerges(
     for (let cOff = 0; cOff + unitCols <= plan.columnCount; cOff += tileColStep) {
       for (const m of relativeMerges) {
         result.push({
-          start: { row: anchor.row + rOff + m.start.row, column: anchor.column + cOff + m.start.column },
+          start: {
+            row: anchor.row + rOff + m.start.row,
+            column: anchor.column + cOff + m.start.column,
+          },
           end: { row: anchor.row + rOff + m.end.row, column: anchor.column + cOff + m.end.column },
         });
       }
@@ -1013,9 +1016,17 @@ function createCellPasteCommand(
 
   ensureNoSplitMergedRange(sheet, payload.plan.range);
   const incomingMerges = "mergedRanges" in payload ? payload.mergedRanges : undefined;
+  const canReplaceTargetMerges =
+    !sheet.properties.protected &&
+    !special?.link &&
+    !special?.transpose &&
+    !payload.plan.rows &&
+    !(payload.kind === "all" && payload.moveSource && !special) &&
+    (what === "all" || what === "all-except-borders" || what === "formats") &&
+    Boolean(incomingMerges?.length);
   if (
-    payload.plan.rows &&
-    (rangeIntersectsMergedCells(sheet, payload.plan.range) || incomingMerges?.length)
+    (rangeIntersectsMergedCells(sheet, payload.plan.range) && !canReplaceTargetMerges) ||
+    ((payload.plan.rows || special?.transpose) && Boolean(incomingMerges?.length))
   ) {
     throw new GridPasteError("mergedRangeUnsupported");
   }
@@ -1222,6 +1233,7 @@ export function createGridPasteCommand(
   const copiesMerges =
     !sheet.properties.protected &&
     !special?.link &&
+    !special?.transpose &&
     !payload.plan.rows &&
     !(payload.kind === "all" && payload.moveSource && !special) &&
     (what === "all" || what === "all-except-borders" || what === "formats");
@@ -1230,9 +1242,7 @@ export function createGridPasteCommand(
     ? buildDestinationMerges(plan, payload.plan.anchor, relativeMerges)
     : [];
   const shouldUnmergeTarget =
-    copiesMerges &&
-    destMerges.length > 0 &&
-    rangeIntersectsMergedCells(sheet, payload.plan.range);
+    copiesMerges && destMerges.length > 0 && rangeIntersectsMergedCells(sheet, payload.plan.range);
 
   const steps: WorkbookCommand[] = [];
   if (shouldUnmergeTarget) steps.push(createUnmergeCellsCommand(sheet.id, payload.plan.range));

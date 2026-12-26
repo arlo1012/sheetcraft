@@ -996,9 +996,7 @@ export function useGridClipboard(options: {
         return;
       }
       if (special?.what !== "column-widths") {
-        const hasSourceMerges = Boolean(
-          isMatchingLocalClipboard && pending?.mergedRanges.length,
-        );
+        const hasSourceMerges = Boolean(isMatchingLocalClipboard && pending?.mergedRanges.length);
         const destSplits = rangeSplitsMergedCells(options.getSheet(), plan.range);
         const filteredMergeConflict =
           Boolean(plan.rows) &&

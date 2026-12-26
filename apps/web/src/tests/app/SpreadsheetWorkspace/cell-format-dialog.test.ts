@@ -63,7 +63,7 @@ describe("workspace cell format dialog", () => {
       style: {
         bold: true,
         fillColor: "#ff0000",
-        verticalAlign: "middle",
+        verticalAlign: "top",
         numberFormat: { kind: "currency", currency: "CNY", fractionDigits: 2 },
       },
       borders: [{ preset: "outer", border: { style: "mediumDashDot", color: "#4472c4" } }],
@@ -73,7 +73,7 @@ describe("workspace cell format dialog", () => {
     expect(getCellStyle(sheet, { row: 0, column: 0 })).toMatchObject({
       bold: true,
       fillColor: "#ff0000",
-      verticalAlign: "middle",
+      verticalAlign: "top",
       borderTop: { style: "mediumDashDot", color: "#4472c4" },
     });
     await workspace.get('[data-ribbon-action="undo"]').trigger("click");

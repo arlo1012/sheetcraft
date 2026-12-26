@@ -442,7 +442,8 @@ function createAxisStyleSnapshotter(sheet: Sheet) {
       const previousNamedStyle = cloneCellNamedStyleBinding(getCellNamedStyle(sheet, address));
       const rawPreviousContent = getCellContent(sheet, address);
       const previousContent = rawPreviousContent ? cloneCellContent(rawPreviousContent) : null;
-      const effectiveBefore = previousStyle ?? (previousReset ? undefined : getAxisBaseStyle(sheet, address));
+      const effectiveBefore =
+        previousStyle ?? (previousReset ? undefined : getAxisBaseStyle(sheet, address));
       return {
         key,
         previousStyle,
@@ -483,8 +484,7 @@ function createAxisStyleSnapshotter(sheet: Sheet) {
         mergeCellStyle(snapshot.effectiveBefore as CellStyle | undefined, patch),
       );
       const axisBase = getAxisBaseStyle(sheet, address);
-      const collapsesToBase =
-        !nextNamedStyle && areCellStylesEqual(nextStyle, axisBase);
+      const collapsesToBase = !nextNamedStyle && areCellStylesEqual(nextStyle, axisBase);
       const targetStyle = collapsesToBase ? null : (nextStyle ?? null);
       const targetReset = !collapsesToBase && !nextStyle && Boolean(axisBase);
       const styleChanged = setCellNamedStyle(
@@ -528,9 +528,7 @@ function createAxisStyleSnapshotter(sheet: Sheet) {
       return createRestoreCellStylesCommand(sheetId, reverseChanges, {
         ...(rowStyles.length ? { rowStyles } : {}),
         ...(columnStyles.length ? { columnStyles } : {}),
-        ...(defaultChanged
-          ? { hasDefaultStyle: true, defaultStyle: previousDefaultStyle }
-          : {}),
+        ...(defaultChanged ? { hasDefaultStyle: true, defaultStyle: previousDefaultStyle } : {}),
       });
     },
   };
@@ -1467,7 +1465,9 @@ export function applyCellFormatCommand(
         const address = parseCellKeyLocal(key);
         if (
           rangeKind === "sheet" ||
-          (rangeKind === "rows" && address.row >= range.start.row && address.row <= range.end.row) ||
+          (rangeKind === "rows" &&
+            address.row >= range.start.row &&
+            address.row <= range.end.row) ||
           (rangeKind === "columns" &&
             address.column >= range.start.column &&
             address.column <= range.end.column)
@@ -1807,9 +1807,7 @@ export function applyRestoreCellStylesCommand(
     ? createRestoreCellStylesCommand(command.sheetId, reverseChanges, {
         ...(reverseRowStyles.length ? { rowStyles: reverseRowStyles } : {}),
         ...(reverseColumnStyles.length ? { columnStyles: reverseColumnStyles } : {}),
-        ...(hasReverseDefault
-          ? { hasDefaultStyle: true, defaultStyle: reverseDefaultStyle }
-          : {}),
+        ...(hasReverseDefault ? { hasDefaultStyle: true, defaultStyle: reverseDefaultStyle } : {}),
       })
     : null;
 }

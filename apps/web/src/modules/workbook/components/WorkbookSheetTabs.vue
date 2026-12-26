@@ -653,7 +653,10 @@ function onTabDragOver(sheet: Sheet, event: DragEvent): void {
   }
   const source = props.sheets.find((entry) => entry.id === sourceSheetId);
   const samePinGroup = source?.properties.pinned === sheet.properties.pinned;
-  if (!samePinGroup || (!isCopy && (sheet.id === sourceSheetId || getDropIndex(sheet.id, side) === undefined))) {
+  if (
+    !samePinGroup ||
+    (!isCopy && (sheet.id === sourceSheetId || getDropIndex(sheet.id, side) === undefined))
+  ) {
     dropTarget.value = undefined;
     return;
   }

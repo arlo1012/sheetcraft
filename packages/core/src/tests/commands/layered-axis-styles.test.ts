@@ -71,7 +71,10 @@ describe("layered row, column, and sheet styles", () => {
     expect(
       executeWorkbookCommand(
         session,
-        createApplyCellStyleCommand(sheet.id, wholeRows(0, 9), { bold: true, fillColor: "#FEF08A" }),
+        createApplyCellStyleCommand(sheet.id, wholeRows(0, 9), {
+          bold: true,
+          fillColor: "#FEF08A",
+        }),
       ),
     ).toBe(true);
     expect(sheet.cells.size).toBe(0);
@@ -237,10 +240,7 @@ describe("layered row, column, and sheet styles", () => {
     expect(colState.bold).toBe("on");
     expect(colState.indent.mixed).toBe(true); // row 0 has indent 1, other rows have 0.
 
-    const multiState = getMultiRangeSelectionCellStyleState(sheet, [
-      wholeCols(1),
-      wholeCols(3),
-    ]);
+    const multiState = getMultiRangeSelectionCellStyleState(sheet, [wholeCols(1), wholeCols(3)]);
     expect(multiState.bold).toBe("mixed");
 
     const borderState = getSelectionBorderState(sheet, wholeCols(1, 2));

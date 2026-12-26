@@ -490,7 +490,10 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
     }
   }
 
-  async function loadFromStore(revisionAtStart: number): Promise<LoadResult> {
+  async function loadFromStore(
+    revisionAtStart: number,
+    loadOptions?: { applyDefaultsToBlank?: boolean },
+  ): Promise<LoadResult> {
     try {
       const record = await options.store.load();
       if (disposed) {
@@ -529,7 +532,11 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       expectedRevision = record.revision;
       unreadableRecovery = "invalid-snapshot";
       const workbook = readSupportedWorkbook(record);
-      if (workbook.sheets.size === 1) {
+      if (
+        loadOptions?.applyDefaultsToBlank &&
+        record.localMetadata === undefined &&
+        workbook.sheets.size === 1
+      ) {
         const onlySheet = workbook.sheets.values().next().value;
         if (onlySheet && isUntouchedBlankSheet(onlySheet)) {
           applySheetDefaultsToSheet(onlySheet);
@@ -553,7 +560,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   }
 
   async function initialize(): Promise<void> {
-    await loadFromStore(initialRevision);
+    await loadFromStore(initialRevision, { applyDefaultsToBlank: true });
     if (!disposed) {
       loading.value = false;
     }

@@ -77,7 +77,12 @@ export function useSelectionBorderDrag(options: {
   canMoveSelection: () => boolean;
   hasFillHandle?: () => boolean;
   onBeforeStart?: () => void;
-  onCommit: (payload: { source: CellRange; target: CellRange; copy: boolean; insert?: boolean }) => void;
+  onCommit: (payload: {
+    source: CellRange;
+    target: CellRange;
+    copy: boolean;
+    insert?: boolean;
+  }) => void;
 }) {
   const hoveringBorder = ref(false);
   const dragging = ref(false);

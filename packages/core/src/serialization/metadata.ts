@@ -173,10 +173,7 @@ function parseAxisStyle(value: unknown, path: string): CellStyle {
   }
 }
 
-function parseAxisStyles(
-  value: unknown,
-  path: string,
-): Array<{ index: number; style: CellStyle }> {
+function parseAxisStyles(value: unknown, path: string): Array<{ index: number; style: CellStyle }> {
   return asArray(value, path).map((entry, position) => {
     const record = asRecord(entry, `${path}[${position}]`);
     return {

@@ -233,8 +233,7 @@ export function useWorkspaceControllerDataTools({
     if (selection.mode === "columns") {
       const { start, end } = selection.range;
       const existing = filters.find(
-        ({ range }) =>
-          range.start.column <= end.column && range.end.column >= start.column,
+        ({ range }) => range.start.column <= end.column && range.end.column >= start.column,
       );
       return existing?.range ?? findColumnSelectionUsedRange(sheet, start.column, end.column);
     }

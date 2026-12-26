@@ -61,7 +61,7 @@ describe("workspace display settings", () => {
             headerSize: { width: number; height: number };
           }
         ).headerSize,
-      ).toEqual({ width: 68, height: 48 });
+      ).toEqual({ width: 56, height: 44 });
       expect(grid.props("showAxisQuickTools")).toBe(true);
       expect(grid.props("showGridLines")).toBe(false);
       expect(grid.props("workbookRevision")).toBe(revision);

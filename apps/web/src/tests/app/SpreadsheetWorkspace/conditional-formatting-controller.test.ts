@@ -111,7 +111,7 @@ describe("conditional formatting workspace commands", () => {
         },
       }),
     );
-    expect(controller.captureCellFormatSelection()).toBeUndefined();
+    expect(controller.captureCellFormatSelection()).toBeDefined();
     const target = controller.captureConditionalFormattingSelection()!;
     expect(target.range.end.row).toBe(MAX_SHEET_ROWS - 1);
     const rules = [

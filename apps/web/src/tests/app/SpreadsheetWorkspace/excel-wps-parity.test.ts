@@ -53,7 +53,11 @@ function select(controller: Controller, selection: CellSelection): void {
   controller.updateActiveSheetViewState(createSheetGridViewState({ selection }));
 }
 
-function rangeSel(range: CellRange, mode: CellSelection["mode"] = "cells", active: CellAddress = range.start): CellSelection {
+function rangeSel(
+  range: CellRange,
+  mode: CellSelection["mode"] = "cells",
+  active: CellAddress = range.start,
+): CellSelection {
   return {
     active: { ...active },
     anchor: { ...range.start },
@@ -97,7 +101,10 @@ describe("Excel / WPS parity interactions", () => {
       isSelectionReadOnly: () => false,
       isFormatPainterActive: () => false,
       isFlashFillBlocked: () => false,
-      editSession: { state: { asText: false, selection: { start: 0, end: 0 } }, setSelection: vi.fn() } as never,
+      editSession: {
+        state: { asText: false, selection: { start: 0, end: 0 } },
+        setSelection: vi.fn(),
+      } as never,
       getEditingValue: () => "",
       setEditingValue: vi.fn(),
       insertEditorLineBreak: vi.fn(),
@@ -163,7 +170,10 @@ describe("Excel / WPS parity interactions", () => {
     // Whole column selection enables Sort & Filter over used rows.
     select(
       controller,
-      rangeSel({ start: { row: 0, column: 1 }, end: { row: MAX_SHEET_ROWS - 1, column: 1 } }, "columns"),
+      rangeSel(
+        { start: { row: 0, column: 1 }, end: { row: MAX_SHEET_ROWS - 1, column: 1 } },
+        "columns",
+      ),
     );
     expect(controller.dataToolState.value.sortEnabled).toBe(true);
     expect(controller.dataToolState.value.filterEnabled).toBe(true);

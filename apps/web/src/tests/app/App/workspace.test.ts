@@ -119,7 +119,7 @@ describe("App", () => {
     const wrapper = mountApp();
     const scroller = wrapper.get(".sheet-grid__scroller");
     (scroller.element as HTMLDivElement).scrollTop = 120;
-    (scroller.element as HTMLDivElement).scrollLeft = 192;
+    (scroller.element as HTMLDivElement).scrollLeft = 144;
     await scroller.trigger("scroll");
     await triggerCanvasCell(wrapper, { row: 6, column: 2 }, "mousedown", { button: 0 });
 
@@ -129,7 +129,7 @@ describe("App", () => {
     const restoredScroller = wrapper.get(".sheet-grid__scroller").element as HTMLDivElement;
     expect(activeCellAddress(wrapper)).toBe("C7");
     expect(restoredScroller.scrollTop).toBe(120);
-    expect(restoredScroller.scrollLeft).toBe(192);
+    expect(restoredScroller.scrollLeft).toBe(144);
   });
 
   test("navigates to an A1 address and edits the active cell from the formula bar", async () => {
@@ -473,7 +473,7 @@ describe("App", () => {
           };
         }
       ).layout.getCellViewportRect({ row: 0, column: 0 })?.height,
-    ).toBe(24);
+    ).toBe(22);
 
     await wrapText.trigger("keydown", { key: "z", ctrlKey: true });
     expect(wrapText.attributes("aria-pressed")).toBe("true");
@@ -481,22 +481,19 @@ describe("App", () => {
     expect(wrapText.attributes("aria-pressed")).toBe("false");
   });
 
-  test("disables formatting when a whole-column selection exceeds the command limit", async () => {
+  test("keeps formatting enabled for whole-column selections via layered column styles", async () => {
     const wrapper = mountApp();
     await triggerCanvasHeader(wrapper, "column", 0, "mousedown", { button: 0 });
     await triggerCanvasHeader(wrapper, "column", 0, "mouseup", { button: 0 });
 
     const formatGroup = wrapper.get('[data-ribbon-group="cell"]');
-    expect(formatGroup.attributes("aria-disabled")).toBe("true");
-    expect(formatGroup.attributes("title")).toBe(
-      "This selection is too large to format in one action.",
-    );
-    expect(wrapper.get('[aria-label="Bold"]').attributes("aria-disabled")).toBe("true");
+    expect(formatGroup.attributes("aria-disabled")).toBe("false");
+    expect(wrapper.get('[aria-label="Bold"]').attributes("aria-disabled")).toBe("false");
     expect(wrapper.get('[data-ribbon-action="wrap-text"]').attributes("aria-disabled")).toBe(
-      "true",
+      "false",
     );
     expect(wrapper.get('[data-ribbon-action="clear-formatting"]').attributes("aria-disabled")).toBe(
-      "true",
+      "false",
     );
   });
 });

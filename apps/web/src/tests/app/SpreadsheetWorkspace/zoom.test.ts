@@ -29,7 +29,7 @@ describe("workspace zoom gestures", () => {
       });
       await wrapper.get('[data-view-control="zoom-menu"]').trigger("click");
       await new DOMWrapper(document.body).get("[data-zoom-fit-selection]").trigger("click");
-      expect(wrapper.get<HTMLElement>(".sheet-grid").element.style.zoom).toBe("1.22");
+      expect(wrapper.get<HTMLElement>(".sheet-grid").element.style.zoom).toBe("1.32");
 
       await wrapper.get('[data-view-control="zoom-menu"]').trigger("click");
       await new DOMWrapper(document.body).get('[data-zoom-preset="75"]').trigger("click");

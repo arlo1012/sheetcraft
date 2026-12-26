@@ -33,7 +33,7 @@ describe("workspace footer horizontal scrollbar", () => {
       await wrapper.get('[aria-label="Add sheet"]').trigger("click");
       expect(scrollbar().attributes("aria-valuenow")).toBe("0");
       await scrollbar().trigger("keydown", { key: "PageDown" });
-      expect(grid.element.scrollLeft).toBe(960);
+      expect(grid.element.scrollLeft).toBe(912);
       await wrapper.get('[role="tab"][title="Sheet1 (double-click to rename)"]').trigger("click");
       expect(grid.element.scrollLeft).toBe(748);
       expect(grid.element.scrollTop).toBe(240);

@@ -803,8 +803,7 @@ export function useSpreadsheetWorkspaceController(
     gridRef.value?.navigateToCell(nextSelection.active);
   }
 
-  const { config: sheetDefaultsConfig, setPreset: setSheetDefaultsPresetRaw } =
-    useSheetDefaults();
+  const { config: sheetDefaultsConfig, setPreset: setSheetDefaultsPresetRaw } = useSheetDefaults();
   const sheetDefaultsPreset = computed<SheetDefaultsPresetId>(
     () => sheetDefaultsConfig.value.preset,
   );
@@ -886,12 +885,18 @@ export function useSpreadsheetWorkspaceController(
         const rowSpan = s.end.row - s.start.row + 1;
         const colSpan = s.end.column - s.start.column + 1;
         const adjustedSource: CellRange =
-          !horizontal && t.start.row <= s.start.row && s.start.column <= t.end.column && s.end.column >= t.start.column
+          !horizontal &&
+          t.start.row <= s.start.row &&
+          s.start.column <= t.end.column &&
+          s.end.column >= t.start.column
             ? {
                 start: { row: s.start.row + rowSpan, column: s.start.column },
                 end: { row: s.end.row + rowSpan, column: s.end.column },
               }
-            : horizontal && t.start.column <= s.start.column && s.start.row <= t.end.row && s.end.row >= t.start.row
+            : horizontal &&
+                t.start.column <= s.start.column &&
+                s.start.row <= t.end.row &&
+                s.end.row >= t.start.row
               ? {
                   start: { row: s.start.row, column: s.start.column + colSpan },
                   end: { row: s.end.row, column: s.end.column + colSpan },

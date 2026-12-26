@@ -40,8 +40,7 @@ export function classifyStyleRange(range: CellRange): StyleRangeKind {
   const normalized = normalizeCellRange(range);
   const wholeRows =
     normalized.start.column === 0 && normalized.end.column === MAX_SHEET_COLUMNS - 1;
-  const wholeColumns =
-    normalized.start.row === 0 && normalized.end.row === MAX_SHEET_ROWS - 1;
+  const wholeColumns = normalized.start.row === 0 && normalized.end.row === MAX_SHEET_ROWS - 1;
   if (wholeRows && wholeColumns) return "sheet";
   if (wholeRows) return "rows";
   if (wholeColumns) return "columns";
@@ -178,7 +177,8 @@ export function isCellStyleRangeSupported(range: CellRange): boolean {
   const normalized = normalizeCellRange(range);
   const kind = classifyStyleRange(normalized);
   if (kind === "sheet") return true;
-  if (kind === "rows") return normalized.end.row - normalized.start.row + 1 <= MAX_CELL_STYLE_PATCH_CELLS;
+  if (kind === "rows")
+    return normalized.end.row - normalized.start.row + 1 <= MAX_CELL_STYLE_PATCH_CELLS;
   if (kind === "columns")
     return normalized.end.column - normalized.start.column + 1 <= MAX_CELL_STYLE_PATCH_CELLS;
   return getCellRangeSize(normalized) <= MAX_CELL_STYLE_PATCH_CELLS;
@@ -335,7 +335,8 @@ function collectRangeCellStyles(
           styledColsInRange += 1;
           addStyle(sheet.defaultStyle ? { ...sheet.defaultStyle, ...colStyle } : colStyle);
         }
-        unstyledColPresent = styledColsInRange < normalized.end.column - normalized.start.column + 1;
+        unstyledColPresent =
+          styledColsInRange < normalized.end.column - normalized.start.column + 1;
       } else {
         unstyledColPresent = unstyledRowPresent;
       }
@@ -530,11 +531,22 @@ export function getSelectionBorderState(sheet: Sheet, range: CellRange): Selecti
     const rowSpan = r1 - r0 + 1;
     const colSpan = c1 - c0 + 1;
     if (kind === "rows") {
-      add(top, sampleAxisStyle(r0, c0)?.borderTop ?? (r0 > 0 ? sampleAxisStyle(r0 - 1, c0)?.borderBottom : undefined));
-      add(bottom, sampleAxisStyle(r1, c0)?.borderBottom ?? (r1 < MAX_SHEET_ROWS - 1 ? sampleAxisStyle(r1 + 1, c0)?.borderTop : undefined));
+      add(
+        top,
+        sampleAxisStyle(r0, c0)?.borderTop ??
+          (r0 > 0 ? sampleAxisStyle(r0 - 1, c0)?.borderBottom : undefined),
+      );
+      add(
+        bottom,
+        sampleAxisStyle(r1, c0)?.borderBottom ??
+          (r1 < MAX_SHEET_ROWS - 1 ? sampleAxisStyle(r1 + 1, c0)?.borderTop : undefined),
+      );
       if (rowSpan > 1) {
         for (let r = r0; r < r1; r += 1) {
-          add(innerHorizontal, sampleAxisStyle(r, c0)?.borderBottom ?? sampleAxisStyle(r + 1, c0)?.borderTop);
+          add(
+            innerHorizontal,
+            sampleAxisStyle(r, c0)?.borderBottom ?? sampleAxisStyle(r + 1, c0)?.borderTop,
+          );
         }
       }
       for (let r = r0; r <= r1; r += 1) {
@@ -546,11 +558,22 @@ export function getSelectionBorderState(sheet: Sheet, range: CellRange): Selecti
         add(diagonalDown, s?.borderDiagonalDown);
       }
     } else if (kind === "columns") {
-      add(left, sampleAxisStyle(r0, c0)?.borderLeft ?? (c0 > 0 ? sampleAxisStyle(r0, c0 - 1)?.borderRight : undefined));
-      add(right, sampleAxisStyle(r0, c1)?.borderRight ?? (c1 < MAX_SHEET_COLUMNS - 1 ? sampleAxisStyle(r0, c1 + 1)?.borderLeft : undefined));
+      add(
+        left,
+        sampleAxisStyle(r0, c0)?.borderLeft ??
+          (c0 > 0 ? sampleAxisStyle(r0, c0 - 1)?.borderRight : undefined),
+      );
+      add(
+        right,
+        sampleAxisStyle(r0, c1)?.borderRight ??
+          (c1 < MAX_SHEET_COLUMNS - 1 ? sampleAxisStyle(r0, c1 + 1)?.borderLeft : undefined),
+      );
       if (colSpan > 1) {
         for (let c = c0; c < c1; c += 1) {
-          add(innerVertical, sampleAxisStyle(r0, c)?.borderRight ?? sampleAxisStyle(r0, c + 1)?.borderLeft);
+          add(
+            innerVertical,
+            sampleAxisStyle(r0, c)?.borderRight ?? sampleAxisStyle(r0, c + 1)?.borderLeft,
+          );
         }
       }
       for (let c = c0; c <= c1; c += 1) {

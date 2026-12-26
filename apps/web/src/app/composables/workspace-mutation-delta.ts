@@ -393,11 +393,7 @@ function collectCommandDeltas(
     }
 
     case "restoreCellStyles": {
-      if (
-        command.rowStyles?.length ||
-        command.columnStyles?.length ||
-        "defaultStyle" in command
-      ) {
+      if (command.rowStyles?.length || command.columnStyles?.length || "defaultStyle" in command) {
         markSheetFull(deltas, command.sheetId);
         return;
       }

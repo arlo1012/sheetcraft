@@ -111,7 +111,7 @@ describe("number conversion selection commands", () => {
       }),
     );
 
-    expect(controller.isFormattingSupported.value).toBe(false);
+    expect(controller.isFormattingSupported.value).toBe(true);
     controller.convertNumberType("text-to-number");
     expect(getCellContent(sheet, first)).toEqual({ kind: "literal", value: 12.5 });
     expect(getCellContent(sheet, last)).toEqual({ kind: "literal", value: 0.25 });
