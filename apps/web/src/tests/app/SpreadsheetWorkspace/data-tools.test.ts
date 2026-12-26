@@ -78,7 +78,8 @@ describe("spreadsheet workspace data tools", () => {
       expect(state.filter.appliedKeys).toEqual([{ kind: "number", value: 5 }]);
       expect(state.filter.options[0]?.label).toBe("5");
       expect(read).toHaveBeenCalledOnce();
-      select(controller, cellRangeSelection({ start, end: start }));
+      const outside = { row: 5, column: 5 };
+      select(controller, cellRangeSelection({ start: outside, end: outside }));
       expect(controller.dataToolState.value).toBe(state);
       controller.setSelectionDragging(false);
       expect(controller.dataToolState.value.filterEnabled).toBe(false);

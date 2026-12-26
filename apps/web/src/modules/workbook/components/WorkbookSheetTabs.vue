@@ -639,34 +639,51 @@ function onTabDragStart(sheetId: string, event: DragEvent): void {
   draggedSheetId.value = sheetId;
   event.dataTransfer?.setData("text/plain", sheetId);
   if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.effectAllowed = "copyMove";
   }
 }
 
 function onTabDragOver(sheet: Sheet, event: DragEvent): void {
-  if (
-    !draggedSheetId.value ||
-    sheet.id === draggedSheetId.value ||
-    getDropIndex(sheet.id, getDragSide(event)) === undefined
-  ) {
+  const sourceSheetId = draggedSheetId.value;
+  const isCopy = Boolean(event.ctrlKey || event.metaKey);
+  const side = getDragSide(event);
+  if (!sourceSheetId) {
+    dropTarget.value = undefined;
+    return;
+  }
+  const source = props.sheets.find((entry) => entry.id === sourceSheetId);
+  const samePinGroup = source?.properties.pinned === sheet.properties.pinned;
+  if (!samePinGroup || (!isCopy && (sheet.id === sourceSheetId || getDropIndex(sheet.id, side) === undefined))) {
     dropTarget.value = undefined;
     return;
   }
   event.preventDefault();
   if (event.dataTransfer) {
-    event.dataTransfer.dropEffect = "move";
+    event.dataTransfer.dropEffect = isCopy ? "copy" : "move";
   }
-  dropTarget.value = { sheetId: sheet.id, side: getDragSide(event) };
+  dropTarget.value = { sheetId: sheet.id, side };
 }
 
 function onTabDrop(sheet: Sheet, event: DragEvent): void {
   event.preventDefault();
   const side = getDragSide(event);
+  const isCopy = Boolean(event.ctrlKey || event.metaKey);
   const sourceSheetId = draggedSheetId.value;
+  const targetIndex = props.sheets.findIndex((entry) => entry.id === sheet.id);
   const toIndex = getDropIndex(sheet.id, side);
   suppressTabClick();
   clearDragState();
-  if (!sourceSheetId || toIndex === undefined) {
+  if (!sourceSheetId || targetIndex < 0) {
+    return;
+  }
+  if (isCopy) {
+    const source = props.sheets.find((entry) => entry.id === sourceSheetId);
+    if (source?.properties.pinned !== sheet.properties.pinned) return;
+    const insertionIndex = targetIndex + (side === "after" ? 1 : 0);
+    props.actions.duplicate(sourceSheetId, insertionIndex);
+    return;
+  }
+  if (toIndex === undefined) {
     return;
   }
   props.actions.move({ sheetId: sourceSheetId, toIndex });

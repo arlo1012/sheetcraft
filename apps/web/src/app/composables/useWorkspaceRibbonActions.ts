@@ -265,8 +265,8 @@ export function useWorkspaceRibbonActions(options: WorkspaceRibbonActionsOptions
     add: () => {
       if (cellEditSession.finish()) controller.addSheet();
     },
-    duplicate: (sheetId) => {
-      if (cellEditSession.finish()) controller.duplicateSheet(sheetId);
+    duplicate: (sheetId, index) => {
+      if (cellEditSession.finish()) controller.duplicateSheet(sheetId, index);
     },
     rename: controller.renameSheet,
     delete: (sheetId) => {
@@ -321,6 +321,7 @@ export function useWorkspaceRibbonActions(options: WorkspaceRibbonActionsOptions
     toggleSplit: () => {
       if (cellEditSession.finish()) controller.toggleSplit();
     },
+    setSheetDefaultsPreset: controller.setSheetDefaultsPreset,
   };
 
   const pivotAnalysisActions: PivotAnalysisToolbarActions = {

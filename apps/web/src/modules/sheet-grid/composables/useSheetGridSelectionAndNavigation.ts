@@ -22,6 +22,7 @@ import {
   getMergedStepOrigin,
   getSelectionMode,
   getSelectionRange,
+  getSelectionRanges,
   moveCellSelection,
   normalizeCellRange,
   type CellSelection,
@@ -563,14 +564,16 @@ export function useSheetGridSelectionAndNavigation(
         ? geometry.value.getRowHeight(payload.index)
         : geometry.value.getColumnWidth(payload.index);
     const mode = getSelectionMode(selection.value);
-    const range = getSelectionRange(selection.value);
     let indexes: number[] | undefined;
     if (mode === (axis === "row" ? "rows" : "columns")) {
-      const start = axis === "row" ? range.start.row : range.start.column;
-      const end = axis === "row" ? range.end.row : range.end.column;
-      if (payload.index >= start && payload.index <= end && end > start) {
-        indexes = [];
-        for (let i = start; i <= end; i++) indexes.push(i);
+      const selectedIndexes = new Set<number>();
+      for (const range of getSelectionRanges(selection.value)) {
+        const start = axis === "row" ? range.start.row : range.start.column;
+        const end = axis === "row" ? range.end.row : range.end.column;
+        for (let i = start; i <= end; i += 1) selectedIndexes.add(i);
+      }
+      if (selectedIndexes.has(payload.index) && selectedIndexes.size > 1) {
+        indexes = [...selectedIndexes].sort((left, right) => left - right);
       }
     }
     options.startDimensionResize(axis, { ...payload, indexes, startSize });

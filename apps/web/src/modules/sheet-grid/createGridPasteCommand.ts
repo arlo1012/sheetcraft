@@ -3,11 +3,13 @@ import { translateCellSparkline } from "@sheetcraft/core/sparklines";
 import {
   createBatchCommandsCommand,
   createBatchSetCellContentsCommand,
+  createMergeCellsCommand,
   createMoveCellRangeCommand,
   createPasteCellContentsCommand,
   createSetCellNotesCommand,
   createSetSheetDataValidationsCommand,
   createSetSheetDimensionSizesCommand,
+  createUnmergeCellsCommand,
   subtractSheetDataValidation,
   type CellContentChange,
   type WorkbookCommand,
@@ -59,6 +61,7 @@ import {
   MAX_GRID_CLIPBOARD_CELLS,
   rangeTouchesHiddenClipboardRows,
   rangeIntersectsMergedCells,
+  rangeSplitsMergedCells,
 } from "./gridClipboardRows";
 import type { GridClipboardFeedback, GridPastePayload, GridPastePlan } from "./useGridClipboard";
 
@@ -189,10 +192,39 @@ function ensureVisibleTargets(
   }
 }
 
-function ensureNoMergedRange(sheet: Sheet, range: CellRange): void {
-  if (rangeIntersectsMergedCells(sheet, range)) {
+function ensureNoSplitMergedRange(sheet: Sheet, range: CellRange): void {
+  if (rangeSplitsMergedCells(sheet, range)) {
     throw new GridPasteError("mergedRangeUnsupported");
   }
+}
+
+function buildDestinationMerges(
+  plan: ValidatedPlan,
+  anchor: CellAddress,
+  relativeMerges: readonly CellRange[] | undefined,
+): CellRange[] {
+  if (!relativeMerges?.length) return [];
+  let unitRows = 0;
+  let unitCols = 0;
+  for (const m of relativeMerges) {
+    unitRows = Math.max(unitRows, m.end.row + 1);
+    unitCols = Math.max(unitCols, m.end.column + 1);
+  }
+  // If single tile, emit each merge at anchor offset; otherwise tile only when dimensions divide evenly.
+  const tileRowStep = unitRows > 0 && plan.rowCount > unitRows ? unitRows : plan.rowCount;
+  const tileColStep = unitCols > 0 && plan.columnCount > unitCols ? unitCols : plan.columnCount;
+  const result: CellRange[] = [];
+  for (let rOff = 0; rOff + unitRows <= plan.rowCount; rOff += tileRowStep) {
+    for (let cOff = 0; cOff + unitCols <= plan.columnCount; cOff += tileColStep) {
+      for (const m of relativeMerges) {
+        result.push({
+          start: { row: anchor.row + rOff + m.start.row, column: anchor.column + cOff + m.start.column },
+          end: { row: anchor.row + rOff + m.end.row, column: anchor.column + cOff + m.end.column },
+        });
+      }
+    }
+  }
+  return result;
 }
 
 function toLiteralContent(value: string | number | boolean | null): CellContent | null {
@@ -979,7 +1011,14 @@ function createCellPasteCommand(
     return buildColumnWidthsCommand(sheet, payload, plan);
   }
 
-  ensureNoMergedRange(sheet, payload.plan.range);
+  ensureNoSplitMergedRange(sheet, payload.plan.range);
+  const incomingMerges = "mergedRanges" in payload ? payload.mergedRanges : undefined;
+  if (
+    payload.plan.rows &&
+    (rangeIntersectsMergedCells(sheet, payload.plan.range) || incomingMerges?.length)
+  ) {
+    throw new GridPasteError("mergedRangeUnsupported");
+  }
   if (payload.kind !== "formats" && "rawTextValues" in payload && payload.rawTextValues) {
     assertMatrixShape(payload.rawTextValues, plan);
   }
@@ -991,7 +1030,7 @@ function createCellPasteCommand(
   }
 
   if (payload.kind === "all" && payload.moveSource && !special) {
-    ensureNoMergedRange(sheet, payload.moveSource);
+    ensureNoSplitMergedRange(sheet, payload.moveSource);
     const source = normalizeCellRange(payload.moveSource);
     if (
       !isPhysicalRectangle(payload.plan, plan.rows) ||
@@ -1010,7 +1049,20 @@ function createCellPasteCommand(
     ) {
       throw new GridPasteError("rangeMismatch");
     }
-    return createMoveCellRangeCommand(sheet.id, payload.moveSource, payload.plan.anchor);
+    const sourceHasMerges = rangeIntersectsMergedCells(sheet, payload.moveSource);
+    const targetHasMerges = rangeIntersectsMergedCells(sheet, payload.plan.range);
+    const destMerges = buildDestinationMerges(plan, payload.plan.anchor, payload.mergedRanges);
+    if (!sourceHasMerges && !targetHasMerges && destMerges.length === 0) {
+      return createMoveCellRangeCommand(sheet.id, payload.moveSource, payload.plan.anchor);
+    }
+    const steps: WorkbookCommand[] = [];
+    if (sourceHasMerges) steps.push(createUnmergeCellsCommand(sheet.id, payload.moveSource));
+    if (targetHasMerges) steps.push(createUnmergeCellsCommand(sheet.id, payload.plan.range));
+    steps.push(createMoveCellRangeCommand(sheet.id, payload.moveSource, payload.plan.anchor));
+    for (const merge of destMerges) {
+      steps.push(createMergeCellsCommand(sheet.id, merge, "all"));
+    }
+    return createBatchCommandsCommand(steps, sheet.id);
   }
 
   if (payload.kind === "all" && special?.link) {
@@ -1167,6 +1219,24 @@ export function createGridPasteCommand(
     payload.dataValidations !== undefined &&
     sourceCtx !== undefined;
 
+  const copiesMerges =
+    !sheet.properties.protected &&
+    !special?.link &&
+    !payload.plan.rows &&
+    !(payload.kind === "all" && payload.moveSource && !special) &&
+    (what === "all" || what === "all-except-borders" || what === "formats");
+  const relativeMerges = "mergedRanges" in payload ? payload.mergedRanges : undefined;
+  const destMerges = copiesMerges
+    ? buildDestinationMerges(plan, payload.plan.anchor, relativeMerges)
+    : [];
+  const shouldUnmergeTarget =
+    copiesMerges &&
+    destMerges.length > 0 &&
+    rangeIntersectsMergedCells(sheet, payload.plan.range);
+
+  const steps: WorkbookCommand[] = [];
+  if (shouldUnmergeTarget) steps.push(createUnmergeCellsCommand(sheet.id, payload.plan.range));
+  steps.push(command);
   if (copiesValidations) {
     const nextValidations = buildNextDataValidations(
       sheet,
@@ -1177,12 +1247,11 @@ export function createGridPasteCommand(
       skipBlanks,
     );
     if (JSON.stringify(sheet.dataValidations ?? []) !== JSON.stringify(nextValidations)) {
-      return createBatchCommandsCommand(
-        [command, createSetSheetDataValidationsCommand(sheet.id, nextValidations)],
-        sheet.id,
-      );
+      steps.push(createSetSheetDataValidationsCommand(sheet.id, nextValidations));
     }
   }
-
-  return command;
+  for (const merge of destMerges) {
+    steps.push(createMergeCellsCommand(sheet.id, merge, "all"));
+  }
+  return steps.length === 1 ? steps[0]! : createBatchCommandsCommand(steps, sheet.id);
 }

@@ -15,6 +15,7 @@ import {
 import {
   getSelectionMode,
   getSelectionRange,
+  getSelectionRanges,
   isCellSelected,
   type CellSelection,
 } from "@sheetcraft/sheet-engine/selection";
@@ -85,6 +86,7 @@ export type SheetGridContextMenusOptions = {
   onDeleteAxis: (payload: { axis: SheetDimensionAxis; index: number; count: number }) => void;
   onResizeDimension: (payload: { axis: SheetDimensionAxis; index: number; size: number }) => void;
   onClearCells: (range: CellRange) => void;
+  onClearSelections?: (ranges: readonly CellRange[]) => void;
   onContextAction: (request: SheetContextRequest) => void;
   onConvertCellImageToFloating: (address: CellAddress) => void;
   onOpenHyperlink: (address: CellAddress) => void;
@@ -223,7 +225,12 @@ export function useSheetGridContextMenus(options: SheetGridContextMenusOptions) 
       return;
     }
     options.clearPendingClipboard();
-    options.onClearCells(getSelectionRange(selection.value));
+    const ranges = getSelectionRanges(selection.value);
+    if (options.onClearSelections && ranges.length > 1) {
+      options.onClearSelections(ranges);
+    } else {
+      options.onClearCells(getSelectionRange(selection.value));
+    }
     axisContextMenu.value = undefined;
     options.focusEditor();
   }
@@ -447,7 +454,12 @@ export function useSheetGridContextMenus(options: SheetGridContextMenusOptions) 
       return;
     }
     options.clearPendingClipboard();
-    options.onClearCells(getSelectionRange(selection.value));
+    const ranges = getSelectionRanges(selection.value);
+    if (options.onClearSelections && ranges.length > 1) {
+      options.onClearSelections(ranges);
+    } else {
+      options.onClearCells(getSelectionRange(selection.value));
+    }
     cellContextMenu.value = undefined;
     options.focusEditor();
   }

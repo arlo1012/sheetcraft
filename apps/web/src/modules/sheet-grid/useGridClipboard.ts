@@ -66,10 +66,12 @@ import {
   createGridClipboardRowVisibility,
   createVisibleGridPastePlan,
   getAxisClipboardRange,
+  getContainedMergedCells,
   getVisibleClipboardRows,
   MAX_GRID_CLIPBOARD_CELLS,
   rangeContainsHiddenClipboardRows,
   rangeIntersectsMergedCells,
+  rangeSplitsMergedCells,
   rangeTouchesHiddenClipboardRows,
 } from "./gridClipboardRows";
 
@@ -112,6 +114,9 @@ export type GridPastePayload =
       sparklines?: CellSparklineMatrix;
       conditionalFormats?: SheetConditionalFormatRule[];
       dataValidations?: SheetDataValidation[];
+      /** Relative merged cell ranges completely contained in the copied/cut selection. */
+      mergedRanges?: CellRange[];
+      sourceMergedRanges?: CellRange[];
       columnWidths?: number[];
       sourceSheetId?: string;
       sourceSheetName?: string;
@@ -135,6 +140,8 @@ export type GridPastePayload =
       styles: CellStyleMatrix;
       namedStyles?: CellNamedStyleMatrix;
       conditionalFormats?: SheetConditionalFormatRule[];
+      mergedRanges?: CellRange[];
+      sourceMergedRanges?: CellRange[];
       contents?: CellContentMatrix;
       sourceRange?: CellRange;
       sourceRows?: number[];
@@ -188,6 +195,7 @@ type PendingClipboard = {
   sparklines: CellSparklineMatrix;
   conditionalFormats: SheetConditionalFormatRule[];
   dataValidations: SheetDataValidation[];
+  mergedRanges: CellRange[];
   columnWidths: number[];
   sourceRows?: number[];
   revision: number;
@@ -357,7 +365,7 @@ export function useGridClipboard(options: {
     const rows = getVisibleClipboardRows(rowVisibility.value, range);
     if (!rows) return "rangeTooLarge";
     if (!rows.length) return "noVisibleCells";
-    if (rangeIntersectsMergedCells(options.getSheet(), range)) return "mergedRangeUnsupported";
+    if (rangeSplitsMergedCells(options.getSheet(), range)) return "mergedRangeUnsupported";
     if (rangeTouchesHiddenClipboardRows(rowVisibility.value, range))
       return "filteredCutUnsupported";
     return undefined;
@@ -408,11 +416,15 @@ export function useGridClipboard(options: {
       options.onFeedback(rows ? "noVisibleCells" : "rangeTooLarge");
       return undefined;
     }
-    if (rangeIntersectsMergedCells(sheet, range)) {
+    const compressed = rows.length !== range.end.row - range.start.row + 1;
+    if (
+      rangeSplitsMergedCells(sheet, range) ||
+      (compressed && rangeIntersectsMergedCells(sheet, range))
+    ) {
       options.onFeedback("mergedRangeUnsupported");
       return undefined;
     }
-    const compressed = rows.length !== range.end.row - range.start.row + 1;
+    const mergedRanges = compressed ? [] : getContainedMergedCells(sheet, range);
     const contents: CellContentMatrix = [];
     const values: CellValueMatrix = [];
     const computedValues: CellComputedValueMatrix = [];
@@ -475,6 +487,7 @@ export function useGridClipboard(options: {
       sparklines,
       conditionalFormats: (sheet.conditionalFormats ?? []).map(cloneConditionalFormatRule),
       dataValidations,
+      mergedRanges,
       columnWidths,
       sourceRows: compressed ? rows : undefined,
       revision: getRevision(),
@@ -982,12 +995,18 @@ export function useGridClipboard(options: {
         options.onFeedback("rangeMismatch");
         return;
       }
-      if (
-        special?.what !== "column-widths" &&
-        rangeIntersectsMergedCells(options.getSheet(), plan.range)
-      ) {
-        options.onFeedback("mergedRangeUnsupported");
-        return;
+      if (special?.what !== "column-widths") {
+        const hasSourceMerges = Boolean(
+          isMatchingLocalClipboard && pending?.mergedRanges.length,
+        );
+        const destSplits = rangeSplitsMergedCells(options.getSheet(), plan.range);
+        const filteredMergeConflict =
+          Boolean(plan.rows) &&
+          (rangeIntersectsMergedCells(options.getSheet(), plan.range) || hasSourceMerges);
+        if (destSplits || filteredMergeConflict) {
+          options.onFeedback("mergedRangeUnsupported");
+          return;
+        }
       }
       targetRawTextValues =
         axis && orientedRawTextValues
@@ -1026,6 +1045,22 @@ export function useGridClipboard(options: {
           planSize,
         ),
         conditionalFormats: matchingFormatSource.conditionalFormats,
+        ...(matchingFormatSource.mergedRanges.length
+          ? {
+              sourceMergedRanges: transpose
+                ? matchingFormatSource.mergedRanges.map((m) => ({
+                    start: { row: m.start.column, column: m.start.row },
+                    end: { row: m.end.column, column: m.end.row },
+                  }))
+                : matchingFormatSource.mergedRanges,
+              mergedRanges: transpose
+                ? matchingFormatSource.mergedRanges.map((m) => ({
+                    start: { row: m.start.column, column: m.start.row },
+                    end: { row: m.end.column, column: m.end.row },
+                  }))
+                : matchingFormatSource.mergedRanges,
+            }
+          : {}),
         sourceRange: plannedSourceRange ?? matchingFormatSource.range,
         sourceRows: matchingFormatSource.sourceRows,
         ...(special ? { special, contents: plannedContents } : {}),
@@ -1059,6 +1094,7 @@ export function useGridClipboard(options: {
         kind: "all",
         plan,
         moveSource: plannedSourceRange ?? pending.range,
+        ...(pending.mergedRanges.length ? { mergedRanges: pending.mergedRanges } : {}),
       };
     } else if (special?.link && matchingFormatSource) {
       payload = {
@@ -1148,6 +1184,16 @@ export function useGridClipboard(options: {
           ? {
               conditionalFormats: pending.conditionalFormats,
               dataValidations: pending.dataValidations.map(cloneDataValidationRule),
+              ...(pending.mergedRanges.length
+                ? {
+                    mergedRanges: transpose
+                      ? pending.mergedRanges.map((m) => ({
+                          start: { row: m.start.column, column: m.start.row },
+                          end: { row: m.end.column, column: m.end.row },
+                        }))
+                      : pending.mergedRanges,
+                  }
+                : {}),
               sourceSheetId: pending.sheetId,
               sourceSheetName: resolvedSourceSheetName ?? pending.sourceSheetName,
             }

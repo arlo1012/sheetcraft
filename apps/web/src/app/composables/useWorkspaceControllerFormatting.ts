@@ -30,14 +30,18 @@ import {
 } from "@sheetcraft/core/conditional-formatting";
 import type { ExcelDateSystem } from "@sheetcraft/core/formula";
 import { formatComputedValueForDisplay } from "@sheetcraft/core/input";
-import type {
-  CellBorderAction,
-  CellBorderFormatPatch,
-  CellStylePatch,
+import {
+  CELL_STYLE_KEYS,
+  cloneCellStyle,
+  type CellBorderAction,
+  type CellBorderFormatPatch,
+  type CellStyle,
+  type CellStylePatch,
 } from "@sheetcraft/core/style";
 import {
+  classifyStyleRange,
+  getMultiRangeSelectionCellStyleState,
   getSelectionBorderState,
-  getSelectionCellStyleState,
   isCellStyleRangeSupported,
   type SelectionBorderState,
   type SelectionCellStyleState,
@@ -45,6 +49,9 @@ import {
 import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
+  getColumnStyle,
+  getDefaultSheetStyle,
+  getRowStyle,
   type CellAddress,
   type CellRange,
   type Sheet,
@@ -60,8 +67,10 @@ import type { MergeCellsState } from "../../modules/home-tools/components/data-t
 import {
   createGridClipboardRowVisibility,
   createVisibleGridPastePlan,
+  getContainedMergedCells,
   getVisibleClipboardRows,
   rangeIntersectsMergedCells,
+  rangeSplitsMergedCells,
 } from "../../modules/sheet-grid/gridClipboardRows";
 import {
   getCellRangeStyles,
@@ -75,11 +84,15 @@ import type { MessageKey, MessageParams } from "../../shared/i18n";
 export type FormatPainterSource = {
   values: CellValueMatrix;
   styles: CellStyleMatrix;
+  axis?: "rows" | "columns";
+  axisStyles?: Array<CellStyle | undefined>;
+  mergedRanges?: CellRange[];
 };
 
 export type CellFormatSelection = {
   sheetId: string;
   range: CellRange;
+  ranges?: CellRange[];
   generation: number;
   state: SelectionCellStyleState;
   borderState: SelectionBorderState;
@@ -269,13 +282,18 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
     )
       return;
     const sheet = activeSheet.value;
-    const range = activeSelectionRange.value;
+    const ranges = getTargetRanges().map((entry) => ({
+      start: { ...entry.start },
+      end: { ...entry.end },
+    }));
+    const range = ranges[0]!;
     const value = activeSheetEvaluator.value.getComputedValue(activeAddress.value);
     return {
       sheetId: sheet.id,
-      range: { start: { ...range.start }, end: { ...range.end } },
+      range,
+      ranges,
       generation: workbookGeneration.value,
-      state: getSelectionCellStyleState(sheet, range),
+      state: getMultiRangeSelectionCellStyleState(sheet, ranges),
       borderState: getSelectionBorderState(sheet, range),
       borderCapabilities: getCellFormatBorderCapabilities(range, sheet.mergedCells),
       mergeState: {
@@ -366,7 +384,8 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
     ) {
       return false;
     }
-    if (!isCellStyleRangeSupported(target.range)) {
+    const ranges = target.ranges?.length ? target.ranges : [target.range];
+    if (!ranges.every((range) => isCellStyleRangeSupported(range))) {
       options.showWorkspaceStatus({ key: "format.selectionTooLarge" });
       return false;
     }
@@ -383,13 +402,18 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
       return true;
     const mergeWillChange =
       change.merge !== undefined &&
-      (change.merge
-        ? !sheet.mergedCells.some((merged) => doMergedCellRangesIntersect(merged, target.range))
-        : sheet.mergedCells.some((merged) => doMergedCellRangesIntersect(merged, target.range)));
-    const changed = options.execute(
-      createApplyCellFormatCommand(target.sheetId, target.range, change),
-      "format.cells",
-    );
+      ranges.some((range) =>
+        change.merge
+          ? !sheet.mergedCells.some((merged) => doMergedCellRangesIntersect(merged, range))
+          : sheet.mergedCells.some((merged) => doMergedCellRangesIntersect(merged, range)),
+      );
+    const command =
+      ranges.length > 1
+        ? createBatchCommandsCommand(
+            ranges.map((range) => createApplyCellFormatCommand(target.sheetId, range, change)),
+          )
+        : createApplyCellFormatCommand(target.sheetId, ranges[0]!, change);
+    const changed = options.execute(command, "format.cells");
     if (changed && mergeWillChange) options.clearGridClipboard();
     options.clearWorkspaceStatus();
     return true;
@@ -456,6 +480,15 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
     options.clearWorkspaceStatus();
   }
 
+  function styleToReplacePatch(style: CellStyle | undefined): CellStylePatch {
+    const patch: CellStylePatch = {};
+    for (const key of CELL_STYLE_KEYS) {
+      const value = style?.[key];
+      Object.assign(patch, { [key]: value === undefined ? null : value });
+    }
+    return patch;
+  }
+
   function activateFormatPainter(sticky = false): void {
     if (formatPainterSource.value && !sticky) {
       cancelFormatPainter();
@@ -467,16 +500,50 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
     }
     const sheet = activeSheet.value;
     const range = activeSelectionRange.value;
+    const rangeKind = classifyStyleRange(range);
+    if (rangeKind === "rows" || rangeKind === "columns") {
+      const def = getDefaultSheetStyle(sheet);
+      const axisStyles: Array<CellStyle | undefined> = [];
+      if (rangeKind === "rows") {
+        for (let r = range.start.row; r <= range.end.row; r += 1) {
+          const rStyle = getRowStyle(sheet, r);
+          const merged = def || rStyle ? { ...def, ...rStyle } : undefined;
+          axisStyles.push(cloneCellStyle(merged));
+        }
+      } else {
+        for (let c = range.start.column; c <= range.end.column; c += 1) {
+          const cStyle = getColumnStyle(sheet, c);
+          const merged = def || cStyle ? { ...def, ...cStyle } : undefined;
+          axisStyles.push(cloneCellStyle(merged));
+        }
+      }
+      formatPainterSource.value = {
+        values: [[null]],
+        styles: [[axisStyles[0] ?? null]],
+        axis: rangeKind,
+        axisStyles,
+      };
+      if (options.formatPainterSticky) options.formatPainterSticky.value = sticky;
+      options.clearWorkspaceStatus();
+      options.focusGrid();
+      return;
+    }
     const rows = getVisibleClipboardRows(
       createGridClipboardRowVisibility(sheet, activeSheetEvaluator.value),
       range,
     );
-    if (!rows?.length || rangeIntersectsMergedCells(sheet, range)) {
+    const compressed = Boolean(rows && rows.length !== range.end.row - range.start.row + 1);
+    if (
+      !rows?.length ||
+      rangeSplitsMergedCells(sheet, range) ||
+      (compressed && rangeIntersectsMergedCells(sheet, range))
+    ) {
       options.showWorkspaceStatus({
         key: rows?.length ? "clipboard.mergedRangeUnsupported" : "clipboard.noVisibleCells",
       });
       return;
     }
+    const mergedRanges = compressed ? [] : getContainedMergedCells(sheet, range);
     const rowRanges = rows.map((row) => ({
       start: { row, column: range.start.column },
       end: { row, column: range.end.column },
@@ -485,6 +552,7 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
     formatPainterSource.value = {
       values: styles.map((row) => row.map(() => null)),
       styles,
+      ...(mergedRanges.length ? { mergedRanges } : {}),
     };
     if (options.formatPainterSticky) options.formatPainterSticky.value = sticky;
     options.clearWorkspaceStatus();
@@ -498,6 +566,51 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
     }
     if (!isCellStyleRangeSupported(range)) {
       options.showWorkspaceStatus({ key: "format.selectionTooLarge" });
+      return;
+    }
+    const targetKind = classifyStyleRange(range);
+    if (targetKind !== "cells" || source.axisStyles) {
+      const sheetId = activeSheet.value.id;
+      const sampleStyles = source.axisStyles ?? [source.styles[0]?.[0] ?? undefined];
+      const commands: WorkbookCommand[] = [];
+      if (targetKind === "rows") {
+        const start = Math.min(range.start.row, range.end.row);
+        const end = Math.max(range.start.row, range.end.row);
+        for (let r = start; r <= end; r += 1) {
+          const s = sampleStyles[(r - start) % sampleStyles.length];
+          commands.push(
+            createApplyCellStyleCommand(
+              sheetId,
+              { start: { row: r, column: 0 }, end: { row: r, column: MAX_SHEET_COLUMNS - 1 } },
+              styleToReplacePatch(s),
+            ),
+          );
+        }
+      } else if (targetKind === "columns") {
+        const start = Math.min(range.start.column, range.end.column);
+        const end = Math.max(range.start.column, range.end.column);
+        for (let c = start; c <= end; c += 1) {
+          const s = sampleStyles[(c - start) % sampleStyles.length];
+          commands.push(
+            createApplyCellStyleCommand(
+              sheetId,
+              { start: { row: 0, column: c }, end: { row: MAX_SHEET_ROWS - 1, column: c } },
+              styleToReplacePatch(s),
+            ),
+          );
+        }
+      } else {
+        commands.push(
+          createApplyCellStyleCommand(sheetId, range, styleToReplacePatch(sampleStyles[0])),
+        );
+      }
+      const command =
+        commands.length === 1 ? commands[0]! : createBatchCommandsCommand(commands);
+      options.execute(command, "format.cells");
+      if (!options.formatPainterSticky?.value) {
+        formatPainterSource.value = undefined;
+      }
+      options.clearWorkspaceStatus();
       return;
     }
     const plan = createVisibleGridPastePlan(
@@ -514,6 +627,7 @@ export function useWorkspaceControllerFormatting(options: WorkspaceControllerFor
       kind: "formats",
       plan,
       styles: tileCellMatrix(source.styles, getCellMatrixSize(plan.values)),
+      ...(source.mergedRanges?.length ? { mergedRanges: source.mergedRanges } : {}),
     });
     if (!result.ok) {
       options.showWorkspaceStatus({ key: gridClipboardMessageKey(result.reason) });

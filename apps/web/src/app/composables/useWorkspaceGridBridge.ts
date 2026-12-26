@@ -611,6 +611,7 @@ export function useWorkspaceGridBridge(options: WorkspaceGridBridgeOptions) {
       clearCells: controller.clearCells,
       clearSelections: controller.clearSelections,
       resizeDimension: controller.resizeDimension,
+      setDimensionSizes: controller.setDimensionSizes,
       insertAxis: controller.insertAxis,
       deleteAxis: controller.deleteAxis,
       freezeChange: controller.setFreezePanes,

@@ -49,22 +49,28 @@ describe("SheetGrid range clearing", () => {
     expect(getCellValue(sheet, { row: 1, column: 1 })).toBeNull();
   });
 
-  test("uses Backspace to clear a single cell", async () => {
+  test("uses Backspace to clear the active cell draft and enter edit mode", async () => {
     const { session, sheet, wrapper } = mountSheetGrid();
     setCellValue(sheet, { row: 0, column: 0 }, "remove");
+    const editor = wrapper.get("textarea.cell-editor");
     const event = new KeyboardEvent("keydown", {
       key: "Backspace",
       bubbles: true,
       cancelable: true,
     });
 
-    wrapper.get("textarea.cell-editor").element.dispatchEvent(event);
+    editor.element.dispatchEvent(event);
     await wrapper.vm.$nextTick();
 
     expect(event.defaultPrevented).toBe(true);
+    expect((editor.element as HTMLTextAreaElement).value).toBe("");
+
+    await editor.trigger("keydown", { key: "Enter" });
+    await wrapper.vm.$nextTick();
+
     expect(sheet.cells.size).toBe(0);
     expect(session.history.undoStack).toHaveLength(1);
-    expect(activeCell(wrapper)).toBe("A1");
+    expect(activeCell(wrapper)).toBe("A2");
   });
 
   test("leaves Delete and Backspace inside editing and composition", async () => {

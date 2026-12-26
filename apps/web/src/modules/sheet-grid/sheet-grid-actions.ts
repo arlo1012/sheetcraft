@@ -87,12 +87,21 @@ export type SheetGridActions = {
       indexes?: number[];
       size: number;
     }): void;
+    setDimensionSizes?(payload: {
+      axis: SheetDimensionAxis;
+      changes: Array<{ index: number; size: number }>;
+    }): void;
     insertAxis(payload: { axis: SheetDimensionAxis; index: number; count: number }): void;
     deleteAxis(payload: { axis: SheetDimensionAxis; index: number; count: number }): void;
     freezeChange(freezePanes: { rows: number; columns: number }): void;
     formatPainterTarget(range: CellRange): void;
     cancelFormatPainter(): void;
-    moveSelectionRange(payload: { source: CellRange; target: CellRange; copy: boolean }): void;
+    moveSelectionRange(payload: {
+      source: CellRange;
+      target: CellRange;
+      copy: boolean;
+      insert?: boolean;
+    }): void;
     toggleStyle(style: "bold" | "italic" | "underline" | "strikethrough"): void;
     unlockRange(range: CellRange): void;
     contextAction(request: SheetContextRequest): void;

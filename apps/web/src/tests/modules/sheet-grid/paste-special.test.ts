@@ -813,11 +813,12 @@ describe("useSheetGridEditorKeydown — Ctrl+Alt+V and multi-range Delete/Backsp
     expect(onOpenPasteSpecial).toHaveBeenCalledTimes(2);
   });
 
-  it("clears all ranges on Delete and Backspace via onClearSelections and falls back to onClearCells", () => {
+  it("clears all ranges on Delete via onClearSelections/onClearCells and enters edit mode on Backspace", () => {
     const ranges = [makeRange(0, 0, 0, 0), makeRange(2, 1, 3, 2)];
     const multiSelection = makeRangeSelection(ranges[0]!, [ranges[1]!]);
     const onClearSelections = vi.fn();
     const onClearCells = vi.fn();
+    const beginEdit = vi.fn();
 
     const handlerWithBatch = createSheetGridEditorKeydownHandler(
       createKeydownOptions({
@@ -825,6 +826,7 @@ describe("useSheetGridEditorKeydown — Ctrl+Alt+V and multi-range Delete/Backsp
         getSelectionRanges: () => ranges,
         onClearSelections,
         onClearCells,
+        beginEdit,
       }),
     );
     const delEvt = new KeyboardEvent("keydown", { key: "Delete", cancelable: true });
@@ -837,14 +839,21 @@ describe("useSheetGridEditorKeydown — Ctrl+Alt+V and multi-range Delete/Backsp
         getSelection: () => multiSelection,
         getSelectionRanges: () => ranges,
         onClearCells,
+        beginEdit,
       }),
     );
-    const bsEvt = new KeyboardEvent("keydown", { key: "Backspace", cancelable: true });
-    handlerFallback(bsEvt);
-    expect(bsEvt.defaultPrevented).toBe(true);
+    const delFallbackEvt = new KeyboardEvent("keydown", { key: "Delete", cancelable: true });
+    handlerFallback(delFallbackEvt);
+    expect(delFallbackEvt.defaultPrevented).toBe(true);
     expect(onClearCells).toHaveBeenCalledTimes(2);
     expect(onClearCells).toHaveBeenNthCalledWith(1, ranges[0]);
     expect(onClearCells).toHaveBeenNthCalledWith(2, ranges[1]);
+
+    const bsEvt = new KeyboardEvent("keydown", { key: "Backspace", cancelable: true });
+    handlerFallback(bsEvt);
+    expect(bsEvt.defaultPrevented).toBe(true);
+    expect(beginEdit).toHaveBeenCalledWith("replace", "");
+    expect(onClearCells).toHaveBeenCalledTimes(2);
   });
 });
 

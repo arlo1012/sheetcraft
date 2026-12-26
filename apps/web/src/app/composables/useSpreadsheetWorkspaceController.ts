@@ -1,3 +1,10 @@
+import {
+  applySheetDefaultsToSheet,
+  applySheetDefaultsToWorkbook,
+  SHEET_DEFAULTS_PRESETS,
+  useSheetDefaults,
+  type SheetDefaultsPresetId,
+} from "../../shared/workbook/sheet-defaults";
 import { assertWorkbookShapeSupport } from "../../modules/sheet-drawings/shape-document-support";
 import { assertWorkbookPictureSupport } from "../../modules/sheet-images/picture-document-support";
 import { normalizeCellImage, type CellImage } from "@sheetcraft/core/cell-picture-frame";
@@ -23,6 +30,8 @@ import {
   createFillSelectionContentCommand,
   DataFillError,
   createClearCellRangeCommand,
+  createDeleteCellsCommand,
+  createInsertCellsCommand,
   createMoveCellRangeCommand,
   createPasteCellContentsCommand,
   createSetCellContentCommand,
@@ -57,11 +66,12 @@ import { useWorkbookGoToController } from "../../modules/workbook/composables/us
 import { getSelectionSummary } from "@sheetcraft/core/selection-summary";
 import { mergeCellStyle, type CellStylePatch } from "@sheetcraft/core/style";
 import {
-  getSelectionCellStyleState,
+  getMultiRangeSelectionCellStyleState,
   isCellStyleRangeSupported,
 } from "@sheetcraft/core/style-state";
 import {
   getCellStyle,
+  getEffectiveCellStyle,
   getCellHyperlink,
   getCellNamedStyle,
   getCellNote,
@@ -149,6 +159,7 @@ export function useSpreadsheetWorkspaceController(
   const { t, locale } = useAppI18n();
   const idFactory = options.idFactory ?? createBrowserIdFactory();
   const initialSession = createWorkbookSession({ idFactory });
+  applySheetDefaultsToWorkbook(initialSession.workbook);
   initialSession.workbook = markRaw(initialSession.workbook);
   const session = shallowReactive(initialSession) as WorkbookSession;
   const viewStates = reactive(new Map<string, SheetGridViewState>());
@@ -198,7 +209,7 @@ export function useSpreadsheetWorkspaceController(
   const activeAddressLabel = computed(() => formatCellAddress(activeAddress.value));
   const activeCellInput = computed(() => {
     void workbookVersion.value;
-    const format = getCellStyle(activeSheet.value, activeAddress.value)?.numberFormat;
+    const format = getEffectiveCellStyle(activeSheet.value, activeAddress.value)?.numberFormat;
     return formatCellContentForInput(getCellContent(activeSheet.value, activeAddress.value), {
       calendarDateSystem: format ? session.workbook.dateSystem : undefined,
       numberFormat: format,
@@ -236,11 +247,9 @@ export function useSpreadsheetWorkspaceController(
   );
   const activeSelectionStyle = computed(() => {
     void workbookVersion.value;
-    const address = toolbarSelection.value.activeAddress;
-    return getSelectionCellStyleState(activeSheet.value, {
-      start: address,
-      end: address,
-    });
+    const snapshot = toolbarSelection.value;
+    const ranges = snapshot.ranges?.length ? snapshot.ranges : [snapshot.range];
+    return getMultiRangeSelectionCellStyleState(activeSheet.value, ranges);
   });
   const activeSelectionSummary = computed(() => {
     void workbookVersion.value;
@@ -610,6 +619,7 @@ export function useSpreadsheetWorkspaceController(
 
   const {
     resizeDimension,
+    setDimensionSizes,
     insertAxis,
     deleteAxis,
     moveAxis,
@@ -793,10 +803,49 @@ export function useSpreadsheetWorkspaceController(
     gridRef.value?.navigateToCell(nextSelection.active);
   }
 
+  const { config: sheetDefaultsConfig, setPreset: setSheetDefaultsPresetRaw } =
+    useSheetDefaults();
+  const sheetDefaultsPreset = computed<SheetDefaultsPresetId>(
+    () => sheetDefaultsConfig.value.preset,
+  );
+
+  function setSheetDefaultsPreset(preset: SheetDefaultsPresetId): void {
+    const previous = sheetDefaultsConfig.value;
+    const next = setSheetDefaultsPresetRaw(preset);
+    const sheet = activeSheet.value;
+    const matchesPreviousDefault =
+      (sheet.defaultRowHeight === undefined ||
+        sheet.defaultRowHeight === previous.defaultRowHeight) &&
+      (sheet.defaultColumnWidth === undefined ||
+        sheet.defaultColumnWidth === previous.defaultColumnWidth);
+    const isBlank =
+      sheet.cells.size === 0 && sheet.rowHeights.size === 0 && sheet.columnWidths.size === 0;
+    if (isBlank || matchesPreviousDefault) {
+      applySheetDefaultsToSheet(sheet, next);
+      workbookVersion.value += 1;
+      structureRevision.value += 1;
+    }
+    // Keep non-active untouched sheets synced to the preset as well.
+    for (const candidate of session.workbook.sheets.values()) {
+      if (candidate.id === sheet.id) continue;
+      if (
+        candidate.cells.size === 0 &&
+        candidate.rowHeights.size === 0 &&
+        candidate.columnWidths.size === 0 &&
+        (candidate.defaultRowHeight === undefined ||
+          candidate.defaultRowHeight === previous.defaultRowHeight ||
+          candidate.defaultRowHeight === SHEET_DEFAULTS_PRESETS.wps.defaultRowHeight)
+      ) {
+        applySheetDefaultsToSheet(candidate, next);
+      }
+    }
+  }
+
   function moveSelectionRange(payload: {
     source: CellRange;
     target: CellRange;
     copy: boolean;
+    insert?: boolean;
   }): void {
     const sheet = activeSheet.value;
     if (
@@ -804,6 +853,64 @@ export function useSpreadsheetWorkspaceController(
       (!payload.copy && !canEditRange(sheet, payload.source))
     )
       return;
+    if (!payload.copy && payload.insert) {
+      const s = {
+        start: {
+          row: Math.min(payload.source.start.row, payload.source.end.row),
+          column: Math.min(payload.source.start.column, payload.source.end.column),
+        },
+        end: {
+          row: Math.max(payload.source.start.row, payload.source.end.row),
+          column: Math.max(payload.source.start.column, payload.source.end.column),
+        },
+      };
+      const t = {
+        start: {
+          row: Math.min(payload.target.start.row, payload.target.end.row),
+          column: Math.min(payload.target.start.column, payload.target.end.column),
+        },
+        end: {
+          row: Math.max(payload.target.start.row, payload.target.end.row),
+          column: Math.max(payload.target.start.column, payload.target.end.column),
+        },
+      };
+      const overlaps =
+        s.start.row <= t.end.row &&
+        s.end.row >= t.start.row &&
+        s.start.column <= t.end.column &&
+        s.end.column >= t.start.column;
+      if (!overlaps) {
+        const horizontal = t.start.row === s.start.row && t.start.column !== s.start.column;
+        const insertDir = horizontal ? "right" : "down";
+        const deleteDir = horizontal ? "left" : "up";
+        const rowSpan = s.end.row - s.start.row + 1;
+        const colSpan = s.end.column - s.start.column + 1;
+        const adjustedSource: CellRange =
+          !horizontal && t.start.row <= s.start.row && s.start.column <= t.end.column && s.end.column >= t.start.column
+            ? {
+                start: { row: s.start.row + rowSpan, column: s.start.column },
+                end: { row: s.end.row + rowSpan, column: s.end.column },
+              }
+            : horizontal && t.start.column <= s.start.column && s.start.row <= t.end.row && s.end.row >= t.start.row
+              ? {
+                  start: { row: s.start.row, column: s.start.column + colSpan },
+                  end: { row: s.end.row, column: s.end.column + colSpan },
+                }
+              : s;
+        execute(
+          createBatchCommandsCommand(
+            [
+              createInsertCellsCommand(sheet.id, t, insertDir),
+              createMoveCellRangeCommand(sheet.id, adjustedSource, t.start),
+              createDeleteCellsCommand(sheet.id, adjustedSource, deleteDir),
+            ],
+            sheet.id,
+          ),
+          "cells.move",
+        );
+        return;
+      }
+    }
     if (!payload.copy) {
       execute(
         createMoveCellRangeCommand(sheet.id, payload.source, payload.target.start),
@@ -1066,6 +1173,7 @@ export function useSpreadsheetWorkspaceController(
     applyFormatPainterTarget,
     cancelFormatPainter,
     resizeDimension,
+    setDimensionSizes,
     insertAxis,
     deleteAxis,
     moveAxis,
@@ -1105,5 +1213,7 @@ export function useSpreadsheetWorkspaceController(
     clearGridClipboard: () => gridRef.value?.clearClipboard?.(),
     fitSelectionToViewport,
     scrollGridHorizontally,
+    sheetDefaultsPreset,
+    setSheetDefaultsPreset,
   };
 }

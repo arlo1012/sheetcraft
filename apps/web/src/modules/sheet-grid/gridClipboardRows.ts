@@ -286,3 +286,45 @@ export function rangeIntersectsMergedCells(sheet: Sheet, range: CellRange): bool
   const normalized = normalizeCellRange(range);
   return sheet.mergedCells.some((merged) => doMergedCellRangesIntersect(merged, normalized));
 }
+
+/** True when a range cuts through a merged cell instead of enclosing it completely. */
+export function rangeSplitsMergedCells(sheet: Sheet, range: CellRange): boolean {
+  if (!isRangeInBounds(range)) return false;
+  const normalized = normalizeCellRange(range);
+  return sheet.mergedCells.some((merged) => {
+    if (!doMergedCellRangesIntersect(merged, normalized)) return false;
+    const enclosed =
+      merged.start.row >= normalized.start.row &&
+      merged.end.row <= normalized.end.row &&
+      merged.start.column >= normalized.start.column &&
+      merged.end.column <= normalized.end.column;
+    return !enclosed;
+  });
+}
+
+/** Returns merged sub-ranges completely contained inside `range`, relative to `range.start`. */
+export function getContainedMergedCells(sheet: Sheet, range: CellRange): CellRange[] {
+  if (!isRangeInBounds(range)) return [];
+  const normalized = normalizeCellRange(range);
+  const result: CellRange[] = [];
+  for (const merged of sheet.mergedCells) {
+    if (
+      merged.start.row >= normalized.start.row &&
+      merged.end.row <= normalized.end.row &&
+      merged.start.column >= normalized.start.column &&
+      merged.end.column <= normalized.end.column
+    ) {
+      result.push({
+        start: {
+          row: merged.start.row - normalized.start.row,
+          column: merged.start.column - normalized.start.column,
+        },
+        end: {
+          row: merged.end.row - normalized.start.row,
+          column: merged.end.column - normalized.start.column,
+        },
+      });
+    }
+  }
+  return result;
+}

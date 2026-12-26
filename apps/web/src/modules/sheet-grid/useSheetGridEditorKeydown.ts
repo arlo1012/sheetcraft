@@ -30,7 +30,7 @@ import {
 import type { SheetRenderFrame } from "../sheet-rendering/sheet-render-frame";
 
 export type SheetGridEditorKeydownOptions = {
-  rowHeaderWidth: number;
+  rowHeaderWidth: number | (() => number);
   getSheet: () => Sheet;
   getSelection: () => CellSelection;
   getSelectedRange: () => CellRange;
@@ -90,6 +90,8 @@ export type SheetGridEditorKeydownOptions = {
   ) => void;
   fillSelection: (direction: FillDirection) => void;
   clearPendingClipboard: () => void;
+  hasPendingClipboardRange?: () => boolean;
+  onPastePendingClipboard?: () => void;
   onOpenHyperlink: (address: CellAddress) => void;
   onChooseFromColumn: (range: CellRange) => void;
   hasValidationDropdown?: () => boolean;
@@ -347,9 +349,13 @@ export function createSheetGridEditorKeydownHandler(options: SheetGridEditorKeyd
             .flatMap((pane) => pane.items)
             .find((candidate) => candidate.index === index);
           const bounds = options.getRootElement()!.getBoundingClientRect();
+          const headerWidth =
+            typeof options.rowHeaderWidth === "function"
+              ? options.rowHeaderWidth()
+              : options.rowHeaderWidth;
           const x =
             axis === "row"
-              ? frame.headerSize.width - options.rowHeaderWidth / 2
+              ? frame.headerSize.width - headerWidth / 2
               : (item?.offset ?? frame.body.x) + (item?.size ?? 0) / 2;
           const y =
             axis === "column"
@@ -563,6 +569,16 @@ export function createSheetGridEditorKeydownHandler(options: SheetGridEditorKeyd
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         options.clearPendingClipboard();
+        if (event.key === "Backspace") {
+          if (!selectionReadOnly && !options.isCellReadOnly()) {
+            if (getCellContent(options.getSheet(), activeCell)?.kind === "image") {
+              options.onClearCells({ start: { ...activeCell }, end: { ...activeCell } });
+            } else {
+              options.beginEdit("replace", "");
+            }
+          }
+          return true;
+        }
         if (!selectionReadOnly) {
           const overrideRanges = options.getSelectionRanges?.();
           const ranges =
@@ -622,6 +638,18 @@ export function createSheetGridEditorKeydownHandler(options: SheetGridEditorKeyd
         // Only an active edit owns a draft. Filling with the idle editor's empty
         // string would erase the selection, including on a repeated keydown.
         if (event.key === "Enter" && ctrlOrMeta && !event.altKey) return true;
+        if (
+          event.key === "Enter" &&
+          !event.shiftKey &&
+          !ctrlOrMeta &&
+          !event.altKey &&
+          !selectionReadOnly &&
+          options.hasPendingClipboardRange?.() &&
+          options.onPastePendingClipboard
+        ) {
+          options.onPastePendingClipboard();
+          return true;
+        }
         options.traverseSelection(event.key, event.shiftKey, false);
         return true;
       }

@@ -1,3 +1,4 @@
+import { getSheetDefaultsConfig } from "../../shared/workbook/sheet-defaults";
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
 import {
   createAddSheetCommand,
@@ -12,6 +13,7 @@ import {
   createRenameSheetCommand,
   createResizeSheetDimensionCommand,
   createResizeSheetDimensionsCommand,
+  createSetSheetDimensionSizesCommand,
   createSetSheetPropertiesCommand,
   type WorkbookCommand,
   type WorkbookOperation,
@@ -113,6 +115,22 @@ export function useWorkspaceControllerSheets(options: WorkspaceControllerSheetsO
             uniqueIndexes[0]!,
             payload.size,
           ),
+      "dimensions.resize",
+    );
+  }
+
+  function setDimensionSizes(payload: {
+    axis: SheetDimensionAxis;
+    changes: Array<{ index: number; size: number }>;
+  }): void {
+    if (payload.changes.length === 0) return;
+    if (payload.changes.length === 1) {
+      const only = payload.changes[0]!;
+      resizeDimension({ axis: payload.axis, index: only.index, size: only.size });
+      return;
+    }
+    options.execute(
+      createSetSheetDimensionSizesCommand(activeSheet.value.id, payload.axis, payload.changes),
       "dimensions.resize",
     );
   }
@@ -404,16 +422,22 @@ export function useWorkspaceControllerSheets(options: WorkspaceControllerSheetsO
   }
 
   function addSheet(): void {
+    const defaults = getSheetDefaultsConfig();
     options.execute(
-      createAddSheetCommand(session.workbook, { idFactory: session.idFactory }),
+      createAddSheetCommand(session.workbook, {
+        idFactory: session.idFactory,
+        defaultRowHeight: defaults.defaultRowHeight,
+        defaultColumnWidth: defaults.defaultColumnWidth,
+      }),
       "sheets.add",
     );
     options.clearWorkspaceStatus();
   }
 
-  function duplicateSheet(sheetId: string): void {
+  function duplicateSheet(sheetId: string, index?: number): void {
     const command = createDuplicateSheetCommand(session.workbook, sheetId, {
       idFactory: session.idFactory,
+      ...(index === undefined ? {} : { index }),
     });
     if (options.execute(command, "sheets.add")) {
       options.showWorkspaceStatus({
@@ -476,6 +500,7 @@ export function useWorkspaceControllerSheets(options: WorkspaceControllerSheetsO
 
   return {
     resizeDimension,
+    setDimensionSizes,
     insertAxis,
     deleteAxis,
     moveAxis,

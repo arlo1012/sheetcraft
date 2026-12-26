@@ -12,6 +12,7 @@ import type { SpillRegionInfo } from "@sheetcraft/core/formula";
 import type { Point, SheetGeometry } from "@sheetcraft/sheet-engine/geometry";
 import {
   getSelectionMode,
+  getSelectionRange,
   getSelectionRanges,
   normalizeCellRange,
   type CellSelection,
@@ -61,6 +62,8 @@ export type UseSheetGridOverlayStateOptions = {
   isEditing: Ref<boolean>;
   isComposing: Ref<boolean>;
   getReferenceEditor: () => FormulaReferenceEditor | null;
+  isFormatPainterActive?: () => boolean;
+  onFormatPainterTarget?: (range: CellRange) => void;
   activeCellOutlineRects: ComputedRef<SheetViewportRangeFragment[]>;
   selectedRangeRects: ComputedRef<SheetViewportRangeFragment[]>;
   formulaReferenceGroups: ComputedRef<readonly FormulaReferenceOverlayGroup[]>;
@@ -194,6 +197,12 @@ export function useSheetGridOverlayState(options: UseSheetGridOverlayStateOption
       quickInsertHover: (axis, index) =>
         options.onQuickInsertHover(axis, index === null ? null : { index }),
       axisDragStart: (axis, index, event) => options.onAxisDragStart(axis, { index, event }),
+      canDragAxis: () => !options.isFormatPainterActive?.(),
+      onAxisSelectionEnd: () => {
+        if (options.isFormatPainterActive?.() && options.onFormatPainterTarget) {
+          options.onFormatPainterTarget(getSelectionRange(options.selection.value));
+        }
+      },
       openContextMenu: (axis, index, clientX, clientY, trigger) =>
         options.openAxisContextMenu(axis, index, clientX, clientY, trigger),
     },

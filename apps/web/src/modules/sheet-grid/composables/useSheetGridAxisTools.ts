@@ -16,6 +16,7 @@ import {
   createAxisSelection,
   extendAxisSelection,
   getSelectionMode,
+  getSelectionRanges,
   type CellSelection,
 } from "@sheetcraft/sheet-engine/selection";
 import type { SheetViewportLayout } from "@sheetcraft/sheet-engine/viewport-layout";
@@ -239,54 +240,83 @@ export function useSheetGridAxisTools(options: UseSheetGridAxisToolsOptions) {
   function onAutoFitAxis(axis: SheetDimensionAxis, index: number): void {
     if (options.dimensionReadOnly(axis)) return;
     const mode = getSelectionMode(options.selection.value);
-    const currentRange = options.selectedRange.value;
-    const inAxisSelection =
-      mode === (axis === "row" ? "rows" : "columns") &&
-      (axis === "row"
-        ? index >= currentRange.start.row && index <= currentRange.end.row
-        : index >= currentRange.start.column && index <= currentRange.end.column);
-    const startIndex = inAxisSelection
-      ? axis === "row"
-        ? currentRange.start.row
-        : currentRange.start.column
-      : index;
-    const endIndex = inAxisSelection
-      ? axis === "row"
-        ? currentRange.end.row
-        : currentRange.end.column
-      : index;
-    const range: CellRange =
-      axis === "column"
-        ? {
-            start: { row: 0, column: startIndex },
-            end: { row: Math.max(0, options.contentExtent.value.rowCount - 1), column: endIndex },
-          }
-        : {
-            start: { row: startIndex, column: 0 },
-            end: {
-              row: endIndex,
-              column: Math.max(0, options.contentExtent.value.columnCount - 1),
-            },
-          };
-    const fitInput = {
-      sheet: props.sheet,
-      range,
-      getComputedValue: options.sheetEvaluator.value.getComputedValue,
-      formatPresentation: (address: CellAddress, cell: Cell, value: FormulaValue) =>
-        getCellValuePresentationForGrid(
-          value,
-          options.display.value.getCellStyle(address),
-          options.locale.value,
-          props.dateSystem,
-          cell.content,
-        ),
-      getCellStyle: (address: CellAddress) => options.display.value.getCellStyle(address),
-      measurer: browserCellTextMeasurer,
-    };
-    const fitted =
-      axis === "column" ? getAutoFitColumnWidths(fitInput) : getAutoFitRowHeights(fitInput);
-    for (const [targetIndex, size] of fitted) {
-      props.actions.cells.resizeDimension({ axis, index: targetIndex, size });
+    const targetIndexes = new Set<number>();
+    if (mode === "all") {
+      const extent =
+        axis === "column"
+          ? options.contentExtent.value.columnCount
+          : options.contentExtent.value.rowCount;
+      for (let i = 0; i < Math.max(1, extent); i += 1) targetIndexes.add(i);
+    } else if (mode === (axis === "row" ? "rows" : "columns")) {
+      const selected = new Set<number>();
+      for (const range of getSelectionRanges(options.selection.value)) {
+        const start = axis === "row" ? range.start.row : range.start.column;
+        const end = axis === "row" ? range.end.row : range.end.column;
+        for (let i = start; i <= end; i += 1) selected.add(i);
+      }
+      if (selected.has(index)) {
+        for (const i of selected) targetIndexes.add(i);
+      } else {
+        targetIndexes.add(index);
+      }
+    } else {
+      targetIndexes.add(index);
+    }
+
+    const sortedIndexes = [...targetIndexes].sort((left, right) => left - right);
+    const spans: Array<{ start: number; end: number }> = [];
+    for (const current of sortedIndexes) {
+      const last = spans.at(-1);
+      if (last && current === last.end + 1) last.end = current;
+      else spans.push({ start: current, end: current });
+    }
+
+    const changes: Array<{ index: number; size: number }> = [];
+    for (const span of spans) {
+      const range: CellRange =
+        axis === "column"
+          ? {
+              start: { row: 0, column: span.start },
+              end: {
+                row: Math.max(0, options.contentExtent.value.rowCount - 1),
+                column: span.end,
+              },
+            }
+          : {
+              start: { row: span.start, column: 0 },
+              end: {
+                row: span.end,
+                column: Math.max(0, options.contentExtent.value.columnCount - 1),
+              },
+            };
+      const fitInput = {
+        sheet: props.sheet,
+        range,
+        getComputedValue: options.sheetEvaluator.value.getComputedValue,
+        formatPresentation: (address: CellAddress, cell: Cell, value: FormulaValue) =>
+          getCellValuePresentationForGrid(
+            value,
+            options.display.value.getCellStyle(address),
+            options.locale.value,
+            props.dateSystem,
+            cell.content,
+          ),
+        getCellStyle: (address: CellAddress) => options.display.value.getCellStyle(address),
+        measurer: browserCellTextMeasurer,
+      };
+      const fitted =
+        axis === "column" ? getAutoFitColumnWidths(fitInput) : getAutoFitRowHeights(fitInput);
+      for (const [targetIndex, size] of fitted) {
+        changes.push({ index: targetIndex, size });
+      }
+    }
+    if (changes.length === 0) return;
+    if (props.actions.cells.setDimensionSizes) {
+      props.actions.cells.setDimensionSizes({ axis, changes });
+    } else {
+      for (const change of changes) {
+        props.actions.cells.resizeDimension({ axis, index: change.index, size: change.size });
+      }
     }
   }
 

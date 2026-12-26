@@ -39,6 +39,8 @@ export type HeaderInteractionCallbacks = Readonly<{
   quickInsert: (axis: SheetDimensionAxis, index: number) => void;
   quickInsertHover: (axis: SheetDimensionAxis, index: number | null) => void;
   axisDragStart: (axis: SheetDimensionAxis, index: number, event: PointerEvent) => void;
+  onAxisSelectionEnd?: () => void;
+  canDragAxis?: () => boolean;
   openContextMenu: (
     axis: SheetDimensionAxis,
     index: number,
@@ -344,6 +346,7 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
     }
     if (hit.axis === "corner") {
       options.callbacks.selectAll();
+      options.callbacks.onAxisSelectionEnd?.();
       return hit;
     }
     const axis = hit.axis;
@@ -366,6 +369,7 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
     const ctrlKey = Boolean(event.ctrlKey || event.metaKey);
     if (
       options.getQuickTools().enabled &&
+      (options.callbacks.canDragAxis?.() ?? true) &&
       isAxisSelected(axis, index, options.getSelection()) &&
       !event.shiftKey &&
       !ctrlKey
@@ -435,6 +439,7 @@ export function useHeaderInteraction(options: HeaderInteractionOptions) {
       },
       onEnd: () => {
         dragSession = undefined;
+        options.callbacks.onAxisSelectionEnd?.();
       },
       onCancel: () => {
         dragSession = undefined;

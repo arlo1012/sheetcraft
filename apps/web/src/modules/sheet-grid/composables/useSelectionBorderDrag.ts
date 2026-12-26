@@ -25,6 +25,7 @@ type BorderDragSession = {
   startY: number;
   moved: boolean;
   copy: boolean;
+  insert: boolean;
 };
 
 function isPointOnRectPerimeter(point: Point, rect: Rect, skipBottomRight: boolean): boolean {
@@ -76,11 +77,12 @@ export function useSelectionBorderDrag(options: {
   canMoveSelection: () => boolean;
   hasFillHandle?: () => boolean;
   onBeforeStart?: () => void;
-  onCommit: (payload: { source: CellRange; target: CellRange; copy: boolean }) => void;
+  onCommit: (payload: { source: CellRange; target: CellRange; copy: boolean; insert?: boolean }) => void;
 }) {
   const hoveringBorder = ref(false);
   const dragging = ref(false);
   const copyMode = ref(false);
+  const insertMode = ref(false);
   const previewRange = shallowRef<CellRange>();
   let drag: BorderDragSession | undefined;
   let session: PointerSession | undefined;
@@ -119,9 +121,18 @@ export function useSelectionBorderDrag(options: {
   }
 
   function onModifierChange(event: KeyboardEvent): void {
-    if (event.key !== "Control" || !drag) return;
-    drag.copy = event.type === "keydown";
-    copyMode.value = drag.copy;
+    if (!drag) return;
+    if (event.key === "Control") {
+      drag.copy = event.type === "keydown";
+      copyMode.value = drag.copy;
+      if (drag.copy) {
+        drag.insert = false;
+        insertMode.value = false;
+      }
+    } else if (event.key === "Shift") {
+      drag.insert = !drag.copy && event.type === "keydown";
+      insertMode.value = drag.insert;
+    }
   }
 
   function detachModifiers(): void {
@@ -135,6 +146,7 @@ export function useSelectionBorderDrag(options: {
     drag = undefined;
     dragging.value = false;
     copyMode.value = false;
+    insertMode.value = false;
     previewRange.value = undefined;
   }
 
@@ -149,6 +161,8 @@ export function useSelectionBorderDrag(options: {
     if (!drag) return;
     drag.copy = event.ctrlKey;
     copyMode.value = drag.copy;
+    drag.insert = !drag.copy && event.shiftKey;
+    insertMode.value = drag.insert;
     if (
       !drag.moved &&
       Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= DRAG_THRESHOLD_PX
@@ -181,8 +195,10 @@ export function useSelectionBorderDrag(options: {
       startY: event.clientY,
       moved: false,
       copy: event.ctrlKey,
+      insert: !event.ctrlKey && event.shiftKey,
     };
     copyMode.value = event.ctrlKey;
+    insertMode.value = !event.ctrlKey && event.shiftKey;
     window.addEventListener("keydown", onModifierChange, true);
     window.addEventListener("keyup", onModifierChange, true);
     modifiersAttached = true;
@@ -201,6 +217,7 @@ export function useSelectionBorderDrag(options: {
         const committed = drag?.moved ? previewRange.value : undefined;
         const sourceRange = drag?.source;
         const copy = drag?.copy ?? endEvent.ctrlKey;
+        const insert = drag?.insert ?? (!copy && endEvent.shiftKey);
         session = undefined;
         detachModifiers();
         reset();
@@ -210,7 +227,12 @@ export function useSelectionBorderDrag(options: {
           (committed.start.row !== sourceRange.start.row ||
             committed.start.column !== sourceRange.start.column)
         ) {
-          options.onCommit({ source: sourceRange, target: committed, copy });
+          options.onCommit({
+            source: sourceRange,
+            target: committed,
+            copy,
+            ...(insert ? { insert: true } : {}),
+          });
         }
       },
       onCancel: () => {
@@ -228,6 +250,7 @@ export function useSelectionBorderDrag(options: {
     cursor,
     dragging,
     copyMode,
+    insertMode,
     previewRange,
     hoverBorder,
     clearHover,

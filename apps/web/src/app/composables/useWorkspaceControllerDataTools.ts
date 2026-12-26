@@ -34,6 +34,7 @@ import {
   createClearFilterCriteriaCommand,
   getClearFilterTarget,
 } from "../../modules/data-tools/clear-filter-target";
+import { findSmartSelectRegion } from "../../modules/sheet-grid/data-region-navigation";
 import type {
   FilterValueKey,
   HomeDataToolState,
@@ -205,19 +206,57 @@ export function useWorkspaceControllerDataTools({
     };
   }
 
+  function findColumnSelectionUsedRange(
+    sheet: Sheet,
+    startColumn: number,
+    endColumn: number,
+  ): CellRange | null {
+    let maxRow = -1;
+    for (const key of sheet.cells.keys()) {
+      const separator = key.indexOf(":");
+      const row = Number(key.slice(0, separator));
+      const column = Number(key.slice(separator + 1));
+      if (column >= startColumn && column <= endColumn && row > maxRow) {
+        maxRow = row;
+      }
+    }
+    return maxRow > 0
+      ? { start: { row: 0, column: startColumn }, end: { row: maxRow, column: endColumn } }
+      : null;
+  }
+
   function getFilterTargetRange(
     selection = liveSelection(),
     filters = getSheetFilters(activeSheet.value),
   ): CellRange | null {
+    const sheet = activeSheet.value;
+    if (selection.mode === "columns") {
+      const { start, end } = selection.range;
+      const existing = filters.find(
+        ({ range }) =>
+          range.start.column <= end.column && range.end.column >= start.column,
+      );
+      return existing?.range ?? findColumnSelectionUsedRange(sheet, start.column, end.column);
+    }
     if (selection.mode !== "cells") return null;
     const filter = filters.find(({ range }) => isCellInRange(selection.activeAddress, range));
+    if (filter) return filter.range;
     const { range } = selection;
-    return filter?.range ?? (range.end.row > range.start.row ? range : null);
+    if (range.end.row > range.start.row) return range;
+    const region = findSmartSelectRegion(sheet, selection.activeAddress);
+    return region && region.end.row > region.start.row ? region : null;
   }
 
   function getSortTargetRange(selection = liveSelection()): CellRange | null {
-    if (selection.mode !== "cells") return null;
     const sheet = activeSheet.value;
+    if (selection.mode === "columns") {
+      return findColumnSelectionUsedRange(
+        sheet,
+        selection.range.start.column,
+        selection.range.end.column,
+      );
+    }
+    if (selection.mode !== "cells") return null;
     const table = getTableAtAddress(sheet, selection.activeAddress);
     let { range } = selection;
     if (table) {
@@ -228,6 +267,9 @@ export function useWorkspaceControllerDataTools({
       };
     } else if (sheet.filter && isCellInRange(selection.activeAddress, sheet.filter.range)) {
       range = getFilterDataRange(sheet.filter.range);
+    } else if (range.end.row === range.start.row) {
+      const region = findSmartSelectRegion(sheet, selection.activeAddress);
+      if (region && region.end.row > region.start.row) range = region;
     }
     return range.end.row > range.start.row ? range : null;
   }

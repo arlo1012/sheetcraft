@@ -900,10 +900,10 @@ describe("spreadsheet workspace controller", () => {
       );
 
       expect(controller.activeSelectionStyle.value).toMatchObject({
-        fontFamily: { value: reverse ? "Cambria" : "Arial", mixed: false },
-        fontSize: { value: reverse ? 18 : 10, mixed: false },
-        bold: reverse ? "off" : "on",
-        numberFormat: { value: getCellStyle(sheet, first)?.numberFormat, mixed: false },
+        fontFamily: { value: "Arial", mixed: true },
+        fontSize: { value: 10, mixed: true },
+        bold: "mixed",
+        numberFormat: { value: getCellStyle(sheet, topLeft)?.numberFormat, mixed: true },
       });
       expect(controller.captureCellFormatSelection()?.state.fontSize.mixed).toBe(true);
 
@@ -916,7 +916,7 @@ describe("spreadsheet workspace controller", () => {
       expect(getCellStyle(sheet, { row: 2, column: 2 })).toBeUndefined();
       expect(controller.activeSelectionStyle.value.fontSize.value).toBe(22);
       controller.undo();
-      expect(controller.activeSelectionStyle.value.fontSize.value).toBe(reverse ? 18 : 10);
+      expect(controller.activeSelectionStyle.value.fontSize.mixed).toBe(true);
     },
   );
 

@@ -70,6 +70,7 @@ export type UseSheetGridKeyboardAndEditingOptions = {
   selectedImageIds: Ref<string[]>;
   layout: ComputedRef<SheetViewportLayout>;
   renderFrame: ComputedRef<SheetRenderFrame>;
+  rowHeaderWidth?: ComputedRef<number>;
   scale: ComputedRef<number>;
   sheetEvaluator: ComputedRef<SheetEvaluator>;
   navigationRows: ComputedRef<RowVisibilityIndex>;
@@ -122,6 +123,8 @@ export type UseSheetGridKeyboardAndEditingOptions = {
   ) => void;
   fillSelection: (direction: "down" | "right" | "up" | "left") => boolean;
   clearPendingClipboard: () => void;
+  hasPendingClipboardRange?: () => boolean;
+  pasteSelection?: () => Promise<unknown>;
   pasteValuesSelection: () => Promise<unknown>;
   requestPasteSpecialDialog: () => boolean;
   onPasteValues: () => void;
@@ -286,7 +289,7 @@ export function useSheetGridKeyboardAndEditing(options: UseSheetGridKeyboardAndE
   }
 
   const onEditorKeydown = createSheetGridEditorKeydownHandler({
-    rowHeaderWidth: ROW_HEADER_WIDTH,
+    rowHeaderWidth: () => options.rowHeaderWidth?.value ?? ROW_HEADER_WIDTH,
     getSheet: () => props.sheet,
     getSelection: () => options.selection.value,
     getSelectionRanges: () => options.selectedRanges.value,
@@ -338,6 +341,14 @@ export function useSheetGridKeyboardAndEditing(options: UseSheetGridKeyboardAndE
     selectAxis: selectionNav.selectAxis,
     fillSelection: options.fillSelection,
     clearPendingClipboard: options.clearPendingClipboard,
+    hasPendingClipboardRange: options.hasPendingClipboardRange,
+    onPastePendingClipboard: options.pasteSelection
+      ? () => {
+          void options.pasteSelection!().finally(() => {
+            options.clearPendingClipboard();
+          });
+        }
+      : undefined,
     onOpenHyperlink: props.actions.links.openHyperlink,
     onChooseFromColumn: (range) =>
       props.actions.cells.contextAction({ action: { type: "chooseFromColumn" }, range }),

@@ -7,6 +7,11 @@ import {
   type AttachmentAssetStore,
 } from "../../shared/attachments/attachmentAssetStore";
 import {
+  applySheetDefaultsToSheet,
+  applySheetDefaultsToWorkbook,
+  isUntouchedBlankSheet,
+} from "../../shared/workbook/sheet-defaults";
+import {
   assertWorkbookShapeSupport,
   UnsupportedShapeFrameDocumentError,
 } from "../sheet-drawings/shape-document-support";
@@ -61,6 +66,8 @@ export type UseWorkbookPersistenceOptions = {
   getRevision: () => number;
   replaceWorkbook: (workbook: Workbook) => void;
   debounceMs?: number;
+  /** Optional BroadcastChannel name for multi-tab conflict detection; pass null to disable. */
+  channelName?: string | null;
 };
 
 type SaveRequest = {
@@ -182,6 +189,38 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
   let automaticSavingBlocked = false;
   let disposed = false;
   let documentOperationTail: Promise<void> | undefined;
+  const tabId = `${Math.random().toString(36).slice(2)}-${Date.now()}`;
+  const channelName =
+    options.channelName === undefined ? "sheetcraft:workbook-persistence" : options.channelName;
+  let broadcastChannel: BroadcastChannel | undefined;
+  if (channelName !== null && typeof BroadcastChannel !== "undefined") {
+    try {
+      broadcastChannel = new BroadcastChannel(channelName);
+      broadcastChannel.onmessage = (event: MessageEvent) => {
+        if (disposed || loading.value) return;
+        const data = event.data as
+          | { type?: unknown; tabId?: unknown; workbookId?: unknown; revision?: unknown }
+          | undefined;
+        if (!data || data.type !== "saved" || data.tabId === tabId) return;
+        if (data.workbookId !== options.getWorkbook().id) return;
+        if (
+          typeof data.revision === "number" &&
+          (expectedRevision === undefined || data.revision > expectedRevision)
+        ) {
+          blockAutomaticSaving("conflict");
+        }
+      };
+    } catch {
+      broadcastChannel = undefined;
+    }
+  }
+  function notifyOtherTabsSaved(workbookId: string, revision: number): void {
+    try {
+      broadcastChannel?.postMessage({ type: "saved", tabId, workbookId, revision });
+    } catch {
+      // Ignore closed/restricted channel errors.
+    }
+  }
   const initialRevision = options.getRevision();
 
   function queueDocumentOperation<T>(operation: () => Promise<T>): Promise<T> {
@@ -263,6 +302,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
             ? await options.store.save(request.snapshot, expectedRevision, request.localMetadata)
             : await options.store.save(request.snapshot, expectedRevision);
           expectedRevision = receipt.revision;
+          notifyOtherTabsSaved(request.snapshot.id, receipt.revision);
           // After disposal only the already captured final snapshot may follow this receipt.
           if (disposed) continue;
           savedAt.value = receipt.savedAt;
@@ -348,6 +388,12 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       expectedRevision = record.revision;
       unreadableRecovery = "invalid-snapshot";
       const workbook = readSupportedWorkbook(record);
+      if (workbook.sheets.size === 1) {
+        const onlySheet = workbook.sheets.values().next().value;
+        if (onlySheet && isUntouchedBlankSheet(onlySheet)) {
+          applySheetDefaultsToSheet(onlySheet);
+        }
+      }
       knownUnsupportedPictureRecovery = undefined;
       acceptStoredWorkbook(workbook, record, record.localMetadata);
       return "loaded";
@@ -455,6 +501,7 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       ? { workbook: options.getWorkbook(), metadata: localMetadata }
       : undefined;
     expectedRevision = receipt.revision;
+    notifyOtherTabsSaved(workbook.id, receipt.revision);
     savedAt.value = receipt.savedAt;
     error.value = undefined;
     automaticSavingBlocked = false;
@@ -637,7 +684,9 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
       await waitForActiveSave();
       try {
         if (disposed) return false;
-        const workbook = createWorkbook({ idFactory: createBrowserIdFactory() });
+        const workbook = applySheetDefaultsToWorkbook(
+          createWorkbook({ idFactory: createBrowserIdFactory() }),
+        );
         const receipt = await persistReplacement(
           serializeWorkbook(workbook),
           undefined,
@@ -657,6 +706,12 @@ export function useWorkbookPersistence(options: UseWorkbookPersistenceOptions): 
 
   onScopeDispose(() => {
     clearSaveTimer();
+    try {
+      broadcastChannel?.close();
+    } catch {
+      // Ignore close errors.
+    }
+    broadcastChannel = undefined;
     if (!loading.value && dirty.value && !automaticSavingBlocked) {
       if (savingRevision.value !== undefined) queueCurrentSnapshot();
       else void drainSaveQueue();
